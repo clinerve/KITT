@@ -2,6 +2,8 @@ import sqlite3
 from pathlib import Path
 from datetime import datetime, timezone
 from contextlib import contextmanager
+import json
+from datetime import datetime, timezone
 
 PROJECT_ROOT = Path(__file__).resolve().parents[2]
 
@@ -185,3 +187,74 @@ def record_system_event(
                 timestamp
             )
         )
+
+def record_risk_assessment(
+    symbol: str,
+    timeframe: str,
+    assessment: dict,
+):
+    STORAGE_DIR.mkdir(parents=True, exist_ok=True)
+
+    with get_connection() as connection:
+        connection.execute("""
+            CREATE TABLE IF NOT EXISTS risk_assessments (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                symbol TEXT NOT NULL,
+                timeframe TEXT NOT NULL,
+                decision TEXT NOT NULL,
+                signal TEXT NOT NULL,
+                assessment_json TEXT NOT NULL,
+                created_at TEXT NOT NULL
+            )
+        """)
+
+        connection.execute("""
+            INSERT INTO risk_assessments (
+                symbol,
+                timeframe,
+                decision,
+                signal,
+                assessment_json,
+                created_at
+            )
+            VALUES (?, ?, ?, ?, ?, ?)
+        """, (
+            symbol,
+            timeframe,
+            assessment.get("decision", "unknown"),
+            assessment.get("signal", "no_signal"),
+            json.dumps(assessment),
+            datetime.now(timezone.utc).isoformat(),
+        ))
+
+   
+def get_risk_assessment_history(limit: int = 50):
+    limit = max(1, min(limit, 500))
+
+    with get_connection() as connection:
+        connection.execute("""
+            CREATE TABLE IF NOT EXISTS risk_assessments (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                symbol TEXT NOT NULL,
+                timeframe TEXT NOT NULL,
+                decision TEXT NOT NULL,
+                signal TEXT NOT NULL,
+                assessment_json TEXT NOT NULL,
+                created_at TEXT NOT NULL
+            )
+        """)
+
+        rows = connection.execute("""
+            SELECT
+                id,
+                symbol,
+                timeframe,
+                decision,
+                signal,
+                created_at
+            FROM risk_assessments
+            ORDER BY id DESC
+            LIMIT ?
+        """, (limit,)).fetchall()
+
+    return [dict(row) for row in rows]
