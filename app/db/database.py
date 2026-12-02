@@ -1,6 +1,7 @@
 import sqlite3
 from pathlib import Path
 from datetime import datetime, timezone
+from contextlib import contextmanager
 
 PROJECT_ROOT = Path(__file__).resolve().parents[2]
 
@@ -8,6 +9,7 @@ STORAGE_DIR = PROJECT_ROOT / "storage"
 DATABASE_PATH = STORAGE_DIR / "kitt.db"
 
 
+@contextmanager
 def get_connection():
     STORAGE_DIR.mkdir(parents=True, exist_ok=True)
 
@@ -17,12 +19,18 @@ def get_connection():
     )
 
     connection.row_factory = sqlite3.Row
-
     connection.execute("PRAGMA foreign_keys = ON")
     connection.execute("PRAGMA journal_mode = WAL")
     connection.execute("PRAGMA busy_timeout = 30000")
 
-    return connection
+    try:
+        yield connection
+        connection.commit()
+    except Exception:
+        connection.rollback()
+        raise
+    finally:
+        connection.close()
 
 
 def initialize_database():
