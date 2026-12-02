@@ -1,0 +1,222 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport"
+          content="width=device-width, initial-scale=1.0">
+
+    <title>KITT | Trading Intelligence</title>
+
+    <style>
+        * {
+            box-sizing: border-box;
+            margin: 0;
+            padding: 0;
+        }
+
+        body {
+            background: #090e19;
+            color: #e5e7eb;
+            font-family: Arial, sans-serif;
+            padding: 20px;
+        }
+
+        header {
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            flex-wrap: wrap;
+            gap: 15px;
+            margin-bottom: 30px;
+        }
+
+        .brand {
+            font-size: 28px;
+            font-weight: bold;
+            letter-spacing: 3px;
+            color: #60a5fa;
+        }
+
+        .status {
+            background: #123b2b;
+            color: #4ade80;
+            padding: 9px 14px;
+            border-radius: 20px;
+            font-size: 12px;
+        }
+
+        h2 {
+            font-size: 18px;
+            margin-bottom: 16px;
+        }
+
+        .grid {
+            display: grid;
+            grid-template-columns:
+                repeat(auto-fit, minmax(210px, 1fr));
+            gap: 15px;
+            margin-bottom: 30px;
+        }
+
+        .card {
+            background: #131c2b;
+            border: 1px solid #263449;
+            border-radius: 12px;
+            padding: 20px;
+        }
+
+        .card p {
+            color: #94a3b8;
+            font-size: 13px;
+            margin-bottom: 12px;
+        }
+
+        .value {
+            font-size: 20px;
+            font-weight: bold;
+        }
+
+        .muted {
+            color: #94a3b8;
+        }
+
+        .engine {
+            display: flex;
+            justify-content: space-between;
+            padding: 15px 0;
+            border-bottom: 1px solid #263449;
+            gap: 10px;
+        }
+
+        .waiting {
+            color: #fbbf24;
+            font-size: 12px;
+        }
+
+        footer {
+            color: #64748b;
+            font-size: 12px;
+            margin-top: 35px;
+            text-align: center;
+        }
+    </style>
+</head>
+
+<body>
+
+<header>
+    <div class="brand">KITT</div>
+    <div class="status" id="system-status">
+        CONNECTING...
+    </div>
+</header>
+
+<section>
+    <h2>System Overview</h2>
+
+    <div class="grid">
+
+        <div class="card">
+            <p>System Version</p>
+            <div class="value" id="version">Loading...</div>
+        </div>
+
+        <div class="card">
+            <p>Operating Mode</p>
+            <div class="value">PAPER ONLY</div>
+        </div>
+
+        <div class="card">
+            <p>Market Instruments</p>
+            <div class="value">2 WATCHLISTS</div>
+        </div>
+
+        <div class="card">
+            <p>Execution</p>
+            <div class="value">DISABLED</div>
+        </div>
+
+    </div>
+</section>
+
+<section>
+    <h2>Market Watchlist</h2>
+
+    <div class="grid">
+
+        <div class="card">
+            <p>EURUSD</p>
+            <div class="value muted">Awaiting data</div>
+        </div>
+
+        <div class="card">
+            <p>XAUUSD</p>
+            <div class="value muted">Awaiting data</div>
+        </div>
+
+    </div>
+</section>
+
+<section>
+    <h2>Engine Monitoring</h2>
+
+    <div class="card">
+
+        <div class="engine">
+            <span>Data Acquisition</span>
+            <span class="waiting">NOT CONNECTED</span>
+        </div>
+
+        <div class="engine">
+            <span>Market Intelligence</span>
+            <span class="waiting">STANDBY</span>
+        </div>
+
+        <div class="engine">
+            <span>Strategy Engine</span>
+            <span class="waiting">STANDBY</span>
+        </div>
+
+        <div class="engine">
+            <span>Risk Engine</span>
+            <span class="waiting">STANDBY</span>
+        </div>
+
+        <div class="engine">
+            <span>Paper Execution</span>
+            <span class="waiting">DISABLED</span>
+        </div>
+
+    </div>
+</section>
+
+<footer>
+    KITT v0.1.0 | Independent Trading Research System
+    <br><br>
+    Research and simulation environment only.
+</footer>
+
+<script>
+async function loadSystem() {
+    try {
+        const response = await fetch("/system/info");
+        const data = await response.json();
+
+        document.getElementById("version")
+            .textContent = data.version;
+
+        document.getElementById("system-status")
+            .textContent = "SYSTEM ONLINE";
+
+    } catch (error) {
+        document.getElementById("system-status")
+            .textContent = "CONNECTION ERROR";
+    }
+}
+
+loadSystem();
+setInterval(loadSystem, 15000);
+</script>
+
+</body>
+</html>
