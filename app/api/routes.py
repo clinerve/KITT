@@ -23,6 +23,7 @@ from app.services.intelligence import (
     run_market_analysis
 )
 
+from app.services.strategy import get_strategy_analysis
 router = APIRouter()
 
 
