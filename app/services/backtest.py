@@ -14,6 +14,7 @@ def execute_historical_backtest(
     parameters: dict | None = None,
     spread: float | None = None,
     slippage: float | None = None,
+    candle_snapshot: list[dict] | None = None,
 ) -> dict:
     symbol = str(symbol).upper().strip()
     timeframe = str(timeframe).upper().strip()
@@ -22,26 +23,52 @@ def execute_historical_backtest(
     if not 101 <= limit <= 10000:
         raise ValueError("limit must be between 101 and 10000.")
 
-    dataset = load_candles(
-        symbol=symbol,
-        timeframe=timeframe,
-        limit=limit,
-        source=source,
-    )
+    if candle_snapshot is None:
+        dataset = load_candles(
+            symbol=symbol,
+            timeframe=timeframe,
+            limit=limit,
+            source=source,
+        )
+        candles = dataset["candles"]
+        resolved_source = dataset["source"]
+    else:
+        if not isinstance(candle_snapshot, list):
+            raise ValueError("candle_snapshot must be a list.")
 
-    candles = dataset["candles"]
+        if not source:
+            raise ValueError(
+                "A historical data source is required "
+                "when supplying a candle snapshot."
+            )
+
+        candles = [
+            dict(candle)
+            for candle in candle_snapshot
+        ]
+        resolved_source = source
+
+        for candle in candles:
+            candle_source = candle.get("source")
+            if (
+                candle_source is not None
+                and candle_source != resolved_source
+            ):
+                raise ValueError(
+                    "Candle snapshot contains multiple data sources."
+                )
 
     if not candles:
         raise ValueError("No historical candles are available.")
 
-    if dataset["source"] is None:
+    if resolved_source is None:
         raise ValueError("A historical data source is required.")
 
     result = run_historical_backtest(
         candles=candles,
         symbol=symbol,
         timeframe=timeframe,
-        source=dataset["source"],
+        source=resolved_source,
         parameters=parameters,
         spread=spread,
         slippage=slippage,

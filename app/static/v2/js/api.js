@@ -1,0 +1,289 @@
+
+(() => {
+    "use strict";
+
+    const BASE_URL = "/dashboard-api";
+    const DEFAULT_TIMEOUT = 15000;
+    const CACHE_DURATION = 5000;
+
+    const cache = new Map();
+
+    class KITTApiError extends Error {
+        constructor(message, status = 0, endpoint = "") {
+            super(message);
+            this.name = "KITTApiError";
+            this.status = status;
+            this.endpoint = endpoint;
+        }
+    }
+
+    function cacheKey(endpoint) {
+        return endpoint;
+    }
+
+    async function request(endpoint, options = {}) {
+        const key = cacheKey(endpoint);
+        const now = Date.now();
+
+        if (!options.noCache && cache.has(key)) {
+            const cached = cache.get(key);
+
+            if (now - cached.time < CACHE_DURATION) {
+                return cached.data;
+            }
+        }
+
+        const controller = new AbortController();
+        const timeout = setTimeout(
+            () => controller.abort(),
+            DEFAULT_TIMEOUT
+        );
+
+        try {
+            const response = await fetch(
+                `${BASE_URL}${endpoint}`,
+                {
+                    method: options.method || "GET",
+                    headers: {
+                        "Accept": "application/json",
+                        ...(options.headers || {})
+                    },
+                    signal: controller.signal
+                }
+            );
+
+            const contentType =
+                response.headers.get("content-type") || "";
+
+            if (!contentType.includes("application/json")) {
+                throw new KITTApiError(
+                    "The server returned an unexpected response.",
+                    response.status,
+                    endpoint
+                );
+            }
+
+            const data = await response.json();
+
+            if (!response.ok) {
+                throw new KITTApiError(
+                    data.detail || "The request failed.",
+                    response.status,
+                    endpoint
+                );
+            }
+
+            cache.set(key, {
+                time: Date.now(),
+                data
+            });
+
+            return data;
+
+        } catch (error) {
+            if (error.name === "AbortError") {
+                throw new KITTApiError(
+                    "Request timed out. Check the backend.",
+                    0,
+                    endpoint
+                );
+            }
+
+            if (error instanceof KITTApiError) {
+                throw error;
+            }
+
+            throw new KITTApiError(
+                error.message || "Network connection failed.",
+                0,
+                endpoint
+            );
+
+        } finally {
+            clearTimeout(timeout);
+        }
+    }
+
+    function validateSymbol(symbol) {
+        const value = String(symbol || "").toUpperCase();
+
+        if (!["EURUSD", "XAUUSD"].includes(value)) {
+            throw new Error("Unsupported KITT instrument.");
+        }
+
+        return value;
+    }
+
+    function validateTimeframe(timeframe) {
+        const value = String(timeframe || "").toUpperCase();
+
+        const allowed = [
+            "M1", "M5", "M15", "M30",
+            "H1", "H4", "D1", "W1"
+        ];
+
+        if (!allowed.includes(value)) {
+            throw new Error("Unsupported timeframe.");
+        }
+
+        return value;
+    }
+
+    const KITTApi = {
+        getOverview(options = {}) {
+            return request("/overview", options);
+        },
+
+        getSystemHealth(options = {}) {
+            return request("/system/health", options);
+        },
+
+        getDatasets(options = {}) {
+            return request("/market/datasets", options);
+        },
+
+        getMarket(symbol, timeframe, limit = 500, options = {}) {
+            symbol = validateSymbol(symbol);
+            timeframe = validateTimeframe(timeframe);
+
+            const safeLimit = Math.max(
+                1,
+                Math.min(Number(limit) || 500, 5000)
+            );
+
+            return request(
+                `/market/${symbol}/${timeframe}?limit=${safeLimit}`,
+                options
+            );
+        },
+
+        getAnalysis(symbol, timeframe, limit = 500, options = {}) {
+            symbol = validateSymbol(symbol);
+            timeframe = validateTimeframe(timeframe);
+
+            const safeLimit = Math.max(
+                100,
+                Math.min(Number(limit) || 500, 5000)
+            );
+
+            return request(
+                `/analysis/${symbol}/${timeframe}?limit=${safeLimit}`,
+                options
+            );
+        },
+
+        getSetups(options = {}) {
+            return request("/setups", options);
+        },
+
+
+               getSetupSummary(options = {}) {
+            return fetch("/setup-api/summary", {
+                headers: { "Accept": "application/json" }
+            }).then(async response => {
+                const data = await response.json();
+
+                if (!response.ok) {
+                    throw new KITTApiError(
+                        data.detail || "Setup summary failed.",
+                        response.status,
+                        "/setup-api/summary"
+                    );
+                }
+
+                return data;
+            });
+        },
+
+        getResearchSetups(filters = {}, options = {}) {
+            const params = new URLSearchParams();
+
+            if (filters.symbol) {
+                params.set("symbol", filters.symbol);
+            }
+
+            if (filters.timeframe) {
+                params.set("timeframe", filters.timeframe);
+            }
+
+            if (filters.status) {
+                params.set("status", filters.status);
+            }
+
+            params.set("limit", String(filters.limit || 100));
+
+            return fetch(
+                `/setup-api/?${params.toString()}`,
+                {
+                    headers: { "Accept": "application/json" }
+                }
+            ).then(async response => {
+                const data = await response.json();
+
+                if (!response.ok) {
+                    throw new KITTApiError(
+                        data.detail || "Setup retrieval failed.",
+                        response.status,
+                        "/setup-api/"
+                    );
+                }
+
+                return data;
+            });
+        },
+
+        generateResearchSetup(symbol, timeframe, limit = 500) {
+            symbol = validateSymbol(symbol);
+            timeframe = validateTimeframe(timeframe);
+
+            return fetch(
+                `/setup-api/generate/${symbol}/${timeframe}?limit=${limit}`,
+                {
+                    method: "POST",
+                    headers: { "Accept": "application/json" }
+                }
+            ).then(async response => {
+                const data = await response.json();
+
+                if (!response.ok) {
+                    throw new KITTApiError(
+                        data.detail || "Setup generation failed.",
+                        response.status,
+                        "/setup-api/generate"
+                    );
+                }
+
+                return data;
+            });
+        },
+
+        getResearchSetup(setupId) {
+            return fetch(
+                `/setup-api/${encodeURIComponent(setupId)}`,
+                {
+                    headers: { "Accept": "application/json" }
+                }
+            ).then(async response => {
+                const data = await response.json();
+
+                if (!response.ok) {
+                    throw new KITTApiError(
+                        data.detail || "Setup not found.",
+                        response.status,
+                        "/setup-api/"
+                    );
+                }
+
+                return data;
+            });
+        },
+
+        clearCache() {
+            cache.clear();
+        },
+
+        KITTApiError
+    };
+
+    window.KITTApi = Object.freeze(KITTApi);
+})();

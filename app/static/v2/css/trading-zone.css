@@ -1,0 +1,345 @@
+
+.kitt-trading-zone,
+.kitt-learning-centre {
+    width: 100%;
+    margin: 24px 0;
+    color: #172033;
+    box-sizing: border-box;
+}
+
+.kitt-zone-header {
+    display: flex;
+    align-items: flex-start;
+    justify-content: space-between;
+    gap: 15px;
+    margin-bottom: 22px;
+}
+
+.kitt-zone-eyebrow {
+    color: #758198;
+    font-size: 10px;
+    font-weight: 800;
+    letter-spacing: 1.5px;
+}
+
+.kitt-zone-header h2 {
+    margin: 8px 0;
+    font-size: 23px;
+}
+
+.kitt-zone-header p {
+    margin: 0;
+    color: #788398;
+    font-size: 13px;
+    line-height: 1.6;
+}
+
+.kitt-demo-tag {
+    padding: 9px 13px;
+    color: #22664d;
+    background: #e9f6ef;
+    border-radius: 30px;
+    font-size: 10px;
+    font-weight: 800;
+}
+
+.kitt-zone-tabs {
+    display: flex;
+    gap: 7px;
+    overflow-x: auto;
+    padding: 5px 0 12px;
+    margin-bottom: 17px;
+    border-bottom: 1px solid #e9edf2;
+}
+
+.kitt-zone-tabs button {
+    flex: 0 0 auto;
+    padding: 10px 13px;
+    color: #69768b;
+    background: transparent;
+    border: 0;
+    border-radius: 8px;
+    font-size: 12px;
+    cursor: pointer;
+}
+
+.kitt-zone-tabs button.active {
+    color: #203b67;
+    background: #edf2fa;
+    font-weight: 750;
+}
+
+.kitt-zone-card {
+    margin: 15px 0;
+    padding: 22px;
+    background: #ffffff;
+    border: 1px solid #e7ecf2;
+    border-radius: 13px;
+    box-shadow: 0 5px 22px rgba(25, 42, 65, 0.035);
+}
+
+.kitt-zone-card h3 {
+    margin: 0 0 12px;
+    color: #24334a;
+    font-size: 16px;
+}
+
+.kitt-zone-card p {
+    color: #748095;
+    font-size: 13px;
+    line-height: 1.65;
+}
+
+.kitt-zone-card form {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 15px;
+    margin-top: 20px;
+}
+
+.kitt-zone-card form label,
+.kitt-zone-card > label {
+    display: flex;
+    flex-direction: column;
+    gap: 7px;
+    color: #657187;
+    font-size: 12px;
+    font-weight: 700;
+}
+
+.kitt-zone-card input,
+.kitt-zone-card select {
+    width: 100%;
+    min-height: 40px;
+    padding: 9px 11px;
+    color: #26354c;
+    background: #ffffff;
+    border: 1px solid #dce3ec;
+    border-radius: 8px;
+    box-sizing: border-box;
+}
+
+.kitt-zone-card button {
+    min-height: 40px;
+    padding: 10px 15px;
+    color: #ffffff;
+    background: #253f6b;
+    border: 0;
+    border-radius: 8px;
+    font-size: 12px;
+    font-weight: 700;
+    cursor: pointer;
+}
+
+.kitt-zone-card form button {
+    align-self: end;
+}
+
+.kitt-zone-card code {
+    overflow-wrap: anywhere;
+    color: #36527b;
+}
+
+.kitt-account-summary,
+.kitt-performance-grid {
+    display: grid;
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+    gap: 12px;
+    margin: 17px 0;
+}
+
+.kitt-account-summary > div,
+.kitt-performance-grid article {
+    min-width: 0;
+    padding: 17px;
+    background: #ffffff;
+    border: 1px solid #e7ecf2;
+    border-radius: 11px;
+}
+
+.kitt-account-summary span,
+.kitt-performance-grid span {
+    display: block;
+    margin-bottom: 9px;
+    color: #7a8799;
+    font-size: 11px;
+}
+
+.kitt-account-summary strong,
+.kitt-performance-grid strong {
+    display: block;
+    overflow-wrap: anywhere;
+    color: #263751;
+    font-size: 19px;
+}
+
+.kitt-current-mode {
+    margin: 17px 0;
+    padding: 12px;
+    background: #f5f7fa;
+    border-radius: 8px;
+    font-size: 13px;
+}
+
+.kitt-current-mode strong {
+    color: #284b79;
+}
+
+.kitt-small-note {
+    color: #8490a0 !important;
+    font-size: 11px !important;
+}
+
+.kitt-risk-row {
+    display: flex;
+    justify-content: space-between;
+    gap: 12px;
+    padding: 14px 0;
+    border-bottom: 1px solid #edf0f4;
+    font-size: 13px;
+}
+
+.kitt-risk-row span {
+    color: #738095;
+}
+
+.kitt-risk-row strong {
+    color: #293b56;
+}
+
+.kitt-table-wrap {
+    width: 100%;
+    overflow-x: auto;
+}
+
+.kitt-zone-table {
+    width: 100%;
+    border-collapse: collapse;
+    font-size: 12px;
+    white-space: nowrap;
+}
+
+.kitt-zone-table th,
+.kitt-zone-table td {
+    padding: 13px 11px;
+    border-bottom: 1px solid #edf0f4;
+    text-align: left;
+}
+
+.kitt-zone-table th {
+    color: #788599;
+    background: #f8fafc;
+    font-weight: 700;
+}
+
+.kitt-zone-table td {
+    color: #35445a;
+}
+
+.kitt-activity-list {
+    display: flex;
+    flex-direction: column;
+}
+
+.kitt-activity-item {
+    padding: 16px 0;
+    border-bottom: 1px solid #edf0f4;
+}
+
+.kitt-activity-item > div {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+}
+
+.kitt-activity-item strong {
+    color: #2c3b51;
+    font-size: 13px;
+}
+
+.kitt-activity-item p {
+    margin: 8px 0;
+}
+
+.kitt-activity-item small {
+    display: block;
+    margin-top: 5px;
+    color: #8a95a5;
+    font-size: 10px;
+}
+
+.kitt-severity {
+    padding: 5px 8px;
+    color: #50617a;
+    background: #f1f4f8;
+    border-radius: 20px;
+    font-size: 9px;
+    font-weight: 800;
+}
+
+.kitt-activity-item details {
+    margin-top: 10px;
+    color: #66748a;
+    font-size: 12px;
+}
+
+.kitt-activity-item pre {
+    max-width: 100%;
+    overflow-x: auto;
+    padding: 12px;
+    background: #f5f7fa;
+    border-radius: 8px;
+    font-size: 10px;
+}
+
+.kitt-zone-message {
+    margin: 15px 0;
+    padding: 12px 14px;
+    color: #276246;
+    background: #edf8f1;
+    border: 1px solid #d8ecdf;
+    border-radius: 9px;
+    font-size: 12px;
+}
+
+.kitt-zone-message.error {
+    color: #9b343d;
+    background: #fff0f1;
+    border-color: #f4d7da;
+}
+
+.kitt-zone-message[hidden] {
+    display: none;
+}
+
+@media (max-width: 760px) {
+    .kitt-account-summary,
+    .kitt-performance-grid {
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+    }
+
+    .kitt-zone-card {
+        padding: 15px;
+    }
+
+    .kitt-zone-card form {
+        grid-template-columns: 1fr;
+    }
+
+    .kitt-zone-card form button {
+        width: 100%;
+    }
+}
+
+@media (max-width: 380px) {
+    .kitt-account-summary strong,
+    .kitt-performance-grid strong {
+        font-size: 16px;
+    }
+
+    .kitt-account-summary > div,
+    .kitt-performance-grid article {
+        padding: 12px;
+    }
+}

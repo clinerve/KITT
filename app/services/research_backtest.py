@@ -1,3 +1,4 @@
+
 from datetime import datetime, timezone
 from hashlib import sha256
 import json
@@ -9,7 +10,12 @@ from app.services.backtest import execute_historical_backtest
 from app.services.research import get_strategy_candidate
 
 
-def _fingerprint(candles: list[dict], symbol: str, timeframe: str, source: str) -> str:
+def _fingerprint(
+    candles: list[dict],
+    symbol: str,
+    timeframe: str,
+    source: str,
+) -> str:
     payload = {
         "symbol": symbol,
         "timeframe": timeframe,
@@ -80,7 +86,12 @@ def run_research_backtest(
         source=source,
     )
 
-    candles = dataset["candles"]
+    # Create one detached snapshot. Both the fingerprint and
+    # the backtest engine must use this exact snapshot.
+    candles = [
+        dict(candle)
+        for candle in dataset["candles"]
+    ]
     resolved_source = dataset["source"]
 
     if not candles:
@@ -96,14 +107,13 @@ def run_research_backtest(
         resolved_source,
     )
 
-    # Candidate parameters currently control the backtest's
-    # stop/target configuration. The signal rules remain fixed.
     backtest = execute_historical_backtest(
         symbol=symbol,
         timeframe=timeframe,
         source=resolved_source,
         limit=limit,
         parameters=parameters,
+        candle_snapshot=candles,
     )
 
     research_run_id = str(uuid4())
@@ -164,7 +174,9 @@ def run_research_backtest(
     }
 
 
-def get_research_backtest_run(research_run_id: str) -> dict | None:
+def get_research_backtest_run(
+    research_run_id: str,
+) -> dict | None:
     with get_connection() as connection:
         row = connection.execute(
             """
@@ -184,7 +196,9 @@ def get_research_backtest_run(research_run_id: str) -> dict | None:
     return result
 
 
-def get_research_backtest_history(limit: int = 50) -> list[dict]:
+def get_research_backtest_history(
+    limit: int = 50,
+) -> list[dict]:
     limit = max(1, min(int(limit), 200))
 
     with get_connection() as connection:

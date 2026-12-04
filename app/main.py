@@ -24,6 +24,17 @@ from app.intelligence.research_comparison_schema import (
 from app.intelligence.backtest_validation_schema import (
     initialize_backtest_validation_schema,
 )
+from app.api.dashboard import router as dashboard_router
+from app.api.setup_routes import router as setup_router
+from app.api.demo_routes import router as demo_router
+from app.api.control_routes import router as control_router
+from app.api.research_routes import router as research_router
+from app.api.feed_routes import router as feed_router
+from app.api.orchestrator_routes import router as orchestrator_router
+from app.api.runtime_routes import router as runtime_router
+from app.api.scheduler_routes import router as scheduler_router
+
+
 
 app = FastAPI(
     title=settings.APP_NAME,
@@ -50,6 +61,15 @@ def startup_event():
 
 
 app.include_router(router)
+app.include_router(dashboard_router)
+app.include_router(setup_router)
+app.include_router(demo_router)
+app.include_router(control_router)
+app.include_router(research_router)
+app.include_router(feed_router)
+app.include_router(orchestrator_router)
+app.include_router(runtime_router)
+app.include_router(scheduler_router)
 
 
 @app.get("/status")
@@ -65,4 +85,14 @@ def status():
 @app.get("/dashboard")
 def dashboard():
     dashboard_file = Path(__file__).parent / "static" / "index.html"
+    return FileResponse(dashboard_file)
+
+@app.get("/dashboard/v2")
+def dashboard_v2():
+    dashboard_file = (
+        Path(__file__).parent
+        / "static"
+        / "v2"
+        / "index.html"
+    )
     return FileResponse(dashboard_file)
