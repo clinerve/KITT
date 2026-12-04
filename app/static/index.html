@@ -99,6 +99,41 @@
             margin-top: 35px;
             text-align: center;
         }
+
+        #paper-execution label {
+    display: block;
+    color: #94a3b8;
+    margin-top: 14px;
+    margin-bottom: 6px;
+    font-size: 13px;
+}
+
+#paper-execution input,
+#paper-execution select {
+    width: 100%;
+    padding: 11px;
+    border: 1px solid #263449;
+    border-radius: 7px;
+    background: #090e19;
+    color: #e5e7eb;
+}
+
+#paper-execution button {
+    width: 100%;
+    margin-top: 20px;
+    padding: 13px;
+    border: 0;
+    border-radius: 7px;
+    background: #2563eb;
+    color: white;
+    font-weight: bold;
+    cursor: pointer;
+}
+
+#paper-execution button:disabled {
+    opacity: 0.5;
+    cursor: not-allowed;
+}
     </style>
 </head>
 
@@ -190,6 +225,453 @@
     </div>
 </section>
 
+
+<section id="paper-execution">
+    <h2>Historical Paper Execution</h2>
+
+    <div class="card">
+        <p>Simulation controls</p>
+
+        <form id="execution-form">
+            <label>Instrument</label>
+            <select id="exec-symbol">
+                <option value="EURUSD">EURUSD</option>
+                <option value="XAUUSD">XAUUSD</option>
+            </select>
+
+            <label>Timeframe</label>
+            <select id="exec-timeframe">
+                <option> M15 </option>
+                <option>H1</option>
+                <option>H4</option>
+                <option>D1</option>
+            </select>
+
+            <label>Direction</label>
+            <select id="exec-side">
+                <option value="long">Long</option>
+                <option value="short">Short</option>
+            </select>
+
+            <label>Quantity (simulation units)</label>
+            <input id="exec-quantity" type="number"
+                   min="0.000001" step="any" required>
+
+            <label>Stop loss (optional)</label>
+            <input id="exec-stop" type="number"
+                   min="0" step="any">
+
+            <label>Take profit (optional)</label>
+            <input id="exec-target" type="number"
+                   min="0" step="any">
+
+            <label>Historical data source (optional)</label>
+            <input id="exec-source" type="text"
+                   maxlength="100">
+
+            <h2>Risk assessment inputs</h2>
+
+            <label>Daily loss (R)</label>
+            <input id="exec-daily-loss" type="number"
+                   step="any" required>
+
+            <label>Drawdown (%)</label>
+            <input id="exec-drawdown" type="number"
+                   min="0" step="any" required>
+
+            <label>Open risk (R)</label>
+            <input id="exec-open-risk" type="number"
+                   min="0" step="any" required>
+
+            <button type="submit">
+                Run Historical Simulation
+            </button>
+        </form>
+
+        <pre id="execution-result"
+             style="white-space:pre-wrap;
+                    overflow-wrap:anywhere;
+                    margin-top:18px;"></pre>
+    </div>
+</section>
+
+<section class="card">
+    <h2>Historical Position Engine</h2>
+    <p>
+        Advances open paper positions using stored historical candles.
+        No live market feed is used.
+    </p>
+
+    <button id="advancePositionsButton" type="button">
+        Advance Historical Positions
+    </button>
+
+    <pre id="advancementResult">No advancement run yet.</pre>
+</section>
+
+<section class="card">
+    <h2>KITT Learning Memory</h2>
+
+    <div class="grid">
+        <div>
+            <span>Observations</span>
+            <strong id="learningObservations">0</strong>
+        </div>
+        <div>
+            <span>Wins</span>
+            <strong id="learningWins">0</strong>
+        </div>
+        <div>
+            <span>Losses</span>
+            <strong id="learningLosses">0</strong>
+        </div>
+        <div>
+            <span>Breakeven</span>
+            <strong id="learningBreakeven">0</strong>
+        </div>
+        <div>
+            <span>Recorded Net P/L</span>
+            <strong id="learningNetPnl">0</strong>
+        </div>
+    </div>
+
+    <h3>Results by Market</h3>
+    <pre id="learningMarketResults">No learning observations yet.</pre>
+
+    <h3>Results by Exit Reason</h3>
+    <pre id="learningExitResults">No learning observations yet.</pre>
+
+    <p id="learningMode">
+        Adaptation status: observations only
+    </p>
+</section>
+
+<section class="card">
+    <h2>Strategy Feedback Engine</h2>
+
+    <p>
+        Analyses completed historical paper trades and identifies
+        underperforming market segments.
+    </p>
+
+    <div class="grid">
+        <div>
+            <label for="feedbackMinimumSample">
+                Minimum observations per segment
+            </label>
+            <input
+                id="feedbackMinimumSample"
+                type="number"
+                min="2"
+                max="1000"
+                value="20"
+            >
+        </div>
+
+        <div>
+            <label for="feedbackRecordLimit">
+                Maximum observations to analyse
+            </label>
+            <input
+                id="feedbackRecordLimit"
+                type="number"
+                min="1"
+                max="20000"
+                value="5000"
+            >
+        </div>
+    </div>
+
+    <button id="analyseFeedbackButton" type="button">
+        Analyse Strategy Performance
+    </button>
+
+    <div class="grid">
+        <div>
+            <span>Segments analysed</span>
+            <strong id="feedbackSegments">0</strong>
+        </div>
+        <div>
+            <span>Evidence-qualified segments</span>
+            <strong id="feedbackQualified">0</strong>
+        </div>
+        <div>
+            <span>Weak segments</span>
+            <strong id="feedbackWeak">0</strong>
+        </div>
+    </div>
+
+    <h3>Feedback Findings</h3>
+    <pre id="feedbackFindings">No feedback report generated yet.</pre>
+
+    <h3>Previous Reports</h3>
+    <pre id="feedbackHistory">No saved reports yet.</pre>
+
+    <p id="feedbackStatus">
+        Feedback engine waiting for analysis.
+    </p>
+</section>
+
+<section class="card">
+    <h2>Historical Strategy Validation</h2>
+
+    <p>
+        Separates earlier development observations from later
+        historical validation observations.
+    </p>
+
+    <div class="grid">
+        <div>
+            <label for="walkForwardRatio">Development sample ratio</label>
+            <input
+                id="walkForwardRatio"
+                type="number"
+                min="0.50"
+                max="0.90"
+                step="0.05"
+                value="0.70"
+            >
+        </div>
+
+        <div>
+            <label for="walkForwardMinimum">Minimum observations</label>
+            <input
+                id="walkForwardMinimum"
+                type="number"
+                min="4"
+                max="1000"
+                value="20"
+            >
+        </div>
+    </div>
+
+    <button id="runWalkForwardButton" type="button">
+        Run Historical Validation
+    </button>
+
+    <div class="grid">
+        <div>
+            <span>Segments tested</span>
+            <strong id="walkForwardTested">0</strong>
+        </div>
+        <div>
+            <span>Segments passed</span>
+            <strong id="walkForwardPassed">0</strong>
+        </div>
+    </div>
+
+    <h3>Validation Results</h3>
+    <pre id="walkForwardResults">No validation report generated yet.</pre>
+
+    <p id="walkForwardStatus">
+        Validation engine waiting.
+    </p>
+</section>
+
+<section class="card">
+    <h2>Adaptive Strategy Research</h2>
+
+    <p>
+        Create versioned research candidates and compare their
+        historical results against a baseline.
+    </p>
+
+    <h3>Create Strategy Candidate</h3>
+
+    <label for="candidateName">Candidate name</label>
+    <input
+        id="candidateName"
+        type="text"
+        placeholder="Example: EMA RSI Candidate 01"
+    >
+
+    <label for="candidateDescription">Description</label>
+    <input
+        id="candidateDescription"
+        type="text"
+        placeholder="Describe the proposed experiment"
+    >
+
+    <div class="grid">
+        <div>
+            <label for="candidateBaseVersion">Base strategy version</label>
+            <input
+                id="candidateBaseVersion"
+                type="text"
+                value="1.0.0"
+            >
+        </div>
+
+        <div>
+            <label for="candidateSymbol">Symbol</label>
+            <select id="candidateSymbol">
+                <option value="EURUSD">EURUSD</option>
+                <option value="XAUUSD">XAUUSD</option>
+            </select>
+        </div>
+
+        <div>
+            <label for="candidateTimeframe">Timeframe</label>
+            <select id="candidateTimeframe">
+                <option>M5</option>
+                <option>M15</option>
+                <option>M30</option>
+                <option>H1</option>
+                <option>H4</option>
+                <option>D1</option>
+            </select>
+        </div>
+    </div>
+
+    <label for="candidateParameters">
+        Candidate parameters (JSON)
+    </label>
+    <textarea
+        id="candidateParameters"
+        rows="6"
+        placeholder='{"ema_fast": 20, "ema_slow": 50, "rsi_period": 14}'
+    ></textarea>
+
+    <button id="createCandidateButton" type="button">
+        Create Research Candidate
+    </button>
+
+    <h3>Record Historical Research Run</h3>
+
+    <p>
+        Supply results from a completed historical research run.
+        Baseline and candidate runs must use the same dataset,
+        date window and ordered trade identifiers.
+    </p>
+
+    <label for="researchRunType">Run type</label>
+    <select id="researchRunType">
+        <option value="baseline">Baseline</option>
+        <option value="candidate">Candidate</option>
+    </select>
+
+    <label for="researchCandidateId">Candidate ID (candidate runs only)</label>
+    <input
+        id="researchCandidateId"
+        type="number"
+        min="1"
+        placeholder="Candidate ID"
+    >
+
+    <label for="researchFingerprint">Dataset fingerprint</label>
+    <input
+        id="researchFingerprint"
+        type="text"
+        placeholder="Use the same fingerprint for both runs"
+    >
+
+    <div class="grid">
+        <div>
+            <label for="researchPeriodStart">Period start</label>
+            <input id="researchPeriodStart" type="text" placeholder="2026-01-01">
+        </div>
+        <div>
+            <label for="researchPeriodEnd">Period end</label>
+            <input id="researchPeriodEnd" type="text" placeholder="2026-06-30">
+        </div>
+    </div>
+
+    <label for="researchTradeIds">Ordered trade identifiers (JSON array)</label>
+    <textarea
+        id="researchTradeIds"
+        rows="3"
+        placeholder='["trade-001", "trade-002", "trade-003"]'
+    ></textarea>
+
+    <label for="researchTradeResults">
+        Corresponding net results (JSON array)
+    </label>
+    <textarea
+        id="researchTradeResults"
+        rows="3"
+        placeholder='[12.5, -4.2, 8.1]'
+    ></textarea>
+
+    <button id="recordResearchRunButton" type="button">
+        Save Historical Research Run
+    </button>
+
+    <h3>Compare Candidate Against Baseline</h3>
+
+    <div class="grid">
+        <div>
+            <label for="compareCandidateId">Candidate ID</label>
+            <input id="compareCandidateId" type="number" min="1">
+        </div>
+        <div>
+            <label for="compareBaselineRunId">Baseline run ID</label>
+            <input id="compareBaselineRunId" type="number" min="1">
+        </div>
+        <div>
+            <label for="compareCandidateRunId">Candidate run ID</label>
+            <input id="compareCandidateRunId" type="number" min="1">
+        </div>
+    </div>
+
+    <button id="compareCandidateButton" type="button">
+        Compare Research Runs
+    </button>
+
+    <h3>Research Output</h3>
+    <pre id="researchOutput">No research operation performed yet.</pre>
+
+    <h3>Saved Candidates</h3>
+    <pre id="researchCandidates">No candidates recorded yet.</pre>
+
+    <h3>Comparison History</h3>
+    <pre id="researchComparisons">No comparisons recorded yet.</pre>
+</section>
+
+<section>
+    <h2>Execution Performance</h2>
+
+    <div class="grid">
+        <div class="card">
+            <p>Simulated Trades</p>
+            <div class="value" id="exec-trade-count">0</div>
+        </div>
+
+        <div class="card">
+            <p>Win Rate</p>
+            <div class="value" id="exec-win-rate">0%</div>
+        </div>
+
+        <div class="card">
+            <p>Net Simulated P/L</p>
+            <div class="value" id="exec-net-pnl">0</div>
+        </div>
+
+        <div class="card">
+            <p>Profit Factor</p>
+            <div class="value" id="exec-profit-factor">N/A</div>
+        </div>
+    </div>
+</section>
+
+<section>
+    <h2>Recent Simulated Orders</h2>
+    <div class="card">
+        <pre id="execution-orders"
+             style="white-space:pre-wrap;
+                    overflow-wrap:anywhere;">Loading...</pre>
+    </div>
+</section>
+
+<section>
+    <h2>Open Simulated Positions</h2>
+    <div class="card">
+        <pre id="execution-positions"
+             style="white-space:pre-wrap;
+                    overflow-wrap:anywhere;">Loading...</pre>
+    </div>
+</section>
+
+
 <footer>
     KITT v0.1.0 | Independent Trading Research System
     <br><br>
@@ -214,8 +696,568 @@ async function loadSystem() {
     }
 }
 
+async function loadExecutionDashboard() {
+    try {
+        const [performanceResponse, ordersResponse, positionsResponse] =
+            await Promise.all([
+                fetch("/paper-execution/performance"),
+                fetch("/paper-execution/orders"),
+                fetch("/paper-execution/positions?status=open")
+            ]);
+
+        if (
+            !performanceResponse.ok ||
+            !ordersResponse.ok ||
+            !positionsResponse.ok
+        ) {
+            throw new Error("Execution dashboard request failed.");
+        }
+
+        const performanceData = await performanceResponse.json();
+        const ordersData = await ordersResponse.json();
+        const positionsData = await positionsResponse.json();
+
+        const metrics = performanceData.performance;
+
+        document.getElementById("exec-trade-count")
+            .textContent = metrics.trade_count;
+
+        document.getElementById("exec-win-rate")
+            .textContent = metrics.win_rate.toFixed(2) + "%";
+
+        document.getElementById("exec-net-pnl")
+            .textContent = metrics.net_pnl.toFixed(4);
+
+        document.getElementById("exec-profit-factor")
+            .textContent = metrics.profit_factor === null
+                ? "N/A"
+                : Number.isFinite(metrics.profit_factor)
+                    ? metrics.profit_factor.toFixed(2)
+                    : "Infinity";
+
+        document.getElementById("execution-orders")
+            .textContent = JSON.stringify(
+                ordersData.orders,
+                null,
+                2
+            );
+
+        document.getElementById("execution-positions")
+            .textContent = JSON.stringify(
+                positionsData.positions,
+                null,
+                2
+            );
+
+    } catch (error) {
+        console.error(error);
+    }
+}
+
+
+document.getElementById("execution-form")
+    .addEventListener("submit", async function(event) {
+
+        event.preventDefault();
+
+        const button = this.querySelector("button");
+        const output = document.getElementById("execution-result");
+
+        button.disabled = true;
+        output.textContent = "Processing historical simulation...";
+
+        const optionalNumber = (id) => {
+            const value = document.getElementById(id).value.trim();
+            return value === "" ? null : Number(value);
+        };
+
+        const payload = {
+            symbol: document.getElementById("exec-symbol").value,
+            timeframe: document.getElementById("exec-timeframe").value.trim(),
+            side: document.getElementById("exec-side").value,
+            quantity: Number(
+                document.getElementById("exec-quantity").value
+            ),
+            source: document.getElementById("exec-source").value.trim() || null,
+            stop_loss: optionalNumber("exec-stop"),
+            take_profit: optionalNumber("exec-target"),
+            daily_loss_r: Number(
+                document.getElementById("exec-daily-loss").value
+            ),
+            drawdown_percent: Number(
+                document.getElementById("exec-drawdown").value
+            ),
+            open_risk_r: Number(
+                document.getElementById("exec-open-risk").value
+            ),
+            limit: 5000
+        };
+
+        try {
+            const response = await fetch(
+                "/paper-execution/simulate",
+                {
+                    method: "POST",
+                    headers: {
+                        "Content-Type": "application/json"
+                    },
+                    body: JSON.stringify(payload)
+                }
+            );
+
+            const result = await response.json();
+
+            output.textContent = JSON.stringify(
+                result,
+                null,
+                2
+            );
+
+            await loadExecutionDashboard();
+
+        } catch (error) {
+            output.textContent = "Simulation request failed: " + error.message;
+        } finally {
+            button.disabled = false;
+        }
+    });
+
+async function loadLearningDashboard() {
+    try {
+        const response = await fetch("/paper-execution/learning");
+
+        if (!response.ok) {
+            throw new Error("Could not load learning data");
+        }
+
+        const data = await response.json();
+
+        document.getElementById("learningObservations").textContent =
+            data.observations ?? 0;
+
+        document.getElementById("learningWins").textContent =
+            data.wins ?? 0;
+
+        document.getElementById("learningLosses").textContent =
+            data.losses ?? 0;
+
+        document.getElementById("learningBreakeven").textContent =
+            data.breakeven ?? 0;
+
+        document.getElementById("learningNetPnl").textContent =
+            Number(data.total_net_pnl ?? 0).toFixed(4);
+
+        document.getElementById("learningMarketResults").textContent =
+            JSON.stringify(data.by_market ?? [], null, 2);
+
+        document.getElementById("learningExitResults").textContent =
+            JSON.stringify(data.by_exit_reason ?? [], null, 2);
+
+        document.getElementById("learningMode").textContent =
+            `Adaptation status: ${data.adaptation_status ?? "unknown"}`;
+
+    } catch (error) {
+        console.error("Learning dashboard error:", error);
+    }
+}
+
+
+async function advanceHistoricalPositions() {
+    const button = document.getElementById("advancePositionsButton");
+    const output = document.getElementById("advancementResult");
+
+    button.disabled = true;
+    button.textContent = "Advancing historical positions...";
+
+    try {
+        const response = await fetch(
+            "/paper-execution/positions/advance?limit=100&candle_limit=5000",
+            { method: "POST" }
+        );
+
+        const data = await response.json();
+
+        if (!response.ok) {
+            throw new Error(data.detail || "Advancement failed");
+        }
+
+        output.textContent = JSON.stringify(data, null, 2);
+
+        await loadExecutionDashboard();
+        await loadLearningDashboard();
+
+    } catch (error) {
+        output.textContent = `Error: ${error.message}`;
+    } finally {
+        button.disabled = false;
+        button.textContent = "Advance Historical Positions";
+    }
+}
+
+
+document
+    .getElementById("advancePositionsButton")
+    .addEventListener("click", advanceHistoricalPositions);
+
+async function loadFeedbackHistory() {
+    const output = document.getElementById("feedbackHistory");
+
+    try {
+        const response = await fetch(
+            "/intelligence/feedback/history?limit=20"
+        );
+
+        if (!response.ok) {
+            throw new Error("Could not retrieve feedback history");
+        }
+
+        const data = await response.json();
+
+        output.textContent = JSON.stringify(
+            data.reports ?? [],
+            null,
+            2
+        );
+    } catch (error) {
+        output.textContent = error.message;
+    }
+}
+
+
+async function analyseKittStrategyFeedback() {
+    const button = document.getElementById("analyseFeedbackButton");
+    const status = document.getElementById("feedbackStatus");
+    const findings = document.getElementById("feedbackFindings");
+
+    const minimumSample = Number(
+        document.getElementById("feedbackMinimumSample").value
+    );
+
+    const recordLimit = Number(
+        document.getElementById("feedbackRecordLimit").value
+    );
+
+    if (
+        !Number.isInteger(minimumSample) ||
+        minimumSample < 2 ||
+        minimumSample > 1000
+    ) {
+        status.textContent = "Minimum sample size must be between 2 and 1000.";
+        return;
+    }
+
+    if (
+        !Number.isInteger(recordLimit) ||
+        recordLimit < 1 ||
+        recordLimit > 20000
+    ) {
+        status.textContent = "Record limit must be between 1 and 20000.";
+        return;
+    }
+
+    button.disabled = true;
+    button.textContent = "Analysing historical performance...";
+    status.textContent = "KITT is analysing its learning observations.";
+
+    try {
+        const response = await fetch(
+            `/intelligence/feedback/analyse?limit=${recordLimit}` +
+            `&minimum_sample_size=${minimumSample}`,
+            { method: "POST" }
+        );
+
+        const data = await response.json();
+
+        if (!response.ok) {
+            throw new Error(data.detail || "Feedback analysis failed");
+        }
+
+        document.getElementById("feedbackSegments").textContent =
+            data.segments_analysed ?? 0;
+
+        document.getElementById("feedbackQualified").textContent =
+            data.sufficiently_sampled_segments ?? 0;
+
+        document.getElementById("feedbackWeak").textContent =
+            data.weak_segments ?? 0;
+
+        findings.textContent = JSON.stringify(
+            data.findings ?? [],
+            null,
+            2
+        );
+
+        status.textContent =
+            `Report #${data.report_id} saved. ` +
+            `Automation: ${data.automation_status}.`;
+
+        await loadFeedbackHistory();
+
+    } catch (error) {
+        status.textContent = `Error: ${error.message}`;
+    } finally {
+        button.disabled = false;
+        button.textContent = "Analyse Strategy Performance";
+    }
+}
+
+document
+    .getElementById("analyseFeedbackButton")
+    .addEventListener("click", analyseKittStrategyFeedback);
+
+    async function runKittWalkForward() {
+    const button = document.getElementById("runWalkForwardButton");
+    const output = document.getElementById("walkForwardResults");
+    const status = document.getElementById("walkForwardStatus");
+
+    const ratio = Number(
+        document.getElementById("walkForwardRatio").value
+    );
+
+    const minimum = Number(
+        document.getElementById("walkForwardMinimum").value
+    );
+
+    if (!Number.isFinite(ratio) || ratio < 0.50 || ratio > 0.90) {
+        status.textContent = "Development ratio must be between 0.50 and 0.90.";
+        return;
+    }
+
+    if (!Number.isInteger(minimum) || minimum < 4 || minimum > 1000) {
+        status.textContent = "Minimum observations must be between 4 and 1000.";
+        return;
+    }
+
+    button.disabled = true;
+    button.textContent = "Validating historical results...";
+    status.textContent = "KITT is performing chronological validation.";
+
+    try {
+        const response = await fetch(
+            `/intelligence/validation/walk-forward` +
+            `?development_ratio=${ratio}` +
+            `&minimum_observations=${minimum}`,
+            { method: "POST" }
+        );
+
+        const data = await response.json();
+
+        if (!response.ok) {
+            throw new Error(data.detail || "Validation failed");
+        }
+
+        document.getElementById("walkForwardTested").textContent =
+            data.segments_tested ?? 0;
+
+        document.getElementById("walkForwardPassed").textContent =
+            data.segments_passed ?? 0;
+
+        output.textContent = JSON.stringify(
+            data.segments ?? [],
+            null,
+            2
+        );
+
+        status.textContent =
+            `Validation report #${data.report_id} saved. ` +
+            `Promotion: ${data.promotion_status}.`;
+
+    } catch (error) {
+        status.textContent = `Error: ${error.message}`;
+    } finally {
+        button.disabled = false;
+        button.textContent = "Run Historical Validation";
+    }
+}
+
+
+document
+    .getElementById("runWalkForwardButton")
+    .addEventListener("click", runKittWalkForward);
+
+async function loadResearchDashboard() {
+    try {
+        const [candidateResponse, comparisonResponse] = await Promise.all([
+            fetch("/research/candidates?limit=100"),
+            fetch("/research/comparisons?limit=100")
+        ]);
+
+        if (!candidateResponse.ok || !comparisonResponse.ok) {
+            throw new Error("Could not load research records");
+        }
+
+        const candidates = await candidateResponse.json();
+        const comparisons = await comparisonResponse.json();
+
+        document.getElementById("researchCandidates").textContent =
+            JSON.stringify(candidates.candidates ?? [], null, 2);
+
+        document.getElementById("researchComparisons").textContent =
+            JSON.stringify(comparisons.comparisons ?? [], null, 2);
+
+    } catch (error) {
+        console.error("Research dashboard:", error);
+    }
+}
+
+
+async function createResearchCandidate() {
+    const output = document.getElementById("researchOutput");
+
+    try {
+        const parameters = JSON.parse(
+            document.getElementById("candidateParameters").value
+        );
+
+        const payload = {
+            name: document.getElementById("candidateName").value,
+            description: document.getElementById("candidateDescription").value,
+            base_version: document.getElementById("candidateBaseVersion").value,
+            symbol: document.getElementById("candidateSymbol").value,
+            timeframe: document.getElementById("candidateTimeframe").value,
+            parameters
+        };
+
+        const response = await fetch("/research/candidates", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify(payload)
+        });
+
+        const data = await response.json();
+
+        if (!response.ok) {
+            throw new Error(data.detail || "Candidate creation failed");
+        }
+
+        output.textContent = JSON.stringify(data, null, 2);
+
+        document.getElementById("compareCandidateId").value = data.id;
+        document.getElementById("researchCandidateId").value = data.id;
+
+        await loadResearchDashboard();
+
+    } catch (error) {
+        output.textContent = `Error: ${error.message}`;
+    }
+}
+
+
+async function saveResearchRun() {
+    const output = document.getElementById("researchOutput");
+
+    try {
+        const runType = document.getElementById("researchRunType").value;
+
+        const tradeIds = JSON.parse(
+            document.getElementById("researchTradeIds").value
+        );
+
+        const tradeResults = JSON.parse(
+            document.getElementById("researchTradeResults").value
+        );
+
+        const payload = {
+            run_type: runType,
+            symbol: document.getElementById("candidateSymbol").value,
+            timeframe: document.getElementById("candidateTimeframe").value,
+            dataset_fingerprint:
+                document.getElementById("researchFingerprint").value,
+            period_start:
+                document.getElementById("researchPeriodStart").value,
+            period_end:
+                document.getElementById("researchPeriodEnd").value,
+            trade_ids: tradeIds,
+            trade_results: tradeResults,
+            candidate_id: runType === "candidate"
+                ? Number(document.getElementById("researchCandidateId").value)
+                : null
+        };
+
+        const response = await fetch("/research/runs", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify(payload)
+        });
+
+        const data = await response.json();
+
+        if (!response.ok) {
+            throw new Error(data.detail || "Research run could not be saved");
+        }
+
+        output.textContent = JSON.stringify(data, null, 2);
+
+    } catch (error) {
+        output.textContent = `Error: ${error.message}`;
+    }
+}
+
+
+async function compareResearchRuns() {
+    const output = document.getElementById("researchOutput");
+
+    try {
+        const payload = {
+            candidate_id: Number(
+                document.getElementById("compareCandidateId").value
+            ),
+            baseline_run_id: Number(
+                document.getElementById("compareBaselineRunId").value
+            ),
+            candidate_run_id: Number(
+                document.getElementById("compareCandidateRunId").value
+            ),
+            minimum_observations: 30,
+            minimum_improvement_percent: 5
+        };
+
+        const response = await fetch("/research/compare", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify(payload)
+        });
+
+        const data = await response.json();
+
+        if (!response.ok) {
+            throw new Error(data.detail || "Research comparison failed");
+        }
+
+        output.textContent = JSON.stringify(data, null, 2);
+
+        await loadResearchDashboard();
+
+    } catch (error) {
+        output.textContent = `Error: ${error.message}`;
+    }
+}
+
+
+document
+    .getElementById("createCandidateButton")
+    .addEventListener("click", createResearchCandidate);
+
+document
+    .getElementById("recordResearchRunButton")
+    .addEventListener("click", saveResearchRun);
+
+document
+    .getElementById("compareCandidateButton")
+    .addEventListener("click", compareResearchRuns);
+
+
 loadSystem();
+loadExecutionDashboard();
+loadLearningDashboard();
+loadFeedbackHistory();
+loadResearchDashboard();
+
 setInterval(loadSystem, 15000);
+setInterval(loadExecutionDashboard, 30000);
+setInterval(loadLearningDashboard, 30000);
+setInterval(loadFeedbackHistory, 60000);
+setInterval(loadResearchDashboard, 60000);
 </script>
 
 </body>
