@@ -1,3 +1,4 @@
+
 from datetime import datetime, timezone
 from typing import Any
 
@@ -16,27 +17,37 @@ def _utc_now() -> str:
 
 
 def _as_dict(row: Any) -> dict:
-    if row is None:
-        return {}
-    return dict(row)
+    return dict(row) if row is not None else {}
 
 
 def _parse_timestamp(value: Any) -> datetime | None:
     if value is None:
         return None
 
-    if isinstance(value, (int, float)):
-        return datetime.fromtimestamp(float(value), tz=timezone.utc)
+    if isinstance(value, (int, float)) and not isinstance(value, bool):
+        try:
+            return datetime.fromtimestamp(
+                float(value),
+                tz=timezone.utc,
+            )
+        except (ValueError, OverflowError, OSError):
+            return None
 
     text = str(value).strip()
+
     if not text:
         return None
 
     try:
-        parsed = datetime.fromisoformat(text.replace("Z", "+00:00"))
+        parsed = datetime.fromisoformat(
+            text.replace("Z", "+00:00")
+        )
+
         if parsed.tzinfo is None:
             parsed = parsed.replace(tzinfo=timezone.utc)
+
         return parsed.astimezone(timezone.utc)
+
     except ValueError:
         return None
 
@@ -50,8 +61,15 @@ def _candle_timestamp(candle: dict) -> Any:
 
 
 def _costs(symbol: str) -> tuple[float, float]:
-    values = DEFAULT_COSTS.get(symbol.upper(), {})
-    return float(values.get("spread", 0.0)), float(values.get("slippage", 0.0))
+    values = DEFAULT_COSTS.get(symbol.upper())
+
+    if values is None:
+        raise ValueError("Unsupported simulation symbol.")
+
+    return (
+        float(values["spread"]),
+        float(values["slippage"]),
+    )
 
 
 def _exit_reason(position: dict, candle: dict) -> str | None:
@@ -63,15 +81,33 @@ def _exit_reason(position: dict, candle: dict) -> str | None:
     take_profit = position.get("take_profit")
 
     if side == "long":
-        stop_hit = stop_loss is not None and low <= float(stop_loss)
-        target_hit = take_profit is not None and high >= float(take_profit)
-    else:
-        stop_hit = stop_loss is not None and high >= float(stop_loss)
-        target_hit = take_profit is not None and low <= float(take_profit)
+        stop_hit = (
+            stop_loss is not None
+            and low <= float(stop_loss)
+        )
+        target_hit = (
+            take_profit is not None
+            and high >= float(take_profit)
+        )
 
-    # Conservative assumption when both levels occur in one candle.
+    elif side == "short":
+        stop_hit = (
+            stop_loss is not None
+            and high >= float(stop_loss)
+        )
+        target_hit = (
+            take_profit is not None
+            and low <= float(take_profit)
+        )
+
+    else:
+        raise ValueError("Invalid position side.")
+
+    # Conservative convention: stop takes precedence
+    # if both levels are reached in the same candle.
     if stop_hit:
         return "stop_loss"
+
     if target_hit:
         return "take_profit"
 
@@ -94,41 +130,87 @@ def _exit_price(
     else:
         reference = float(candle["close"])
 
-    # Closing a long is a sell; closing a short is a buy.
-    half_spread = spread / 2.0
+    adjustment = spread / 2.0 + slippage
 
     if side == "long":
-        return reference - half_spread - slippage
+        result = reference - adjustment
+    else:
+        result = reference + adjustment
 
-    return reference + half_spread + slippage
+    if result <= 0:
+        raise ValueError("Invalid simulated exit price.")
+
+    return result
 
 
 def _build_trade(
     position: dict,
-    exit_price: float,
+    exit_mid: float,
     reason: str,
-    spread: float,
-    slippage: float,
+    exit_spread: float,
+    exit_slippage: float,
     candle_timestamp: Any,
 ) -> dict:
-    entry_price = float(position["entry_price"])
-    quantity = float(position["quantity"])
     side = str(position["side"]).lower()
+    quantity = float(position["quantity"])
+    entry_fill = float(position["entry_price"])
+
+    entry_spread = float(position["entry_spread"])
+    entry_slippage = float(position["entry_slippage"])
+
+    if quantity <= 0:
+        raise ValueError("Invalid position quantity.")
+
+    if min(
+        entry_spread,
+        entry_slippage,
+        exit_spread,
+        exit_slippage,
+    ) < 0:
+        raise ValueError("Invalid transaction costs.")
+
+    # Reverse the entry-side execution adjustment to recover
+    # the historical midpoint used for gross P/L.
+    entry_adjustment = entry_spread / 2.0 + entry_slippage
 
     if side == "long":
-        gross_pnl = (exit_price - entry_price) * quantity
+        entry_mid = entry_fill - entry_adjustment
     else:
-        gross_pnl = (entry_price - exit_price) * quantity
+        entry_mid = entry_fill + entry_adjustment
 
-    # Entry and exit transaction costs are both represented.
-    estimated_costs = (spread + (slippage * 2.0)) * quantity
-    net_pnl = gross_pnl - estimated_costs
+    # Exit price is the actual simulated executable price.
+    exit_fill = _exit_price(
+        position=position,
+        candle={"close": exit_mid},
+        reason=reason,
+        spread=exit_spread,
+        slippage=exit_slippage,
+    )
+
+    if side == "long":
+        gross_pnl = (exit_mid - entry_mid) * quantity
+    else:
+        gross_pnl = (entry_mid - exit_mid) * quantity
+
+    # Costs are accounted for exactly once, separately from
+    # midpoint-to-midpoint gross P/L.
+    costs = (
+        entry_adjustment
+        + exit_spread / 2.0
+        + exit_slippage
+    ) * quantity
+
+    net_pnl = gross_pnl - costs
 
     return {
-        "entry_price": entry_price,
-        "exit_price": exit_price,
+        "symbol": position["symbol"],
+        "timeframe": position["timeframe"],
+        "side": side,
+        "quantity": quantity,
+        "entry_price": entry_fill,
+        "exit_price": exit_fill,
         "gross_pnl": gross_pnl,
-        "costs": estimated_costs,
+        "costs": costs,
         "net_pnl": net_pnl,
         "exit_reason": reason,
         "opened_at": position.get("opened_at") or _utc_now(),
@@ -141,28 +223,32 @@ def advance_open_positions(
     candle_limit: int = 5000,
 ) -> dict:
     """
-    Advance persisted paper positions using stored historical candles only.
+    Advance persisted paper positions using historical candles.
 
-    The entry candle is read from execution_fills. Only candles after that
-    fill candle are considered. Each position can be closed only once.
+    Only candles strictly after the entry fill candle are considered.
+    A position is closed at most once.
     """
+
     if not 1 <= limit <= 500:
         raise ValueError("limit must be between 1 and 500")
 
     if not 2 <= candle_limit <= 20000:
         raise ValueError("candle_limit must be between 2 and 20000")
 
-    with get_connection() as conn:
-        rows = conn.execute(
+    with get_connection() as connection:
+        rows = connection.execute(
             """
             SELECT
                 p.*,
                 o.source,
-                o.client_order_id,
-                f.candle_timestamp AS entry_candle_timestamp
+                f.candle_timestamp AS entry_candle_timestamp,
+                f.spread AS entry_spread,
+                f.slippage AS entry_slippage
             FROM execution_positions p
-            JOIN execution_orders o ON o.id = p.order_id
-            LEFT JOIN execution_fills f ON f.order_id = o.id
+            JOIN execution_orders o
+                ON o.id = p.order_id
+            JOIN execution_fills f
+                ON f.order_id = o.id
             WHERE p.status = 'open'
             ORDER BY p.opened_at ASC
             LIMIT ?
@@ -186,7 +272,11 @@ def advance_open_positions(
                 source=position.get("source"),
             )
 
-            candles = dataset.get("candles", []) if isinstance(dataset, dict) else dataset
+            candles = (
+                dataset.get("candles", [])
+                if isinstance(dataset, dict)
+                else dataset
+            )
 
             if not isinstance(candles, list) or not candles:
                 unchanged_count += 1
@@ -197,7 +287,7 @@ def advance_open_positions(
                 continue
 
             entry_time = _parse_timestamp(
-                position.get("entry_candle_timestamp")
+                position["entry_candle_timestamp"]
             )
 
             if entry_time is None:
@@ -209,8 +299,12 @@ def advance_open_positions(
                 continue
 
             later_candles = []
+
             for candle in candles:
-                candle_time = _parse_timestamp(_candle_timestamp(candle))
+                candle_time = _parse_timestamp(
+                    _candle_timestamp(candle)
+                )
+
                 if candle_time is not None and candle_time > entry_time:
                     later_candles.append((candle_time, candle))
 
@@ -224,7 +318,10 @@ def advance_open_positions(
                 })
                 continue
 
-            spread, slippage = _costs(position["symbol"])
+            exit_spread, exit_slippage = _costs(
+                position["symbol"]
+            )
+
             closure = None
 
             for candle_time, candle in later_candles:
@@ -233,28 +330,22 @@ def advance_open_positions(
                 if reason is None:
                     continue
 
-                exit_price = _exit_price(
-                    position=position,
-                    candle=candle,
-                    reason=reason,
-                    spread=spread,
-                    slippage=slippage,
+                exit_mid = (
+                    float(position["stop_loss"])
+                    if reason == "stop_loss"
+                    else float(position["take_profit"])
                 )
 
                 trade = _build_trade(
                     position=position,
-                    exit_price=exit_price,
+                    exit_mid=exit_mid,
                     reason=reason,
-                    spread=spread,
-                    slippage=slippage,
+                    exit_spread=exit_spread,
+                    exit_slippage=exit_slippage,
                     candle_timestamp=_candle_timestamp(candle),
                 )
 
-                closure = {
-                    "trade": trade,
-                    "reason": reason,
-                    "exit_price": exit_price,
-                }
+                closure = trade
                 break
 
             if closure is None:
@@ -263,16 +354,17 @@ def advance_open_positions(
                     "position_id": position["id"],
                     "status": "still_open",
                     "candles_checked": len(later_candles),
-                    "latest_candle": str(_candle_timestamp(later_candles[-1][1])),
+                    "latest_candle": str(
+                        _candle_timestamp(later_candles[-1][1])
+                    ),
                 })
                 continue
 
-            trade = closure["trade"]
-
-            # The conditional update prevents duplicate closure if two
-            # advancement requests overlap.
-            with get_connection() as conn:
-                cursor = conn.execute(
+            # Both the status update and trade insertion occur
+            # inside one transaction. An insertion failure rolls
+            # back the status change.
+            with get_connection() as connection:
+                cursor = connection.execute(
                     """
                     UPDATE execution_positions
                     SET status = 'closed',
@@ -280,7 +372,10 @@ def advance_open_positions(
                     WHERE id = ?
                       AND status = 'open'
                     """,
-                    (_utc_now(), position["id"]),
+                    (
+                        closure["closed_at"],
+                        position["id"],
+                    ),
                 )
 
                 if cursor.rowcount != 1:
@@ -291,10 +386,14 @@ def advance_open_positions(
                     })
                     continue
 
-                conn.execute(
+                connection.execute(
                     """
                     INSERT INTO execution_trades (
                         position_id,
+                        symbol,
+                        timeframe,
+                        side,
+                        quantity,
                         entry_price,
                         exit_price,
                         gross_pnl,
@@ -304,22 +403,26 @@ def advance_open_positions(
                         opened_at,
                         closed_at
                     )
-                    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+                    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                     """,
                     (
                         position["id"],
-                        trade["entry_price"],
-                        trade["exit_price"],
-                        trade["gross_pnl"],
-                        trade["costs"],
-                        trade["net_pnl"],
-                        trade["exit_reason"],
-                        trade["opened_at"],
-                        trade["closed_at"],
+                        closure["symbol"],
+                        closure["timeframe"],
+                        closure["side"],
+                        closure["quantity"],
+                        closure["entry_price"],
+                        closure["exit_price"],
+                        closure["gross_pnl"],
+                        closure["costs"],
+                        closure["net_pnl"],
+                        closure["exit_reason"],
+                        closure["opened_at"],
+                        closure["closed_at"],
                     ),
                 )
 
-                trade_row = conn.execute(
+                trade_row = connection.execute(
                     """
                     SELECT id
                     FROM execution_trades
@@ -328,16 +431,17 @@ def advance_open_positions(
                     (position["id"],),
                 ).fetchone()
 
-            trade_id = trade_row["id"] if trade_row else None
             closed_count += 1
 
             results.append({
                 "position_id": position["id"],
-                "trade_id": trade_id,
+                "trade_id": trade_row["id"] if trade_row else None,
                 "status": "closed",
-                "exit_reason": closure["reason"],
+                "exit_reason": closure["exit_reason"],
                 "exit_price": closure["exit_price"],
-                "net_pnl": trade["net_pnl"],
+                "gross_pnl": closure["gross_pnl"],
+                "costs": closure["costs"],
+                "net_pnl": closure["net_pnl"],
             })
 
         except Exception as exc:
