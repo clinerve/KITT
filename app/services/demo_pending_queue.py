@@ -7,6 +7,7 @@ import uuid
 
 from datetime import datetime, timezone
 from pathlib import Path
+from typing import Any
 
 from app.services.trading_control import autonomous_demo_allowed
 from app.services.demo_risk import assess_demo_position
@@ -17,23 +18,32 @@ from app.services.activity_log import record_activity
 ROOT = Path(__file__).resolve().parents[2]
 DATABASE_PATH = ROOT / "storage" / "kitt.db"
 
+TERMINAL_STATUSES = {
+    "PROCESSED",
+    "REJECTED",
+}
 
-def now_iso():
+
+def now_iso() -> str:
     return datetime.now(timezone.utc).isoformat()
 
 
-def connect():
-    DATABASE_PATH.parent.mkdir(parents=True, exist_ok=True)
+def connect() -> sqlite3.Connection:
+    DATABASE_PATH.parent.mkdir(
+        parents=True,
+        exist_ok=True,
+    )
 
     db = sqlite3.connect(
         str(DATABASE_PATH),
         timeout=20,
     )
     db.row_factory = sqlite3.Row
+    db.execute("PRAGMA busy_timeout = 20000")
     return db
 
 
-def initialise_queue_schema():
+def initialise_queue_schema() -> None:
     with connect() as db:
         db.execute(
             """
@@ -57,7 +67,20 @@ def initialise_queue_schema():
             """
         )
 
-        db.commit()
+        db.execute(
+            """
+            CREATE INDEX IF NOT EXISTS
+            idx_kitt_demo_queue_account_created
+            ON kitt_demo_queue(account_id, created_at)
+            """
+        )
+        db.execute(
+            """
+            CREATE INDEX IF NOT EXISTS
+            idx_kitt_demo_queue_status
+            ON kitt_demo_queue(status, created_at)
+            """
+        )
 
 
 def submit_demo_request(
@@ -69,20 +92,46 @@ def submit_demo_request(
     stop_loss: float,
     leverage: int,
     target_price: float | None = None,
-):
+) -> dict[str, Any]:
     initialise_queue_schema()
+
+    if not account_id:
+        raise ValueError("A demo account ID is required.")
+
+    symbol = str(symbol).upper().strip()
+    direction = str(direction).upper().strip()
+
+    if symbol not in {"EURUSD", "XAUUSD"}:
+        raise ValueError("Unsupported demo instrument.")
+
+    if direction not in {"BUY", "SELL"}:
+        raise ValueError("Direction must be BUY or SELL.")
+
+    values = {
+        "quantity": float(quantity),
+        "entry_price": float(entry_price),
+        "stop_loss": float(stop_loss),
+        "leverage": int(leverage),
+    }
+
+    if any(value <= 0 for value in values.values()):
+        raise ValueError("Position values must be positive.")
+
+    if target_price is not None and float(target_price) <= 0:
+        raise ValueError("Target price must be positive.")
 
     request_id = str(uuid.uuid4())
     timestamp = now_iso()
 
     payload = {
-        "symbol": symbol.upper(),
-        "direction": direction.upper(),
-        "quantity": quantity,
-        "entry_price": entry_price,
-        "stop_loss": stop_loss,
-        "target_price": target_price,
-        "leverage": leverage,
+        "symbol": symbol,
+        "direction": direction,
+        **values,
+        "target_price": (
+            float(target_price)
+            if target_price is not None
+            else None
+        ),
     }
 
     with connect() as db:
@@ -99,36 +148,59 @@ def submit_demo_request(
             (
                 request_id,
                 account_id,
-                payload["symbol"],
-                payload["direction"],
-                quantity,
-                entry_price,
-                stop_loss,
-                target_price,
-                leverage,
-                json.dumps(payload),
+                symbol,
+                direction,
+                values["quantity"],
+                values["entry_price"],
+                values["stop_loss"],
+                payload["target_price"],
+                values["leverage"],
+                json.dumps(payload, sort_keys=True),
                 timestamp,
                 timestamp,
             ),
         )
-        db.commit()
 
     record_activity(
-        category="QUEUE",
+        category="DEMO",
         event="DEMO_REQUEST_RECEIVED",
-        message="A virtual position request was received.",
+        message="A simulated position request was received.",
         reference_id=request_id,
-        symbol=payload["symbol"],
+        symbol=symbol,
         details=payload,
     )
 
     return process_demo_request(request_id)
 
 
-def process_demo_request(request_id: str):
-    initialise_queue_schema()
-
+def _claim_request(request_id: str) -> dict[str, Any] | None:
+    """
+    Atomically claims a request. Only one worker can change
+    RECEIVED to PROCESSING.
+    """
     with connect() as db:
+        cursor = db.execute(
+            """
+            UPDATE kitt_demo_queue
+            SET status = 'PROCESSING',
+                updated_at = ?
+            WHERE id = ?
+              AND status = 'RECEIVED'
+            """,
+            (now_iso(), request_id),
+        )
+
+        if cursor.rowcount != 1:
+            row = db.execute(
+                """
+                SELECT * FROM kitt_demo_queue
+                WHERE id = ?
+                """,
+                (request_id,),
+            ).fetchone()
+
+            return dict(row) if row else None
+
         row = db.execute(
             """
             SELECT * FROM kitt_demo_queue
@@ -137,111 +209,143 @@ def process_demo_request(request_id: str):
             (request_id,),
         ).fetchone()
 
-    if not row:
-        raise ValueError("Queue request not found.")
+        return dict(row) if row else None
 
-    request = dict(row)
 
-    if request["status"] != "RECEIVED":
-        return request
-
-    if not autonomous_demo_allowed():
-        reason = (
-            "Autonomous Demo permission is disabled. "
-            "KITT remains in Monitor Only mode."
-        )
-
-        update_queue_status(
-            request_id,
-            "REJECTED",
-            reason,
-        )
-
-        record_activity(
-            category="CONTROL",
-            event="DEMO_REQUEST_REJECTED",
-            severity="WARNING",
-            message=reason,
-            reference_id=request_id,
-        )
-
-        return {
-            "id": request_id,
-            "status": "REJECTED",
-            "reason": reason,
-        }
-
-    assessment = assess_demo_position(
-        account_id=request["account_id"],
-        symbol=request["symbol"],
-        direction=request["direction"],
-        quantity=request["quantity"],
-        entry_price=request["entry_price"],
-        stop_loss=request["stop_loss"],
-        leverage=request["leverage"],
-    )
-
-    if not assessment["approved"]:
-        reason = assessment["reason"]
-
-        update_queue_status(
-            request_id,
-            "REJECTED",
-            reason,
-        )
-
-        record_activity(
-            category="RISK",
-            event="DEMO_REQUEST_RISK_REJECTED",
-            severity="WARNING",
-            symbol=request["symbol"],
-            reference_id=request_id,
-            message=reason,
-            details=assessment,
-        )
-
-        return {
-            "id": request_id,
-            "status": "REJECTED",
-            "risk_assessment": assessment,
-        }
-
-    result = open_simulated_position(
-        account_id=request["account_id"],
-        symbol=request["symbol"],
-        direction=request["direction"],
-        quantity=request["quantity"],
-        entry_price=request["entry_price"],
-        leverage=request["leverage"],
-        stop_loss=request["stop_loss"],
-        target_price=request["target_price"],
-    )
-
-    position_id = result["position_id"]
-
+def _reject(
+    request_id: str,
+    reason: str,
+    category: str = "RISK",
+    event: str = "DEMO_REQUEST_REJECTED",
+    details: dict[str, Any] | None = None,
+) -> dict[str, Any]:
     update_queue_status(
         request_id,
-        "PROCESSED",
-        None,
-        position_id,
+        "REJECTED",
+        reason,
     )
 
     record_activity(
-        category="EXECUTION",
-        event="DEMO_POSITION_OPENED",
-        severity="SUCCESS",
-        symbol=request["symbol"],
-        reference_id=position_id,
-        message="A virtual demo position was opened.",
-        details=result,
+        category=category,
+        event=event,
+        severity="WARNING",
+        message=reason,
+        reference_id=request_id,
+        details=details or {},
     )
 
     return {
         "id": request_id,
-        "status": "PROCESSED",
-        "position": result,
-        "risk_assessment": assessment,
+        "status": "REJECTED",
+        "reason": reason,
     }
+
+
+def process_demo_request(request_id: str) -> dict[str, Any]:
+    initialise_queue_schema()
+
+    request = _claim_request(request_id)
+
+    if not request:
+        raise ValueError("Queue request not found.")
+
+    if request["status"] != "PROCESSING":
+        return request
+
+    try:
+        if not autonomous_demo_allowed():
+            return _reject(
+                request_id,
+                (
+                    "Autonomous Demo permission is disabled. "
+                    "KITT remains in Monitor Only mode."
+                ),
+                category="DEMO",
+            )
+
+        assessment = assess_demo_position(
+            account_id=request["account_id"],
+            symbol=request["symbol"],
+            direction=request["direction"],
+            quantity=request["quantity"],
+            entry_price=request["entry_price"],
+            stop_loss=request["stop_loss"],
+            leverage=request["leverage"],
+        )
+
+        if not assessment.get("approved"):
+            reason = assessment.get(
+                "reason",
+                "The demo risk assessment rejected this request.",
+            )
+            return _reject(
+                request_id,
+                reason,
+                category="RISK",
+                event="DEMO_REQUEST_RISK_REJECTED",
+                details=assessment,
+            )
+
+        result = open_simulated_position(
+            account_id=request["account_id"],
+            symbol=request["symbol"],
+            direction=request["direction"],
+            quantity=request["quantity"],
+            entry_price=request["entry_price"],
+            leverage=request["leverage"],
+            stop_loss=request["stop_loss"],
+            target_price=request["target_price"],
+        )
+
+        position_id = result["position_id"]
+
+        update_queue_status(
+            request_id,
+            "PROCESSED",
+            None,
+            position_id,
+        )
+
+        record_activity(
+            category="DEMO",
+            event="SIMULATED_POSITION_OPENED",
+            severity="SUCCESS",
+            symbol=request["symbol"],
+            reference_id=position_id,
+            message="A simulated demo position was opened.",
+            details={
+                "queue_id": request_id,
+                "position": result,
+                "risk_assessment": assessment,
+            },
+        )
+
+        return {
+            "id": request_id,
+            "status": "PROCESSED",
+            "position": result,
+            "risk_assessment": assessment,
+        }
+
+    except ValueError as error:
+        return _reject(
+            request_id,
+            str(error),
+            category="RISK",
+            event="DEMO_REQUEST_VALIDATION_FAILED",
+        )
+
+    except Exception as error:
+        reason = (
+            "The simulated request could not be completed. "
+            f"Internal error: {str(error)[:160]}"
+        )
+        return _reject(
+            request_id,
+            reason,
+            category="SYSTEM",
+            event="DEMO_REQUEST_PROCESSING_FAILED",
+        )
 
 
 def update_queue_status(
@@ -249,7 +353,17 @@ def update_queue_status(
     status: str,
     reason: str | None = None,
     position_id: str | None = None,
-):
+) -> None:
+    allowed = {
+        "RECEIVED",
+        "PROCESSING",
+        "PROCESSED",
+        "REJECTED",
+    }
+
+    if status not in allowed:
+        raise ValueError("Invalid queue status.")
+
     with connect() as db:
         db.execute(
             """
@@ -268,14 +382,14 @@ def update_queue_status(
                 request_id,
             ),
         )
-        db.commit()
 
 
 def list_queue(
     account_id: str | None = None,
     limit: int = 100,
-):
+) -> list[dict[str, Any]]:
     initialise_queue_schema()
+    safe_limit = min(max(int(limit), 1), 500)
 
     with connect() as db:
         if account_id:
@@ -286,7 +400,7 @@ def list_queue(
                 ORDER BY created_at DESC
                 LIMIT ?
                 """,
-                (account_id, min(max(limit, 1), 500)),
+                (account_id, safe_limit),
             ).fetchall()
         else:
             rows = db.execute(
@@ -295,7 +409,7 @@ def list_queue(
                 ORDER BY created_at DESC
                 LIMIT ?
                 """,
-                (min(max(limit, 1), 500),),
+                (safe_limit,),
             ).fetchall()
 
     return [dict(row) for row in rows]

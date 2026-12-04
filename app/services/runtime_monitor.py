@@ -3,21 +3,63 @@ from __future__ import annotations
 
 import sqlite3
 import time
+
 from datetime import datetime, timezone
 from pathlib import Path
 
 from app.services.feed_monitor import get_feed_summary
 
 
-DB_PATH = Path("storage/kitt.db")
+ROOT = Path(__file__).resolve().parents[2]
+DB_PATH = ROOT / "storage" / "kitt.db"
+
 _STARTED_AT = time.monotonic()
 
 
 def _database_check():
     try:
-        with sqlite3.connect(DB_PATH, timeout=3) as conn:
+        DB_PATH.parent.mkdir(
+            parents=True,
+            exist_ok=True,
+        )
+
+        with sqlite3.connect(
+            str(DB_PATH),
+            timeout=5,
+        ) as conn:
+            conn.execute("PRAGMA busy_timeout=5000")
             conn.execute("SELECT 1")
-        return {"status": "healthy"}
+
+        return {
+            "status": "healthy",
+            "database": "SQLite",
+        }
+
+    except Exception as exc:
+        return {
+            "status": "failed",
+            "message": str(exc)[:200],
+        }
+
+
+def _feed_check():
+    try:
+        feeds = get_feed_summary()
+
+        if feeds["failed"]:
+            status = "failed"
+        elif feeds["warning"]:
+            status = "warning"
+        elif feeds["healthy"]:
+            status = "healthy"
+        else:
+            status = "not_configured"
+
+        return {
+            "status": status,
+            "summary": feeds,
+        }
+
     except Exception as exc:
         return {
             "status": "failed",
@@ -27,40 +69,50 @@ def _database_check():
 
 def get_runtime_report():
     database = _database_check()
-
-    try:
-        feeds = get_feed_summary()
-        feed_status = "available" if feeds["tracked_feeds"] else "unavailable"
-    except Exception as exc:
-        feeds = {"message": str(exc)[:200]}
-        feed_status = "failed"
+    market_feed = _feed_check()
 
     modules = {
         "database": database,
-        "market_feed": {
-            "status": feed_status,
-            "summary": feeds,
-        },
+        "market_feed": market_feed,
     }
 
     failures = [
-        name for name, value in modules.items()
-        if value.get("status") == "failed"
+        name
+        for name, module in modules.items()
+        if module["status"] == "failed"
     ]
 
-    overall = "degraded" if failures else (
-        "operational" if database["status"] == "healthy" else "degraded"
-    )
+    warnings = [
+        name
+        for name, module in modules.items()
+        if module["status"] in {
+            "warning",
+            "not_configured",
+        }
+    ]
+
+    if failures:
+        overall = "degraded"
+    elif warnings:
+        overall = "operational_with_warnings"
+    else:
+        overall = "operational"
 
     return {
         "system": "KITT",
         "status": overall,
-        "runtime_seconds": round(time.monotonic() - _STARTED_AT, 2),
-        "checked_at": datetime.now(timezone.utc).isoformat(),
+        "runtime_seconds": round(
+            time.monotonic() - _STARTED_AT,
+            2,
+        ),
+        "checked_at": datetime.now(
+            timezone.utc
+        ).isoformat(),
         "modules": modules,
         "failures": failures,
+        "warnings": warnings,
         "execution_policy": {
-            "research_engine": True,
+            "market_research": True,
             "paper_simulation": True,
             "broker_order_execution": False,
         },

@@ -1,20 +1,20 @@
+
 from pathlib import Path
 
 from fastapi import FastAPI
 from fastapi.responses import FileResponse
 
 from app.core.config import settings
-from app.api.routes import router
 
 from app.db.database import initialize_database
 from app.execution.schema import initialize_execution_schema
 
-from app.services.learning import initialize_learning_schema
-from app.services.feedback import initialize_feedback_schema
-from app.services.walk_forward import initialize_walk_forward_schema
-
-from app.intelligence.research_schema import initialize_research_schema
-from app.intelligence.backtest_schema import initialize_backtest_schema
+from app.intelligence.research_schema import (
+    initialize_research_schema,
+)
+from app.intelligence.backtest_schema import (
+    initialize_backtest_schema,
+)
 from app.intelligence.research_backtest_schema import (
     initialize_research_backtest_schema,
 )
@@ -24,6 +24,15 @@ from app.intelligence.research_comparison_schema import (
 from app.intelligence.backtest_validation_schema import (
     initialize_backtest_validation_schema,
 )
+
+from app.services.learning import initialize_learning_schema
+from app.services.feedback import initialize_feedback_schema
+from app.services.walk_forward import initialize_walk_forward_schema
+from app.services.setup_lifecycle import initialise_setup_lifecycle
+from app.services.activity_log import initialise_activity_schema
+from app.services.feed_monitor import initialise_feed_monitor
+
+from app.api.routes import router
 from app.api.dashboard import router as dashboard_router
 from app.api.setup_routes import router as setup_router
 from app.api.demo_routes import router as demo_router
@@ -33,15 +42,15 @@ from app.api.feed_routes import router as feed_router
 from app.api.orchestrator_routes import router as orchestrator_router
 from app.api.runtime_routes import router as runtime_router
 from app.api.scheduler_routes import router as scheduler_router
-
+from app.api.activity_routes import router as activity_router
 
 
 app = FastAPI(
     title=settings.APP_NAME,
     version=settings.VERSION,
     description=(
-        "Independent algorithmic market "
-        "research and paper trading system."
+        "Independent algorithmic market research, "
+        "market monitoring and paper-trading research system."
     ),
 )
 
@@ -50,14 +59,20 @@ app = FastAPI(
 def startup_event():
     initialize_database()
     initialize_execution_schema()
+
     initialize_learning_schema()
     initialize_feedback_schema()
     initialize_walk_forward_schema()
+
     initialize_research_schema()
     initialize_backtest_schema()
     initialize_research_backtest_schema()
     initialize_research_comparison_schema()
     initialize_backtest_validation_schema()
+
+    initialise_setup_lifecycle()
+    initialise_activity_schema()
+    initialise_feed_monitor()
 
 
 app.include_router(router)
@@ -70,6 +85,7 @@ app.include_router(feed_router)
 app.include_router(orchestrator_router)
 app.include_router(runtime_router)
 app.include_router(scheduler_router)
+app.include_router(activity_router)
 
 
 @app.get("/status")
@@ -84,8 +100,14 @@ def status():
 
 @app.get("/dashboard")
 def dashboard():
-    dashboard_file = Path(__file__).parent / "static" / "index.html"
+    dashboard_file = (
+        Path(__file__).parent
+        / "static"
+        / "index.html"
+    )
+
     return FileResponse(dashboard_file)
+
 
 @app.get("/dashboard/v2")
 def dashboard_v2():
@@ -95,4 +117,5 @@ def dashboard_v2():
         / "v2"
         / "index.html"
     )
+
     return FileResponse(dashboard_file)

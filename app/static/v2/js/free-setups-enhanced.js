@@ -1,0 +1,592 @@
+
+(() => {
+    "use strict";
+
+    const ROOT_ID = "kitt-free-setups-enhanced";
+
+    const state = {
+        symbol: "",
+        timeframe: "",
+        status: "",
+        setups: [],
+        selected: null,
+        loading: false
+    };
+
+    const $ = id => document.getElementById(id);
+
+    const escapeHTML = value =>
+        String(value ?? "").replace(/[&<>"']/g, char => ({
+            "&": "&amp;",
+            "<": "&lt;",
+            ">": "&gt;",
+            '"': "&quot;",
+            "'": "&#039;"
+        })[char]);
+
+    const number = value => {
+        const parsed = Number(value);
+        return Number.isFinite(parsed)
+            ? parsed.toFixed(5)
+            : "—";
+    };
+
+    async function request(url, options = {}) {
+        const response = await fetch(url, {
+            headers: {
+                Accept: "application/json",
+                "Content-Type": "application/json"
+            },
+            cache: "no-store",
+            ...options
+        });
+
+        const payload = await response.json().catch(() => ({}));
+
+        if (!response.ok) {
+            throw new Error(
+                payload.detail || "Research request failed."
+            );
+        }
+
+        return payload;
+    }
+
+    function isFreeSetupsPage() {
+        const page = $("pageContent");
+
+        return Boolean(
+            page &&
+            /free setups/i.test(page.innerText || "")
+        );
+    }
+
+    function markup() {
+        return `
+            <section id="${ROOT_ID}" class="kitt-free-setups">
+
+                <header class="kitt-free-setups-header">
+                    <div>
+                        <span class="kitt-zone-eyebrow">
+                            RESEARCH SIGNAL CATALOGUE
+                        </span>
+                        <h2>Free Setups</h2>
+                        <p>
+                            Review hypothetical research setups.
+                            Nothing here represents an executed position.
+                        </p>
+                    </div>
+
+                    <button
+                        type="button"
+                        data-free-action="refresh"
+                    >
+                        Refresh setups
+                    </button>
+                </header>
+
+                <div class="kitt-free-setup-filters">
+                    <label>
+                        Instrument
+                        <select id="freeSetupSymbol">
+                            <option value="">All instruments</option>
+                            <option value="EURUSD">EURUSD</option>
+                            <option value="XAUUSD">XAUUSD</option>
+                        </select>
+                    </label>
+
+                    <label>
+                        Timeframe
+                        <select id="freeSetupTimeframe">
+                            <option value="">All timeframes</option>
+                            ${[
+                                "M1","M5","M15","M30",
+                                "H1","H4","D1","W1"
+                            ].map(frame => `
+                                <option value="${frame}">
+                                    ${frame}
+                                </option>
+                            `).join("")}
+                        </select>
+                    </label>
+
+                    <label>
+                        Status
+                        <select id="freeSetupStatus">
+                            <option value="">All statuses</option>
+                            ${[
+                                "PENDING",
+                                "WAIT",
+                                "ACTIVE",
+                                "INVALIDATED",
+                                "EXPIRED",
+                                "COMPLETED"
+                            ].map(status => `
+                                <option value="${status}">
+                                    ${status}
+                                </option>
+                            `).join("")}
+                        </select>
+                    </label>
+                </div>
+
+                <div
+                    id="freeSetupSummary"
+                    class="kitt-free-setup-summary"
+                ></div>
+
+                <div
+                    id="freeSetupMessage"
+                    class="kitt-free-setup-message"
+                    role="status"
+                    hidden
+                ></div>
+
+                <div
+                    id="freeSetupList"
+                    class="kitt-free-setup-list"
+                >
+                    Loading research setups...
+                </div>
+
+                <section
+                    id="freeSetupDetail"
+                    class="kitt-free-setup-detail"
+                    hidden
+                ></section>
+            </section>
+        `;
+    }
+
+    function showMessage(message) {
+        const element = $("freeSetupMessage");
+
+        if (!element) return;
+
+        element.hidden = !message;
+        element.textContent = message || "";
+    }
+
+    function filters() {
+        const params = new URLSearchParams();
+
+        if (state.symbol) {
+            params.set("symbol", state.symbol);
+        }
+
+        if (state.timeframe) {
+            params.set("timeframe", state.timeframe);
+        }
+
+        if (state.status) {
+            params.set("status", state.status);
+        }
+
+        params.set("limit", "200");
+
+        return params.toString();
+    }
+
+    function summaryMarkup(items) {
+        const counts = {};
+
+        for (const item of items) {
+            const status = String(
+                item.status || "UNKNOWN"
+            ).toUpperCase();
+
+            counts[status] = (counts[status] || 0) + 1;
+        }
+
+        return `
+            <article>
+                <span>Returned setups</span>
+                <strong>${items.length}</strong>
+            </article>
+
+            <article>
+                <span>Pending</span>
+                <strong>${counts.PENDING || 0}</strong>
+            </article>
+
+            <article>
+                <span>Waiting</span>
+                <strong>${counts.WAIT || 0}</strong>
+            </article>
+
+            <article>
+                <span>Active</span>
+                <strong>${counts.ACTIVE || 0}</strong>
+            </article>
+        `;
+    }
+
+    function setupCard(item) {
+        const id = item.id || item.setup_id;
+        const direction = String(
+            item.direction || "WAIT"
+        ).toUpperCase();
+
+        const score = Number(item.score);
+
+        return `
+            <article class="kitt-free-setup-card">
+                <div class="kitt-free-setup-card-top">
+                    <div>
+                        <strong>
+                            ${escapeHTML(item.symbol)}
+                        </strong>
+                        <span>
+                            ${escapeHTML(item.timeframe)}
+                        </span>
+                    </div>
+
+                    <span class="kitt-free-setup-status"
+                        data-status="${escapeHTML(item.status)}">
+                        ${escapeHTML(item.status)}
+                    </span>
+                </div>
+
+                <div class="kitt-free-setup-direction"
+                    data-direction="${escapeHTML(direction)}">
+                    ${escapeHTML(direction)}
+                </div>
+
+                <div class="kitt-free-setup-card-stats">
+                    <div>
+                        <span>Rule score</span>
+                        <strong>
+                            ${Number.isFinite(score)
+                                ? `${score}/100`
+                                : "—"}
+                        </strong>
+                    </div>
+
+                    <div>
+                        <span>Entry reference</span>
+                        <strong>
+                            ${number(item.entry_price)}
+                        </strong>
+                    </div>
+
+                    <div>
+                        <span>Strategy</span>
+                        <strong>
+                            ${escapeHTML(item.strategy_version || "—")}
+                        </strong>
+                    </div>
+                </div>
+
+                <button
+                    type="button"
+                    data-free-setup-id="${escapeHTML(id)}"
+                >
+                    Inspect full setup
+                </button>
+            </article>
+        `;
+    }
+
+    function detailMarkup(item) {
+        const reasoning = Array.isArray(item.reasoning)
+            ? item.reasoning
+            : [];
+
+        const levels = [
+            ["Entry reference", item.entry_price],
+            ["Stop reference", item.stop_loss],
+            ["Target 1", item.target_1],
+            ["Target 2", item.target_2],
+            ["Target 3", item.target_3],
+            ["Risk/reward 1", item.risk_reward_1],
+            ["Risk/reward 2", item.risk_reward_2],
+            ["Risk/reward 3", item.risk_reward_3],
+            ["ATR", item.atr],
+            ["RSI", item.rsi],
+            ["EMA fast", item.ema_fast],
+            ["EMA slow", item.ema_slow]
+        ];
+
+        return `
+            <div class="kitt-free-detail-heading">
+                <div>
+                    <span class="kitt-zone-eyebrow">
+                        SETUP INSPECTION
+                    </span>
+                    <h3>
+                        ${escapeHTML(item.symbol)}
+                        · ${escapeHTML(item.timeframe)}
+                        · ${escapeHTML(item.direction)}
+                    </h3>
+                </div>
+
+                <button
+                    type="button"
+                    data-free-action="close-detail"
+                >
+                    Close details
+                </button>
+            </div>
+
+            <div class="kitt-free-detail-grid">
+                ${levels.map(([label, value]) => `
+                    <article>
+                        <span>${escapeHTML(label)}</span>
+                        <strong>
+                            ${
+                                value == null
+                                ? "—"
+                                : escapeHTML(
+                                    typeof value === "number"
+                                        ? number(value)
+                                        : value
+                                )
+                            }
+                        </strong>
+                    </article>
+                `).join("")}
+            </div>
+
+            <div class="kitt-free-detail-section">
+                <h4>Research reasoning</h4>
+
+                ${
+                    reasoning.length
+                    ? `
+                        <ul>
+                            ${reasoning.map(reason => `
+                                <li>${escapeHTML(reason)}</li>
+                            `).join("")}
+                        </ul>
+                    `
+                    : "<p>No reasoning records were supplied.</p>"
+                }
+            </div>
+
+            <div class="kitt-free-detail-section">
+                <h4>Invalidation conditions</h4>
+                <p>
+                    ${escapeHTML(
+                        item.invalidation ||
+                        "No invalidation description recorded."
+                    )}
+                </p>
+            </div>
+
+            <div class="kitt-free-detail-section">
+                <h4>Research provenance</h4>
+                <dl>
+                    <dt>Strategy</dt>
+                    <dd>${escapeHTML(item.strategy_name || "—")}</dd>
+
+                    <dt>Version</dt>
+                    <dd>${escapeHTML(item.strategy_version || "—")}</dd>
+
+                    <dt>Data source</dt>
+                    <dd>${escapeHTML(item.source || "Unknown")}</dd>
+
+                    <dt>Source candle time</dt>
+                    <dd>${escapeHTML(item.candle_timestamp || "—")}</dd>
+
+                    <dt>Created</dt>
+                    <dd>${escapeHTML(item.created_at || "—")}</dd>
+
+                    <dt>Expires</dt>
+                    <dd>${escapeHTML(item.expires_at || "—")}</dd>
+
+                    <dt>Record ID</dt>
+                    <dd>${escapeHTML(item.id || item.setup_id || "—")}</dd>
+                </dl>
+            </div>
+
+            <p class="kitt-free-setup-disclaimer">
+                This is a historical research record with hypothetical
+                price references. The score is rule alignment, not a
+                probability of success. It is not an instruction to trade.
+            </p>
+        `;
+    }
+
+    async function loadSetups() {
+        if (state.loading) return;
+
+        state.loading = true;
+
+        const list = $("freeSetupList");
+        const summary = $("freeSetupSummary");
+
+        if (list) {
+            list.textContent = "Loading setup records...";
+        }
+
+        try {
+            const data = await request(
+                `/setup-api/?${filters()}`
+            );
+
+            state.setups = Array.isArray(data.setups)
+                ? data.setups
+                : [];
+
+            if (summary) {
+                summary.innerHTML =
+                    summaryMarkup(state.setups);
+            }
+
+            if (!list) return;
+
+            list.innerHTML = state.setups.length
+                ? state.setups.map(setupCard).join("")
+                : `
+                    <div class="kitt-free-setup-empty">
+                        No matching setup records were found.
+                        Generate research setups after valid candle
+                        data has been imported.
+                    </div>
+                `;
+
+            showMessage("");
+
+        } catch (error) {
+            if (list) {
+                list.textContent = error.message;
+            }
+
+            showMessage(error.message);
+
+        } finally {
+            state.loading = false;
+        }
+    }
+
+    async function openDetail(id) {
+        const detail = $("freeSetupDetail");
+
+        if (!detail || !id) return;
+
+        detail.hidden = false;
+        detail.innerHTML = "Loading setup details...";
+
+        try {
+            const data = await request(
+                `/setup-api/${encodeURIComponent(id)}`
+            );
+
+            state.selected = data.setup;
+
+            detail.innerHTML = detailMarkup(
+                state.selected
+            );
+
+            detail.scrollIntoView({
+                behavior: "smooth",
+                block: "start"
+            });
+
+        } catch (error) {
+            detail.innerHTML = escapeHTML(error.message);
+        }
+    }
+
+    function closeDetail() {
+        const detail = $("freeSetupDetail");
+
+        if (!detail) return;
+
+        detail.hidden = true;
+        detail.innerHTML = "";
+        state.selected = null;
+    }
+
+    function attachEvents(root) {
+        root.addEventListener("change", event => {
+            if (event.target.id === "freeSetupSymbol") {
+                state.symbol = event.target.value;
+                loadSetups();
+            }
+
+            if (event.target.id === "freeSetupTimeframe") {
+                state.timeframe = event.target.value;
+                loadSetups();
+            }
+
+            if (event.target.id === "freeSetupStatus") {
+                state.status = event.target.value;
+                loadSetups();
+            }
+        });
+
+        root.addEventListener("click", event => {
+            const setupButton = event.target.closest(
+                "[data-free-setup-id]"
+            );
+
+            if (setupButton) {
+                openDetail(setupButton.dataset.freeSetupId);
+                return;
+            }
+
+            const action = event.target.closest(
+                "[data-free-action]"
+            );
+
+            if (!action) return;
+
+            if (action.dataset.freeAction === "refresh") {
+                loadSetups();
+            }
+
+            if (action.dataset.freeAction === "close-detail") {
+                closeDetail();
+            }
+        });
+    }
+
+    function install() {
+        const page = $("pageContent");
+
+        if (!page || !isFreeSetupsPage()) {
+            const old = $(ROOT_ID);
+            if (old) old.remove();
+            return;
+        }
+
+        if ($(ROOT_ID)) return;
+
+        page.appendChild(
+            document.createRange().createContextualFragment(
+                markup()
+            )
+        );
+
+        const root = $(ROOT_ID);
+
+        attachEvents(root);
+        loadSetups();
+    }
+
+    function start() {
+        const page = $("pageContent");
+        if (!page) return;
+
+        const observer = new MutationObserver(install);
+
+        observer.observe(page, {
+            childList: true,
+            subtree: true,
+            characterData: true
+        });
+
+        install();
+    }
+
+    if (document.readyState === "loading") {
+        document.addEventListener(
+            "DOMContentLoaded",
+            start,
+            { once: true }
+        );
+    } else {
+        start();
+    }
+})();

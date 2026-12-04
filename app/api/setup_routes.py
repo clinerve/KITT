@@ -7,7 +7,7 @@ from app.services.setup_engine import (
     list_setups,
     setup_summary,
 )
-
+from app.services.setup_analytics import setup_analytics
 
 router = APIRouter(
     prefix="/setup-api",
@@ -88,6 +88,33 @@ def api_list_setups(
             detail=f"Could not retrieve setups: {str(error)}",
         )
 
+@router.get("/analytics/summary")
+def api_setup_analytics(
+    symbol: str | None = None,
+    timeframe: str | None = None,
+    strategy_version: str | None = None,
+):
+    try:
+        return {
+            "status": "success",
+            "analytics": setup_analytics(
+                symbol=symbol,
+                timeframe=timeframe,
+                strategy_version=strategy_version,
+            ),
+        }
+
+    except ValueError as error:
+        raise HTTPException(
+            status_code=400,
+            detail=str(error),
+        )
+
+    except Exception as error:
+        raise HTTPException(
+            status_code=500,
+            detail="Setup analytics could not be calculated.",
+        )
 
 @router.get("/{setup_id}")
 def api_get_setup(setup_id: str):

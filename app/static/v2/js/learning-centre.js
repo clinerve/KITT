@@ -6,38 +6,90 @@
 
     const state = {
         tab: "performance",
-        accountId: null
+        accountId: null,
+        category: "",
+        severity: "",
+        search: "",
+        limit: 100,
+        loading: false
     };
 
     const $ = id => document.getElementById(id);
 
-    function escapeHTML(value) {
-        return String(value ?? "").replace(
-            /[&<>"']/g,
-            char => ({
-                "&": "&amp;",
-                "<": "&lt;",
-                ">": "&gt;",
-                '"': "&quot;",
-                "'": "&#039;"
-            })[char]
-        );
+    const escapeHTML = value =>
+        String(value ?? "").replace(/[&<>"']/g, char => ({
+            "&": "&amp;",
+            "<": "&lt;",
+            ">": "&gt;",
+            '"': "&quot;",
+            "'": "&#039;"
+        })[char]);
+
+    const number = (value, decimals = 2) => {
+        const parsed = Number(value);
+        return Number.isFinite(parsed)
+            ? parsed.toFixed(decimals)
+            : "—";
+    };
+
+    function formatDate(value) {
+        if (!value) return "Timestamp unavailable";
+
+        const date = new Date(value);
+
+        if (Number.isNaN(date.getTime())) {
+            return String(value);
+        }
+
+        return new Intl.DateTimeFormat(undefined, {
+            dateStyle: "medium",
+            timeStyle: "medium"
+        }).format(date);
     }
 
     async function api(url) {
-        const response = await fetch(url, {
-            headers: { "Accept": "application/json" }
-        });
+        const controller = new AbortController();
+        const timeout = setTimeout(
+            () => controller.abort(),
+            15000
+        );
 
-        const data = await response.json();
+        try {
+            const response = await fetch(url, {
+                headers: {
+                    Accept: "application/json"
+                },
+                signal: controller.signal,
+                cache: "no-store"
+            });
 
-        if (!response.ok) {
-            throw new Error(
-                data.detail || "Unable to load learning data."
-            );
+            const contentType =
+                response.headers.get("content-type") || "";
+
+            if (!contentType.includes("application/json")) {
+                throw new Error(
+                    "The server returned an unexpected response."
+                );
+            }
+
+            const result = await response.json();
+
+            if (!response.ok) {
+                throw new Error(
+                    result.detail || "The request failed."
+                );
+            }
+
+            return result;
+        } catch (error) {
+            if (error.name === "AbortError") {
+                throw new Error("Request timed out.");
+            }
+
+            throw error;
+        } finally {
+            clearTimeout(timeout);
         }
-
-        return data;
     }
 
     function isLearningPage() {
@@ -58,43 +110,62 @@
         root.className = "kitt-learning-centre";
 
         root.innerHTML = `
-            <header class="kitt-zone-header">
+            <div class="kitt-learning-toolbar">
                 <div>
                     <span class="kitt-zone-eyebrow">
-                        RESEARCH AND EVALUATION
+                        RESEARCH EVALUATION
                     </span>
-                    <h2>Learning & Performance</h2>
-                    <p>
-                        Measure simulated outcomes and inspect
-                        KITT's recorded decisions.
+                    <p class="kitt-learning-description">
+                        Auditable performance, research activity
+                        and recorded decision history.
                     </p>
                 </div>
-            </header>
 
-            <nav class="kitt-zone-tabs">
-                <button data-learning-tab="performance"
-                    class="active">
+                <button
+                    type="button"
+                    class="kitt-learning-refresh"
+                    data-learning-action="refresh"
+                >
+                    Refresh records
+                </button>
+            </div>
+
+            <nav class="kitt-learning-tabs"
+                aria-label="Learning centre sections">
+
+                <button
+                    type="button"
+                    data-kitt-learning-tab="performance"
+                    class="active"
+                >
                     Performance
                 </button>
 
-                <button data-learning-tab="activity">
+                <button
+                    type="button"
+                    data-kitt-learning-tab="activity"
+                >
                     Activity Log
                 </button>
 
-                <button data-learning-tab="decisions">
+                <button
+                    type="button"
+                    data-kitt-learning-tab="decisions"
+                >
                     Decision Records
                 </button>
             </nav>
 
+            <div
+                id="kittLearningMessage"
+                class="kitt-learning-message"
+                role="status"
+                hidden
+            ></div>
+
             <div id="kittLearningContent">
                 Loading learning centre...
             </div>
-
-            <div
-                id="kittLearningMessage"
-                class="kitt-zone-message"
-                hidden
-            ></div>
         `;
 
         return root;
@@ -107,37 +178,76 @@
         if ($(ROOT_ID)) return;
 
         page.appendChild(createWorkspace());
-        attachTabs();
+        attachEvents();
         loadAccount();
     }
 
-    function attachTabs() {
-        const root = $(ROOT_ID);
-
-        root.querySelectorAll("[data-learning-tab]").forEach(button => {
-            button.addEventListener("click", () => {
-                state.tab = button.dataset.learningTab;
-
-                root.querySelectorAll("[data-learning-tab]")
-                    .forEach(item => {
-                        item.classList.toggle(
-                            "active",
-                            item.dataset.learningTab === state.tab
-                        );
-                    });
-
-                render();
-            });
-        });
-    }
-
-    function showMessage(message) {
+    function showMessage(message, type = "error") {
         const element = $("kittLearningMessage");
 
-        if (element) {
-            element.hidden = false;
-            element.textContent = message;
-        }
+        if (!element) return;
+
+        element.hidden = !message;
+        element.textContent = message || "";
+        element.dataset.type = type;
+    }
+
+    function setActiveTab() {
+        const root = $(ROOT_ID);
+        if (!root) return;
+
+        root.querySelectorAll("[data-kitt-learning-tab]")
+            .forEach(button => {
+                button.classList.toggle(
+                    "active",
+                    button.dataset.kittLearningTab === state.tab
+                );
+            });
+    }
+
+    function attachEvents() {
+        const root = $(ROOT_ID);
+        if (!root) return;
+
+        root.addEventListener("click", event => {
+            const tab = event.target.closest(
+                "[data-kitt-learning-tab]"
+            );
+
+            if (tab) {
+                state.tab = tab.dataset.kittLearningTab;
+                setActiveTab();
+                render();
+                return;
+            }
+
+            const action = event.target.closest(
+                "[data-learning-action]"
+            );
+
+            if (action?.dataset.learningAction === "refresh") {
+                refresh();
+            }
+        });
+
+        root.addEventListener("change", event => {
+            if (event.target.id === "learningCategory") {
+                state.category = event.target.value;
+                render();
+            }
+
+            if (event.target.id === "learningSeverity") {
+                state.severity = event.target.value;
+                render();
+            }
+        });
+
+        root.addEventListener("input", event => {
+            if (event.target.id === "learningSearch") {
+                state.search = event.target.value;
+                filterVisibleEvents();
+            }
+        });
     }
 
     async function loadAccount() {
@@ -147,214 +257,434 @@
             );
 
             state.accountId = result.account?.id || null;
-
-            render();
-
+            await render();
         } catch (error) {
             showMessage(error.message);
         }
     }
 
+    async function refresh() {
+        showMessage("Refreshing records...", "info");
+
+        try {
+            await render();
+            showMessage("Records refreshed.", "success");
+        } catch (error) {
+            showMessage(error.message);
+        }
+    }
+
+    function metricCard(label, value, note) {
+        return `
+            <article class="kitt-learning-metric">
+                <span>${escapeHTML(label)}</span>
+                <strong>${escapeHTML(value)}</strong>
+                <small>${escapeHTML(note)}</small>
+            </article>
+        `;
+    }
+
     async function performanceView() {
         if (!state.accountId) {
             return `
-                <div class="kitt-zone-card">
-                    <h3>No demo account available</h3>
+                <section class="kitt-learning-panel">
+                    <h3>No virtual demo account</h3>
                     <p>
-                        Create a virtual demo account in Trading Zone
-                        to see completed simulation statistics.
+                        Create a virtual account in Trading Zone
+                        before performance statistics can be calculated.
                     </p>
-                </div>
+                    <p class="kitt-learning-muted">
+                        No sample performance figures are displayed.
+                    </p>
+                </section>
             `;
         }
 
         const result = await api(
-            `/control-api/performance/${encodeURIComponent(state.accountId)}`
+            `/control-api/performance/${
+                encodeURIComponent(state.accountId)
+            }`
         );
 
-        const report = result.report;
+        const report = result.report || {};
         const metrics = report.metrics || {};
 
+        const profitFactor =
+            metrics.profit_factor == null
+                ? "—"
+                : number(metrics.profit_factor, 3);
+
+        const cards = [
+            metricCard(
+                "Closed positions",
+                String(report.trade_count ?? 0),
+                "Recorded virtual positions"
+            ),
+            metricCard(
+                "Win rate",
+                `${number(metrics.win_rate_percent)}%`,
+                "Winning positions / closed positions"
+            ),
+            metricCard(
+                "Net simulated P&L",
+                number(metrics.net_pnl),
+                "Account currency"
+            ),
+            metricCard(
+                "Profit factor",
+                profitFactor,
+                "Gross profit / gross loss"
+            ),
+            metricCard(
+                "Average result",
+                number(metrics.average_trade),
+                "Average realised result per closed position"
+            ),
+            metricCard(
+                "Closed-trade drawdown",
+                number(metrics.maximum_closed_trade_drawdown),
+                "Peak-to-trough cumulative realised P&L"
+            )
+        ].join("");
+
+        const symbols = Object.entries(
+            report.by_symbol || {}
+        );
+
         return `
-            <div class="kitt-performance-grid">
-                <article>
-                    <span>Closed demo positions</span>
-                    <strong>${Number(report.trade_count || 0)}</strong>
-                </article>
-
-                <article>
-                    <span>Win rate</span>
-                    <strong>${Number(metrics.win_rate_percent || 0).toFixed(2)}%</strong>
-                </article>
-
-                <article>
-                    <span>Net simulated P&L</span>
-                    <strong>${Number(metrics.net_pnl || 0).toFixed(2)}</strong>
-                </article>
-
-                <article>
-                    <span>Profit factor</span>
-                    <strong>
-                        ${metrics.profit_factor == null
-                            ? "—"
-                            : Number(metrics.profit_factor).toFixed(2)}
-                    </strong>
-                </article>
-
-                <article>
-                    <span>Average trade</span>
-                    <strong>${Number(metrics.average_trade || 0).toFixed(2)}</strong>
-                </article>
-
-                <article>
-                    <span>Maximum closed-trade drawdown</span>
-                    <strong>${Number(metrics.maximum_closed_trade_drawdown || 0).toFixed(2)}</strong>
-                </article>
+            <div class="kitt-learning-metrics">
+                ${cards}
             </div>
 
-            <div class="kitt-zone-card">
-                <h3>Performance by instrument</h3>
+            <section class="kitt-learning-panel">
+                <div class="kitt-learning-panel-heading">
+                    <div>
+                        <h3>Performance by instrument</h3>
+                        <p>
+                            Results calculated from closed virtual positions.
+                        </p>
+                    </div>
+                    <span class="kitt-learning-tag">
+                        DEMO DATA
+                    </span>
+                </div>
 
                 ${
-                    Object.keys(report.by_symbol || {}).length
+                    symbols.length
                     ? `
-                        <div class="kitt-table-wrap">
-                            <table class="kitt-zone-table">
+                        <div class="kitt-learning-table-wrap">
+                            <table class="kitt-learning-table">
                                 <thead>
                                     <tr>
                                         <th>Instrument</th>
-                                        <th>Trades</th>
+                                        <th>Positions</th>
                                         <th>Wins</th>
                                         <th>Losses</th>
-                                        <th>Net P&L</th>
+                                        <th>Net P&amp;L</th>
                                     </tr>
                                 </thead>
-
                                 <tbody>
-                                    ${Object.entries(report.by_symbol)
-                                        .map(([symbol, data]) => `
-                                            <tr>
-                                                <td>${escapeHTML(symbol)}</td>
-                                                <td>${Number(data.trades)}</td>
-                                                <td>${Number(data.wins)}</td>
-                                                <td>${Number(data.losses)}</td>
-                                                <td>${Number(data.net_pnl).toFixed(2)}</td>
-                                            </tr>
-                                        `).join("")}
+                                    ${symbols.map(([symbol, item]) => `
+                                        <tr>
+                                            <td>${escapeHTML(symbol)}</td>
+                                            <td>${Number(item.trades || 0)}</td>
+                                            <td>${Number(item.wins || 0)}</td>
+                                            <td>${Number(item.losses || 0)}</td>
+                                            <td>${number(item.net_pnl)}</td>
+                                        </tr>
+                                    `).join("")}
                                 </tbody>
                             </table>
                         </div>
                     `
-                    : "<p>No closed-position statistics yet.</p>"
+                    : `
+                        <div class="kitt-learning-empty">
+                            No completed virtual positions have
+                            been recorded yet.
+                        </div>
+                    `
                 }
-            </div>
+            </section>
 
-            <p class="kitt-small-note">
-                Statistics describe virtual demo outcomes.
-                They do not establish future performance.
+            <section class="kitt-learning-panel">
+                <h3>Metric definitions</h3>
+                <div class="kitt-learning-definitions">
+                    <p>
+                        <strong>Win rate:</strong>
+                        winning closed positions divided by
+                        all closed positions.
+                    </p>
+                    <p>
+                        <strong>Profit factor:</strong>
+                        gross realised gains divided by
+                        absolute gross realised losses.
+                    </p>
+                    <p>
+                        <strong>Closed-trade drawdown:</strong>
+                        peak-to-trough decline in cumulative
+                        realised P&amp;L, not intratrade equity drawdown.
+                    </p>
+                </div>
+            </section>
+
+            <p class="kitt-learning-disclaimer">
+                These statistics describe recorded virtual outcomes.
+                They are historical measurements, not forecasts
+                or guarantees of future performance.
             </p>
         `;
     }
 
-    async function activityView() {
-        const result = await api(
-            "/control-api/activity?limit=100"
-        );
-
-        const events = result.activity || [];
+    function eventCard(event) {
+        const details = event.details || {};
+        const detailsText = JSON.stringify(details, null, 2);
 
         return `
-            <div class="kitt-zone-card">
-                <h3>System activity</h3>
+            <article class="kitt-learning-event"
+                data-event-search="${
+                    escapeHTML([
+                        event.event,
+                        event.category,
+                        event.severity,
+                        event.symbol,
+                        event.message,
+                        event.reference_id
+                    ].join(" ").toLowerCase())
+                }">
 
-                ${
-                    events.length
-                    ? `
-                        <div class="kitt-activity-list">
-                            ${events.map(event => `
-                                <article class="kitt-activity-item">
-                                    <div>
-                                        <strong>
-                                            ${escapeHTML(event.event)}
-                                        </strong>
+                <div class="kitt-learning-event-top">
+                    <div>
+                        <strong>
+                            ${escapeHTML(event.event || "Unknown event")}
+                        </strong>
 
-                                        <span class="kitt-severity">
-                                            ${escapeHTML(event.severity)}
-                                        </span>
-                                    </div>
-
-                                    <p>${escapeHTML(event.message)}</p>
-
-                                    <small>
-                                        ${escapeHTML(event.created_at)}
-                                    </small>
-                                </article>
-                            `).join("")}
+                        <div class="kitt-learning-event-meta">
+                            <span>${escapeHTML(event.category || "SYSTEM")}</span>
+                            <span>${escapeHTML(event.symbol || "No symbol")}</span>
+                            <span>${escapeHTML(event.timeframe || "No timeframe")}</span>
                         </div>
-                    `
-                    : "<p>No activity records available.</p>"
-                }
+                    </div>
+
+                    <span class="kitt-learning-severity"
+                        data-severity="${escapeHTML(
+                            String(event.severity || "INFO").toUpperCase()
+                        )}">
+                        ${escapeHTML(event.severity || "INFO")}
+                    </span>
+                </div>
+
+                <p>${escapeHTML(event.message || "")}</p>
+
+                <div class="kitt-learning-event-footer">
+                    <time>${escapeHTML(formatDate(event.created_at))}</time>
+                    <span>
+                        Ref: ${escapeHTML(event.reference_id || "—")}
+                    </span>
+                </div>
+
+                <details class="kitt-learning-details">
+                    <summary>Inspect event payload</summary>
+                    <pre>${escapeHTML(detailsText)}</pre>
+                </details>
+            </article>
+        `;
+    }
+
+    function eventFilters() {
+        return `
+            <div class="kitt-learning-filters">
+                <input
+                    id="learningSearch"
+                    type="search"
+                    placeholder="Search event, symbol, message or reference..."
+                    value="${escapeHTML(state.search)}"
+                    aria-label="Search activity records"
+                >
+
+                <select id="learningCategory"
+                    aria-label="Filter by category">
+                    <option value="">All categories</option>
+                    ${[
+                        "SYSTEM",
+                        "MARKET",
+                        "RESEARCH",
+                        "SETUP",
+                        "DEMO",
+                        "RISK",
+                        "FEED",
+                        "LEARNING",
+                        "STRATEGY",
+                        "BACKTEST",
+                        "QUEUE",
+                        "CONTROL",
+                        "EXECUTION"
+                    ].map(value => `
+                        <option value="${value}"
+                            ${state.category === value ? "selected" : ""}>
+                            ${value}
+                        </option>
+                    `).join("")}
+                </select>
+
+                <select id="learningSeverity"
+                    aria-label="Filter by severity">
+                    <option value="">All severities</option>
+                    ${["INFO","SUCCESS","WARNING","ERROR"].map(value => `
+                        <option value="${value}"
+                            ${state.severity === value ? "selected" : ""}>
+                            ${value}
+                        </option>
+                    `).join("")}
+                </select>
             </div>
+        `;
+    }
+
+    async function loadEvents(categoryOverride = null) {
+        const params = new URLSearchParams();
+
+        const category = categoryOverride !== null
+            ? categoryOverride
+            : state.category;
+
+        if (category) params.set("category", category);
+        if (state.severity) {
+            params.set("severity", state.severity);
+        }
+
+        params.set("limit", String(state.limit));
+
+        return api(
+            `/control-api/activity?${params.toString()}`
+        );
+    }
+
+    async function activityView() {
+        const result = await loadEvents();
+        const events = result.activity || [];
+        const summary = result.summary || {};
+
+        const visible = events.length
+            ? events.map(eventCard).join("")
+            : `
+                <div class="kitt-learning-empty">
+                    No matching activity records were returned.
+                    This does not imply that the system is live
+                    or that the market has no activity.
+                </div>
+            `;
+
+        return `
+            <section class="kitt-learning-summary">
+                ${metricCard(
+                    "Total returned",
+                    String(result.count ?? events.length),
+                    "Records matching server-side filters"
+                )}
+                ${metricCard(
+                    "Errors",
+                    String(summary.error || 0),
+                    "Recorded error events"
+                )}
+                ${metricCard(
+                    "Warnings",
+                    String(summary.warning || 0),
+                    "Recorded warning events"
+                )}
+                ${metricCard(
+                    "Successful events",
+                    String(summary.success || 0),
+                    "Recorded success events"
+                )}
+            </section>
+
+            <section class="kitt-learning-panel">
+                <div class="kitt-learning-panel-heading">
+                    <div>
+                        <h3>System activity</h3>
+                        <p>
+                            Timestamped records from KITT services.
+                        </p>
+                    </div>
+                    <span class="kitt-learning-tag">
+                        AUDIT TRAIL
+                    </span>
+                </div>
+
+                ${eventFilters()}
+
+                <div id="kittLearningEvents"
+                    class="kitt-learning-events">
+                    ${visible}
+                </div>
+
+                <p class="kitt-learning-muted">
+                    Display limit: ${state.limit} records.
+                    Timestamps are rendered in your device's local timezone.
+                </p>
+            </section>
         `;
     }
 
     async function decisionsView() {
-        const result = await api(
-            "/control-api/activity?category=RISK&limit=100"
-        );
-
+        const result = await loadEvents("RISK");
         const events = result.activity || [];
 
         return `
-            <div class="kitt-zone-card">
-                <h3>Risk and decision records</h3>
+            <section class="kitt-learning-panel">
+                <div class="kitt-learning-panel-heading">
+                    <div>
+                        <h3>Risk decision records</h3>
+                        <p>
+                            Approvals, rejections and recorded
+                            risk-control events.
+                        </p>
+                    </div>
+                    <span class="kitt-learning-tag">
+                        RISK AUDIT
+                    </span>
+                </div>
 
-                ${
-                    events.length
-                    ? `
-                        <div class="kitt-activity-list">
-                            ${events.map(event => `
-                                <article class="kitt-activity-item">
-                                    <div>
-                                        <strong>${escapeHTML(event.event)}</strong>
-                                        <span class="kitt-severity">
-                                            ${escapeHTML(event.severity)}
-                                        </span>
-                                    </div>
+                ${eventFilters()}
 
-                                    <p>${escapeHTML(event.message)}</p>
-
-                                    <small>
-                                        Reference:
-                                        ${escapeHTML(event.reference_id || "—")}
-                                    </small>
-
-                                    <small>
-                                        ${escapeHTML(event.created_at)}
-                                    </small>
-
-                                    <details>
-                                        <summary>Decision details</summary>
-                                        <pre>${escapeHTML(
-                                            JSON.stringify(event.details, null, 2)
-                                        )}</pre>
-                                    </details>
-                                </article>
-                            `).join("")}
-                        </div>
-                    `
-                    : "<p>No risk decision records available.</p>"
-                }
-            </div>
+                <div id="kittLearningEvents"
+                    class="kitt-learning-events">
+                    ${
+                        events.length
+                        ? events.map(eventCard).join("")
+                        : `
+                            <div class="kitt-learning-empty">
+                                No risk events are recorded yet.
+                            </div>
+                        `
+                    }
+                </div>
+            </section>
         `;
+    }
+
+    function filterVisibleEvents() {
+        const container = $("kittLearningEvents");
+        if (!container) return;
+
+        const query = state.search.trim().toLowerCase();
+
+        container.querySelectorAll("[data-event-search]")
+            .forEach(item => {
+                const matches = !query ||
+                    item.dataset.eventSearch.includes(query);
+
+                item.hidden = !matches;
+            });
     }
 
     async function render() {
         const content = $("kittLearningContent");
+        if (!content || state.loading) return;
 
-        if (!content) return;
-
-        content.innerHTML = "<p>Loading records...</p>";
+        state.loading = true;
+        content.innerHTML =
+            '<div class="kitt-learning-loading">Loading records...</div>';
 
         try {
             if (state.tab === "performance") {
@@ -365,15 +695,23 @@
                 content.innerHTML = await decisionsView();
             }
 
+            filterVisibleEvents();
+            showMessage("");
+
         } catch (error) {
-            content.innerHTML = "";
-            showMessage(error.message);
+            content.innerHTML = `
+                <div class="kitt-learning-error">
+                    <strong>Unable to load this workspace.</strong>
+                    <p>${escapeHTML(error.message)}</p>
+                </div>
+            `;
+        } finally {
+            state.loading = false;
         }
     }
 
     function observeNavigation() {
         const page = $("pageContent");
-
         if (!page) return;
 
         const observer = new MutationObserver(() => {
@@ -381,7 +719,6 @@
                 inject();
             } else {
                 const root = $(ROOT_ID);
-
                 if (root) root.remove();
             }
         });

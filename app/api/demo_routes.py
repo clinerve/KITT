@@ -7,11 +7,11 @@ from app.services.demo_account import (
     get_account,
     account_metrics,
     list_demo_positions,
-    open_simulated_position,
     mark_simulated_position,
     close_simulated_position,
     account_history,
 )
+from app.services.demo_pending_queue import submit_demo_request
 
 
 router = APIRouter(
@@ -21,12 +21,24 @@ router = APIRouter(
 
 
 class CreateAccountRequest(BaseModel):
-    name: str = Field(default="KITT Demo Account", min_length=2, max_length=60)
+    name: str = Field(
+        default="KITT Demo Account",
+        min_length=2,
+        max_length=60,
+    )
     starting_balance: float = Field(gt=0, le=100000000)
     currency: str = "USD"
     leverage_ceiling: int = Field(default=10, ge=1, le=100)
-    max_position_risk_percent: float = Field(default=1.0, ge=0.1, le=2.0)
-    max_drawdown_percent: float = Field(default=10.0, ge=1.0, le=10.0)
+    max_position_risk_percent: float = Field(
+        default=1.0,
+        ge=0.1,
+        le=2.0,
+    )
+    max_drawdown_percent: float = Field(
+        default=10.0,
+        ge=1.0,
+        le=10.0,
+    )
 
 
 class OpenPositionRequest(BaseModel):
@@ -55,14 +67,15 @@ class ClosePositionRequest(BaseModel):
 def create_account(payload: CreateAccountRequest):
     try:
         account = create_demo_account(**payload.model_dump())
-
         return {
             "status": "success",
             "account": account,
         }
-
     except ValueError as error:
-        raise HTTPException(status_code=400, detail=str(error))
+        raise HTTPException(
+            status_code=400,
+            detail=str(error),
+        )
 
 
 @router.get("/accounts/current")
@@ -89,9 +102,11 @@ def account_metrics_route(account_id: str):
             "status": "success",
             "metrics": account_metrics(account_id),
         }
-
     except ValueError as error:
-        raise HTTPException(status_code=404, detail=str(error))
+        raise HTTPException(
+            status_code=404,
+            detail=str(error),
+        )
 
 
 @router.get("/accounts/{account_id}/positions")
@@ -107,9 +122,11 @@ def account_positions(
                 status,
             ),
         }
-
-    except Exception as error:
-        raise HTTPException(status_code=500, detail=str(error))
+    except ValueError as error:
+        raise HTTPException(
+            status_code=404,
+            detail=str(error),
+        )
 
 
 @router.post("/accounts/{account_id}/positions")
@@ -117,16 +134,40 @@ def create_simulated_position(
     account_id: str,
     payload: OpenPositionRequest,
 ):
+    """
+    All simulated position requests pass through the central queue.
+    The queue enforces the operating permission and risk assessment.
+    """
     try:
-        result = open_simulated_position(
+        result = submit_demo_request(
             account_id=account_id,
             **payload.model_dump(),
         )
 
-        return result
+        if result.get("status") == "REJECTED":
+            raise HTTPException(
+                status_code=409,
+                detail=result.get(
+                    "reason",
+                    result.get("risk_assessment", {}).get(
+                        "reason",
+                        "Simulated position request rejected.",
+                    ),
+                ),
+            )
 
+        return {
+            "status": "success",
+            "result": result,
+        }
+
+    except HTTPException:
+        raise
     except ValueError as error:
-        raise HTTPException(status_code=400, detail=str(error))
+        raise HTTPException(
+            status_code=400,
+            detail=str(error),
+        )
 
 
 @router.patch("/positions/{position_id}/mark")
@@ -142,9 +183,11 @@ def mark_position(
                 payload.current_price,
             ),
         }
-
     except ValueError as error:
-        raise HTTPException(status_code=404, detail=str(error))
+        raise HTTPException(
+            status_code=404,
+            detail=str(error),
+        )
 
 
 @router.post("/positions/{position_id}/close")
@@ -158,9 +201,11 @@ def close_position(
             payload.close_price,
             payload.reason,
         )
-
     except ValueError as error:
-        raise HTTPException(status_code=400, detail=str(error))
+        raise HTTPException(
+            status_code=400,
+            detail=str(error),
+        )
 
 
 @router.get("/accounts/{account_id}/history")

@@ -5,15 +5,24 @@ import json
 import sqlite3
 from datetime import datetime, timezone
 from pathlib import Path
+from typing import Any
 
 
-DB_PATH = Path("storage/kitt.db")
+ROOT = Path(__file__).resolve().parents[2]
+DB_PATH = ROOT / "storage" / "kitt.db"
+
+VALID_STATUSES = {"healthy", "warning", "failed"}
 
 
 def _connect():
     DB_PATH.parent.mkdir(parents=True, exist_ok=True)
-    conn = sqlite3.connect(DB_PATH)
+
+    conn = sqlite3.connect(
+        str(DB_PATH),
+        timeout=20,
+    )
     conn.row_factory = sqlite3.Row
+    conn.execute("PRAGMA busy_timeout=20000")
     return conn
 
 
@@ -34,9 +43,16 @@ def initialise_feed_monitor():
                 details_json TEXT
             )
         """)
+
         conn.execute("""
-            CREATE INDEX IF NOT EXISTS idx_kitt_feed_latest
-            ON kitt_feed_status(symbol, timeframe, checked_at)
+            CREATE INDEX IF NOT EXISTS
+            idx_kitt_feed_latest
+            ON kitt_feed_status(
+                provider,
+                symbol,
+                timeframe,
+                id
+            )
         """)
 
 
@@ -49,29 +65,57 @@ def record_feed_result(
     latest_timestamp: str | None = None,
     duration_ms: int | None = None,
     message: str | None = None,
-    details: dict | None = None,
+    details: dict[str, Any] | None = None,
 ):
+    if not provider or not symbol or not timeframe:
+        raise ValueError(
+            "Provider, symbol and timeframe are required."
+        )
+
+    status = status.lower()
+
+    if status not in VALID_STATUSES:
+        raise ValueError("Invalid feed status.")
+
+    received_count = max(0, int(received_count))
+
+    if duration_ms is not None:
+        duration_ms = max(0, int(duration_ms))
+
     initialise_feed_monitor()
+
     now = datetime.now(timezone.utc).isoformat()
 
     with _connect() as conn:
         cursor = conn.execute("""
             INSERT INTO kitt_feed_status (
-                provider, symbol, timeframe, status,
-                received_count, latest_timestamp, checked_at,
-                duration_ms, message, details_json
-            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                provider,
+                symbol,
+                timeframe,
+                status,
+                received_count,
+                latest_timestamp,
+                checked_at,
+                duration_ms,
+                message,
+                details_json
+            )
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
         """, (
-            provider,
+            provider.strip()[:100],
             symbol.upper(),
             timeframe.upper(),
             status,
-            max(0, int(received_count)),
+            received_count,
             latest_timestamp,
             now,
             duration_ms,
-            message,
-            json.dumps(details or {}, sort_keys=True),
+            message[:500] if message else None,
+            json.dumps(
+                details or {},
+                sort_keys=True,
+                default=str,
+            ),
         ))
 
         return cursor.lastrowid
@@ -94,32 +138,43 @@ def get_latest_feed_status(
         conditions.append("timeframe = ?")
         params.append(timeframe.upper())
 
-    where = "WHERE " + " AND ".join(conditions) if conditions else ""
+    where = (
+        "WHERE " + " AND ".join(conditions)
+        if conditions else ""
+    )
+
+    query = f"""
+        SELECT *
+        FROM kitt_feed_status
+        {where}
+        {"AND" if where else "WHERE"}
+        id IN (
+            SELECT MAX(id)
+            FROM kitt_feed_status
+            GROUP BY provider, symbol, timeframe
+        )
+        ORDER BY checked_at DESC
+        LIMIT 100
+    """
 
     with _connect() as conn:
-        rows = conn.execute(f"""
-            SELECT * FROM kitt_feed_status
-            {where}
-            AND id IN (
-                SELECT MAX(id) FROM kitt_feed_status
-                GROUP BY provider, symbol, timeframe
-            )
-            ORDER BY checked_at DESC
-            LIMIT 100
-        """ if where else """
-            SELECT * FROM kitt_feed_status
-            WHERE id IN (
-                SELECT MAX(id) FROM kitt_feed_status
-                GROUP BY provider, symbol, timeframe
-            )
-            ORDER BY checked_at DESC
-            LIMIT 100
-        """, params).fetchall()
+        rows = conn.execute(
+            query,
+            params,
+        ).fetchall()
 
     results = []
+
     for row in rows:
         item = dict(row)
-        item["details"] = json.loads(item.pop("details_json") or "{}")
+
+        try:
+            item["details"] = json.loads(
+                item.pop("details_json") or "{}"
+            )
+        except (json.JSONDecodeError, TypeError):
+            item["details"] = {}
+
         results.append(item)
 
     return results
@@ -128,9 +183,20 @@ def get_latest_feed_status(
 def get_feed_summary():
     records = get_latest_feed_status()
 
-    healthy = sum(1 for row in records if row["status"] == "healthy")
-    failed = sum(1 for row in records if row["status"] == "failed")
-    warnings = sum(1 for row in records if row["status"] == "warning")
+    healthy = sum(
+        row["status"] == "healthy"
+        for row in records
+    )
+
+    failed = sum(
+        row["status"] == "failed"
+        for row in records
+    )
+
+    warnings = sum(
+        row["status"] == "warning"
+        for row in records
+    )
 
     return {
         "tracked_feeds": len(records),
@@ -138,4 +204,7 @@ def get_feed_summary():
         "warning": warnings,
         "failed": failed,
         "feeds": records,
+        "checked_at": datetime.now(
+            timezone.utc
+        ).isoformat(),
     }

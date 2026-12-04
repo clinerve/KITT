@@ -12,26 +12,51 @@ from typing import Any
 ROOT = Path(__file__).resolve().parents[2]
 DATABASE_PATH = ROOT / "storage" / "kitt.db"
 
+VALID_SEVERITIES = {
+    "INFO",
+    "WARNING",
+    "ERROR",
+    "SUCCESS",
+}
+
+VALID_CATEGORIES = {
+    "SYSTEM",
+    "MARKET",
+    "RESEARCH",
+    "SETUP",
+    "DEMO",
+    "RISK",
+    "FEED",
+    "LEARNING",
+    "STRATEGY",
+    "BACKTEST",
+}
+
 
 def now_iso():
     return datetime.now(timezone.utc).isoformat()
 
 
 def connect():
-    DATABASE_PATH.parent.mkdir(parents=True, exist_ok=True)
+    DATABASE_PATH.parent.mkdir(
+        parents=True,
+        exist_ok=True,
+    )
 
     db = sqlite3.connect(
         str(DATABASE_PATH),
         timeout=20,
     )
+
     db.row_factory = sqlite3.Row
+    db.execute("PRAGMA busy_timeout=20000")
+
     return db
 
 
 def initialise_activity_schema():
     with connect() as db:
-        db.execute(
-            """
+        db.execute("""
             CREATE TABLE IF NOT EXISTS kitt_activity_log (
                 id INTEGER PRIMARY KEY AUTOINCREMENT,
                 category TEXT NOT NULL,
@@ -44,24 +69,19 @@ def initialise_activity_schema():
                 details TEXT NOT NULL,
                 created_at TEXT NOT NULL
             )
-            """
-        )
+        """)
 
-        db.execute(
-            """
+        db.execute("""
             CREATE INDEX IF NOT EXISTS
             idx_kitt_activity_created
             ON kitt_activity_log(created_at)
-            """
-        )
+        """)
 
-        db.execute(
-            """
+        db.execute("""
             CREATE INDEX IF NOT EXISTS
             idx_kitt_activity_category
             ON kitt_activity_log(category, severity)
-            """
-        )
+        """)
 
         db.commit()
 
@@ -76,44 +96,55 @@ def record_activity(
     reference_id: str | None = None,
     details: dict[str, Any] | None = None,
 ):
-    allowed_severities = {
-        "INFO",
-        "WARNING",
-        "ERROR",
-        "SUCCESS",
-    }
+    if not category or not event or not message:
+        raise ValueError(
+            "Category, event and message are required."
+        )
 
-    severity = severity.upper()
+    category = category.strip().upper()
+    severity = severity.strip().upper()
 
-    if severity not in allowed_severities:
+    if category not in VALID_CATEGORIES:
+        category = "SYSTEM"
+
+    if severity not in VALID_SEVERITIES:
         severity = "INFO"
+
+    if details is not None and not isinstance(details, dict):
+        raise ValueError("Activity details must be an object.")
 
     initialise_activity_schema()
 
     with connect() as db:
-        cursor = db.execute(
-            """
+        cursor = db.execute("""
             INSERT INTO kitt_activity_log (
-                category, event, severity,
-                symbol, timeframe, reference_id,
-                message, details, created_at
-            )
-            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
-            """,
-            (
-                category[:60],
-                event[:80],
+                category,
+                event,
                 severity,
                 symbol,
                 timeframe,
                 reference_id,
-                message[:500],
-                json.dumps(details or {}, default=str),
-                now_iso(),
+                message,
+                details,
+                created_at
+            )
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+        """, (
+            category,
+            event.strip()[:80],
+            severity,
+            symbol.upper() if symbol else None,
+            timeframe.upper() if timeframe else None,
+            reference_id[:120] if reference_id else None,
+            message.strip()[:500],
+            json.dumps(
+                details or {},
+                default=str,
+                sort_keys=True,
             ),
-        )
+            now_iso(),
+        ))
 
-        db.commit()
         return cursor.lastrowid
 
 
@@ -129,29 +160,33 @@ def get_activity(
 
     if category:
         conditions.append("category = ?")
-        values.append(category.upper())
+        values.append(category.strip().upper())
 
     if severity:
+        severity = severity.strip().upper()
+
+        if severity not in VALID_SEVERITIES:
+            raise ValueError("Invalid activity severity.")
+
         conditions.append("severity = ?")
-        values.append(severity.upper())
+        values.append(severity)
 
     where = (
         "WHERE " + " AND ".join(conditions)
         if conditions else ""
     )
 
-    values.append(min(max(limit, 1), 500))
+    limit = min(max(int(limit), 1), 500)
+    values.append(limit)
 
     with connect() as db:
-        rows = db.execute(
-            f"""
-            SELECT * FROM kitt_activity_log
+        rows = db.execute(f"""
+            SELECT *
+            FROM kitt_activity_log
             {where}
-            ORDER BY created_at DESC
+            ORDER BY id DESC
             LIMIT ?
-            """,
-            values,
-        ).fetchall()
+        """, values).fetchall()
 
     result = []
 
@@ -162,7 +197,7 @@ def get_activity(
             item["details"] = json.loads(
                 item["details"] or "{}"
             )
-        except json.JSONDecodeError:
+        except (json.JSONDecodeError, TypeError):
             item["details"] = {}
 
         result.append(item)
@@ -174,15 +209,25 @@ def activity_summary():
     initialise_activity_schema()
 
     with connect() as db:
-        rows = db.execute(
-            """
+        rows = db.execute("""
             SELECT severity, COUNT(*) AS total
             FROM kitt_activity_log
             GROUP BY severity
-            """
-        ).fetchall()
+        """).fetchall()
 
-    return {
-        row["severity"].lower(): row["total"]
-        for row in rows
+        total = db.execute("""
+            SELECT COUNT(*) AS total
+            FROM kitt_activity_log
+        """).fetchone()["total"]
+
+    result = {
+        severity.lower(): 0
+        for severity in VALID_SEVERITIES
     }
+
+    for row in rows:
+        result[row["severity"].lower()] = row["total"]
+
+    result["total"] = total
+
+    return result

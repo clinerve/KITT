@@ -10,6 +10,7 @@ from app.services.feed_monitor import (
     get_feed_summary,
 )
 from app.services.live_market_feed import ingest_market_data
+from app.services.market_snapshot import build_market_snapshot
 
 
 router = APIRouter(prefix="/feed-api", tags=["Market Data Feed"])
@@ -55,4 +56,29 @@ def ingest(request: FeedIngestionRequest):
         raise HTTPException(
             status_code=500,
             detail=f"Market-data ingestion failed: {str(exc)[:300]}",
+        )
+
+@router.get("/snapshot/{symbol}/{timeframe}")
+def market_snapshot(
+    symbol: str,
+    timeframe: str,
+    limit: int = Query(default=300, ge=30, le=2000),
+):
+    try:
+        return build_market_snapshot(
+            symbol=symbol,
+            timeframe=timeframe,
+            limit=limit,
+        )
+
+    except ValueError as exc:
+        raise HTTPException(
+            status_code=400,
+            detail=str(exc),
+        )
+
+    except Exception as exc:
+        raise HTTPException(
+            status_code=500,
+            detail=f"Market snapshot failed: {str(exc)[:300]}",
         )

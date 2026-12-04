@@ -386,12 +386,15 @@
   }
 
   function renderLearning() {
-    const tabs = [
-      ["performance", "Performance"],
-      ["strategies", "Strategy Comparison"],
-      ["records", "Learning Records"],
-      ["activity", "Decision Log"]
-    ];
+    content.innerHTML = `
+      ${intro(
+        "EVALUATION & FEEDBACK",
+        "Learning & Performance",
+        "Inspect recorded outcomes, research activity and auditable decisions."
+      )}
+      <div id="kitt-learning-centre-mount"></div>
+    `;
+}
 
     let body = "";
     if (state.learningTab === "performance") {
