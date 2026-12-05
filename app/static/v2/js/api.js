@@ -21,41 +21,65 @@
         return endpoint;
     }
 
+    
     async function request(endpoint, options = {}) {
-        const key = cacheKey(endpoint);
+        const method = String(
+            options.method || "GET"
+        ).toUpperCase();
+
+        const rootApiPattern =
+            /^\/(?:feed-api|setup-api|research-api|orchestrator-api|runtime-api|activity-api|control-api)(?:\/|$)/;
+
+        const url = rootApiPattern.test(endpoint)
+            ? endpoint
+            : `${BASE_URL}${endpoint}`;
+
+        const canCache = method === "GET" && !options.noCache;
+        const key = `${method}:${url}`;
         const now = Date.now();
 
-        if (!options.noCache && cache.has(key)) {
+        if (canCache && cache.has(key)) {
             const cached = cache.get(key);
 
             if (now - cached.time < CACHE_DURATION) {
                 return cached.data;
             }
+
+            cache.delete(key);
         }
 
         const controller = new AbortController();
+
         const timeout = setTimeout(
             () => controller.abort(),
             DEFAULT_TIMEOUT
         );
 
+        const headers = {
+            "Accept": "application/json",
+            ...(options.body !== undefined
+                ? { "Content-Type": "application/json" }
+                : {}),
+            ...(options.headers || {})
+        };
+
         try {
-            const response = await fetch(
-                `${BASE_URL}${endpoint}`,
-                {
-                    method: options.method || "GET",
-                    headers: {
-                        "Accept": "application/json",
-                        ...(options.headers || {})
-                    },
-                    signal: controller.signal
-                }
-            );
+            const response = await fetch(url, {
+                method,
+                headers,
+                body: options.body,
+                signal: controller.signal,
+                cache: "no-store"
+            });
 
             const contentType =
                 response.headers.get("content-type") || "";
 
-            if (!contentType.includes("application/json")) {
+            let data = {};
+
+            if (contentType.includes("application/json")) {
+                data = await response.json();
+            } else {
                 throw new KITTApiError(
                     "The server returned an unexpected response.",
                     response.status,
@@ -63,20 +87,24 @@
                 );
             }
 
-            const data = await response.json();
-
             if (!response.ok) {
                 throw new KITTApiError(
-                    data.detail || "The request failed.",
+                    String(data.detail || "The request failed."),
                     response.status,
                     endpoint
                 );
             }
 
-            cache.set(key, {
-                time: Date.now(),
-                data
-            });
+            if (canCache) {
+                cache.set(key, {
+                    time: Date.now(),
+                    data
+                });
+            }
+
+            if (method !== "GET") {
+                cache.clear();
+            }
 
             return data;
 
