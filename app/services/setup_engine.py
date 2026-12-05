@@ -568,8 +568,14 @@ def row_to_dict(row: sqlite3.Row | None) -> dict[str, Any] | None:
     return result
 
 
+
 def update_setup_lifecycle() -> int:
-    now = iso_now()
+    from app.services.setup_lifecycle import (
+        expire_generated_setups,
+    )
+
+    return expire_generated_setups(iso_now())
+
 
     with database_connection() as connection:
         cursor = connection.execute(

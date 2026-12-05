@@ -3,65 +3,82 @@
     "use strict";
 
     const ROOT_ID = "kitt-market-data-console";
+    const PAGE_ID = "pageContent";
 
     const state = {
         symbol: "EURUSD",
         timeframe: "H1",
         limit: 300,
         candles: [],
-        datasets: [],
+        snapshot: null,
         loading: false,
-        error: null,
-        lastUpdated: null,
-        chart: null
+        detailsOpen: false,
+        lastRequest: 0,
+        observer: null
     };
 
+    const $ = id => document.getElementById(id);
+
     function escapeHTML(value) {
-        return String(value ?? "").replace(
-            /[&<>"']/g,
-            character => ({
-                "&": "&amp;",
-                "<": "&lt;",
-                ">": "&gt;",
-                '"': "&quot;",
-                "'": "&#039;"
-            })[character]
-        );
+        return String(value ?? "").replace(/[&<>"']/g, character => ({
+            "&": "&amp;",
+            "<": "&lt;",
+            ">": "&gt;",
+            '"': "&quot;",
+            "'": "&#039;"
+        })[character]);
     }
 
-    function formatPrice(value) {
+    function price(value) {
         const number = Number(value);
 
-        if (!Number.isFinite(number)) {
-            return "—";
-        }
+        if (!Number.isFinite(number)) return "Unavailable";
 
         return number.toFixed(
             state.symbol === "XAUUSD" ? 2 : 5
         );
     }
 
-    function normaliseCandle(raw) {
+    function date(value) {
+        if (!value) return "Unavailable";
+
+        const parsed = new Date(value);
+
+        return Number.isNaN(parsed.getTime())
+            ? "Unavailable"
+            : parsed.toLocaleString();
+    }
+
+    function age(value) {
+        if (value == null) return "Unavailable";
+
+        const seconds = Math.max(0, Number(value));
+
+        if (seconds < 60) return `${Math.round(seconds)} seconds`;
+        if (seconds < 3600) return `${Math.floor(seconds / 60)} minutes`;
+
+        return `${(seconds / 3600).toFixed(1)} hours`;
+    }
+
+    function validCandle(raw) {
         const candle = {
             timestamp: raw.timestamp ?? raw.time ?? null,
             open: Number(raw.open),
             high: Number(raw.high),
             low: Number(raw.low),
             close: Number(raw.close),
-            volume: Number(raw.volume ?? raw.tick_volume ?? 0),
+            volume: Number(raw.volume ?? 0),
             source: raw.source ?? "unknown"
         };
 
-        const validPrices = [
+        const values = [
             candle.open,
             candle.high,
             candle.low,
             candle.close
-        ].every(Number.isFinite);
+        ];
 
-        if (!validPrices) {
-            return null;
-        }
+        if (!values.every(Number.isFinite)) return null;
 
         if (
             candle.high < candle.low ||
@@ -74,1175 +91,248 @@
         return candle;
     }
 
-    function getRoot() {
-        return document.getElementById(ROOT_ID);
+    function isMonitorPage() {
+        const page = $(PAGE_ID);
+
+        return Boolean(
+            page &&
+            /market monitor/i.test(page.innerText || "")
+        );
     }
 
-    function isVisible() {
-        const page = document.getElementById("pageContent");
+    function createMarkup() {
+        return `
+            <section class="kitt-market-workspace" id="${ROOT_ID}">
 
-        if (!page) return false;
+                <div class="kitt-market-heading">
+                    <div>
+                        <div class="kitt-market-eyebrow">
+                            KITT MARKET INTELLIGENCE
+                        </div>
 
-        return /market monitor/i.test(page.innerText || "");
-    }
+                        <h2>Market Monitor</h2>
 
-    function createConsole() {
-        const root = document.createElement("section");
+                        <p>
+                            Inspect verified stored candle data,
+                            feed freshness and market conditions.
+                        </p>
+                    </div>
 
-        root.id = ROOT_ID;
-        root.className = "kitt-data-console";
-
-        root.innerHTML = `
-            <div class="kitt-console-header">
-                <div>
-                    <div class="kitt-eyebrow">MARKET INTELLIGENCE</div>
-                    <h2>Market Data Console</h2>
-                    <p>
-                        Inspect stored OHLC data and market structure.
-                    </p>
-                </div>
-
-                <div class="kitt-feed-state" id="kittFeedState">
-                    <span class="kitt-status-dot"></span>
-                    Checking backend
-                </div>
-            </div>
-
-            <div class="kitt-market-toolbar">
-                <label>
-                    Instrument
-                    <select id="kittSymbol">
-                        <option value="EURUSD">EURUSD</option>
-                        <option value="XAUUSD">XAUUSD</option>
-                    </select>
-                </label>
-
-                <label>
-                    Timeframe
-                    <select id="kittTimeframe">
-                        <option>M1</option>
-                        <option>M5</option>
-                        <option>M15</option>
-                        <option>M30</option>
-                        <option selected>H1</option>
-                        <option>H4</option>
-                        <option>D1</option>
-                        <option>W1</option>
-                    </select>
-                </label>
-
-                <label>
-                    Candles
-                    <select id="kittLimit">
-                        <option value="100">100</option>
-                        <option value="300" selected>300</option>
-                        <option value="500">500</option>
-                        <option value="1000">1000</option>
-                    </select>
-                </label>
-
-                <button id="kittRefresh" type="button">
-                    Refresh data
-                </button>
-            </div>
-
-            <div class="kitt-data-warning" id="kittDataWarning">
-                Historical/imported data is not a live market feed.
-            </div>
-
-            <div class="kitt-market-stats">
-                <article>
-                    <span>Latest close</span>
-                    <strong id="kittLatestClose">—</strong>
-                </article>
-
-                <article>
-                    <span>Latest high</span>
-                    <strong id="kittLatestHigh">—</strong>
-                </article>
-
-                <article>
-                    <span>Latest low</span>
-                    <strong id="kittLatestLow">—</strong>
-                </article>
-
-                <article>
-                    <span>Candles loaded</span>
-                    <strong id="kittCandleCount">0</strong>
-                </article>
-            </div>
-
-            <div class="kitt-chart-heading">
-                <div>
-                    <h3 id="kittChartTitle">EURUSD · H1</h3>
-                    <span id="kittChartSubtitle">
-                        Waiting for market data
+                    <span id="kittMarketFeedBadge"
+                          class="kitt-market-badge">
+                        Checking data
                     </span>
                 </div>
 
-                <span id="kittLastUpdated">Not updated</span>
-            </div>
+                <div class="kitt-market-controls">
+                    <label>
+                        Instrument
 
-            <div class="kitt-chart-wrapper">
-                <canvas id="kittCandleChart"></canvas>
+                        <select id="kittMarketSymbol">
+                            <option value="EURUSD">EURUSD</option>
+                            <option value="XAUUSD">XAUUSD</option>
+                        </select>
+                    </label>
 
-                <div
-                    class="kitt-chart-empty"
-                    id="kittChartEmpty"
-                >
-                    Waiting for valid candle data.
+                    <label>
+                        Timeframe
+
+                        <select id="kittMarketTimeframe">
+                            ${[
+                                "M1", "M5", "M15", "M30",
+                                "H1", "H4", "D1", "W1"
+                            ].map(value =>
+                                `<option value="${value}">${value}</option>`
+                            ).join("")}
+                        </select>
+                    </label>
+
+                    <label>
+                        Candles
+
+                        <select id="kittMarketLimit">
+                            <option value="100">100</option>
+                            <option value="300">300</option>
+                            <option value="500">500</option>
+                            <option value="1000">1000</option>
+                        </select>
+                    </label>
+
+                    <button id="kittMarketRefresh" type="button">
+                        Refresh
+                    </button>
                 </div>
-            </div>
 
+                <div class="kitt-market-notice" id="kittMarketNotice">
+                    Historical candle data is not the same as a
+                    verified live quote feed.
+                </div>
 
-<div class="kitt-dataset-footer">
-    <div>
-        <span>Data source</span>
-        <strong id="kittDataSource">Unknown</strong>
-    </div>
+                <div class="kitt-market-metrics">
+                    <article>
+                        <span>Latest close</span>
+                        <strong id="kittMarketClose">—</strong>
+                    </article>
 
-    <div>
-        <span>Data classification</span>
-        <strong id="kittDataClassification">Stored candle history</strong>
-    </div>
+                    <article>
+                        <span>Latest high</span>
+                        <strong id="kittMarketHigh">—</strong>
+                    </article>
 
-    <div>
-        <span>Feed status</span>
-        <strong id="kittFeedDescription">Not checked</strong>
-    </div>
-</div>
+                    <article>
+                        <span>Latest low</span>
+                        <strong id="kittMarketLow">—</strong>
+                    </article>
 
-<div class="kitt-snapshot-grid">
-    <article class="kitt-snapshot-item">
-        <span>Snapshot status</span>
-        <strong id="kittSnapshotStatus">Not checked</strong>
-    </article>
+                    <article>
+                        <span>Candles</span>
+                        <strong id="kittMarketCount">0</strong>
+                    </article>
+                </div>
 
-    <article class="kitt-snapshot-item">
-        <span>Provider status</span>
-        <strong id="kittProviderStatus">Not checked</strong>
-    </article>
+                <div class="kitt-market-chart-card">
+                    <div class="kitt-market-chart-heading">
+                        <div>
+                            <h3 id="kittMarketChartTitle">
+                                EURUSD · H1
+                            </h3>
 
-    <article class="kitt-snapshot-item">
-        <span>Latest candle age</span>
-        <strong id="kittCandleAge">Unavailable</strong>
-    </article>
+                            <span id="kittMarketChartSubtitle">
+                                Waiting for data
+                            </span>
+                        </div>
 
-    <article class="kitt-snapshot-item">
-        <span>Provider checked</span>
-        <strong id="kittProviderChecked">Unavailable</strong>
-    </article>
-</div>
+                        <span id="kittMarketUpdated">
+                            Not updated
+                        </span>
+                    </div>
 
-<div class="kitt-data-warning" id="kittQuoteNotice">
-    Bid, ask, spread and order-book information require a provider
-    that explicitly supplies quote-level data.
-</div>
-</div>
-</div>
-</div>
-</div>
-</div>
-</div>
-</div>
-</div>
-</div>
-</div>
-</div>
-</div>
-</div>
-</div>
-</div>
-</div>
-</div>
-</div>
-</div>
-</div>
-</div>
-</div>
-</div>
-</div>
-</div>
-</div>
-</div>
-</div>
-</div>
-</div>
-</div>
-</div>
-</div>
-</div>
-</div>
-</div>
-</div>
-</div>
-</div>
-</div>
-</div>
-</div>
-</div>
-</div>
-</div>
-</div>
-</div>
-</div>
-</div>
-</div>
-</div>
-</div>
-</div>
-</div>
-</div>
-</div>
-</div>
-</div>
-</div>
-</div>
-</div>
-</div>
-</div>
-</div>
-</div>
-</div>
-</div>
-</div>
-</div>
-</div>
-</div>
-</div>
-</div>
-</div>
-</div>
-</div>
-</div>
-</div>
-</div>
-</div>
-</div>
-</div>
-</div>
-</div>
-</div>
-</div>
-</div>
-</div>
-</div>
-</div>
-</div>
-</div>
-</div>
-</div>
-</div>
-</div>
-</div>
-</div>
-</div>
-</div>
-</div>
-</div>
-</div>
-</div>
-</div>
-</div>
-</div>
-</div>
-</div>
-</div>
-</div>
-</div>
-</div>
-</div>
-</div>
-</div>
-</div>
-</div>
-</div>
-</div>
-</div>
-</div>
-</div>
-</div>
-</div>
-</div>
-</div>
-</div>
-</div>
-</div>
-</div>
-</div>
-</div>
-</div>
-</div>
-</div>
-</div>
-</div>
-</div>
-</div>
-</div>
-</div>
-</div>
-</div>
-</div>
-</div>
-</div>
-</div>
-</div>
-</div>
-</div>
-</div>
-</div>
-</div>
-</div>
-</div>
-</div>
-</div>
-</div>
-</div>
-</div>
-</div>
-</div>
-</div>
-</div>
-</div>
-</div>
-</div>
-</div>
-</div>
-</div>
-</div>
-</div>
-</div>
-</div>
-</div>
-</div>
-</div>
-</div>
-</div>
-</div>
-</div>
-</div>
-</div>
-</div>
-</div>
-</div>
-</div>
-</div>
-</div>
-</div>
-</div>
-</div>
-</div>
-</div>
-</div>
-</div>
-</div>
-</div>
-</div>
-</div>
-</div>
-</div>
-</div>
-</div>
-</div>
-</div>
-</div>
-</div>
-</div>
-</div>
-</div>
-</div>
-</div>
-</div>
-</div>
-</div>
-</div>
-</div>
-</div>
-</div>
-</div>
-</div>
-</div>
-</div>
-</div>
-</div>
-</div>
-</div>
-</div>
-</div>
-</div>
-</div>
-</div>
-</div>
-</div>
-</div>
-</div>
-</div>
-</div>
-</div>
-</div>
-</div>
-</div>
-</div>
-</div>
-</div>
-</div>
-</div>
-</div>
-</div>
-</div>
-</div>
-</div>
-</div>
-</div>
-</div>
-</div>
-</div>
-</div>
-</div>
-</div>
-</div>
-</div>
-</div>
-</div>
-</div>
-</div>
-</div>
-</div>
-</div>
-</div>
-</div>
-</div>
-</div>
-</div>
-</div>
-</div>
-</div>
-</div>
-</div>
-</div>
-</div>
-</div>
-</div>
-</div>
-</div>
-</div>
-</div>
-</div>
-</div>
-</div>
-</div>
-</div>
-</div>
-</div>
-</div>
-</div>
-</div>
-</div>
-</div>
-</div>
-</div>
-</div>
-</div>
-</div>
-</div>
-</div>
-</div>
-</div>
-</div>
-</div>
-</div>
-</div>
-</div>
-</div>
-</div>
-</div>
-</div>
-</div>
-</div>
-</div>
-</div>
-</div>
-</div>
-</div>
-</div>
-</div>
-</div>
-</div>
-</div>
-</div>
-</div>
-</div>
-</div>
-</div>
-</div>
-</div>
-</div>
-</div>
-</div>
-</div>
-</div>
-</div>
-</div>
-</div>
-</div>
-</div>
-</div>
-</div>
-</div>
-</div>
-</div>
-</div>
-</div>
-</div>
-</div>
-</div>
-</div>
-</div>
-</div>
-</div>
-</div>
-</div>
-</div>
-</div>
-</div>
-</div>
-</div>
-</div>
-</div>
-</div>
-</div>
-</div>
-</div>
-</div>
-</div>
-</div>
-</div>
-</div>
-</div>
-</div>
-</div>
-</div>
-</div>
-</div>
-</div>
-</div>
-</div>
-</div>
-</div>
-</div>
-</div>
-</div>
-</div>
-</div>
-</div>
-</div>
-</div>
-</div>
-</div>
-</div>
-</div>
-</div>
-</div>
-</div>
-</div>
-</div>
-</div>
-</div>
-</div>
-</div>
-</div>
-</div>
-</div>
-</div>
-</div>
-</div>
-</div>
-</div>
-</div>
-</div>
-</div>
-</div>
-</div>
-</div>
-</div>
-</div>
-</div>
-</div>
-</div>
-</div>
-</div>
-</div>
-</div>
-</div>
-</div>
-</div>
-</div>
-</div>
-</div>
-</div>
-</div>
-</div>
-</div>
-</div>
-</div>
-</div>
-</div>
-</div>
-</div>
-</div>
-</div>
-</div>
-</div>
-</div>
-</div>
-</div>
-</div>
-</div>
-</div>
-</div>
-</div>
-</div>
-</div>
-</div>
-</div>
-</div>
-</div>
-</div>
-</div>
-</div>
-</div>
-</div>
-</div>
-</div>
-</div>
-</div>
-</div>
-</div>
-</div>
-</div>
-</div>
-</div>
-</div>
-</div>
-</div>
-</div>
-</div>
-</div>
-</div>
-</div>
-</div>
-</div>
-</div>
-</div>
-</div>
-</div>
-</div>
-</div>
-</div>
-</div>
-</div>
-</div>
-</div>
-</div>
-</div>
-</div>
-</div>
-</div>
-</div>
-</div>
-</div>
-</div>
-</div>
-</div>
-</div>
-</div>
-</div>
-</div>
-</div>
-</div>
-</div>
-</div>
-</div>
-</div>
-</div>
-</div>
-</div>
-</div>
-</div>
-</div>
-</div>
-</div>
-</div>
-</div>
-</div>
-</div>
-</div>
-</div>
-</div>
-</div>
-</div>
-</div>
-</div>
-</div>
-</div>
-</div>
-</div>
-</div>
-</div>
-</div>
-</div>
-</div>
-</div>
-</div>
-</div>
-</div>
-</div>
-</div>
-</div>
-</div>
-</div>
-</div>
-</div>
-</div>
-</div>
-</div>
-</div>
-</div>
-</div>
-</div>
-</div>
-</div>
-</div>
-</div>
-</div>
-</div>
-</div>
-</div>
-</div>
-</div>
-</div>
-</div>
-</div>
-</div>
-</div>
-</div>
-</div>
-</div>
-</div>
-</div>
-</div>
-</div>
-</div>
-</div>
-</div>
-</div>
-</div>
-</div>
-</div>
-</div>
-</div>
-</div>
-</div>
-</div>
-</div>
-</div>
-</div>
-</div>
-</div>
-</div>
-</div>
-</div>
-</div>
-</div>
-</div>
-</div>
-</div>
-</div>
-</div>
-</div>
-</div>
-</div>
-</div>
-</div>
-</div>
-</div>
-</div>
-</div>
-</div>
-</div>
-</div>
-</div>
-</div>
-</div>
-</div>
-</div>
-</div>
-</div>
-</div>
-</div>
-</div>
-</div>
-</div>
-</div>
-</div>
-</div>
-</div>
-</div>
-</div>
-</div>
-</div>
-</div>
-</div>
-</div>
-</div>
-</div>
-</div>
-</div>
-</div>
-</div>
-</div>
-</div>
-</div>
-</div>
-</div>
-</div>
-</div>
-</div>
-</div>
-</div>
-</div>
-</div>
-</div>
-</div>
-</div>
-</div>
-</div>
-</div>
-</div>
-</div>
-</div>
-</div>
-</div>
-</div>
-</div>
-</div>
-</div>
-</div>
-</div>
-</div>
-</div>
-</div>
-</div>
-</div>
-</div>
-</div>
-</div>
-</div>
-</div>
-</div>
-</div>
-</div>
-</div>
-</div>
-</div>
-</div>
-</div>
-</div>
-</div>
-</div>
-</div>
-</div>
-</div>
-</div>
-</div>
-</div>
-</div>
-</div>
-</div>
-</div>
-</div>
-</div>
-</div>
-</div>
-</div>
-</div>
-</div>
-</div>
-</div>
-</div>
-</div>
-</div>
-</div>
-</div>
-</div>
-</div>
-</div>
-</div>
-</div>
-</div>
-</div>
-</div>
-</div>
-</div>
-</div>
-</div>
-</div>
-</div>
-</div>
-</div>
-</div>
-</div>
-</div>
-</div>
-</div>
-</div>
-</div>
-</div>
-</div>
-</div>
-</div>
-</div>
-</div>
-</div>
-</div>
-</div>
-</div>
-</div>
-</div>
-</div>
-</div>
-</div>
-</div>
-</div>
-</div>
-</div>
-</div>
-</div>
-</div>
-</div>
-</div>
-</div>
-</div>
-</div>
-</div>
-</div>
-</div>
-</div>
-</div>
-</div>
-</div>
-</div>
-</div>
-</div>
-</div>
-</div>
-</div>
-</div>
-</div>
-</div>
-</div>
-</div>
-</div>
-</div>
-</div>
-</div>
-</div>
-</div>
-</div>
-</div>
-</div>
-</div>
-</div>
-</div>
-</div>
-</div>
-</div>
-</div>
-</div>
-</div>
-</div>
-</div>
-</div>
-</div>
-</div>
-</div>
-</div>
-</div>
-</div>
-</div>
-</div>
-</div>
-</div>
-</div>
-</div>
-</div>
-</div>
-</div>
-</div>
-</div>
-</div>
-</div>
-</div>
-</div>
-</div>
-</div>
-</div>
-</div>
-</div>
-</div>
-</div>
-</div>
-</div>
-</div>
-</div>
-</div>
-</div>
-</div>
-</div>
-</div>
-</div>
-</div>
-</div>
-</div>
-</div>
-</div>
-</div>
-</div>
-</div>
-</div>
-</div>
-</div>
-</div>
-</div>
-</div>
-</div>
-</div>
-</div>
-</div>
-</div>
-</div>
-</div>
-</div>
-</div>
-</div>
-</div>
-</div>
-</div>
-</div>
-</div>
-</div>
-</div>
-</div>
-</div>
-</div>
-</div>
-</div>
-</div>
-</div>
-</div>
-</div>
-</div>
-</div>
-</div>
-</div>
-</div>
-</div>
-</div>
-</div>
-</div>
-</div>
-</div>
-</div>
-</div>
-</div>
-</div>
-</div>
-</div>
-</div>
-</div>
-</div>
-</div>
-</div>
-</div>
-</div>
-</div>
-</div>
-</div>
-</div>
-<div class="kitt-snapshot-grid">
-    <article class="kitt-snapshot-item">
-        <span>Snapshot status</span>
-        <strong id="kittSnapshotStatus">Not checked</strong>
-    </article>
-    <article class="kitt-snapshot-item">
-        <span>Provider status</span>
-        <strong id="kittProviderStatus">Not checked</strong>
-    </article>
-    <article class="kitt-snapshot-item">
-        <span>Latest candle age</span>
-        <strong id="kittCandleAge">Unavailable</strong>
-    </article>
-    <article class="kitt-snapshot-item">
-        <span>Provider checked</span>
-        <strong id="kittProviderChecked">Unavailable</strong>
-    </article>
-</div>
+                    <div class="kitt-market-canvas-wrap">
+                        <canvas id="kittMarketCanvas"></canvas>
 
-<div class="kitt-data-warning" id="kittQuoteNotice">
-    Bid, ask, spread and order-book information require a provider
-    that explicitly supplies quote-level data.
-</div>
+                        <div id="kittMarketEmpty"
+                             class="kitt-market-empty">
+                            No valid candle data available.
+                        </div>
+                    </div>
+                </div>
 
+                <div class="kitt-market-source-grid">
+                    <article>
+                        <span>Data source</span>
+                        <strong id="kittMarketSource">Unknown</strong>
+                    </article>
 
-            <div class="kitt-console-error" id="kittConsoleError"
-                 hidden></div>
+                    <article>
+                        <span>Snapshot status</span>
+                        <strong id="kittMarketSnapshotStatus">
+                            Not checked
+                        </strong>
+                    </article>
+
+                    <article>
+                        <span>Provider status</span>
+                        <strong id="kittMarketProviderStatus">
+                            Not checked
+                        </strong>
+                    </article>
+
+                    <article>
+                        <span>Latest candle age</span>
+                        <strong id="kittMarketAge">
+                            Unavailable
+                        </strong>
+                    </article>
+                </div>
+
+                <div class="kitt-market-details-toggle">
+                    <button id="kittMarketDetailsButton" type="button">
+                        Show quote and feed details
+                    </button>
+                </div>
+
+                <div id="kittMarketDetails" hidden>
+                    <div class="kitt-market-details-grid">
+                        <article>
+                            <span>Bid</span>
+                            <strong id="kittMarketBid">Unavailable</strong>
+                        </article>
+
+                        <article>
+                            <span>Ask</span>
+                            <strong id="kittMarketAsk">Unavailable</strong>
+                        </article>
+
+                        <article>
+                            <span>Spread</span>
+                            <strong id="kittMarketSpread">Unavailable</strong>
+                        </article>
+
+                        <article>
+                            <span>Tick volume</span>
+                            <strong id="kittMarketTickVolume">Unavailable</strong>
+                        </article>
+
+                        <article>
+                            <span>Provider</span>
+                            <strong id="kittMarketProvider">Unavailable</strong>
+                        </article>
+
+                        <article>
+                            <span>Provider checked</span>
+                            <strong id="kittMarketProviderTime">
+                                Unavailable
+                            </strong>
+                        </article>
+
+                        <article>
+                            <span>Last candle timestamp</span>
+                            <strong id="kittMarketCandleTime">
+                                Unavailable
+                            </strong>
+                        </article>
+
+                        <article>
+                            <span>Order book</span>
+                            <strong>Not supplied</strong>
+                        </article>
+                    </div>
+
+                    <p class="kitt-market-detail-note">
+                        Quote-level information is displayed only when
+                        a connected provider supplies it. KITT will not
+                        calculate or invent bid, ask, spread or order-book
+                        values from OHLC candles.
+                    </p>
+                </div>
+
+                <div id="kittMarketError"
+                     class="kitt-market-error"
+                     hidden></div>
+
+            </section>
         `;
-
-        return root;
-    }
-
-    function injectConsole() {
-        const page = document.getElementById("pageContent");
-
-        if (!page || !isVisible()) return;
-
-        if (getRoot()) return;
-
-        page.appendChild(createConsole());
-        attachEvents();
-        loadMarket();
     }
 
     function setText(id, value) {
-        const element = document.getElementById(id);
+        const element = $(id);
 
         if (element) {
-            element.textContent = value;
+            element.textContent = String(value ?? "Unavailable");
         }
     }
 
-    function setLoading(loading) {
-        state.loading = loading;
+    function setBadge(label, type = "neutral") {
+        const badge = $("kittMarketFeedBadge");
 
-        const button = document.getElementById("kittRefresh");
+        if (!badge) return;
 
-        if (button) {
-            button.disabled = loading;
-            button.textContent = loading
-                ? "Loading..."
-                : "Refresh data";
-        }
-
-        setText(
-            "kittFeedState",
-            loading ? "Retrieving stored data" : "Backend available"
-        );
+        badge.textContent = label;
+        badge.dataset.state = type;
     }
 
     function showError(message) {
-        const element = document.getElementById(
-            "kittConsoleError"
-        );
+        const element = $("kittMarketError");
 
         if (!element) return;
 
@@ -1251,135 +341,162 @@
     }
 
     function clearError() {
-        const element = document.getElementById(
-            "kittConsoleError"
-        );
+        const element = $("kittMarketError");
 
-        if (element) {
-            element.hidden = true;
-            element.textContent = "";
-        }
+        if (!element) return;
+
+        element.hidden = true;
+        element.textContent = "";
     }
 
-    function renderStats() {
-        const candles = state.candles;
-        const latest = candles[candles.length - 1];
+    function renderMetrics() {
+        const latest = state.candles.at(-1);
 
-        setText(
-            "kittCandleCount",
-            String(candles.length)
-        );
+        setText("kittMarketCount", state.candles.length);
 
         if (!latest) {
-            setText("kittLatestClose", "—");
-            setText("kittLatestHigh", "—");
-            setText("kittLatestLow", "—");
+            setText("kittMarketClose", "—");
+            setText("kittMarketHigh", "—");
+            setText("kittMarketLow", "—");
+            setText("kittMarketSource", "No candle data");
+            return;
+        }
+
+        setText("kittMarketClose", price(latest.close));
+        setText("kittMarketHigh", price(latest.high));
+        setText("kittMarketLow", price(latest.low));
+        setText("kittMarketSource", latest.source);
+    }
+
+    function renderSnapshot() {
+        const data = state.snapshot;
+
+        if (!data) {
+            setBadge("Snapshot unavailable", "warning");
             return;
         }
 
         setText(
-            "kittLatestClose",
-            formatPrice(latest.close)
+            "kittMarketSnapshotStatus",
+            data.snapshot_status || "unknown"
         );
 
         setText(
-            "kittLatestHigh",
-            formatPrice(latest.high)
+            "kittMarketProviderStatus",
+            data.provider_status || "not checked"
         );
 
         setText(
-            "kittLatestLow",
-            formatPrice(latest.low)
+            "kittMarketAge",
+            age(data.latest_candle_age_seconds)
         );
 
         setText(
-            "kittDataSource",
-            latest.source
-        );
-    }
-
-    function renderMetadata() {
-        setText(
-            "kittChartTitle",
-            `${state.symbol} · ${state.timeframe}`
+            "kittMarketProvider",
+            data.provider || "No provider recorded"
         );
 
         setText(
-            "kittChartSubtitle",
-            `${state.candles.length} valid candles`
+            "kittMarketProviderTime",
+            date(data.provider_checked_at)
         );
 
         setText(
-            "kittLastUpdated",
-            state.lastUpdated
-                ? `Retrieved ${state.lastUpdated.toLocaleTimeString()}`
-                : "Not updated"
+            "kittMarketCandleTime",
+            date(data.latest_candle?.timestamp)
         );
 
         setText(
-            "kittFeedDescription",
-            "Historical/imported data"
+            "kittMarketBid",
+            data.quote?.bid == null
+                ? "Unavailable"
+                : price(data.quote.bid)
         );
+
+        setText(
+            "kittMarketAsk",
+            data.quote?.ask == null
+                ? "Unavailable"
+                : price(data.quote.ask)
+        );
+
+        setText(
+            "kittMarketSpread",
+            data.quote?.spread == null
+                ? "Unavailable"
+                : String(data.quote.spread)
+        );
+
+        setText(
+            "kittMarketTickVolume",
+            data.quote?.tick_volume == null
+                ? "Unavailable"
+                : String(data.quote.tick_volume)
+        );
+
+        const providerHealthy =
+            data.provider_status === "healthy";
+
+        const freshCandle =
+            data.snapshot_status === "available";
+
+        if (providerHealthy && freshCandle) {
+            setBadge("Provider checked · Fresh candles", "success");
+        } else if (freshCandle) {
+            setBadge("Stored candles available", "neutral");
+        } else if (data.snapshot_status === "stale") {
+            setBadge("Stored candles are stale", "warning");
+        } else {
+            setBadge("Market data unavailable", "warning");
+        }
+
+        const notice = $("kittMarketNotice");
+
+        if (notice) {
+            notice.textContent =
+                `Snapshot: ${data.snapshot_status || "unknown"}. ` +
+                `Provider: ${data.provider_status || "not checked"}. ` +
+                `Source: ${data.data_source || "unknown"}. ` +
+                "Fresh candle data does not guarantee live bid/ask quotes.";
+        }
     }
 
     function drawChart() {
-        const canvas = document.getElementById(
-            "kittCandleChart"
-        );
-
-        const empty = document.getElementById(
-            "kittChartEmpty"
-        );
+        const canvas = $("kittMarketCanvas");
+        const empty = $("kittMarketEmpty");
 
         if (!canvas || !empty) return;
 
+        const context = canvas.getContext("2d");
         const candles = state.candles;
 
-        if (!candles.length) {
-            empty.hidden = false;
-            empty.textContent =
-                "No valid candles found for this instrument and timeframe.";
+        const width = canvas.clientWidth;
+        const height = canvas.clientHeight;
+        const ratio = window.devicePixelRatio || 1;
 
-            const context = canvas.getContext("2d");
-            context.clearRect(
-                0, 0, canvas.width, canvas.height
-            );
+        canvas.width = Math.max(1, Math.floor(width * ratio));
+        canvas.height = Math.max(1, Math.floor(height * ratio));
+
+        context.setTransform(ratio, 0, 0, ratio, 0, 0);
+        context.clearRect(0, 0, width, height);
+
+        if (!candles.length || width < 10 || height < 10) {
+            empty.hidden = false;
             return;
         }
 
         empty.hidden = true;
 
-        const ratio = window.devicePixelRatio || 1;
-        const width = canvas.clientWidth;
-        const height = canvas.clientHeight;
-
-        canvas.width = Math.max(1, width * ratio);
-        canvas.height = Math.max(1, height * ratio);
-
-        const context = canvas.getContext("2d");
-
-        context.setTransform(
-            ratio, 0, 0, ratio, 0, 0
+        const visibleCount = Math.min(
+            candles.length,
+            Math.max(20, Math.floor((width - 80) / 7))
         );
 
-        context.clearRect(0, 0, width, height);
+        const visible = candles.slice(-visibleCount);
 
-        const padding = {
-            top: 20,
-            right: 65,
-            bottom: 25,
-            left: 12
-        };
-
-        const chartWidth =
-            width - padding.left - padding.right;
-
-        const chartHeight =
-            height - padding.top - padding.bottom;
-
-        const prices = candles.flatMap(candle => [
-            candle.high,
-            candle.low
+        const prices = visible.flatMap(item => [
+            item.high,
+            item.low
         ]);
 
         let minimum = Math.min(...prices);
@@ -1390,78 +507,62 @@
             maximum += 0.0001;
         }
 
-        const range = maximum - minimum;
-        const gap = range * 0.06;
+        const padding = {
+            top: 18,
+            right: 72,
+            bottom: 22,
+            left: 12
+        };
 
-        minimum -= gap;
-        maximum += gap;
+        const chartWidth = width - padding.left - padding.right;
+        const chartHeight = height - padding.top - padding.bottom;
 
-        const priceToY = price =>
+        const margin = (maximum - minimum) * 0.06;
+
+        minimum -= margin;
+        maximum += margin;
+
+        const y = value =>
             padding.top +
-            (
-                (maximum - price) /
-                (maximum - minimum)
-            ) * chartHeight;
+            ((maximum - value) / (maximum - minimum)) * chartHeight;
 
-        const visibleCount = Math.min(
-            candles.length,
-            Math.max(1, Math.floor(chartWidth / 5))
-        );
+        const slot = chartWidth / visible.length;
+        const bodyWidth = Math.max(1, Math.min(9, slot * 0.62));
 
-        const visible = candles.slice(-visibleCount);
-        const slotWidth = chartWidth / visible.length;
-        const bodyWidth = Math.max(
-            1,
-            Math.min(9, slotWidth * 0.62)
-        );
-
-        context.strokeStyle = "#e6eaf0";
+        context.font = "11px Arial";
+        context.fillStyle = "#718096";
+        context.strokeStyle = "#e7ebf2";
         context.lineWidth = 1;
 
-        for (let i = 0; i <= 4; i++) {
-            const y = padding.top +
-                (chartHeight / 4) * i;
+        for (let index = 0; index <= 4; index++) {
+            const lineY = padding.top + chartHeight * index / 4;
+            const value = maximum - (maximum - minimum) * index / 4;
 
             context.beginPath();
-            context.moveTo(padding.left, y);
-            context.lineTo(
-                padding.left + chartWidth,
-                y
-            );
+            context.moveTo(padding.left, lineY);
+            context.lineTo(padding.left + chartWidth, lineY);
             context.stroke();
 
-            const value = maximum -
-                ((maximum - minimum) / 4) * i;
-
-            context.fillStyle = "#657184";
-            context.font = "11px Arial";
-            context.textAlign = "left";
-
             context.fillText(
-                formatPrice(value),
+                price(value),
                 padding.left + chartWidth + 8,
-                y + 4
+                lineY + 4
             );
         }
 
         visible.forEach((candle, index) => {
-            const x = padding.left +
-                index * slotWidth +
-                slotWidth / 2;
+            const x = padding.left + slot * index + slot / 2;
 
-            const openY = priceToY(candle.open);
-            const closeY = priceToY(candle.close);
-            const highY = priceToY(candle.high);
-            const lowY = priceToY(candle.low);
+            const openY = y(candle.open);
+            const closeY = y(candle.close);
+            const highY = y(candle.high);
+            const lowY = y(candle.low);
 
             const bullish = candle.close >= candle.open;
+            const color = bullish ? "#15966b" : "#d94c59";
 
-            const candleColor = bullish
-                ? "#159b72"
-                : "#df5965";
-
-            context.strokeStyle = candleColor;
-            context.fillStyle = candleColor;
+            context.strokeStyle = color;
+            context.fillStyle = color;
             context.lineWidth = 1.2;
 
             context.beginPath();
@@ -1469,181 +570,133 @@
             context.lineTo(x, lowY);
             context.stroke();
 
-            const bodyTop = Math.min(openY, closeY);
-            const bodyHeight = Math.max(
-                1,
-                Math.abs(closeY - openY)
-            );
+            const top = Math.min(openY, closeY);
+            const bodyHeight = Math.max(1, Math.abs(closeY - openY));
 
             context.fillRect(
                 x - bodyWidth / 2,
-                bodyTop,
+                top,
                 bodyWidth,
                 bodyHeight
             );
         });
-
-        context.strokeStyle = "#aeb8c5";
-        context.lineWidth = 1;
-
-        context.beginPath();
-        context.moveTo(
-            padding.left + chartWidth,
-            padding.top
-        );
-        context.lineTo(
-            padding.left + chartWidth,
-            padding.top + chartHeight
-        );
-        context.stroke();
     }
-
-
-async function loadSnapshot() {
-    if (!window.KITTApi?.getMarketSnapshot) return;
-
-    try {
-        const data = await window.KITTApi.getMarketSnapshot(
-            state.symbol,
-            state.timeframe,
-            state.limit,
-            { noCache: true }
-        );
-
-        const set = (id, value) => {
-            const element = document.getElementById(id);
-            if (element) element.textContent = value;
-        };
-
-        set("kittSnapshotStatus", data.snapshot_status || "unknown");
-        set("kittProviderStatus", data.provider_status || "not checked");
-        set("kittDataClassification", "Stored candle history");
-        set("kittFeedDescription", data.provider_message || "No provider check");
-        set("kittCandleAge",
-            data.latest_candle_age_seconds == null
-                ? "Unavailable"
-                : `${data.latest_candle_age_seconds}s`
-        );
-
-        set("kittProviderChecked",
-            data.provider_checked_at
-                ? new Date(data.provider_checked_at).toLocaleString()
-                : "Unavailable"
-        );
-
-        const warning = document.getElementById("kittDataWarning");
-
-        if (warning) {
-            warning.textContent =
-                `Snapshot: ${data.snapshot_status}. ` +
-                `Provider: ${data.provider_status}. ` +
-                `Stored candles are not guaranteed to be live quotes.`;
-        }
-
-    } catch (error) {
-        const status = document.getElementById("kittSnapshotStatus");
-        if (status) status.textContent = "Snapshot unavailable";
-
-        console.warn("KITT snapshot:", error.message);
-    }
-}
-
 
     async function loadMarket() {
-        if (!window.KITTApi) {
-            showError("KITT API client is not loaded.");
-            return;
+        if (state.loading || !window.KITTApi) return;
+
+        const requestId = ++state.lastRequest;
+
+        state.loading = true;
+        clearError();
+        setBadge("Retrieving market data", "neutral");
+
+        const refresh = $("kittMarketRefresh");
+
+        if (refresh) {
+            refresh.disabled = true;
+            refresh.textContent = "Loading...";
         }
 
-        setLoading(true);
-        clearError();
-
         try {
-            const response = await window.KITTApi.getMarket(
-                state.symbol,
-                state.timeframe,
-                state.limit,
-                { noCache: true }
-            );
+            const results = await Promise.allSettled([
+                window.KITTApi.getMarket(
+                    state.symbol,
+                    state.timeframe,
+                    state.limit,
+                    { noCache: true }
+                ),
 
-            const rawCandles = Array.isArray(
-                response.candles
-            ) ? response.candles : [];
+                window.KITTApi.getMarketSnapshot(
+                    state.symbol,
+                    state.timeframe,
+                    state.limit,
+                    { noCache: true }
+                )
+            ]);
 
-            state.candles = rawCandles
-                .map(normaliseCandle)
+            if (requestId !== state.lastRequest) return;
+
+            const marketResult = results[0];
+            const snapshotResult = results[1];
+
+            if (marketResult.status === "rejected") {
+                throw marketResult.reason;
+            }
+
+            const raw = Array.isArray(
+                marketResult.value.candles
+            ) ? marketResult.value.candles : [];
+
+            state.candles = raw
+                .map(validCandle)
                 .filter(Boolean);
 
-            state.lastUpdated = new Date();
-            await loadSnapshot();
+            state.snapshot = snapshotResult.status === "fulfilled"
+                ? snapshotResult.value
+                : null;
 
-            renderStats();
-            renderMetadata();
-            drawChart();
+            if (snapshotResult.status === "rejected") {
+                console.warn(
+                    "KITT snapshot:",
+                    snapshotResult.reason?.message
+                );
+            }
 
             setText(
-                "kittFeedState",
-                "Backend available"
+                "kittMarketChartTitle",
+                `${state.symbol} · ${state.timeframe}`
             );
+
+            setText(
+                "kittMarketChartSubtitle",
+                `${state.candles.length} valid candles`
+            );
+
+            setText(
+                "kittMarketUpdated",
+                `Retrieved ${new Date().toLocaleTimeString()}`
+            );
+
+            renderMetrics();
+            renderSnapshot();
+            drawChart();
+
+            if (!state.candles.length) {
+                setBadge("No valid candle data", "warning");
+            }
 
         } catch (error) {
+            if (requestId !== state.lastRequest) return;
+
             state.candles = [];
+            state.snapshot = null;
 
-            renderStats();
-            renderMetadata();
+            renderMetrics();
             drawChart();
-
-            showError(error.message);
-
-            setText(
-                "kittFeedState",
-                "Data retrieval failed"
-            );
+            showError(error.message || "Market data request failed.");
+            setBadge("Data retrieval failed", "warning");
 
         } finally {
-            setLoading(false);
-        }
-    }
+            if (requestId === state.lastRequest) {
+                state.loading = false;
 
-    async function loadDatasets() {
-        try {
-            const response =
-                await window.KITTApi.getDatasets({
-                    noCache: true
-                });
-
-            state.datasets = Array.isArray(response.datasets)
-                ? response.datasets
-                : [];
-
-        } catch (error) {
-            console.warn(
-                "KITT dataset discovery:",
-                error.message
-            );
+                if (refresh) {
+                    refresh.disabled = false;
+                    refresh.textContent = "Refresh";
+                }
+            }
         }
     }
 
     function attachEvents() {
-        const symbol = document.getElementById(
-            "kittSymbol"
-        );
+        const symbol = $("kittMarketSymbol");
+        const timeframe = $("kittMarketTimeframe");
+        const limit = $("kittMarketLimit");
+        const refresh = $("kittMarketRefresh");
+        const detailsButton = $("kittMarketDetailsButton");
 
-        const timeframe = document.getElementById(
-            "kittTimeframe"
-        );
-
-        const limit = document.getElementById(
-            "kittLimit"
-        );
-
-        const refresh = document.getElementById(
-            "kittRefresh"
-        );
-
-        if (!symbol || !timeframe || !limit || !refresh) {
-            return;
-        }
+        if (!symbol || !timeframe || !limit || !refresh) return;
 
         symbol.value = state.symbol;
         timeframe.value = state.timeframe;
@@ -1666,36 +719,57 @@ async function loadSnapshot() {
 
         refresh.addEventListener("click", loadMarket);
 
-        if ("ResizeObserver" in window) {
-            const wrapper = document.querySelector(
-                ".kitt-chart-wrapper"
-            );
+        detailsButton?.addEventListener("click", () => {
+            state.detailsOpen = !state.detailsOpen;
 
-            if (wrapper) {
-                state.chart = new ResizeObserver(drawChart);
-                state.chart.observe(wrapper);
-            }
+            const panel = $("kittMarketDetails");
+
+            if (panel) panel.hidden = !state.detailsOpen;
+
+            detailsButton.textContent = state.detailsOpen
+                ? "Hide quote and feed details"
+                : "Show quote and feed details";
+        });
+
+        const canvasWrap = document.querySelector(
+            ".kitt-market-canvas-wrap"
+        );
+
+        if (canvasWrap && "ResizeObserver" in window) {
+            const observer = new ResizeObserver(drawChart);
+            observer.observe(canvasWrap);
         }
     }
 
+    function injectConsole() {
+        const page = $(PAGE_ID);
+
+        if (!page || !isMonitorPage()) return;
+
+        if ($(ROOT_ID)) return;
+
+        page.innerHTML = createMarkup();
+
+        attachEvents();
+        loadMarket();
+    }
+
     function observeNavigation() {
-        const page = document.getElementById("pageContent");
+        const page = $(PAGE_ID);
 
         if (!page) return;
 
-        const observer = new MutationObserver(() => {
-            if (isVisible()) {
-                injectConsole();
-            } else {
-                const root = getRoot();
+        if (state.observer) {
+            state.observer.disconnect();
+        }
 
-                if (root) {
-                    root.remove();
-                }
+        state.observer = new MutationObserver(() => {
+            if (isMonitorPage()) {
+                injectConsole();
             }
         });
 
-        observer.observe(page, {
+        state.observer.observe(page, {
             childList: true,
             subtree: true,
             characterData: true
@@ -1705,7 +779,6 @@ async function loadSnapshot() {
     }
 
     function start() {
-        loadDatasets();
         observeNavigation();
     }
 
