@@ -104,6 +104,7 @@ def _save_run(
         ))
 
 
+
 def run_research_cycle(
     symbol: str,
     timeframe: str = "H1",
@@ -124,22 +125,24 @@ def run_research_cycle(
     run_id = str(uuid.uuid4())
     started = time.monotonic()
     started_at = datetime.now(timezone.utc).isoformat()
-    
+
+    # Record the start without allowing logging failures
+    # to interrupt the research cycle.
     try:
-    record_activity(
-        category="RESEARCH",
-        event="RESEARCH_CYCLE_STARTED",
-        message="KITT started a market research cycle.",
-        symbol=symbol,
-        timeframe=timeframe,
-        reference_id=run_id,
-        details={
-            "limit": limit,
-            "source": source,
-        },
-    )
-except Exception:
-    pass
+        record_activity(
+            category="RESEARCH",
+            event="RESEARCH_CYCLE_STARTED",
+            message="KITT started a market research cycle.",
+            symbol=symbol,
+            timeframe=timeframe,
+            reference_id=run_id,
+            details={
+                "limit": limit,
+                "source": source,
+            },
+        )
+    except Exception:
+        pass
 
     errors: list[str] = []
     report: dict[str, Any] = {
@@ -152,25 +155,29 @@ except Exception:
 
     # 1. Retrieve the requested candle dataset.
     candles = []
+
     try:
         candles = get_market_data(
-    symbol=symbol,
-    timeframe=timeframe,
-    limit=limit,
-)
+            symbol=symbol,
+            timeframe=timeframe,
+            limit=limit,
+        )
 
-if source:
-    candles = [
-        candle
-        for candle in candles
-        if candle.get("source") == source
-    ]
+        if source:
+            candles = [
+                candle
+                for candle in candles
+                if candle.get("source") == source
+            ]
+
         report["modules"]["market_data"] = {
             "status": "available" if candles else "unavailable",
             "candle_count": len(candles),
             "symbol": symbol,
             "timeframe": timeframe,
+            "source": source,
         }
+
     except Exception as exc:
         errors.append(f"Market data: {str(exc)[:300]}")
         report["modules"]["market_data"] = {
@@ -182,6 +189,7 @@ if source:
     try:
         quality = inspect_candles(candles, timeframe)
         report["modules"]["data_quality"] = quality
+
     except Exception as exc:
         errors.append(f"Data quality: {str(exc)[:300]}")
         report["modules"]["data_quality"] = {
@@ -205,6 +213,7 @@ if source:
             "status": "available",
             "result": analysis,
         }
+
     except Exception as exc:
         errors.append(f"Market analysis: {str(exc)[:300]}")
         report["modules"]["market_analysis"] = {
@@ -219,7 +228,9 @@ if source:
             timeframes=("H1", "H4", "D1"),
             limit=limit,
         )
+
         report["modules"]["multi_timeframe"] = mtf
+
     except Exception as exc:
         errors.append(f"Multi-timeframe: {str(exc)[:300]}")
         report["modules"]["multi_timeframe"] = {
@@ -233,10 +244,12 @@ if source:
             symbol=symbol,
             timeframe=timeframe,
         )
+
         report["modules"]["feed_status"] = {
             "status": "available" if feed_records else "unavailable",
             "records": feed_records,
         }
+
     except Exception as exc:
         errors.append(f"Feed monitor: {str(exc)[:300]}")
         report["modules"]["feed_status"] = {
@@ -247,10 +260,12 @@ if source:
     # 6. Collect a summary of stored market datasets.
     try:
         summary = get_market_data_summary()
+
         report["modules"]["dataset_summary"] = {
             "status": "available",
             "result": summary,
         }
+
     except Exception as exc:
         errors.append(f"Dataset summary: {str(exc)[:300]}")
         report["modules"]["dataset_summary"] = {
@@ -258,7 +273,7 @@ if source:
             "message": str(exc)[:300],
         }
 
-    # 7. Calculate evidence coverage without inventing directional inputs.
+    # 7. Calculate evidence coverage.
     quality_status = (
         report.get("modules", {})
         .get("data_quality", {})
@@ -276,7 +291,9 @@ if source:
             timeframe_agreement=agreement,
             data_quality=quality_status,
         )
+
         report["modules"]["evidence_assessment"] = evidence
+
     except Exception as exc:
         errors.append(f"Evidence assessment: {str(exc)[:300]}")
         report["modules"]["evidence_assessment"] = {
@@ -292,12 +309,14 @@ if source:
     ]
 
     successful = sum(
-        1 for value in module_statuses
+        1
+        for value in module_statuses
         if value in {"available", "healthy", "warning"}
     )
 
     failed = sum(
-        1 for value in module_statuses
+        1
+        for value in module_statuses
         if value == "failed"
     )
 
@@ -335,33 +354,35 @@ if source:
         errors=errors,
     )
 
-try:
-    final_severity = {
-        "completed": "SUCCESS",
-        "partial": "WARNING",
-        "failed": "ERROR",
-    }.get(overall_status, "INFO")
+    # Record completion without affecting the saved research result.
+    try:
+        final_severity = {
+            "completed": "SUCCESS",
+            "partial": "WARNING",
+            "failed": "ERROR",
+        }.get(overall_status, "INFO")
 
-    record_activity(
-        category="RESEARCH",
-        event="RESEARCH_CYCLE_FINISHED",
-        severity=final_severity,
-        message=(
-            f"Research cycle finished with status: "
-            f"{overall_status}."
-        ),
-        symbol=symbol,
-        timeframe=timeframe,
-        reference_id=run_id,
-        details={
-            "duration_ms": duration_ms,
-            "module_count": len(report["modules"]),
-            "error_count": len(errors),
-            "source": source,
-        },
-    )
-except Exception:
-    pass
+        record_activity(
+            category="RESEARCH",
+            event="RESEARCH_CYCLE_FINISHED",
+            severity=final_severity,
+            message=(
+                f"Research cycle finished with status: "
+                f"{overall_status}."
+            ),
+            symbol=symbol,
+            timeframe=timeframe,
+            reference_id=run_id,
+            details={
+                "duration_ms": duration_ms,
+                "module_count": len(report["modules"]),
+                "error_count": len(errors),
+                "source": source,
+            },
+        )
+
+    except Exception:
+        pass
 
     return report
 
