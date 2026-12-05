@@ -532,22 +532,24 @@ def persist_setup(setup: dict[str, Any]) -> dict[str, Any]:
             (fingerprint,),
         ).fetchone()
 
-    result = row_to_dict(row)
+        result = row_to_dict(row)
 
-if result is None:
-    raise RuntimeError("Persisted setup could not be retrieved.")
+    if result is None:
+        raise RuntimeError(
+            "Persisted setup could not be retrieved."
+        )
 
-from app.services.setup_lifecycle import create_setup
+    from app.services.setup_lifecycle import create_setup
 
-create_setup(
-    setup_id=result["id"],
-    symbol=result["symbol"],
-    timeframe=result["timeframe"],
-    direction=result["direction"],
-    setup_data=result,
-)
+    create_setup(
+        setup_id=result["id"],
+        symbol=result["symbol"],
+        timeframe=result["timeframe"],
+        direction=result["direction"],
+        setup_data=result,
+    )
 
-return result
+    return result
 
 
 def row_to_dict(row: sqlite3.Row | None) -> dict[str, Any] | None:
