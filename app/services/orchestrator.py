@@ -16,9 +16,11 @@ from app.services.market_data import get_market_data_summary
 from app.services.feed_monitor import get_latest_feed_status
 from app.services.intelligence import run_market_analysis
 from app.intelligence.confidence import calculate_evidence_score
+from app.services.activity_log import record_activity
 
 
-DB_PATH = Path("storage/kitt.db")
+ROOT = Path(__file__).resolve().parents[2]
+DB_PATH = ROOT / "storage" / "kitt.db"
 
 SUPPORTED_SYMBOLS = {"EURUSD", "XAUUSD"}
 SUPPORTED_TIMEFRAMES = {
@@ -27,9 +29,19 @@ SUPPORTED_TIMEFRAMES = {
 
 
 def _connect():
-    DB_PATH.parent.mkdir(parents=True, exist_ok=True)
-    conn = sqlite3.connect(DB_PATH)
+    DB_PATH.parent.mkdir(
+        parents=True,
+        exist_ok=True,
+    )
+
+    conn = sqlite3.connect(
+        str(DB_PATH),
+        timeout=20,
+    )
+
     conn.row_factory = sqlite3.Row
+    conn.execute("PRAGMA busy_timeout=20000")
+
     return conn
 
 
@@ -112,6 +124,22 @@ def run_research_cycle(
     run_id = str(uuid.uuid4())
     started = time.monotonic()
     started_at = datetime.now(timezone.utc).isoformat()
+    
+    try:
+    record_activity(
+        category="RESEARCH",
+        event="RESEARCH_CYCLE_STARTED",
+        message="KITT started a market research cycle.",
+        symbol=symbol,
+        timeframe=timeframe,
+        reference_id=run_id,
+        details={
+            "limit": limit,
+            "source": source,
+        },
+    )
+except Exception:
+    pass
 
     errors: list[str] = []
     report: dict[str, Any] = {
@@ -126,10 +154,17 @@ def run_research_cycle(
     candles = []
     try:
         candles = get_market_data(
-            symbol=symbol,
-            timeframe=timeframe,
-            limit=limit,
-        )
+    symbol=symbol,
+    timeframe=timeframe,
+    limit=limit,
+)
+
+if source:
+    candles = [
+        candle
+        for candle in candles
+        if candle.get("source") == source
+    ]
         report["modules"]["market_data"] = {
             "status": "available" if candles else "unavailable",
             "candle_count": len(candles),
@@ -299,6 +334,34 @@ def run_research_cycle(
         report=report,
         errors=errors,
     )
+
+try:
+    final_severity = {
+        "completed": "SUCCESS",
+        "partial": "WARNING",
+        "failed": "ERROR",
+    }.get(overall_status, "INFO")
+
+    record_activity(
+        category="RESEARCH",
+        event="RESEARCH_CYCLE_FINISHED",
+        severity=final_severity,
+        message=(
+            f"Research cycle finished with status: "
+            f"{overall_status}."
+        ),
+        symbol=symbol,
+        timeframe=timeframe,
+        reference_id=run_id,
+        details={
+            "duration_ms": duration_ms,
+            "module_count": len(report["modules"]),
+            "error_count": len(errors),
+            "source": source,
+        },
+    )
+except Exception:
+    pass
 
     return report
 

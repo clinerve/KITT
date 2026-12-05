@@ -131,3 +131,68 @@ def test_snapshot_keeps_quote_fields_unavailable(monkeypatch):
     assert result["quote"]["ask"] is None
     assert result["quote"]["spread"] is None
     assert result["quote"]["tick_volume"] is None
+
+
+def test_snapshot_marks_old_provider_check_as_stale(monkeypatch):
+    old_check = (
+        datetime.now(timezone.utc) - timedelta(hours=3)
+    ).isoformat()
+
+    monkeypatch.setattr(
+        market_snapshot,
+        "get_market_data",
+        lambda *args: sample_candles(),
+    )
+
+    monkeypatch.setattr(
+        market_snapshot,
+        "get_latest_feed_status",
+        lambda **kwargs: [{
+            "provider": "test-provider",
+            "status": "healthy",
+            "checked_at": old_check,
+            "message": "Previous successful check",
+        }],
+    )
+
+    result = market_snapshot.build_market_snapshot(
+        "EURUSD",
+        "H1",
+    )
+
+    assert result["snapshot_status"] == "available"
+    assert result["provider_recorded_status"] == "healthy"
+    assert result["provider_status"] == "stale"
+    assert result["provider_age_seconds"] > 7200
+
+
+def test_snapshot_preserves_recent_provider_warning(monkeypatch):
+    recent_check = datetime.now(
+        timezone.utc
+    ).isoformat()
+
+    monkeypatch.setattr(
+        market_snapshot,
+        "get_market_data",
+        lambda *args: sample_candles(),
+    )
+
+    monkeypatch.setattr(
+        market_snapshot,
+        "get_latest_feed_status",
+        lambda **kwargs: [{
+            "provider": "test-provider",
+            "status": "warning",
+            "checked_at": recent_check,
+            "message": "Provider returned a partial dataset",
+        }],
+    )
+
+    result = market_snapshot.build_market_snapshot(
+        "EURUSD",
+        "H1",
+    )
+
+    assert result["provider_status"] == "warning"
+    assert result["provider_recorded_status"] == "warning"
+    assert result["provider_age_seconds"] is not None

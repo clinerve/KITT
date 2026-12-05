@@ -105,8 +105,7 @@ def build_market_snapshot(
     )
 
     candle_age = _age_seconds(candle_timestamp)
-
-    stale_threshold = TIMEFRAME_SECONDS[timeframe] * 3
+    candle_threshold = TIMEFRAME_SECONDS[timeframe] * 3
 
     if not candles:
         snapshot_status = "unavailable"
@@ -114,21 +113,45 @@ def build_market_snapshot(
         snapshot_status = "invalid"
     elif candle_age is None:
         snapshot_status = "unknown"
-    elif candle_age > stale_threshold:
+    elif candle_age > candle_threshold:
         snapshot_status = "stale"
     else:
         snapshot_status = "available"
 
-    provider_status = (
+    provider_checked_at = (
+        latest_feed.get("checked_at")
+        if latest_feed
+        else None
+    )
+
+    provider_age = _age_seconds(provider_checked_at)
+
+    # Provider checks should be recent enough to be meaningful.
+    # A minimum of five minutes avoids an unrealistically strict
+    # threshold for very short candle timeframes.
+    provider_threshold = max(
+        300,
+        TIMEFRAME_SECONDS[timeframe] * 2,
+    )
+
+    recorded_provider_status = (
         latest_feed.get("status")
         if latest_feed
         else "not_checked"
     )
 
-    if provider_status == "failed":
-        provider_status = "failed"
-    elif provider_status not in {"healthy", "warning"}:
+    if not latest_feed:
         provider_status = "not_checked"
+    elif recorded_provider_status == "failed":
+        provider_status = "failed"
+    elif provider_age is None:
+        provider_status = "unknown"
+    elif provider_age > provider_threshold:
+        provider_status = "stale"
+    elif recorded_provider_status in {"healthy", "warning"}:
+        provider_status = recorded_provider_status
+    else:
+        provider_status = "unknown"
 
     latest_values = None
 
@@ -147,29 +170,34 @@ def build_market_snapshot(
     return {
         "symbol": symbol,
         "timeframe": timeframe,
+
         "snapshot_status": snapshot_status,
+
         "provider_status": provider_status,
+        "provider_recorded_status": recorded_provider_status,
         "provider": (
             latest_feed.get("provider")
             if latest_feed
             else None
         ),
-        "provider_checked_at": (
-            latest_feed.get("checked_at")
-            if latest_feed
-            else None
-        ),
+        "provider_checked_at": provider_checked_at,
+        "provider_age_seconds": provider_age,
+        "provider_stale_threshold_seconds": provider_threshold,
         "provider_message": (
             latest_feed.get("message")
             if latest_feed
             else None
         ),
+
         "data_source": _latest_source(candles),
         "candle_count": len(candles),
         "latest_candle": latest_values,
         "latest_candle_age_seconds": candle_age,
-        "stale_threshold_seconds": stale_threshold,
+        "stale_threshold_seconds": candle_threshold,
+
         "quality": quality,
+
+        # Candle data cannot supply quote-level information.
         "quote": {
             "bid": None,
             "ask": None,
@@ -178,6 +206,7 @@ def build_market_snapshot(
             "order_book": None,
             "availability": "not_supplied_by_candle_data",
         },
+
         "generated_at": datetime.now(
             timezone.utc
         ).isoformat(),

@@ -219,9 +219,11 @@
 
                 <div class="kitt-market-source-grid">
                     <article>
-                        <span>Data source</span>
-                        <strong id="kittMarketSource">Unknown</strong>
-                    </article>
+    <span>Provider check age</span>
+    <strong id="kittMarketProviderAge">
+        Unavailable
+    </strong>
+</article>
 
                     <article>
                         <span>Snapshot status</span>
@@ -390,6 +392,11 @@
             "kittMarketAge",
             age(data.latest_candle_age_seconds)
         );
+
+        setText(
+    "kittMarketProviderAge",
+    age(data.provider_age_seconds)
+);
 
         setText(
             "kittMarketProvider",

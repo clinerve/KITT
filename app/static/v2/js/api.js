@@ -158,7 +158,12 @@
         },
 
 
-getMarketSnapshot(symbol, timeframe, limit = 300, options = {}) {
+getMarketSnapshot(
+    symbol,
+    timeframe,
+    limit = 300,
+    options = {}
+) {
     symbol = validateSymbol(symbol);
     timeframe = validateTimeframe(timeframe);
 
@@ -167,31 +172,10 @@ getMarketSnapshot(symbol, timeframe, limit = 300, options = {}) {
         Math.min(Number(limit) || 300, 2000)
     );
 
-    const params = new URLSearchParams({
-        limit: String(safeLimit)
-    });
-
-    return fetch(
-        `/feed-api/snapshot/${symbol}/${timeframe}?${params}`,
-        {
-            headers: {
-                "Accept": "application/json"
-            },
-            cache: options.noCache ? "no-store" : "default"
-        }
-    ).then(async response => {
-        const data = await response.json().catch(() => ({}));
-
-        if (!response.ok) {
-            throw new KITTApiError(
-                data.detail || "Market snapshot failed.",
-                response.status,
-                `/feed-api/snapshot/${symbol}/${timeframe}`
-            );
-        }
-
-        return data;
-    });
+    return request(
+        `/feed-api/snapshot/${symbol}/${timeframe}?limit=${safeLimit}`,
+        options
+    );
 },
 
         getAnalysis(symbol, timeframe, limit = 500, options = {}) {
