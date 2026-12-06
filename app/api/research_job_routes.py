@@ -24,6 +24,7 @@ from app.services.research_phase_artifacts import (
 )
 
 from app.services.research_artifact_storage import get_research_artifact_storage_report
+from app.services.research_recovery_analytics import get_research_recovery_analytics
 
 from app.services.research_workers import (
     list_research_workers, reconcile_research_workers, list_research_worker_events,
@@ -190,6 +191,17 @@ def recover_stale_jobs():
 @router.get("/maintenance/artifact-storage")
 def research_artifact_storage_report(job_id: str | None = None):
     result = get_research_artifact_storage_report(job_id)
+    if result is None:
+        raise HTTPException(status_code=404, detail="Research job not found.")
+    return result
+
+
+@router.get("/maintenance/recovery-analytics")
+def research_recovery_analytics(job_id: str | None = None, limit: int = 100):
+    try:
+        result = get_research_recovery_analytics(job_id=job_id, limit=limit)
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc))
     if result is None:
         raise HTTPException(status_code=404, detail="Research job not found.")
     return result
