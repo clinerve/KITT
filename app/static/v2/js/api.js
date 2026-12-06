@@ -480,6 +480,32 @@ getMarketSnapshot(
             );
         },
 
+                getResearchSetupAnalytics(filters = {}, options = {}) {
+            const params = new URLSearchParams();
+
+            if (filters.symbol) {
+                params.set("symbol", filters.symbol);
+            }
+
+            if (filters.timeframe) {
+                params.set("timeframe", filters.timeframe);
+            }
+
+            if (filters.strategy_version) {
+                params.set(
+                    "strategy_version",
+                    filters.strategy_version
+                );
+            }
+
+            const query = params.toString();
+
+            return request(
+                `/setup-api/analytics/summary${query ? `?${query}` : ""}`,
+                options
+            );
+        },
+
         clearCache() {
             cache.clear();
         },

@@ -1,4 +1,3 @@
-
 from __future__ import annotations
 
 import sqlite3
@@ -10,9 +9,11 @@ from typing import Any
 ROOT = Path(__file__).resolve().parents[2]
 DATABASE_PATH = ROOT / "storage" / "kitt.db"
 
-SUPPORTED_SYMBOLS = {
-    "EURUSD",
-    "XAUUSD",
+SUPPORTED_SYMBOLS = {"EURUSD", "XAUUSD"}
+
+SUPPORTED_TIMEFRAMES = {
+    "M1", "M5", "M15", "M30",
+    "H1", "H4", "D1", "W1",
 }
 
 
@@ -53,6 +54,9 @@ def _filters(
     if timeframe:
         timeframe = timeframe.upper().strip()
 
+        if timeframe not in SUPPORTED_TIMEFRAMES:
+            raise ValueError("Unsupported timeframe.")
+
         conditions.append("timeframe = ?")
         parameters.append(timeframe)
 
@@ -74,6 +78,12 @@ def setup_analytics(
     timeframe: str | None = None,
     strategy_version: str | None = None,
 ) -> dict[str, Any]:
+    # Ensure the table exists even when analytics is the
+    # first setup-related request after application startup.
+    from app.services.setup_engine import initialise_setup_schema
+
+    initialise_setup_schema()
+
     where, parameters = _filters(
         symbol,
         timeframe,
@@ -153,9 +163,23 @@ def setup_analytics(
             parameters,
         ).fetchall()
 
+        average_score = connection.execute(
+            f"""
+            SELECT AVG(score) AS average_score
+            FROM kitt_research_setups
+            {where}
+            """,
+            parameters,
+        ).fetchone()["average_score"]
+
     return {
         "classification": "DESCRIPTIVE_RESEARCH_STATISTICS",
         "total_setups": total,
+        "average_rule_score": (
+            round(float(average_score), 2)
+            if average_score is not None
+            else None
+        ),
         "by_status": {
             row["status"]: row["total"]
             for row in statuses

@@ -127,6 +127,11 @@
                 ></div>
 
                 <div
+                    id="freeSetupAnalytics"
+                    class="kitt-free-analytics-container"
+                ></div>
+
+                <div
                     id="freeSetupMessage"
                     class="kitt-free-setup-message"
                     role="status"
@@ -209,6 +214,111 @@
                 <span>Active</span>
                 <strong>${counts.ACTIVE || 0}</strong>
             </article>
+        `;
+    }
+
+        function analyticsMarkup(analytics) {
+        if (!analytics) {
+            return "";
+        }
+
+        const statuses = analytics.by_status || {};
+        const symbols = analytics.by_symbol || {};
+        const timeframes = analytics.by_timeframe || {};
+        const scoreBands = analytics.by_score_band || {};
+        const versions = analytics.by_strategy_version || [];
+
+        const distribution = (heading, values) => {
+            const entries = Object.entries(values);
+
+            return `
+                <section class="kitt-free-analytics-panel">
+                    <h4>${escapeHTML(heading)}</h4>
+
+                    ${
+                        entries.length
+                        ? entries.map(([name, count]) => `
+                            <div class="kitt-free-analytics-row">
+                                <span>${escapeHTML(name)}</span>
+                                <strong>${Number(count) || 0}</strong>
+                            </div>
+                        `).join("")
+                        : "<p>No records available.</p>"
+                    }
+                </section>
+            `;
+        };
+
+        return `
+            <section class="kitt-free-analytics">
+                <div class="kitt-free-analytics-heading">
+                    <div>
+                        <span class="kitt-zone-eyebrow">
+                            DESCRIPTIVE STATISTICS
+                        </span>
+                        <h3>Research analytics</h3>
+                    </div>
+                    <span>${Number(analytics.total_setups) || 0} records</span>
+                </div>
+
+                <div class="kitt-free-analytics-metrics">
+                    <article>
+                        <span>Total research records</span>
+                        <strong>
+                            ${Number(analytics.total_setups) || 0}
+                        </strong>
+                    </article>
+
+                    <article>
+                        <span>Average rule score</span>
+                        <strong>
+                            ${
+                                analytics.average_rule_score == null
+                                ? "—"
+                                : `${escapeHTML(analytics.average_rule_score)}/100`
+                            }
+                        </strong>
+                    </article>
+
+                    <article>
+                        <span>Strategy versions</span>
+                        <strong>${versions.length}</strong>
+                    </article>
+                </div>
+
+                <div class="kitt-free-analytics-grid">
+                    ${distribution("Status distribution", statuses)}
+                    ${distribution("Instrument distribution", symbols)}
+                    ${distribution("Timeframe distribution", timeframes)}
+                    ${distribution("Rule-score bands", scoreBands)}
+                </div>
+
+                <section class="kitt-free-analytics-panel">
+                    <h4>Strategy version records</h4>
+
+                    ${
+                        versions.length
+                        ? `
+                            <div class="kitt-free-version-list">
+                                ${versions.map(version => `
+                                    <div>
+                                        <span>
+                                            ${escapeHTML(version.strategy_name)}
+                                            · v${escapeHTML(version.strategy_version)}
+                                        </span>
+                                        <strong>${Number(version.setups) || 0}</strong>
+                                    </div>
+                                `).join("")}
+                            </div>
+                        `
+                        : "<p>No strategy records available.</p>"
+                    }
+                </section>
+
+                <p class="kitt-free-analytics-note">
+                    ${escapeHTML(analytics.interpretation || "")}
+                </p>
+            </section>
         `;
     }
 
@@ -495,15 +605,31 @@
         }
 
         try {
-            const data = await window.KITTApi.getResearchSetups(
-                {
-                    symbol: state.symbol,
-                    timeframe: state.timeframe,
-                    status: state.status,
-                    limit: 200
-                },
-                { noCache: true }
-            );
+                       const [data, analyticsResult] = await Promise.all([
+                window.KITTApi.getResearchSetups(
+                    {
+                        symbol: state.symbol,
+                        timeframe: state.timeframe,
+                        status: state.status,
+                        limit: 200
+                    },
+                    { noCache: true }
+                ),
+                window.KITTApi.getResearchSetupAnalytics(
+                    {
+                        symbol: state.symbol,
+                        timeframe: state.timeframe
+                    },
+                    { noCache: true }
+                )
+            ]);
+
+            const analyticsContainer = $("freeSetupAnalytics");
+
+            if (analyticsContainer) {
+                analyticsContainer.innerHTML =
+                    analyticsMarkup(analyticsResult.analytics);
+            }
 
             state.setups = Array.isArray(data.setups)
                 ? data.setups
