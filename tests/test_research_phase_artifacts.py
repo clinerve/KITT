@@ -1,0 +1,145 @@
+import pytest
+
+from app.db import database
+from app.services import research_jobs, research_phase_artifacts as artifacts
+
+
+@pytest.fixture
+def isolated_db(tmp_path, monkeypatch):
+    path = tmp_path / "kitt-artifacts.db"
+    monkeypatch.setattr(database, "DATABASE_PATH", path)
+    monkeypatch.setattr(database, "STORAGE_DIR", tmp_path)
+    research_jobs.initialize_research_jobs_schema()
+    artifacts.initialize_phase_artifacts_schema()
+    return path
+
+
+def _claim():
+    job = research_jobs.create_research_job("EURUSD", "H1", 300)
+    claim = research_jobs.claim_research_job(job["job_id"], worker_id="worker-a")
+    return job, claim
+
+
+def test_phase_artifact_is_persisted_and_hash_verified(isolated_db):
+    job, claim = _claim()
+    saved = artifacts.save_research_phase_artifact(
+        job["job_id"], claim["lease_token"], "market_data",
+        {"candle_count": 300, "source": "verified_store"}, worker_id="worker-a",
+    )
+    listing = artifacts.list_research_phase_artifacts(job["job_id"], include_payload=True)
+    assert saved["stored"] is True
+    assert listing["items"][0]["verified"] is True
+    assert listing["items"][0]["payload"]["candle_count"] == 300
+
+
+def test_artifact_requires_current_worker_lease(isolated_db):
+    job, claim = _claim()
+    with pytest.raises(ValueError, match="lease"):
+        artifacts.save_research_phase_artifact(
+            job["job_id"], claim["lease_token"], "market_data", {},
+            worker_id="worker-b",
+        )
+
+
+def test_artifact_cannot_be_written_after_lease_expiry(isolated_db):
+    job, claim = _claim()
+    with database.get_connection() as connection:
+        connection.execute(
+            "UPDATE research_jobs SET lease_expires_at = '2000-01-01T00:00:00+00:00' WHERE job_id = ?",
+            (job["job_id"],),
+        )
+    with pytest.raises(ValueError, match="lease"):
+        artifacts.save_research_phase_artifact(
+            job["job_id"], claim["lease_token"], "market_data", {},
+            worker_id="worker-a",
+        )
+
+
+def test_phase_artifact_is_immutable_per_attempt(isolated_db):
+    job, claim = _claim()
+    artifacts.save_research_phase_artifact(
+        job["job_id"], claim["lease_token"], "market_data", {},
+        worker_id="worker-a",
+    )
+    with pytest.raises(ValueError, match="immutable"):
+        artifacts.save_research_phase_artifact(
+            job["job_id"], claim["lease_token"], "market_data", {"changed": True},
+            worker_id="worker-a",
+        )
+
+
+def test_artifact_rejects_oversized_payload(isolated_db):
+    job, claim = _claim()
+    with pytest.raises(ValueError, match="256 KB"):
+        artifacts.save_research_phase_artifact(
+            job["job_id"], claim["lease_token"], "market_data",
+            {"large": "x" * (artifacts.MAX_ARTIFACT_BYTES + 1)},
+            worker_id="worker-a",
+        )
+
+
+def test_artifact_rejects_incomplete_dependency_contract(isolated_db):
+    job, claim = _claim()
+    with pytest.raises(ValueError, match="dependency hashes"):
+        artifacts.save_research_phase_artifact(
+            job["job_id"], claim["lease_token"], "data_quality", {},
+            worker_id="worker-a",
+        )
+
+
+def test_artifact_integrity_tampering_is_reported(isolated_db):
+    job, claim = _claim()
+    artifacts.save_research_phase_artifact(
+        job["job_id"], claim["lease_token"], "market_data", {"candle_count": 10},
+        worker_id="worker-a",
+    )
+    with database.get_connection() as connection:
+        connection.execute(
+            "UPDATE research_job_phase_artifacts SET payload_json = ? WHERE job_id = ?",
+            ('{"candle_count":999}', job["job_id"]),
+        )
+    listing = artifacts.list_research_phase_artifacts(job["job_id"])
+    assert listing["items"][0]["verified"] is False
+    assert listing["items"][0]["verification_reason"] == "integrity_mismatch"
+
+
+def test_artifact_fingerprint_detects_job_parameter_change(isolated_db):
+    job, claim = _claim()
+    artifacts.save_research_phase_artifact(
+        job["job_id"], claim["lease_token"], "market_data", {},
+        worker_id="worker-a",
+    )
+    with database.get_connection() as connection:
+        connection.execute(
+            "UPDATE research_jobs SET candle_limit = 301 WHERE job_id = ?",
+            (job["job_id"],),
+        )
+    listing = artifacts.list_research_phase_artifacts(job["job_id"])
+    assert listing["items"][0]["verification_reason"] == "job_parameters_mismatch"
+
+
+def test_recovery_plan_never_claims_unintegrated_artifacts_are_reusable(isolated_db):
+    job, claim = _claim()
+    artifacts.save_research_phase_artifact(
+        job["job_id"], claim["lease_token"], "market_data", {},
+        worker_id="worker-a",
+    )
+    plan = artifacts.get_research_phase_recovery_plan(job["job_id"])
+    assert plan["resume_enabled"] is False
+    assert plan["phases"]["market_data"]["artifact_available"] is True
+    assert plan["phases"]["market_data"]["reusable"] is False
+    assert plan["phases"]["market_data"]["reason"] == "phase_consumer_not_integrated"
+
+
+def test_missing_job_returns_none(isolated_db):
+    assert artifacts.list_research_phase_artifacts("missing") is None
+    assert artifacts.get_research_phase_recovery_plan("missing") is None
+
+
+def test_non_json_values_are_rejected(isolated_db):
+    job, claim = _claim()
+    with pytest.raises((TypeError, ValueError)):
+        artifacts.save_research_phase_artifact(
+            job["job_id"], claim["lease_token"], "market_data",
+            {"invalid": float("nan")}, worker_id="worker-a",
+        )

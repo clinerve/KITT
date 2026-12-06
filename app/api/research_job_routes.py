@@ -17,6 +17,10 @@ from app.services.research_jobs import (
     get_research_job_recovery_status,
     list_research_job_recoveries,
 )
+from app.services.research_phase_artifacts import (
+    get_research_phase_recovery_plan,
+    list_research_phase_artifacts,
+)
 
 from app.services.research_workers import (
     list_research_workers, reconcile_research_workers, list_research_worker_events,
@@ -118,6 +122,22 @@ def research_job_detail(job_id: str):
 @router.get("/{job_id}/recovery")
 def research_job_recovery_status(job_id: str):
     result = get_research_job_recovery_status(job_id)
+    if result is None:
+        raise HTTPException(status_code=404, detail="Research job not found.")
+    return result
+
+
+@router.get("/{job_id}/phase-artifacts")
+def research_job_phase_artifacts(job_id: str, include_payload: bool = False):
+    result = list_research_phase_artifacts(job_id, include_payload=include_payload)
+    if result is None:
+        raise HTTPException(status_code=404, detail="Research job not found.")
+    return result
+
+
+@router.get("/{job_id}/recovery-plan")
+def research_job_phase_recovery_plan(job_id: str):
+    result = get_research_phase_recovery_plan(job_id)
     if result is None:
         raise HTTPException(status_code=404, detail="Research job not found.")
     return result

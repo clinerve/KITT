@@ -1,0 +1,247 @@
+from __future__ import annotations
+
+import hashlib
+import hmac
+import json
+import sqlite3
+from datetime import datetime, timezone
+from typing import Any
+
+from app.db.database import get_connection
+from app.services.research_jobs import initialize_research_jobs_schema
+
+ARTIFACT_SCHEMA_VERSION = 1
+MAX_ARTIFACT_BYTES = 262144
+PHASE_DEPENDENCIES = {
+    "market_data": (),
+    "data_quality": ("market_data",),
+    "market_analysis": ("market_data", "data_quality"),
+    "multi_timeframe": ("market_data",),
+    "feed_status": ("market_data",),
+    "dataset_summary": ("market_data",),
+    "evidence_assessment": ("data_quality", "multi_timeframe"),
+    "finalize": (
+        "market_data", "data_quality", "market_analysis", "multi_timeframe",
+        "feed_status", "dataset_summary", "evidence_assessment",
+    ),
+}
+
+
+def _canonical(value: Any) -> str:
+    return json.dumps(value, sort_keys=True, separators=(",", ":"), ensure_ascii=False, allow_nan=False)
+
+
+def _digest(value: str) -> str:
+    return hashlib.sha256(value.encode("utf-8")).hexdigest()
+
+
+def initialize_phase_artifacts_schema() -> None:
+    initialize_research_jobs_schema()
+    with get_connection() as connection:
+        connection.execute("""
+            CREATE TABLE IF NOT EXISTS research_job_phase_artifacts (
+                artifact_id INTEGER PRIMARY KEY AUTOINCREMENT,
+                job_id TEXT NOT NULL,
+                phase TEXT NOT NULL,
+                schema_version INTEGER NOT NULL,
+                attempt_number INTEGER NOT NULL,
+                worker_id TEXT,
+                job_fingerprint TEXT NOT NULL,
+                dependency_hashes_json TEXT NOT NULL,
+                payload_json TEXT NOT NULL,
+                payload_hash TEXT NOT NULL,
+                created_at TEXT NOT NULL,
+                UNIQUE(job_id, phase, attempt_number),
+                FOREIGN KEY(job_id) REFERENCES research_jobs(job_id)
+            )
+        """)
+        connection.execute("""
+            CREATE INDEX IF NOT EXISTS idx_research_phase_artifacts_job
+            ON research_job_phase_artifacts(job_id, phase, attempt_number DESC)
+        """)
+
+
+def _job_fingerprint(job: dict) -> str:
+    identity = {
+        "symbol": str(job["symbol"]).upper(),
+        "timeframe": str(job["timeframe"]).upper(),
+        "candle_limit": int(job["candle_limit"]),
+    }
+    return _digest(_canonical(identity))
+
+
+def _verified_row(row: sqlite3.Row, job: dict) -> tuple[bool, str, dict | None]:
+    if row["schema_version"] != ARTIFACT_SCHEMA_VERSION:
+        return False, "unsupported_schema", None
+    if not hmac.compare_digest(str(row["job_fingerprint"]), _job_fingerprint(job)):
+        return False, "job_parameters_mismatch", None
+    try:
+        payload = json.loads(row["payload_json"])
+        dependencies = json.loads(row["dependency_hashes_json"])
+    except (TypeError, json.JSONDecodeError):
+        return False, "malformed_artifact", None
+    if not isinstance(payload, dict) or not isinstance(dependencies, dict):
+        return False, "invalid_artifact_shape", None
+    if len(row["payload_json"].encode("utf-8")) > MAX_ARTIFACT_BYTES:
+        return False, "artifact_too_large", None
+    actual = _digest(_canonical(payload))
+    if not hmac.compare_digest(str(row["payload_hash"]), actual):
+        return False, "integrity_mismatch", None
+    if row["phase"] not in PHASE_DEPENDENCIES:
+        return False, "unknown_phase", None
+    return True, "verified", {
+        "artifact_id": row["artifact_id"],
+        "job_id": row["job_id"],
+        "phase": row["phase"],
+        "schema_version": row["schema_version"],
+        "attempt_number": row["attempt_number"],
+        "worker_id": row["worker_id"],
+        "job_fingerprint": row["job_fingerprint"],
+        "dependency_hashes": dependencies,
+        "payload_hash": row["payload_hash"],
+        "created_at": row["created_at"],
+        "payload": payload,
+    }
+
+
+def save_research_phase_artifact(
+    job_id: str,
+    lease_token: str,
+    phase: str,
+    payload: dict,
+    dependency_hashes: dict[str, str] | None = None,
+    worker_id: str | None = None,
+) -> dict:
+    if phase not in PHASE_DEPENDENCIES:
+        raise ValueError("Unsupported research phase.")
+    if not isinstance(payload, dict):
+        raise ValueError("Artifact payload must be an object.")
+    if dependency_hashes is None:
+        dependency_hashes = {}
+    if not isinstance(dependency_hashes, dict):
+        raise ValueError("dependency_hashes must be an object.")
+    required = set(PHASE_DEPENDENCIES[phase])
+    if set(dependency_hashes) != required or any(
+        not isinstance(key, str) or not isinstance(value, str) or len(value) != 64
+        for key, value in dependency_hashes.items()
+    ):
+        raise ValueError("Artifact dependency hashes do not match the phase contract.")
+    payload_json = _canonical(payload)
+    if len(payload_json.encode("utf-8")) > MAX_ARTIFACT_BYTES:
+        raise ValueError("Artifact exceeds the 256 KB storage limit.")
+    initialize_phase_artifacts_schema()
+    now = datetime.now(timezone.utc)
+    with get_connection() as connection:
+        connection.execute("BEGIN IMMEDIATE")
+        job = connection.execute(
+            "SELECT * FROM research_jobs WHERE job_id = ?", (job_id,)
+        ).fetchone()
+        if job is None:
+            raise LookupError("Research job not found.")
+        if (
+            job["status"] != "running"
+            or not lease_token
+            or not hmac.compare_digest(str(job["lease_token"] or ""), str(lease_token))
+            or not job["lease_expires_at"]
+            or datetime.fromisoformat(job["lease_expires_at"]) <= now
+            or (worker_id is not None and job["worker_id"] != worker_id)
+        ):
+            raise ValueError("Research job lease is no longer valid.")
+        attempt = int(job["attempts"])
+        existing = connection.execute(
+            """SELECT artifact_id FROM research_job_phase_artifacts
+               WHERE job_id = ? AND phase = ? AND attempt_number = ?""",
+            (job_id, phase, attempt),
+        ).fetchone()
+        if existing:
+            raise ValueError("A phase artifact is immutable once stored for an attempt.")
+        cursor = connection.execute(
+            """INSERT INTO research_job_phase_artifacts (
+                job_id, phase, schema_version, attempt_number, worker_id,
+                job_fingerprint, dependency_hashes_json, payload_json,
+                payload_hash, created_at
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""",
+            (
+                job_id, phase, ARTIFACT_SCHEMA_VERSION, attempt, worker_id,
+                _job_fingerprint(dict(job)), _canonical(dependency_hashes),
+                payload_json, _digest(payload_json), now.isoformat(),
+            ),
+        )
+        return {
+            "artifact_id": cursor.lastrowid,
+            "job_id": job_id,
+            "phase": phase,
+            "attempt_number": attempt,
+            "payload_hash": _digest(payload_json),
+            "stored": True,
+            "immutable": True,
+        }
+
+
+def list_research_phase_artifacts(job_id: str, include_payload: bool = False) -> dict | None:
+    initialize_phase_artifacts_schema()
+    with get_connection() as connection:
+        job_row = connection.execute(
+            "SELECT * FROM research_jobs WHERE job_id = ?", (job_id,)
+        ).fetchone()
+        if job_row is None:
+            return None
+        rows = connection.execute(
+            """SELECT * FROM research_job_phase_artifacts
+               WHERE job_id = ? ORDER BY attempt_number DESC, artifact_id DESC""",
+            (job_id,),
+        ).fetchall()
+    job = dict(job_row)
+    items = []
+    for row in rows:
+        valid, reason, artifact = _verified_row(row, job)
+        if artifact is None:
+            artifact = {
+                "artifact_id": row["artifact_id"], "job_id": job_id,
+                "phase": row["phase"], "attempt_number": row["attempt_number"],
+                "payload_hash": row["payload_hash"],
+            }
+        artifact["verified"] = valid
+        artifact["verification_reason"] = reason
+        if not include_payload:
+            artifact.pop("payload", None)
+        items.append(artifact)
+    return {"job_id": job_id, "total": len(items), "items": items}
+
+
+def get_research_phase_recovery_plan(job_id: str) -> dict | None:
+    listing = list_research_phase_artifacts(job_id, include_payload=False)
+    if listing is None:
+        return None
+    latest: dict[str, dict] = {}
+    for item in listing["items"]:
+        if item["phase"] not in latest and item["verified"]:
+            latest[item["phase"]] = item
+    phases = {}
+    for phase, dependencies in PHASE_DEPENDENCIES.items():
+        artifact = latest.get(phase)
+        missing = [dependency for dependency in dependencies if dependency not in latest]
+        phases[phase] = {
+            "artifact_available": artifact is not None,
+            "artifact_hash": artifact.get("payload_hash") if artifact else None,
+            "artifact_attempt": artifact.get("attempt_number") if artifact else None,
+            "dependencies_available": not missing,
+            "missing_dependencies": missing,
+            "reusable": False,
+            "reason": (
+                "phase_consumer_not_integrated" if artifact and not missing
+                else "artifact_missing" if not artifact
+                else "dependency_artifact_missing"
+            ),
+        }
+    return {
+        "job_id": job_id,
+        "artifact_schema_version": ARTIFACT_SCHEMA_VERSION,
+        "artifact_count": listing["total"],
+        "phases": phases,
+        "resume_enabled": False,
+        "policy": "replay_from_start",
+        "reason": "phase_consumers_not_integrated",
+        "research_only": True,
+        "broker_orders_enabled": False,
+    }
