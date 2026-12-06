@@ -201,3 +201,25 @@ def test_worker_acknowledges_cooperative_cancellation(monkeypatch):
     )
     manager._run_job({"job_id": "cancel-job", "lease_token": "token", "symbol": "EURUSD", "timeframe": "H1", "candle_limit": 300})
     assert "job_cancelled" in events
+
+
+def test_worker_tracks_active_job_and_shutdown_metadata(monkeypatch):
+    import threading
+    import time
+    entered = threading.Event()
+    release = threading.Event()
+    monkeypatch.setattr(research_worker, "complete_research_job", lambda *args, **kwargs: {"status": "completed"})
+    manager = research_worker.ResearchWorkerManager(
+        runner=lambda **kwargs: (entered.set(), release.wait(2), {"ok": True})[-1]
+    )
+    job = {"job_id": "visible-active-job", "lease_token": "token", "symbol": "EURUSD",
+           "timeframe": "H1", "candle_limit": 300}
+    thread = threading.Thread(target=manager._run_job, args=(job,))
+    thread.start()
+    assert entered.wait(1)
+    status = manager.status()
+    assert status["active_job_count"] == 1
+    assert status["active_job_ids"] == ["visible-active-job"]
+    release.set()
+    thread.join(2)
+    assert manager.status()["active_job_count"] == 0

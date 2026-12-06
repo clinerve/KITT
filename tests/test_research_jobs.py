@@ -174,8 +174,8 @@ def test_wrong_worker_cannot_write_checkpoint(isolated_db):
     job = research_jobs.create_research_job("EURUSD")
     claim = research_jobs.claim_research_job(job["job_id"], worker_id="worker-a")
     with pytest.raises(ValueError, match="lease"):
-        research_jobs.save_research_job_checkpoint(job["job_id"], claim["lease_token"], {"phase": "x"}, worker_id="worker-b")
-    assert research_jobs.save_research_job_checkpoint(job["job_id"], claim["lease_token"], {"phase": "x"}, worker_id="worker-a")["checkpoint_saved"]
+        research_jobs.save_research_job_checkpoint(job["job_id"], claim["lease_token"], {"phase": "market_data"}, worker_id="worker-b")
+    assert research_jobs.save_research_job_checkpoint(job["job_id"], claim["lease_token"], {"phase": "market_data"}, worker_id="worker-a")["checkpoint_saved"]
 
 
 def test_attempt_history_exposes_claiming_worker(isolated_db):
@@ -293,3 +293,89 @@ def test_retry_attempt_inherits_last_durable_checkpoint(isolated_db):
     detail = research_jobs.get_research_job(job["job_id"])
     assert second["checkpoint"]["phase"] == "market_analysis"
     assert detail["attempt_history"][1]["checkpoint"]["phase"] == "market_analysis"
+
+
+def test_checkpoint_is_versioned_signed_and_monotonic(isolated_db):
+    job = research_jobs.create_research_job("EURUSD", "H1", 300)
+    claim = research_jobs.claim_research_job(job["job_id"], worker_id="worker-a")
+    first = research_jobs.save_research_job_checkpoint(
+        job["job_id"], claim["lease_token"],
+        {"phase": "market_data", "completed_phases": ["market_data"], "completed": True},
+        worker_id="worker-a",
+    )
+    second = research_jobs.save_research_job_checkpoint(
+        job["job_id"], claim["lease_token"],
+        {"phase": "data_quality", "completed_phases": ["market_data"]},
+        worker_id="worker-a",
+    )
+    detail = research_jobs.get_research_job(job["job_id"])
+    assert first["checkpoint_version"] == 1
+    assert second["checkpoint_sequence"] == 2
+    assert detail["checkpoint_status"] == "verified"
+    assert detail["checkpoint"]["sequence"] == 2
+    assert detail["checkpoint"]["phase"] == "data_quality"
+
+
+def test_corrupt_checkpoint_is_rejected_and_audited_on_retry(isolated_db):
+    job = research_jobs.create_research_job("EURUSD", max_attempts=2)
+    claim = research_jobs.claim_research_job(job["job_id"], worker_id="worker-a")
+    research_jobs.save_research_job_checkpoint(
+        job["job_id"], claim["lease_token"],
+        {"phase": "market_data", "completed_phases": []},
+        worker_id="worker-a",
+    )
+    with database.get_connection() as connection:
+        connection.execute(
+            "UPDATE research_jobs SET checkpoint_json = ? WHERE job_id = ?",
+            ('{"schema_version":1,"phase":"market_data","checksum":"tampered"}', job["job_id"]),
+        )
+    research_jobs.fail_research_job(
+        job["job_id"], claim["lease_token"], "temporary provider timeout",
+        worker_id="worker-a",
+    )
+    with database.get_connection() as connection:
+        connection.execute(
+            "UPDATE research_jobs SET available_at = '2000-01-01T00:00:00+00:00' WHERE job_id = ?",
+            (job["job_id"],),
+        )
+    retry = research_jobs.claim_research_job(job["job_id"], worker_id="worker-b")
+    assert retry["checkpoint"] == {}
+    assert retry["checkpoint_status"] == "empty"
+    events = research_jobs.list_research_job_checkpoint_events(job["job_id"])
+    assert events["items"][0]["event_type"] == "checkpoint_rejected"
+    assert events["items"][0]["reason"] == "integrity_mismatch"
+
+
+def test_checkpoint_is_bound_to_job_parameters(isolated_db):
+    job = research_jobs.create_research_job("EURUSD", "H1", 300, max_attempts=2)
+    claim = research_jobs.claim_research_job(job["job_id"])
+    research_jobs.save_research_job_checkpoint(
+        job["job_id"], claim["lease_token"],
+        {"phase": "market_data", "completed_phases": []},
+    )
+    with database.get_connection() as connection:
+        connection.execute("UPDATE research_jobs SET candle_limit = 301 WHERE job_id = ?", (job["job_id"],))
+    stored = research_jobs.get_research_job(job["job_id"])
+    assert stored["checkpoint_status"] == "job_parameters_mismatch"
+    assert stored["checkpoint"] == {}
+
+
+def test_checkpoint_rejects_non_monotonic_completed_phases(isolated_db):
+    job = research_jobs.create_research_job("EURUSD")
+    claim = research_jobs.claim_research_job(job["job_id"])
+    with pytest.raises(ValueError, match="unique and ordered"):
+        research_jobs.save_research_job_checkpoint(
+            job["job_id"], claim["lease_token"],
+            {"phase": "market_analysis", "completed_phases": ["data_quality", "market_data"]},
+        )
+
+
+def test_running_cancellation_records_first_request_time(isolated_db):
+    job = research_jobs.create_research_job("EURUSD")
+    claim = research_jobs.claim_research_job(job["job_id"])
+    first = research_jobs.cancel_research_job(job["job_id"])
+    second = research_jobs.cancel_research_job(job["job_id"])
+    detail = research_jobs.get_research_job(job["job_id"])
+    assert first["cancel_requested"] is True
+    assert second["cancel_requested"] is True
+    assert detail["cancel_requested_at"]
