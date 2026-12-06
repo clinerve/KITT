@@ -43,7 +43,6 @@ def get_historical_replay_step(
         "timeframe": timeframe,
         "source": resolved_source,
         "dataset_fingerprint": manifest["dataset_fingerprint"],
-        "dataset_quality": dataset_quality,
         **build_replay_step(candles, manifest, partition, cursor, lookback),
     }
 
@@ -294,6 +293,7 @@ def evaluate_historical_partitions(
         "timeframe": timeframe,
         "source": resolved_source,
         "dataset_fingerprint": manifest["dataset_fingerprint"],
+        "dataset_quality": dataset_quality,
         "dataset": manifest["dataset"],
         "split": manifest["split"],
         "partitions": partitions,

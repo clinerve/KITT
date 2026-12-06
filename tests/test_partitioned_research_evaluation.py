@@ -106,7 +106,7 @@ def test_partition_evaluation_includes_cost_stress_scenarios(monkeypatch):
         "EURUSD", "M1", "fixture", limit=900
     )
 
-    assert report["evaluation_engine_version"] == "2.3.0"
+    assert report["evaluation_engine_version"] == "2.4.0"
     assert report["controls"]["stress_scenarios_reuse_identical_signals"] is True
     assert report["cost_assumptions"]["stress_method"]["cost_multipliers"] == [
         1.0, 1.25, 1.5, 2.0
@@ -141,7 +141,7 @@ def test_partition_evaluation_includes_regime_robustness_assessment(monkeypatch)
     report = evaluate_historical_partitions(
         "EURUSD", "M1", "fixture", limit=900
     )
-    assert report["evaluation_engine_version"] == "2.3.0"
+    assert report["evaluation_engine_version"] == "2.4.0"
     completed = [
         part for part in report["partitions"].values()
         if part["status"] == "completed"
