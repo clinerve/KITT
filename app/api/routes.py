@@ -98,6 +98,10 @@ from app.services.research_experiment_comparison import (
     compare_research_experiments,
     list_research_experiment_comparisons,
 )
+from app.services.research_evidence_governance import (
+    classify_research_experiment,
+    get_research_evidence_governance,
+)
 
 router = APIRouter()
 
@@ -963,6 +967,29 @@ def research_experiment_comparison_history_endpoint(
 ):
     try:
         return list_research_experiment_comparisons(limit=limit)
+    except ValueError as error:
+        raise HTTPException(status_code=400, detail=str(error))
+
+
+@router.post("/research/experiments/{experiment_id}/governance")
+def classify_research_experiment_endpoint(experiment_id: str, payload: dict = Body(...)):
+    try:
+        return classify_research_experiment(
+            experiment_id=experiment_id,
+            evidence_classification=payload.get("evidence_classification", ""),
+            parent_experiment_id=payload.get("parent_experiment_id") or None,
+        )
+    except ValueError as error:
+        raise HTTPException(status_code=400, detail=str(error))
+
+
+@router.get("/research/evidence-governance")
+def research_evidence_governance_history_endpoint(
+    experiment_id: str | None = None,
+    limit: int = Query(default=100, ge=1, le=200),
+):
+    try:
+        return get_research_evidence_governance(experiment_id=experiment_id, limit=limit)
     except ValueError as error:
         raise HTTPException(status_code=400, detail=str(error))
 

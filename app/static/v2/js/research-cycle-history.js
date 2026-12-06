@@ -89,6 +89,7 @@
       if (button.dataset.action === "replay-evaluate") await evaluateReplay(root);
       if (button.dataset.action === "experiment-refresh") await loadExperimentHistory(root);
       if (button.dataset.action === "experiment-compare") await compareSelectedExperiments(root);
+      if (button.dataset.governExperimentId) await governExperiment(root, button.dataset.governExperimentId);
       if (button.dataset.experimentId) await loadExperimentDetail(root, button.dataset.experimentId);
       if (button.dataset.replayPartition) await startReplay(root, button.dataset.replayPartition, Number(button.dataset.cursor));
       if (button.dataset.replayNext) await advanceReplay(root);
@@ -334,7 +335,10 @@
         data.items.map(item => '<tr><td><input type="checkbox" data-experiment-select value="' + escapeHTML(item.experiment_id) + '" aria-label="Select experiment"></td><td>' + escapeHTML(item.symbol) + '</td><td>' +
           escapeHTML(item.timeframe) + '</td><td>' + escapeHTML(item.strategy_version) +
           '</td><td>' + escapeHTML(item.created_at) + '</td><td><button type="button" data-experiment-id="' +
-          escapeHTML(item.experiment_id) + '">Open report</button></td></tr>').join("") +
+          escapeHTML(item.experiment_id) + '">Open report</button><select data-evidence-class="' + escapeHTML(item.experiment_id) + '">' +
+          '<option value="exploratory">Exploratory</option><option value="validation">Validation</option><option value="holdout">Final holdout</option></select>' +
+          '<input type="text" data-parent-experiment="' + escapeHTML(item.experiment_id) + '" placeholder="Parent experiment ID (optional)">' +
+          '<button type="button" data-govern-experiment-id="' + escapeHTML(item.experiment_id) + '">Record evidence</button></td></tr>').join("") +
         '</tbody></table></div>';
     } catch (error) {
       target.textContent = error.message;
@@ -357,6 +361,30 @@
     }
   }
 
+
+  async function governExperiment(root, experimentId) {
+    const target = root.querySelector("#krExperimentDetail");
+    const classification = root.querySelector('[data-evidence-class="' + CSS.escape(experimentId) + '"]')?.value;
+    const parent = root.querySelector('[data-parent-experiment="' + CSS.escape(experimentId) + '"]')?.value.trim();
+    target.textContent = "Recording immutable evidence classification and lineage...";
+    try {
+      const record = await api("/research/experiments/" + encodeURIComponent(experimentId) + "/governance", {
+        method: "POST",
+        body: JSON.stringify({
+          evidence_classification: classification,
+          parent_experiment_id: parent || null
+        })
+      });
+      target.innerHTML = '<section class="kr-explanation"><h3>Evidence governance recorded</h3><p>Classification: <strong>' +
+        escapeHTML(record.evidence_classification) + '</strong></p><p>Parent: ' +
+        escapeHTML(record.parent_experiment_id || "None") + '</p><p>Final holdout locked: ' +
+        escapeHTML(record.holdout_final ? "Yes — read-only" : "No") +
+        '</p><p class="kr-note">This record is append-only. An existing classification or lineage cannot be overwritten.</p></section>';
+    } catch (error) {
+      target.textContent = error.message;
+      target.classList.add("kr-error");
+    }
+  }
 
   async function compareSelectedExperiments(root) {
     const target = root.querySelector("#krExperimentDetail");
