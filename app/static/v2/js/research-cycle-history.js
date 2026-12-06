@@ -368,6 +368,31 @@
       '</ul></details>';
   }
 
+  function renderLiquiditySweepOutcomes(analysis) {
+    if (!analysis) return '<p class="kr-note">Liquidity-sweep outcome analysis unavailable.</p>';
+    const rows = (analysis.outcomes || []).slice(-20).reverse().map(item =>
+      '<tr><td>' + escapeHTML(item.event_timestamp || item.event_index) + '</td><td>' +
+      escapeHTML(item.swept_side) + '</td><td>' + escapeHTML(item.outcome) +
+      '</td><td>' + escapeHTML(item.bars_observed) + ' / ' +
+      escapeHTML(item.horizon_bars) + '</td><td>' +
+      escapeHTML(item.reclaim_bars_after_event ?? '—') + '</td></tr>'
+    ).join('');
+    const counts = analysis.outcome_counts || {};
+    return '<details class="kr-setup"><summary>Sweep follow-through · ' +
+      escapeHTML(analysis.status) + ' · ' + escapeHTML(analysis.event_count ?? 0) +
+      ' observations</summary><p class="kr-note">Fixed horizon: ' +
+      escapeHTML(analysis.horizon_bars ?? '—') + ' subsequent candles · Reclaimed: ' +
+      escapeHTML(counts.level_reclaimed ?? 0) + ' · Not reclaimed: ' +
+      escapeHTML(counts.level_not_reclaimed ?? 0) + ' · Pending: ' +
+      escapeHTML(counts.pending_insufficient_horizon ?? 0) + '</p><p class="kr-note">Reclaim rate among completed observations: ' +
+      escapeHTML(analysis.reclaim_rate_percent == null ? '—' : analysis.reclaim_rate_percent + '%') +
+      '</p><div class="kr-table-wrap"><table class="kr-table"><thead><tr><th>Event time</th><th>Swept side</th><th>Outcome</th><th>Observed</th><th>Reclaimed after</th></tr></thead><tbody>' +
+      (rows || '<tr><td colspan="5">No sweep events to evaluate.</td></tr>') +
+      '</tbody></table></div><p class="kr-note">Showing at most the latest 20 observations. ' +
+      escapeHTML(analysis.limitations || '') + '</p><p class="kr-note">' +
+      escapeHTML(analysis.disclaimer || '') + '</p></details>';
+  }
+
   function renderLiquiditySweeps(analysis) {
     if (!analysis) return '<p class="kr-note">Liquidity-sweep proxy analysis unavailable.</p>';
     const rows = (analysis.events || []).slice(-20).reverse().map(event =>
@@ -543,7 +568,7 @@
           ' · Max drawdown: ' + escapeHTML(metrics.max_drawdown ?? "—") +
           '</span><span>Profit factor: ' + escapeHTML(metrics.profit_factor ?? "—") +
           ' · Forced end exits: ' + escapeHTML(part.forced_end_exits ?? 0) +
-          '</span>' + renderStatisticalAssessment(part.statistical_assessment, part.chronological_stability) + renderCostStress(part.robustness_assessment) + renderRegimeAttribution(part.regime_attribution) + renderRegimeRobustness(part.regime_robustness) + renderRegimeTransitions(part.regime_transitions) + renderStructureTransitions(part.structure_transitions) + renderStructuralBreaks(part.structural_breaks) + renderBreakoutOutcomes(part.breakout_outcomes) + renderLiquiditySweeps(part.liquidity_sweeps) + '</article>';
+          '</span>' + renderStatisticalAssessment(part.statistical_assessment, part.chronological_stability) + renderCostStress(part.robustness_assessment) + renderRegimeAttribution(part.regime_attribution) + renderRegimeRobustness(part.regime_robustness) + renderRegimeTransitions(part.regime_transitions) + renderStructureTransitions(part.structure_transitions) + renderStructuralBreaks(part.structural_breaks) + renderBreakoutOutcomes(part.breakout_outcomes) + renderLiquiditySweeps(part.liquidity_sweeps) + renderLiquiditySweepOutcomes(part.liquidity_sweep_outcomes) + '</article>';
       }).join("");
       target.innerHTML = '<p><strong>Evaluation:</strong> ' + escapeHTML(report.status) +
         ' · Experiment: <code>' + escapeHTML(report.experiment_id || 'not saved') + '</code>' +
