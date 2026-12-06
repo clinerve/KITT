@@ -198,6 +198,9 @@ def evaluate_historical_partitions(
         from app.services.research_structure_transitions import analyse_structure_transitions
 
         structure_transitions = analyse_structure_transitions(candles, start, end, swing_window=3)
+        from app.services.research_structural_breaks import analyse_structural_breaks
+
+        structural_breaks = analyse_structural_breaks(candles, start, end, swing_window=3)
         regime_attribution = attribute_trade_regimes(candles, trades)
         regime_robustness = assess_regime_robustness(regime_attribution)
         partitions[name] = {
@@ -212,6 +215,7 @@ def evaluate_historical_partitions(
             "regime_attribution": regime_attribution,
             "regime_robustness": regime_robustness,
             "structure_transitions": structure_transitions,
+            "structural_breaks": structural_breaks,
             "statistical_assessment": assess_research_statistics(
                 [trade["net_pnl"] for trade in trades]
             ),
@@ -230,7 +234,7 @@ def evaluate_historical_partitions(
         "status": "completed" if all(
             item["status"] == "completed" for item in partitions.values()
         ) else "partial",
-        "evaluation_engine_version": "1.7.0",
+        "evaluation_engine_version": "1.8.0",
         "backtest_engine_version": result["engine_version"] if "result" in locals() else "1.0.0",
         "strategy": "KITT Parameterized Research Strategy",
         "strategy_version": RESEARCH_STRATEGY_VERSION,
@@ -246,6 +250,7 @@ def evaluate_historical_partitions(
             "indicator_warmup_uses_prior_history_only": True,
             "signals_scored_only_inside_own_partition": True,
             "structure_transitions_are_partition_isolated": True,
+            "structural_breaks_are_partition_isolated": True,
             "positions_closed_within_own_partition": True,
             "test_partition_used_for_parameter_tuning": False,
             "parameter_optimization_performed": False,

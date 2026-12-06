@@ -368,6 +368,35 @@
       '</ul></details>';
   }
 
+  function renderStructuralBreaks(analysis) {
+    if (!analysis) return '<p class="kr-note">Structural-break analysis unavailable.</p>';
+    const labels = {
+      bullish_shift: 'Bullish structure shift',
+      bearish_shift: 'Bearish structure shift',
+      bullish_continuation: 'Bullish continuation break',
+      bearish_continuation: 'Bearish continuation break',
+      bullish_break: 'Bullish break · prior bias unknown',
+      bearish_break: 'Bearish break · prior bias unknown'
+    };
+    const counts = Object.entries(analysis.event_counts || {}).map(([key, count]) =>
+      '<li>' + escapeHTML(labels[key] || key) + ': ' + escapeHTML(count) + '</li>'
+    ).join('');
+    const events = (analysis.events || []).slice(-20).reverse().map(event =>
+      '<tr><td>' + escapeHTML(event.timestamp || event.index) + '</td><td>' +
+      escapeHTML(labels[event.event] || event.event) + '</td><td>' +
+      escapeHTML(event.prior_structure_bias || 'unknown') + '</td><td>' +
+      escapeHTML(event.broken_level) + '</td><td>' + escapeHTML(event.close) + '</td></tr>'
+    ).join('');
+    return '<details class="kr-setup"><summary>Structural breaks and shifts · ' +
+      escapeHTML(analysis.status) + ' · ' + escapeHTML(analysis.event_count ?? 0) +
+      ' confirmed events</summary><p class="kr-note">A break requires a candle close crossing a swing level that was confirmed before that candle. A shift is a break against the prior classified structure bias.</p>' +
+      '<ul>' + counts + '</ul><div class="kr-table-wrap"><table class="kr-table"><thead><tr><th>Time</th><th>Event</th><th>Prior bias</th><th>Level</th><th>Close</th></tr></thead><tbody>' +
+      (events || '<tr><td colspan="5">No confirmed structural breaks in this partition.</td></tr>') +
+      '</tbody></table></div><p class="kr-note">Showing at most the latest 20 events. ' +
+      escapeHTML(analysis.unclassified_candles ?? 0) + ' candles lacked sufficient structure context.</p><p class="kr-note">' +
+      escapeHTML(analysis.disclaimer || '') + '</p></details>';
+  }
+
   function renderStructureTransitions(analysis) {
     if (!analysis) return '<p class="kr-note">Market-structure transition analysis unavailable.</p>';
     const states = ['higher_high_higher_low', 'lower_high_lower_low', 'mixed_structure'];
@@ -466,7 +495,7 @@
           ' · Max drawdown: ' + escapeHTML(metrics.max_drawdown ?? "—") +
           '</span><span>Profit factor: ' + escapeHTML(metrics.profit_factor ?? "—") +
           ' · Forced end exits: ' + escapeHTML(part.forced_end_exits ?? 0) +
-          '</span>' + renderStatisticalAssessment(part.statistical_assessment, part.chronological_stability) + renderCostStress(part.robustness_assessment) + renderRegimeAttribution(part.regime_attribution) + renderRegimeRobustness(part.regime_robustness) + renderRegimeTransitions(part.regime_transitions) + renderStructureTransitions(part.structure_transitions) + '</article>';
+          '</span>' + renderStatisticalAssessment(part.statistical_assessment, part.chronological_stability) + renderCostStress(part.robustness_assessment) + renderRegimeAttribution(part.regime_attribution) + renderRegimeRobustness(part.regime_robustness) + renderRegimeTransitions(part.regime_transitions) + renderStructureTransitions(part.structure_transitions) + renderStructuralBreaks(part.structural_breaks) + '</article>';
       }).join("");
       target.innerHTML = '<p><strong>Evaluation:</strong> ' + escapeHTML(report.status) +
         ' · Experiment: <code>' + escapeHTML(report.experiment_id || 'not saved') + '</code>' +
