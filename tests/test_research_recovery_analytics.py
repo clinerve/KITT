@@ -30,12 +30,11 @@ def test_recovery_analytics_aggregates_attempt_recovery_and_artifact_data(tmp_pa
     )
     with database.get_connection() as connection:
         connection.execute(
-            """INSERT INTO research_job_attempts (
-                job_id, attempt_number, status, worker_id, started_at, finished_at,
-                checkpoint_json
-            ) VALUES (?, 1, 'failed', 'analytics-worker', '2026-01-01T00:00:00+00:00',
-                      '2026-01-01T00:01:00+00:00', '{}')""",
-            (job["job_id"],),
+            """UPDATE research_job_attempts
+               SET status = 'failed',
+                   finished_at = '2026-01-01T00:01:00+00:00'
+               WHERE job_id = ? AND attempt_number = ?""",
+            (job["job_id"], claim["attempts"]),
         )
         connection.execute(
             """INSERT INTO research_job_recoveries (

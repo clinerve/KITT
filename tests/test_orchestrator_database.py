@@ -84,11 +84,11 @@ def test_orchestrator_emits_durable_phase_progress(monkeypatch):
     completed = [item["phase"] for item in progress if item.get("completed")]
     assert completed == ["market_data", "data_quality", "market_analysis",
                          "multi_timeframe", "feed_status", "dataset_summary",
-                         "evidence_assessment"]
+                         "evidence_assessment", "finalize"]
     assert result["execution_policy"]["broker_orders_enabled"] is False
 
 
-def test_orchestrator_declares_replay_only_checkpoint_policy(monkeypatch):
+def test_orchestrator_declares_verified_artifact_reuse_policy(monkeypatch):
     monkeypatch.setattr(orchestrator, "get_market_data", lambda **kwargs: [])
     monkeypatch.setattr(orchestrator, "inspect_candles", lambda *args: {"status": "warning"})
     monkeypatch.setattr(orchestrator, "run_market_analysis", lambda **kwargs: {})
@@ -97,8 +97,9 @@ def test_orchestrator_declares_replay_only_checkpoint_policy(monkeypatch):
     monkeypatch.setattr(orchestrator, "get_market_data_summary", lambda: {})
     monkeypatch.setattr(orchestrator, "_save_run", lambda **kwargs: None)
     result = orchestrator.run_research_cycle("EURUSD", "H1", 100)
-    assert result["recovery"]["policy"] == "replay_from_start"
+    assert result["recovery"]["policy"] == "verified_phase_reuse_with_replay_fallback"
     assert result["recovery"]["resumable"] is False
+    assert result["recovery"]["reason"] == "no_compatible_prior_artifacts"
 
 
 

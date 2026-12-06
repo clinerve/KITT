@@ -198,7 +198,7 @@ def save_research_phase_artifact(
             if not hmac.compare_digest(
                 dependency_hashes[dependency], dependency_artifact["payload_hash"]
             ):
-                raise ValueError(f"Dependency hash mismatch for phase: {dependency}.")
+                raise ValueError(f"dependency hash mismatch for phase: {dependency}.")
         existing = connection.execute(
             """SELECT artifact_id FROM research_job_phase_artifacts
                WHERE job_id = ? AND phase = ? AND attempt_number = ?""",
