@@ -4,8 +4,10 @@ from datetime import datetime, timezone
 from uuid import uuid4
 
 from app.intelligence.confidence import calculate_evidence_score
+from app.intelligence.structure import classify_structure, detect_swing_points
 from app.services.market_snapshot import build_market_snapshot
 from app.services.multi_timeframe import get_multi_timeframe_analysis
+from app.services.market_data import get_market_data
 from app.services.activity_log import record_activity
 from app.services.research_history import persist_research_cycle
 
@@ -51,7 +53,6 @@ def _normalise_timeframes(
     return result
 
 
-
 def _momentum_direction(value: str | None) -> str:
     normalised = str(value or "").strip().lower()
     return {
@@ -78,6 +79,29 @@ def _context_agreement(multi_timeframe: dict, primary_timeframe: str) -> str:
     if all(value == "neutral" for value in directions):
         return "neutral"
     return "mixed"
+
+
+def _market_structure(candles: list[dict], window: int = 3) -> dict:
+    try:
+        swings = detect_swing_points(candles, window=window)
+        classification = classify_structure(swings)
+        return {
+            **classification,
+            "swing_points": swings,
+        }
+    except (TypeError, ValueError, KeyError) as exc:
+        return {
+            "status": "invalid_data",
+            "classification": "unknown",
+            "direction": "unknown",
+            "error": str(exc)[:200],
+            "swing_points": {
+                "status": "invalid_data",
+                "window": window,
+                "swing_highs": [],
+                "swing_lows": [],
+            },
+        }
 
 
 def run_research_cycle(
@@ -120,16 +144,8 @@ def run_research_cycle(
     quality = snapshot.get("quality") or {}
     snapshot_status = snapshot.get("snapshot_status", "unknown")
 
-    agreement = multi_timeframe.get(
-        "agreement",
-        "unknown",
-    )
-
-    if agreement not in {
-        "bullish",
-        "bearish",
-        "neutral",
-    }:
+    agreement = multi_timeframe.get("agreement", "unknown")
+    if agreement not in {"bullish", "bearish", "neutral"}:
         agreement = "unknown"
 
     if snapshot_status == "available":
@@ -137,8 +153,7 @@ def run_research_cycle(
             "healthy"
             if quality.get("status") == "healthy"
             else "good"
-            if quality.get("status") == "warning"
-            and not quality.get("errors")
+            if quality.get("status") == "warning" and not quality.get("errors")
             else "poor"
         )
     elif snapshot_status in {"invalid", "stale"}:
@@ -160,9 +175,19 @@ def run_research_cycle(
     )
     context_agreement = _context_agreement(multi_timeframe, timeframe)
 
+    structure = {"status": "unavailable", "classification": "unknown", "direction": "unknown"}
+    if snapshot_status == "available":
+        primary_candles = get_market_data(
+            symbol=symbol,
+            timeframe=timeframe,
+            limit=limit,
+        )
+        structure = _market_structure(primary_candles)
+
+    structure_direction = structure.get("direction", "unknown")
     evidence = calculate_evidence_score(
         trend=primary_trend,
-        structure="unknown",
+        structure=structure_direction,
         momentum=primary_momentum,
         volatility="unknown",
         timeframe_agreement=context_agreement,
@@ -180,17 +205,8 @@ def run_research_cycle(
     else:
         cycle_status = "completed_with_warnings"
 
-    audit = {
-        "recorded": False,
-        "event_id": None,
-        "error": None,
-    }
-
-    severity = (
-        "INFO"
-        if cycle_status == "completed"
-        else "WARNING"
-    )
+    audit = {"recorded": False, "event_id": None, "error": None}
+    severity = "INFO" if cycle_status == "completed" else "WARNING"
 
     try:
         event_id = record_activity(
@@ -200,22 +216,18 @@ def run_research_cycle(
             symbol=symbol,
             timeframe=timeframe,
             reference_id=cycle_id,
-            message=(
-                f"Research cycle {cycle_status} for "
-                f"{symbol} {timeframe}."
-            ),
+            message=f"Research cycle {cycle_status} for {symbol} {timeframe}.",
             details={
                 "cycle_id": cycle_id,
                 "cycle_status": cycle_status,
                 "snapshot_status": snapshot_status,
                 "timeframes": list(selected_timeframes),
                 "evidence_score": evidence.get("score"),
+                "structure_direction": structure_direction,
             },
         )
-
         audit["recorded"] = True
         audit["event_id"] = event_id
-
     except Exception as exc:
         audit["error"] = str(exc)[:200]
 
@@ -229,30 +241,29 @@ def run_research_cycle(
         "generated_at": generated_at,
         "snapshot": snapshot,
         "multi_timeframe": multi_timeframe,
+        "structure": structure,
         "evidence": evidence,
         "evidence_inputs": {
             "primary_trend": primary_trend,
             "primary_momentum": primary_momentum,
+            "structure": structure_direction,
             "context_timeframe_agreement": context_agreement,
             "data_quality": data_quality,
-            "unmeasured_components": ["structure", "volatility"],
+            "unmeasured_components": ["volatility"],
         },
         "audit": audit,
         "interpretation": {
             "setup_created": False,
             "automatic_execution": False,
             "note": (
-                "This cycle produces research evidence only. "
-                "An evidence score is not a win probability, "
-                "forecast accuracy, or guarantee of performance."
+                "This cycle produces descriptive research evidence only. "
+                "Structure labels are confirmed historical pivots, not predictions. "
+                "An evidence score is not a win probability, forecast accuracy, "
+                "or guarantee of performance."
             ),
         },
     }
-    persistence = {
-        "persisted": False,
-        "cycle_id": cycle_id,
-        "error": None,
-    }
+    persistence = {"persisted": False, "cycle_id": cycle_id, "error": None}
     try:
         persistence.update(persist_research_cycle(report))
     except Exception as exc:
