@@ -1,0 +1,150 @@
+from __future__ import annotations
+
+import logging
+import threading
+import time
+from datetime import datetime, timezone
+from typing import Callable
+
+from app.services.research_jobs import (
+    claim_research_job, complete_research_job, fail_research_job,
+    recover_stale_research_jobs, renew_research_job_lease,
+)
+
+logger = logging.getLogger(__name__)
+
+
+class ResearchWorkerManager:
+    """Bounded in-process worker pool; processes research jobs only."""
+
+    def __init__(self, worker_count: int = 1, poll_interval_seconds: float = 2.0,
+                 lease_seconds: int = 900, heartbeat_interval_seconds: float = 60.0,
+                 runner: Callable[..., dict] | None = None) -> None:
+        self._validate_config(worker_count, poll_interval_seconds, lease_seconds, heartbeat_interval_seconds)
+        self.worker_count = worker_count
+        self.poll_interval_seconds = float(poll_interval_seconds)
+        self.lease_seconds = lease_seconds
+        self.heartbeat_interval_seconds = float(heartbeat_interval_seconds)
+        self._runner = runner
+        self._lock = threading.RLock()
+        self._stop = threading.Event()
+        self._threads: list[threading.Thread] = []
+        self._started_at = self._last_error = self._last_job_at = None
+        self._jobs_completed = self._jobs_failed = self._jobs_claimed = 0
+
+    @staticmethod
+    def _validate_config(worker_count, poll_interval_seconds, lease_seconds, heartbeat_interval_seconds):
+        if isinstance(worker_count, bool) or not isinstance(worker_count, int) or not 1 <= worker_count <= 4:
+            raise ValueError("worker_count must be between 1 and 4.")
+        if not 0.1 <= float(poll_interval_seconds) <= 60:
+            raise ValueError("poll_interval_seconds must be between 0.1 and 60.")
+        if isinstance(lease_seconds, bool) or not isinstance(lease_seconds, int) or not 30 <= lease_seconds <= 3600:
+            raise ValueError("lease_seconds must be between 30 and 3600.")
+        if not 5 <= float(heartbeat_interval_seconds) < lease_seconds:
+            raise ValueError("heartbeat interval must be at least 5 and below the lease.")
+
+    def start(self) -> dict:
+        with self._lock:
+            self._validate_config(self.worker_count, self.poll_interval_seconds,
+                                  self.lease_seconds, self.heartbeat_interval_seconds)
+            if any(thread.is_alive() for thread in self._threads):
+                return self.status()
+            self._stop.clear()
+            self._threads = []
+            self._started_at = datetime.now(timezone.utc).isoformat()
+            try:
+                recover_stale_research_jobs()
+            except Exception as exc:
+                self._last_error = str(exc)[:300]
+                logger.exception("Stale research-job recovery failed")
+            for index in range(self.worker_count):
+                thread = threading.Thread(target=self._worker_loop,
+                    name=f"kitt-research-worker-{index + 1}", daemon=True)
+                self._threads.append(thread)
+                thread.start()
+        return self.status()
+
+    def stop(self, timeout_seconds: float = 30.0) -> dict:
+        if not 0 <= float(timeout_seconds) <= 300:
+            raise ValueError("timeout_seconds must be between 0 and 300.")
+        self._stop.set()
+        deadline = time.monotonic() + float(timeout_seconds)
+        for thread in self._threads:
+            thread.join(max(0.0, deadline - time.monotonic()))
+        return self.status()
+
+    def status(self) -> dict:
+        with self._lock:
+            alive = sum(thread.is_alive() for thread in self._threads)
+            return {
+                "enabled": bool(self._threads), "running": alive > 0,
+                "stopping": self._stop.is_set() and alive > 0,
+                "worker_count": self.worker_count, "active_threads": alive,
+                "started_at": self._started_at, "last_job_at": self._last_job_at,
+                "last_error": self._last_error, "jobs_claimed": self._jobs_claimed,
+                "jobs_completed": self._jobs_completed, "jobs_failed": self._jobs_failed,
+                "research_only": True, "broker_orders_enabled": False,
+            }
+
+    def _record(self, **values) -> None:
+        with self._lock:
+            for key, value in values.items():
+                setattr(self, key, value)
+
+    def _run_job(self, job: dict) -> None:
+        heartbeat_stop = threading.Event()
+        token = job["lease_token"]
+
+        def heartbeat() -> None:
+            while not heartbeat_stop.wait(self.heartbeat_interval_seconds):
+                try:
+                    renew_research_job_lease(job["job_id"], token, self.lease_seconds)
+                except Exception as exc:
+                    self._record(_last_error=str(exc)[:300])
+                    logger.warning("Research job lease renewal failed: %s", exc)
+                    return
+
+        heartbeat_thread = threading.Thread(target=heartbeat,
+            name=f"kitt-heartbeat-{job['job_id'][:8]}", daemon=True)
+        heartbeat_thread.start()
+        try:
+            if self._runner is None:
+                from app.services.orchestrator import run_research_cycle
+                runner = run_research_cycle
+            else:
+                runner = self._runner
+            result = runner(symbol=job["symbol"], timeframe=job["timeframe"],
+                            limit=job["candle_limit"])
+            complete_research_job(job["job_id"], token, result)
+            self._record(_jobs_completed=self._jobs_completed + 1,
+                         _last_job_at=datetime.now(timezone.utc).isoformat())
+        except Exception as exc:
+            try:
+                outcome = fail_research_job(job["job_id"], token, str(exc))
+                if outcome["status"] == "failed":
+                    self._record(_jobs_failed=self._jobs_failed + 1)
+            except Exception as failure:
+                self._record(_last_error=str(failure)[:300])
+                logger.exception("Could not persist research job failure")
+            self._record(_last_error=str(exc)[:300])
+            logger.exception("Research job %s failed", job["job_id"])
+        finally:
+            heartbeat_stop.set()
+            heartbeat_thread.join(timeout=1)
+
+    def _worker_loop(self) -> None:
+        while not self._stop.is_set():
+            try:
+                job = claim_research_job(lease_seconds=self.lease_seconds)
+                if job is None:
+                    self._stop.wait(self.poll_interval_seconds)
+                    continue
+                self._record(_jobs_claimed=self._jobs_claimed + 1)
+                self._run_job(job)
+            except Exception as exc:
+                self._record(_last_error=str(exc)[:300])
+                logger.exception("Research worker loop error")
+                self._stop.wait(self.poll_interval_seconds)
+
+
+research_worker_manager = ResearchWorkerManager()

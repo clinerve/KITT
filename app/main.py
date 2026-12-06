@@ -35,6 +35,7 @@ from app.services.setup_lifecycle import initialise_setup_lifecycle
 from app.services.activity_log import initialise_activity_schema
 from app.services.feed_monitor import initialise_feed_monitor
 from app.services.research_jobs import initialize_research_jobs_schema
+from app.services.research_worker import research_worker_manager
 
 from app.api.routes import router
 from app.api.dashboard import router as dashboard_router
@@ -82,6 +83,16 @@ def startup_event():
     initialise_activity_schema()
     initialise_feed_monitor()
     initialize_research_jobs_schema()
+    if settings.RESEARCH_WORKERS_ENABLED:
+        research_worker_manager.worker_count = settings.RESEARCH_WORKER_COUNT
+        research_worker_manager.poll_interval_seconds = settings.RESEARCH_WORKER_POLL_SECONDS
+        research_worker_manager.start()
+
+
+@app.on_event("shutdown")
+def shutdown_event():
+    if settings.RESEARCH_WORKERS_ENABLED:
+        research_worker_manager.stop(settings.RESEARCH_WORKER_SHUTDOWN_SECONDS)
 
 
 app.include_router(router)

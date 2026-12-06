@@ -7,6 +7,10 @@ class Settings(BaseSettings):
     ENVIRONMENT: str = "development"
     TRADING_MODE: str = "paper"
     DEBUG: bool = True
+    RESEARCH_WORKERS_ENABLED: bool = True
+    RESEARCH_WORKER_COUNT: int = 1
+    RESEARCH_WORKER_POLL_SECONDS: float = 2.0
+    RESEARCH_WORKER_SHUTDOWN_SECONDS: float = 30.0
 
     model_config = SettingsConfigDict(
         env_file=".env",

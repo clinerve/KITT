@@ -8,6 +8,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 
 from app.services.feed_monitor import get_feed_summary
+from app.services.research_worker import research_worker_manager
 
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -31,6 +32,10 @@ SCHEMA_COMPONENTS = {
     ),
     "orchestration": (
         "kitt_orchestration_runs",
+    ),
+    "research_jobs": (
+        "research_jobs",
+        "research_job_attempts",
     ),
 }
 
@@ -159,10 +164,13 @@ def get_runtime_report():
     }
 
     for component, tables in SCHEMA_COMPONENTS.items():
-        modules[component] = _schema_check(
-            component,
-            tables,
-        )
+        modules[component] = _schema_check(component, tables)
+
+    worker = research_worker_manager.status()
+    modules["research_workers"] = {
+        "status": "healthy" if worker["running"] else "not_configured",
+        **worker,
+    }
 
     failures = [
         name
