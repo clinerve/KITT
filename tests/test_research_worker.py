@@ -304,3 +304,68 @@ def test_worker_supplies_lease_bound_artifact_loader(monkeypatch):
         "artifact-loader-job", "loader-token", "market_data", 2,
     )
     assert captured["kwargs"]["worker_id"] == manager.worker_id
+
+
+
+def test_lease_loss_triggers_cooperative_cancel_without_stale_completion(monkeypatch):
+    import time
+    calls = {"completed": 0}
+    monkeypatch.setattr(
+        research_worker, "renew_research_job_lease",
+        lambda *args, **kwargs: (_ for _ in ()).throw(ValueError("lease expired")),
+    )
+    monkeypatch.setattr(
+        research_worker, "complete_research_job",
+        lambda *args, **kwargs: calls.update(completed=calls["completed"] + 1),
+    )
+    manager = research_worker.ResearchWorkerManager(heartbeat_interval_seconds=5)
+    manager.heartbeat_interval_seconds = 0.01
+
+    def runner(**kwargs):
+        deadline = time.monotonic() + 1
+        while not kwargs["cancel_check"]() and time.monotonic() < deadline:
+            time.sleep(0.005)
+        assert kwargs["cancel_check"]() is True
+        raise research_worker.ResearchJobCancelled("lease loss requested cancellation")
+
+    manager._runner = runner
+    manager._run_job({
+        "job_id": "lease-cancel-job", "lease_token": "token",
+        "symbol": "EURUSD", "timeframe": "H1", "candle_limit": 300,
+    })
+    assert calls["completed"] == 0
+    assert manager.status()["jobs_lease_lost"] == 1
+
+
+def test_progress_callback_refuses_checkpoint_after_lease_loss(monkeypatch):
+    import time
+    calls = {"checkpoints": 0, "completed": 0}
+    monkeypatch.setattr(
+        research_worker, "renew_research_job_lease",
+        lambda *args, **kwargs: (_ for _ in ()).throw(ValueError("lease expired")),
+    )
+    monkeypatch.setattr(
+        research_worker, "save_research_job_checkpoint",
+        lambda *args, **kwargs: calls.update(checkpoints=calls["checkpoints"] + 1),
+    )
+    monkeypatch.setattr(
+        research_worker, "complete_research_job",
+        lambda *args, **kwargs: calls.update(completed=calls["completed"] + 1),
+    )
+    manager = research_worker.ResearchWorkerManager(heartbeat_interval_seconds=5)
+    manager.heartbeat_interval_seconds = 0.01
+
+    def runner(**kwargs):
+        deadline = time.monotonic() + 1
+        while not kwargs["cancel_check"]() and time.monotonic() < deadline:
+            time.sleep(0.005)
+        kwargs["progress_callback"]({"phase": "market_data"})
+
+    manager._runner = runner
+    manager._run_job({
+        "job_id": "lease-checkpoint-job", "lease_token": "token",
+        "symbol": "EURUSD", "timeframe": "H1", "candle_limit": 300,
+    })
+    assert calls["checkpoints"] == 0
+    assert calls["completed"] == 0
+    assert manager.status()["jobs_lease_lost"] == 1

@@ -213,9 +213,13 @@ class ResearchWorkerManager:
             else:
                 runner = self._runner
             def cancel_check() -> bool:
+                if lease_lost.is_set():
+                    return True
                 return is_research_job_cancel_requested(job["job_id"], token, worker_id=self.worker_id)
 
             def progress_callback(checkpoint: dict) -> None:
+                if lease_lost.is_set():
+                    raise ResearchJobCancelled("Research job lease was lost.")
                 save_research_job_checkpoint(job["job_id"], token, checkpoint, worker_id=self.worker_id)
 
             def artifact_callback(phase: str, payload: dict, dependency_hashes: dict) -> dict | None:
@@ -267,6 +271,10 @@ class ResearchWorkerManager:
         except ResearchJobCancelled as exc:
             heartbeat_stop.set()
             heartbeat_thread.join(timeout=1)
+            if lease_lost.is_set():
+                self._record_lease_lost(job["job_id"], "Worker stopped after lease renewal failed.")
+                self._record(_last_job_at=datetime.now(timezone.utc).isoformat())
+                return
             try:
                 outcome = complete_research_job(
                     job["job_id"], token,
