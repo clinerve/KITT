@@ -206,6 +206,11 @@ def evaluate_historical_partitions(
         breakout_outcomes = analyse_breakout_outcomes(
             candles, structural_breaks, start, end, horizon_bars=5
         )
+        from app.services.research_liquidity_sweeps import analyse_liquidity_sweeps
+
+        liquidity_sweeps = analyse_liquidity_sweeps(
+            candles, start, end, swing_window=3
+        )
         regime_attribution = attribute_trade_regimes(candles, trades)
         regime_robustness = assess_regime_robustness(regime_attribution)
         partitions[name] = {
@@ -222,6 +227,7 @@ def evaluate_historical_partitions(
             "structure_transitions": structure_transitions,
             "structural_breaks": structural_breaks,
             "breakout_outcomes": breakout_outcomes,
+            "liquidity_sweeps": liquidity_sweeps,
             "statistical_assessment": assess_research_statistics(
                 [trade["net_pnl"] for trade in trades]
             ),
@@ -240,7 +246,7 @@ def evaluate_historical_partitions(
         "status": "completed" if all(
             item["status"] == "completed" for item in partitions.values()
         ) else "partial",
-        "evaluation_engine_version": "1.9.0",
+        "evaluation_engine_version": "2.0.0",
         "backtest_engine_version": result["engine_version"] if "result" in locals() else "1.0.0",
         "strategy": "KITT Parameterized Research Strategy",
         "strategy_version": RESEARCH_STRATEGY_VERSION,
@@ -258,6 +264,7 @@ def evaluate_historical_partitions(
             "structure_transitions_are_partition_isolated": True,
             "structural_breaks_are_partition_isolated": True,
             "breakout_outcomes_are_partition_isolated": True,
+            "liquidity_sweeps_are_partition_isolated": True,
             "positions_closed_within_own_partition": True,
             "test_partition_used_for_parameter_tuning": False,
             "parameter_optimization_performed": False,

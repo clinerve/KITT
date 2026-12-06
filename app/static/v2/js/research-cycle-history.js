@@ -368,6 +368,26 @@
       '</ul></details>';
   }
 
+  function renderLiquiditySweeps(analysis) {
+    if (!analysis) return '<p class="kr-note">Liquidity-sweep proxy analysis unavailable.</p>';
+    const rows = (analysis.events || []).slice(-20).reverse().map(event =>
+      '<tr><td>' + escapeHTML(event.timestamp || event.index) + '</td><td>' +
+      escapeHTML(event.event) + '</td><td>' + escapeHTML(event.reference_level) +
+      '</td><td>' + escapeHTML(event.wick_extreme) + '</td><td>' +
+      escapeHTML(event.close) + '</td></tr>'
+    ).join('');
+    return '<details class="kr-setup"><summary>Liquidity-sweep price-action proxy · ' +
+      escapeHTML(analysis.status) + ' · ' + escapeHTML(analysis.event_count ?? 0) +
+      ' events</summary><p class="kr-note">Buy-side sweep: wick above a previously confirmed swing high, then close back at or below it. Sell-side sweep: wick below a confirmed swing low, then close back at or above it.</p><p class="kr-note">Buy-side: ' +
+      escapeHTML(analysis.event_counts?.buy_side_sweep ?? 0) + ' · Sell-side: ' +
+      escapeHTML(analysis.event_counts?.sell_side_sweep ?? 0) + ' · Consumed levels: ' +
+      escapeHTML(analysis.consumed_reference_levels ?? 0) + '</p><div class="kr-table-wrap"><table class="kr-table"><thead><tr><th>Time</th><th>Pattern</th><th>Level</th><th>Wick extreme</th><th>Close</th></tr></thead><tbody>' +
+      (rows || '<tr><td colspan="5">No qualifying OHLC sweep patterns in this partition.</td></tr>') +
+      '</tbody></table></div><p class="kr-note">Showing at most the latest 20 events. ' +
+      escapeHTML(analysis.limitations || '') + '</p><p class="kr-note">' +
+      escapeHTML(analysis.disclaimer || '') + '</p></details>';
+  }
+
   function renderBreakoutOutcomes(analysis) {
     if (!analysis) return '<p class="kr-note">Breakout outcome analysis unavailable.</p>';
     const labels = {
@@ -523,7 +543,7 @@
           ' · Max drawdown: ' + escapeHTML(metrics.max_drawdown ?? "—") +
           '</span><span>Profit factor: ' + escapeHTML(metrics.profit_factor ?? "—") +
           ' · Forced end exits: ' + escapeHTML(part.forced_end_exits ?? 0) +
-          '</span>' + renderStatisticalAssessment(part.statistical_assessment, part.chronological_stability) + renderCostStress(part.robustness_assessment) + renderRegimeAttribution(part.regime_attribution) + renderRegimeRobustness(part.regime_robustness) + renderRegimeTransitions(part.regime_transitions) + renderStructureTransitions(part.structure_transitions) + renderStructuralBreaks(part.structural_breaks) + renderBreakoutOutcomes(part.breakout_outcomes) + '</article>';
+          '</span>' + renderStatisticalAssessment(part.statistical_assessment, part.chronological_stability) + renderCostStress(part.robustness_assessment) + renderRegimeAttribution(part.regime_attribution) + renderRegimeRobustness(part.regime_robustness) + renderRegimeTransitions(part.regime_transitions) + renderStructureTransitions(part.structure_transitions) + renderStructuralBreaks(part.structural_breaks) + renderBreakoutOutcomes(part.breakout_outcomes) + renderLiquiditySweeps(part.liquidity_sweeps) + '</article>';
       }).join("");
       target.innerHTML = '<p><strong>Evaluation:</strong> ' + escapeHTML(report.status) +
         ' · Experiment: <code>' + escapeHTML(report.experiment_id || 'not saved') + '</code>' +
