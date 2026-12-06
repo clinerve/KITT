@@ -368,6 +368,36 @@
       '</ul></details>';
   }
 
+  function renderEventConfluence(analysis) {
+    if (!analysis) return '<p class="kr-note">Event confluence analysis unavailable.</p>';
+    const labels = {
+      sweep_only: 'Sweep only',
+      sweep_plus_aligned_break: 'Sweep + aligned structural break',
+      sweep_plus_opposing_break: 'Sweep + opposing structural break',
+      sweep_plus_unclassified_break: 'Sweep + unclassified structural break'
+    };
+    const rows = Object.entries(analysis.groups || {}).map(([name, group]) =>
+      '<tr><td>' + escapeHTML(labels[name] || name) + '</td><td>' +
+      escapeHTML(group.event_count ?? 0) + '</td><td>' +
+      escapeHTML(group.reclaimed ?? 0) + '</td><td>' +
+      escapeHTML(group.not_reclaimed ?? 0) + '</td><td>' +
+      escapeHTML(group.pending ?? 0) + '</td><td>' +
+      escapeHTML(group.reclaim_rate_percent == null ? '—' : group.reclaim_rate_percent + '%') +
+      '</td><td>' + escapeHTML(group.sample_status || 'unavailable') + '</td></tr>'
+    ).join('');
+    return '<details class="kr-setup"><summary>Event confluence · ' +
+      escapeHTML(analysis.status) + ' · ' + escapeHTML(analysis.sweep_event_count ?? 0) +
+      ' sweep events</summary><p class="kr-note">Same-candle overlap with a close-confirmed structural break: ' +
+      escapeHTML(analysis.same_candle_break_overlap_count ?? 0) + ' (' +
+      escapeHTML(analysis.same_candle_break_overlap_percent == null ? '—' : analysis.same_candle_break_overlap_percent + '%') +
+      '). A buy-side sweep is treated as bearish rejection; a sell-side sweep as bullish rejection.</p>' +
+      '<div class="kr-table-wrap"><table class="kr-table"><thead><tr><th>Event group</th><th>Events</th><th>Reclaimed</th><th>Not reclaimed</th><th>Pending</th><th>Reclaim rate</th><th>Sample</th></tr></thead><tbody>' +
+      (rows || '<tr><td colspan="7">No sweep observations available.</td></tr>') +
+      '</tbody></table></div><p class="kr-note">' +
+      escapeHTML(analysis.interpretation || '') + '</p><p class="kr-note">' +
+      escapeHTML(analysis.disclaimer || '') + '</p></details>';
+  }
+
   function renderLiquiditySweepOutcomes(analysis) {
     if (!analysis) return '<p class="kr-note">Liquidity-sweep outcome analysis unavailable.</p>';
     const rows = (analysis.outcomes || []).slice(-20).reverse().map(item =>
@@ -568,7 +598,7 @@
           ' · Max drawdown: ' + escapeHTML(metrics.max_drawdown ?? "—") +
           '</span><span>Profit factor: ' + escapeHTML(metrics.profit_factor ?? "—") +
           ' · Forced end exits: ' + escapeHTML(part.forced_end_exits ?? 0) +
-          '</span>' + renderStatisticalAssessment(part.statistical_assessment, part.chronological_stability) + renderCostStress(part.robustness_assessment) + renderRegimeAttribution(part.regime_attribution) + renderRegimeRobustness(part.regime_robustness) + renderRegimeTransitions(part.regime_transitions) + renderStructureTransitions(part.structure_transitions) + renderStructuralBreaks(part.structural_breaks) + renderBreakoutOutcomes(part.breakout_outcomes) + renderLiquiditySweeps(part.liquidity_sweeps) + renderLiquiditySweepOutcomes(part.liquidity_sweep_outcomes) + '</article>';
+          '</span>' + renderStatisticalAssessment(part.statistical_assessment, part.chronological_stability) + renderCostStress(part.robustness_assessment) + renderRegimeAttribution(part.regime_attribution) + renderRegimeRobustness(part.regime_robustness) + renderRegimeTransitions(part.regime_transitions) + renderStructureTransitions(part.structure_transitions) + renderStructuralBreaks(part.structural_breaks) + renderBreakoutOutcomes(part.breakout_outcomes) + renderLiquiditySweeps(part.liquidity_sweeps) + renderLiquiditySweepOutcomes(part.liquidity_sweep_outcomes) + renderEventConfluence(part.event_confluence) + '</article>';
       }).join("");
       target.innerHTML = '<p><strong>Evaluation:</strong> ' + escapeHTML(report.status) +
         ' · Experiment: <code>' + escapeHTML(report.experiment_id || 'not saved') + '</code>' +
