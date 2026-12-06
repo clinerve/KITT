@@ -61,6 +61,19 @@
             <div id="krCycleDetail"></div>
           </div>
         </div>
+        <div class="kr-panel" id="krReplayPanel">
+          <div class="kr-panel-body">
+            <h3>Historical Data Replay</h3>
+            <p class="kr-note">Chronological research replay with separate training, validation and test periods. Future candles are withheld from each replay step.</p>
+            <div class="kr-controls">
+              <label>Data source <input id="krReplaySource" type="text" maxlength="100" placeholder="Exact imported source name"></label>
+              <label>Dataset candles <select id="krReplayLimit"><option value="1000">1,000</option><option value="3000">3,000</option><option value="5000" selected>5,000</option><option value="10000">10,000</option></select></label>
+              <button type="button" data-action="replay-manifest">Build replay manifest</button>
+            </div>
+            <div id="krReplayManifest" class="kr-message">Choose the exact imported data source to prepare a replay.</div>
+            <div id="krReplayStep"></div>
+          </div>
+        </div>
       </section>`);
 
     const root = document.getElementById(ROOT);
@@ -69,6 +82,9 @@
       if (!button) return;
       if (button.dataset.action === "run") await runCycle(root);
       if (button.dataset.action === "refresh") await loadHistory(root);
+      if (button.dataset.action === "replay-manifest") await loadReplayManifest(root);
+      if (button.dataset.replayPartition) await startReplay(root, button.dataset.replayPartition, Number(button.dataset.cursor));
+      if (button.dataset.replayNext) await advanceReplay(root);
       if (button.dataset.cycleId) await loadDetail(root, button.dataset.cycleId);
     });
     loadHistory(root);
@@ -158,6 +174,89 @@
         '</strong><span>' + escapeHTML(report.status) +
         '</span></summary><pre>' +
         escapeHTML(JSON.stringify(report, null, 2)) + '</pre></details>';
+    } catch (error) {
+      target.textContent = error.message;
+      target.classList.add("kr-error");
+    }
+  }
+
+
+  async function loadReplayManifest(root) {
+    const target = root.querySelector("#krReplayManifest");
+    const source = root.querySelector("#krReplaySource").value.trim();
+    const symbol = root.querySelector("#krCycleSymbol").value;
+    const timeframe = root.querySelector("#krCycleFrame").value;
+    const limit = root.querySelector("#krReplayLimit").value;
+    if (!source) {
+      target.textContent = "Enter the exact source label used when importing this dataset.";
+      target.classList.add("kr-error");
+      return;
+    }
+    target.textContent = "Validating dataset and preparing chronological partitions...";
+    const params = new URLSearchParams({symbol, timeframe, source, limit});
+    try {
+      const report = await api("/research/replay/manifest?" + params.toString());
+      root.dataset.replaySymbol = symbol;
+      root.dataset.replayTimeframe = timeframe;
+      root.dataset.replaySource = source;
+      root.dataset.replayLimit = limit;
+      target.innerHTML = '<p><strong>Dataset:</strong> ' + escapeHTML(report.dataset.candle_count) +
+        ' candles · ' + escapeHTML(report.dataset.period_start) + ' to ' + escapeHTML(report.dataset.period_end) +
+        '</p><p><strong>Fingerprint:</strong> <code>' + escapeHTML(report.dataset_fingerprint) + '</code></p>' +
+        '<div class="kr-grid">' + Object.entries(report.split.partitions).map(([name, part]) =>
+          '<article class="kr-stat"><small>' + escapeHTML(name.toUpperCase()) + '</small><strong>' +
+          escapeHTML(part.candle_count) + ' candles</strong><span>' + escapeHTML(part.period_start) +
+          ' → ' + escapeHTML(part.period_end) + '</span><button type="button" data-replay-partition="' +
+          escapeHTML(name) + '" data-cursor="' + escapeHTML(part.start_index) + '">Start ' +
+          escapeHTML(name) + ' replay</button></article>').join("") + '</div>' +
+        '<p class="kr-note">Warm-up candles provide historical context only and are excluded from each partition’s scored range. Splits are chronological and never shuffled.</p>';
+      root.querySelector("#krReplayStep").innerHTML = "";
+    } catch (error) {
+      target.textContent = error.message;
+      target.classList.add("kr-error");
+    }
+  }
+
+  async function startReplay(root, partition, cursor) {
+    root.dataset.replayPartition = partition;
+    root.dataset.replayCursor = String(cursor);
+    await renderReplayStep(root);
+  }
+
+  async function advanceReplay(root) {
+    const next = Number(root.dataset.replayNextCursor);
+    if (!Number.isInteger(next)) return;
+    root.dataset.replayCursor = String(next);
+    await renderReplayStep(root);
+  }
+
+  async function renderReplayStep(root) {
+    const target = root.querySelector("#krReplayStep");
+    const params = new URLSearchParams({
+      symbol: root.dataset.replaySymbol,
+      timeframe: root.dataset.replayTimeframe,
+      source: root.dataset.replaySource,
+      partition: root.dataset.replayPartition,
+      cursor: root.dataset.replayCursor,
+      limit: root.dataset.replayLimit,
+      lookback: "100"
+    });
+    target.textContent = "Loading next chronological candle...";
+    try {
+      const step = await api("/research/replay/step?" + params.toString());
+      root.dataset.replayNextCursor = step.next_cursor == null ? "" : String(step.next_cursor);
+      const candle = step.current_candle;
+      target.innerHTML = '<section class="kr-explanation"><h3>' +
+        escapeHTML(step.partition.toUpperCase()) + ' replay · candle ' +
+        escapeHTML(step.scored_candle_count) + '</h3><p>' + escapeHTML(candle.timestamp) +
+        '</p><div class="kr-grid">' +
+        [['Open', candle.open], ['High', candle.high], ['Low', candle.low], ['Close', candle.close]].map(([label, value]) =>
+          '<div class="kr-stat"><small>' + label + '</small><strong>' + escapeHTML(value) + '</strong></div>').join("") +
+        '</div><p class="kr-note">Context candles visible: ' + escapeHTML(step.context_count) +
+        ' · Future data exposed: No · Execution: Disabled</p>' +
+        (step.has_next ? '<button type="button" data-replay-next="1">Advance one candle</button>' :
+          '<p><strong>Partition complete.</strong> No further candles remain in this segment.</p>') +
+        '</section>';
     } catch (error) {
       target.textContent = error.message;
       target.classList.add("kr-error");

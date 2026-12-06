@@ -84,6 +84,10 @@ from app.services.backtest_validation import (
     validate_backtest_run,
     get_backtest_validation_history,
 )
+from app.services.historical_replay import (
+    get_historical_replay_manifest,
+    get_historical_replay_step,
+)
 
 router = APIRouter()
 
@@ -842,6 +846,46 @@ def research_comparison_history(
 
 
 # --------------------------------------------------
+# HISTORICAL DATA REPLAY (RESEARCH ONLY)
+# --------------------------------------------------
+
+@router.get("/research/replay/manifest")
+def historical_replay_manifest_endpoint(
+    symbol: str = Query(...),
+    timeframe: str = Query(...),
+    source: str | None = Query(default=None),
+    limit: int = Query(default=5000, ge=101, le=10000),
+    training_fraction: float = Query(default=0.60, ge=0.50, le=0.80),
+    validation_fraction: float = Query(default=0.20, ge=0.10, le=0.30),
+    warmup_candles: int = Query(default=50, ge=1, le=500),
+):
+    try:
+        return get_historical_replay_manifest(
+            symbol, timeframe, source, limit,
+            training_fraction, validation_fraction, warmup_candles,
+        )
+    except ValueError as error:
+        raise HTTPException(status_code=400, detail=str(error))
+
+
+@router.get("/research/replay/step")
+def historical_replay_step_endpoint(
+    symbol: str = Query(...),
+    timeframe: str = Query(...),
+    source: str = Query(...),
+    partition: str = Query(...),
+    cursor: int = Query(..., ge=0),
+    limit: int = Query(default=5000, ge=101, le=10000),
+    lookback: int = Query(default=100, ge=1, le=500),
+):
+    try:
+        return get_historical_replay_step(
+            symbol, timeframe, source, partition, cursor, limit, lookback,
+        )
+    except ValueError as error:
+        raise HTTPException(status_code=400, detail=str(error))
+
+
 # HISTORICAL BACKTEST ROUTES
 # --------------------------------------------------
 

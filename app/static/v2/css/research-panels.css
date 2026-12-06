@@ -524,3 +524,31 @@
 .kr-explanation .kr-findings { margin: 8px 0; }
 .kr-explanation .kr-findings li { margin: 6px 0; }
 .kr-explanation .kr-findings small { line-height: 1.55; }
+
+/* Batch 34: chronological historical replay */
+#krReplayPanel { margin-top: 16px; }
+#krReplayPanel input,
+#krReplayPanel select {
+  min-height: 39px;
+  box-sizing: border-box;
+  padding: 8px 10px;
+  border: 1px solid var(--border, #dce2eb);
+  border-radius: 8px;
+  background: var(--surface, #fff);
+  color: var(--text-primary, #172033);
+  font: inherit;
+}
+#krReplayStep { margin-top: 14px; }
+#krReplayStep .kr-explanation button,
+#krReplayManifest .kr-stat button {
+  margin-top: 12px;
+  min-height: 36px;
+  border: 0;
+  border-radius: 8px;
+  padding: 8px 12px;
+  background: var(--accent, #263d72);
+  color: #fff;
+  cursor: pointer;
+  font: inherit;
+}
+#krReplayManifest code { overflow-wrap: anywhere; }
