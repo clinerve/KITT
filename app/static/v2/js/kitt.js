@@ -385,6 +385,7 @@
       ${body}`;
   }
 
+  
   function renderLearning() {
     content.innerHTML = `
       ${intro(
@@ -392,31 +393,11 @@
         "Learning & Performance",
         "Inspect recorded outcomes, research activity and auditable decisions."
       )}
+
       <div id="kitt-learning-centre-mount"></div>
     `;
-}
-
-    let body = "";
-    if (state.learningTab === "performance") {
-      body = `<div class="grid grid-4">
-        ${["Win rate","Expectancy","Profit factor","Maximum drawdown"].map(label => `<div class="card"><div class="metric-label">${label}</div><div class="metric-value">—</div><div class="metric-note">Awaiting verified trade history</div></div>`).join("")}
-      </div><div class="card" style="margin-top:16px"><h3>Performance history</h3><div style="margin-top:15px">${emptyState("No performance series","Performance charts will use completed, recorded simulation outcomes. No sample profit curve will be shown.","⌁")}</div></div>`;
-    } else if (state.learningTab === "strategies") {
-      body = `<div class="card"><h3>Strategy comparison</h3><div style="margin-top:15px">${emptyState("No comparison data","Strategy versions will be compared using the same test conditions and recorded performance metrics.","◇")}</div></div>`;
-    } else if (state.learningTab === "records") {
-      body = `<div class="card"><h3>Learning records</h3><div style="margin-top:15px">${emptyState("No learning records","KITT's observations, feedback and versioned research changes will be listed here. Strategy rules will not silently rewrite themselves.","⌘")}</div></div>`;
-    } else {
-      body = `<div class="card"><h3>Decision log</h3><div style="margin-top:15px">${emptyState("No decision records","Market observations, strategy evaluations, risk decisions and simulated execution events will be traceable here.","◷")}</div></div>`;
-    }
-
-    content.innerHTML = `
-      ${intro("EVALUATION & FEEDBACK", "Learning & Performance",
-        "Measure the research engine with recorded outcomes, versioned strategies and an auditable decision history.")}
-      <div class="subnav">
-        ${tabs.map(([key, label]) => `<button data-learning-tab="${key}" class="${state.learningTab === key ? "active" : ""}">${label}</button>`).join("")}
-      </div>
-      ${body}`;
   }
+
 
   content.addEventListener("click", event => {
     const go = event.target.closest("[data-go]");
@@ -424,7 +405,9 @@
 
     const analysis = event.target.closest("[data-analysis]");
     if (analysis) {
-      state.analysisModule = analysisModules[Number(analysis.dataset.analysis)];
+      state.analysisModule = analysisModules[
+        Number(analysis.dataset.analysis)
+      ];
       return renderAnalysis();
     }
 
@@ -432,12 +415,6 @@
     if (tradingTab) {
       state.tradingTab = tradingTab.dataset.tradingTab;
       return renderTrading();
-    }
-
-    const learningTab = event.target.closest("[data-learning-tab]");
-    if (learningTab) {
-      state.learningTab = learningTab.dataset.learningTab;
-      return renderLearning();
     }
 
     if (event.target.closest("#marketDetailsButton")) {
@@ -456,21 +433,42 @@
     }
 
     if (event.target.closest("#saveDemoSettings")) {
-      const capital = Number(document.getElementById("virtualCapital")?.value || 0);
-      const allocation = Number(document.getElementById("allocatedCapital")?.value || 0);
+      const capital = Number(
+        document.getElementById("virtualCapital")?.value || 0
+      );
+
+      const allocation = Number(
+        document.getElementById("allocatedCapital")?.value || 0
+      );
+
       const feedback = document.getElementById("settingsFeedback");
 
-      if (capital <= 0 || allocation <= 0 || allocation > capital) {
-        feedback.textContent = "Enter a starting amount greater than zero. The allocation must be greater than zero and cannot exceed starting virtual capital.";
+      if (!feedback) return;
+
+      if (
+        !Number.isFinite(capital) ||
+        !Number.isFinite(allocation) ||
+        capital <= 0 ||
+        allocation <= 0 ||
+        allocation > capital
+      ) {
+        feedback.textContent =
+          "Enter valid positive virtual amounts. Allocation cannot exceed starting capital.";
         feedback.style.color = "var(--red)";
         return;
       }
 
       state.virtualCapital = String(capital);
       state.allocatedCapital = String(allocation);
-      state.currency = document.getElementById("accountCurrency").value;
-      state.leverageCeiling = document.getElementById("leverageCeiling").value;
-      feedback.textContent = "Settings applied to this page session only. They have not been saved to the backend or initialized as an account.";
+      state.currency =
+        document.getElementById("accountCurrency")?.value || "USD";
+
+      state.leverageCeiling =
+        document.getElementById("leverageCeiling")?.value || "10";
+
+      feedback.textContent =
+        "Settings applied to this browser session only. No persistent account has been created.";
+
       feedback.style.color = "var(--green)";
     }
   });
