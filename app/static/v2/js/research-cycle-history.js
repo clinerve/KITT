@@ -368,6 +368,35 @@
       '</ul></details>';
   }
 
+  function renderEventSequences(analysis) {
+    if (!analysis) return '<p class="kr-note">Historical event sequencing unavailable.</p>';
+    const rows = (analysis.sequences || []).map(item =>
+      '<tr><td><code>' + escapeHTML(item.sequence) + '</code></td><td>' +
+      escapeHTML(item.event_count) + '</td><td>' +
+      escapeHTML(item.completed_sweep_outcomes) + '</td><td>' +
+      escapeHTML(item.sample_status) + '</td></tr>'
+    ).join('');
+    const observations = (analysis.observations || []).slice(-20).reverse().map(item =>
+      '<tr><td>' + escapeHTML(item.sweep_timestamp || item.sweep_index) + '</td><td>' +
+      escapeHTML(item.preceding_volatility_from && item.preceding_volatility_to
+        ? item.preceding_volatility_from + ' → ' + item.preceding_volatility_to
+        : 'No recent transition') + '</td><td>' +
+      escapeHTML(item.swept_side) + '</td><td>' +
+      escapeHTML(item.subsequent_break_direction) + '</td><td>' +
+      escapeHTML(item.sweep_outcome) + '</td></tr>'
+    ).join('');
+    return '<details class="kr-setup"><summary>Historical event sequences · ' +
+      escapeHTML(analysis.status) + ' · ' + escapeHTML(analysis.sweep_event_count ?? 0) +
+      ' sequences observed</summary><p class="kr-note">Regime transitions are measured before the sweep; structural breaks must occur afterward. Sweep outcomes are fixed-horizon retrospective labels.</p>' +
+      '<div class="kr-table-wrap"><table class="kr-table"><thead><tr><th>Sequence key</th><th>Events</th><th>Completed outcomes</th><th>Sample</th></tr></thead><tbody>' +
+      (rows || '<tr><td colspan="4">No event sequences available.</td></tr>') +
+      '</tbody></table></div><h4>Recent sequence observations</h4><div class="kr-table-wrap"><table class="kr-table"><thead><tr><th>Sweep time</th><th>Prior volatility transition</th><th>Sweep side</th><th>Later break</th><th>Sweep outcome</th></tr></thead><tbody>' +
+      (observations || '<tr><td colspan="5">No observations.</td></tr>') +
+      '</tbody></table></div><p class="kr-note">' +
+      escapeHTML(analysis.interpretation || '') + '</p><p class="kr-note">' +
+      escapeHTML(analysis.disclaimer || '') + '</p></details>';
+  }
+
   function renderEventConfluence(analysis) {
     if (!analysis) return '<p class="kr-note">Event confluence analysis unavailable.</p>';
     const labels = {
@@ -598,7 +627,7 @@
           ' · Max drawdown: ' + escapeHTML(metrics.max_drawdown ?? "—") +
           '</span><span>Profit factor: ' + escapeHTML(metrics.profit_factor ?? "—") +
           ' · Forced end exits: ' + escapeHTML(part.forced_end_exits ?? 0) +
-          '</span>' + renderStatisticalAssessment(part.statistical_assessment, part.chronological_stability) + renderCostStress(part.robustness_assessment) + renderRegimeAttribution(part.regime_attribution) + renderRegimeRobustness(part.regime_robustness) + renderRegimeTransitions(part.regime_transitions) + renderStructureTransitions(part.structure_transitions) + renderStructuralBreaks(part.structural_breaks) + renderBreakoutOutcomes(part.breakout_outcomes) + renderLiquiditySweeps(part.liquidity_sweeps) + renderLiquiditySweepOutcomes(part.liquidity_sweep_outcomes) + renderEventConfluence(part.event_confluence) + '</article>';
+          '</span>' + renderStatisticalAssessment(part.statistical_assessment, part.chronological_stability) + renderCostStress(part.robustness_assessment) + renderRegimeAttribution(part.regime_attribution) + renderRegimeRobustness(part.regime_robustness) + renderRegimeTransitions(part.regime_transitions) + renderStructureTransitions(part.structure_transitions) + renderStructuralBreaks(part.structural_breaks) + renderBreakoutOutcomes(part.breakout_outcomes) + renderLiquiditySweeps(part.liquidity_sweeps) + renderLiquiditySweepOutcomes(part.liquidity_sweep_outcomes) + renderEventConfluence(part.event_confluence) + renderEventSequences(part.event_sequences) + '</article>';
       }).join("");
       target.innerHTML = '<p><strong>Evaluation:</strong> ' + escapeHTML(report.status) +
         ' · Experiment: <code>' + escapeHTML(report.experiment_id || 'not saved') + '</code>' +
