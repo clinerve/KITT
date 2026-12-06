@@ -186,7 +186,9 @@ def get_research_experiment(experiment_id: str) -> dict | None:
     try:
         identity_digest, identity = _experiment_identity(report)
     except (TypeError, ValueError) as exc:
-        raise sqlite3.DatabaseError("Stored experiment identity is invalid.") from exc
+        raise sqlite3.DatabaseError(
+            "Stored experiment identity integrity verification failed."
+        ) from exc
     stored_identity = json.loads(row["identity_json"])
     identity_hash = sha256(_canonical(identity).encode("utf-8")).hexdigest()
     report_hash = sha256(_canonical(report).encode("utf-8")).hexdigest()

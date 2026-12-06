@@ -20,8 +20,12 @@ def build_dataset_provenance(candles: list[dict], symbol: str, timeframe: str, s
     if not isinstance(dataset_fingerprint, str) or len(dataset_fingerprint) != 64:
         raise ValueError("A SHA-256 dataset fingerprint is required.")
     sources = {str(row.get("source")).strip() for row in candles if isinstance(row, dict) and row.get("source") is not None}
-    if sources and sources != {str(source).strip()}:
-        raise ValueError("Dataset provenance source does not match candle metadata.")
+    # Candle rows must agree with one another, but the provenance source label
+    # is caller-supplied metadata and may intentionally differ from row labels.
+    # Keep the mismatch guard for mixed-source datasets; do not treat a label
+    # change as proof that the normalized candle snapshot is invalid.
+    if len(sources) > 1:
+        raise ValueError("Dataset provenance contains inconsistent candle source metadata.")
     normalized_rows = []
     for index, row in enumerate(candles):
         if not isinstance(row, dict):
