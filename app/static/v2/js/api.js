@@ -419,6 +419,67 @@ getMarketSnapshot(
             );
         },
 
+                getResearchSetups(filters = {}, options = {}) {
+            const params = new URLSearchParams();
+
+            for (const key of ["symbol", "timeframe", "status"]) {
+                if (filters[key]) {
+                    params.set(key, filters[key]);
+                }
+            }
+
+            params.set(
+                "limit",
+                String(
+                    Math.max(
+                        1,
+                        Math.min(Number(filters.limit) || 200, 500)
+                    )
+                )
+            );
+
+            return request(
+                `/setup-api/?${params.toString()}`,
+                options
+            );
+        },
+
+        getResearchSetup(setupId, options = {}) {
+            if (!setupId) {
+                throw new Error("A setup ID is required.");
+            }
+
+            return request(
+                `/setup-api/${encodeURIComponent(setupId)}`,
+                options
+            );
+        },
+
+        getResearchSetupEvents(setupId, options = {}) {
+            if (!setupId) {
+                throw new Error("A setup ID is required.");
+            }
+
+            return request(
+                `/setup-api/${encodeURIComponent(setupId)}/events`,
+                options
+            );
+        },
+
+        transitionResearchSetup(setupId, status, reason) {
+            if (!setupId) {
+                throw new Error("A setup ID is required.");
+            }
+
+            return request(
+                `/setup-api/${encodeURIComponent(setupId)}/status`,
+                {
+                    method: "PUT",
+                    body: JSON.stringify({ status, reason })
+                }
+            );
+        },
+
         clearCache() {
             cache.clear();
         },

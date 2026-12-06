@@ -31,25 +31,16 @@
             : "—";
     };
 
-    async function request(url, options = {}) {
-        const response = await fetch(url, {
-            headers: {
-                Accept: "application/json",
-                "Content-Type": "application/json"
-            },
-            cache: "no-store",
-            ...options
-        });
+        async function request(url, options = {}) {
+        const client = window.KITTApi;
 
-        const payload = await response.json().catch(() => ({}));
-
-        if (!response.ok) {
+        if (!client || typeof client.request !== "function") {
             throw new Error(
-                payload.detail || "Research request failed."
+                "KITT API client is unavailable. Reload the dashboard."
             );
         }
 
-        return payload;
+        return client.request(url, options);
     }
 
     function isFreeSetupsPage() {
@@ -287,7 +278,7 @@
         `;
     }
 
-    function detailMarkup(item) {
+        function detailMarkup(item, events = []) {
         const reasoning = Array.isArray(item.reasoning)
             ? item.reasoning
             : [];
@@ -307,6 +298,80 @@
             ["EMA slow", item.ema_slow]
         ];
 
+        const currentStatus = String(item.status || "").toUpperCase();
+
+        const transitions = {
+            PENDING: ["ACTIVE", "INVALIDATED", "EXPIRED"],
+            ACTIVE: ["COMPLETED", "INVALIDATED", "EXPIRED"],
+            WAIT: ["INVALIDATED", "EXPIRED"]
+        };
+
+        const allowed = transitions[currentStatus] || [];
+
+        const statusActions = allowed.length ? `
+            <div class="kitt-free-detail-section">
+                <h4>Research lifecycle controls</h4>
+                <p>
+                    These actions update the research record only.
+                    They do not open or manage a position.
+                </p>
+
+                <label class="kitt-free-transition-reason">
+                    Transition reason
+                    <input
+                        id="freeSetupTransitionReason"
+                        type="text"
+                        maxlength="500"
+                        placeholder="Enter a clear reason for this change"
+                    >
+                </label>
+
+                <div class="kitt-free-transition-actions">
+                    ${allowed.map(status => `
+                        <button
+                            type="button"
+                            data-free-transition="${status}"
+                        >
+                            ${status === "ACTIVE"
+                                ? "Mark research active"
+                                : status === "COMPLETED"
+                                ? "Mark completed"
+                                : status === "INVALIDATED"
+                                ? "Invalidate setup"
+                                : "Expire setup"}
+                        </button>
+                    `).join("")}
+                </div>
+            </div>
+        ` : `
+            <div class="kitt-free-detail-section">
+                <h4>Research lifecycle</h4>
+                <p>
+                    This record is terminal or has no available
+                    status transitions.
+                </p>
+            </div>
+        `;
+
+        const eventMarkup = events.length ? `
+            <ol class="kitt-free-event-list">
+                ${events.map(event => `
+                    <li>
+                        <div>
+                            <strong>
+                                ${escapeHTML(event.previous_status || "CREATED")}
+                                → ${escapeHTML(event.new_status)}
+                            </strong>
+                            <time>${escapeHTML(event.created_at)}</time>
+                        </div>
+                        <p>${escapeHTML(event.reason || "No reason recorded.")}</p>
+                    </li>
+                `).join("")}
+            </ol>
+        ` : `
+            <p>No lifecycle events have been recorded.</p>
+        `;
+
         return `
             <div class="kitt-free-detail-heading">
                 <div>
@@ -318,6 +383,10 @@
                         · ${escapeHTML(item.timeframe)}
                         · ${escapeHTML(item.direction)}
                     </h3>
+                    <span class="kitt-free-setup-status"
+                        data-status="${escapeHTML(currentStatus)}">
+                        ${escapeHTML(currentStatus)}
+                    </span>
                 </div>
 
                 <button
@@ -349,7 +418,6 @@
 
             <div class="kitt-free-detail-section">
                 <h4>Research reasoning</h4>
-
                 ${
                     reasoning.length
                     ? `
@@ -371,6 +439,13 @@
                         "No invalidation description recorded."
                     )}
                 </p>
+            </div>
+
+            ${statusActions}
+
+            <div class="kitt-free-detail-section">
+                <h4>Lifecycle event history</h4>
+                ${eventMarkup}
             </div>
 
             <div class="kitt-free-detail-section">
@@ -407,7 +482,7 @@
         `;
     }
 
-    async function loadSetups() {
+       async function loadSetups() {
         if (state.loading) return;
 
         state.loading = true;
@@ -420,8 +495,14 @@
         }
 
         try {
-            const data = await request(
-                `/setup-api/?${filters()}`
+            const data = await window.KITTApi.getResearchSetups(
+                {
+                    symbol: state.symbol,
+                    timeframe: state.timeframe,
+                    status: state.status,
+                    limit: 200
+                },
+                { noCache: true }
             );
 
             state.setups = Array.isArray(data.setups)
@@ -429,8 +510,7 @@
                 : [];
 
             if (summary) {
-                summary.innerHTML =
-                    summaryMarkup(state.setups);
+                summary.innerHTML = summaryMarkup(state.setups);
             }
 
             if (!list) return;
@@ -459,23 +539,29 @@
         }
     }
 
-    async function openDetail(id) {
+        async function openDetail(id) {
         const detail = $("freeSetupDetail");
 
         if (!detail || !id) return;
 
         detail.hidden = false;
-        detail.innerHTML = "Loading setup details...";
+        detail.innerHTML = "Loading setup details and history...";
 
         try {
-            const data = await request(
-                `/setup-api/${encodeURIComponent(id)}`
-            );
+            const [setupResult, eventResult] = await Promise.all([
+                window.KITTApi.getResearchSetup(id, {
+                    noCache: true
+                }),
+                window.KITTApi.getResearchSetupEvents(id, {
+                    noCache: true
+                })
+            ]);
 
-            state.selected = data.setup;
+            state.selected = setupResult.setup;
 
             detail.innerHTML = detailMarkup(
-                state.selected
+                state.selected,
+                eventResult.events || []
             );
 
             detail.scrollIntoView({
@@ -484,7 +570,50 @@
             });
 
         } catch (error) {
-            detail.innerHTML = escapeHTML(error.message);
+            detail.textContent = error.message;
+        }
+    }
+
+        async function transitionSelectedSetup(status) {
+        if (!state.selected) return;
+
+        const id = state.selected.id || state.selected.setup_id;
+        const reasonInput = $("freeSetupTransitionReason");
+        const reason = reasonInput?.value.trim() || "";
+
+        if (reason.length < 3) {
+            showMessage(
+                "Enter a transition reason of at least 3 characters."
+            );
+            return;
+        }
+
+        const buttons = document.querySelectorAll(
+            "[data-free-transition]"
+        );
+
+        buttons.forEach(button => {
+            button.disabled = true;
+        });
+
+        try {
+            await window.KITTApi.transitionResearchSetup(
+                id,
+                status,
+                reason
+            );
+
+            showMessage(`Research status updated to ${status}.`);
+
+            await loadSetups();
+            await openDetail(id);
+
+        } catch (error) {
+            showMessage(error.message);
+
+            buttons.forEach(button => {
+                button.disabled = false;
+            });
         }
     }
 
@@ -523,6 +652,17 @@
 
             if (setupButton) {
                 openDetail(setupButton.dataset.freeSetupId);
+                return;
+            }
+
+                        const transitionButton = event.target.closest(
+                "[data-free-transition]"
+            );
+
+            if (transitionButton) {
+                transitionSelectedSetup(
+                    transitionButton.dataset.freeTransition
+                );
                 return;
             }
 
