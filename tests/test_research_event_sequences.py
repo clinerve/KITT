@@ -44,17 +44,17 @@ def test_no_transition_and_no_break_are_explicit(monkeypatch):
     assert item["subsequent_break_direction"] == "no_break_in_window"
 
 
-def test_future_break_outside_partition_is_not_used(monkeypatch):
+def test_rejects_break_event_outside_partition(monkeypatch):
     candles, _, sweeps, outcomes = inputs()
     monkeypatch.setattr(
         sequences, "analyse_market_regime",
         lambda prefix: {"status": "ready", "regime": "ranging", "volatility": "normal"}
     )
-    result = sequences.analyse_event_sequences(
-        candles, {"events": [{"index": 8, "direction": "bullish"}]},
-        sweeps, outcomes, 0, 8
-    )
-    assert result["observations"][0]["subsequent_break_index"] is None
+    with pytest.raises(ValueError, match="outside the partition"):
+        sequences.analyse_event_sequences(
+            candles, {"events": [{"index": 8, "direction": "bullish"}]},
+            sweeps, outcomes, 0, 8
+        )
 
 
 def test_context_before_partition_does_not_create_transition(monkeypatch):
