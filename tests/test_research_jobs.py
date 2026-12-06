@@ -232,3 +232,39 @@ def test_recovery_attempt_limit_becomes_terminal(isolated_db):
     assert result["terminal"] == 1
     assert detail["status"] == "failed"
     assert detail["recovery_count"] == 1
+
+
+
+def test_concurrent_workers_claim_distinct_jobs(isolated_db):
+    from concurrent.futures import ThreadPoolExecutor
+
+    jobs = [research_jobs.create_research_job("EURUSD") for _ in range(8)]
+
+    def claim(index):
+        return research_jobs.claim_research_job(worker_id=f"worker-{index}")
+
+    with ThreadPoolExecutor(max_workers=8) as pool:
+        claims = list(pool.map(claim, range(8)))
+
+    claimed_ids = [item["job_id"] for item in claims if item is not None]
+    assert len(claimed_ids) == 8
+    assert len(set(claimed_ids)) == 8
+    assert set(claimed_ids) == {job["job_id"] for job in jobs}
+
+
+def test_simultaneous_recovery_is_idempotent(isolated_db):
+    from concurrent.futures import ThreadPoolExecutor
+
+    job = research_jobs.create_research_job("EURUSD", max_attempts=3)
+    research_jobs.claim_research_job(job["job_id"], worker_id="worker-crashed")
+    with database.get_connection() as connection:
+        connection.execute(
+            "UPDATE research_jobs SET lease_expires_at = '2000-01-01T00:00:00+00:00' WHERE job_id = ?",
+            (job["job_id"],),
+        )
+
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        results = list(pool.map(lambda _: research_jobs.recover_stale_research_jobs(), range(2)))
+
+    assert sum(result["recovered_for_retry"] for result in results) == 1
+    assert research_jobs.list_research_job_recoveries(job["job_id"])["total"] == 1
