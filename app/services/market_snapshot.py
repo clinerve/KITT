@@ -196,6 +196,18 @@ def build_market_snapshot(
         "stale_threshold_seconds": candle_threshold,
 
         "quality": quality,
+        "data_integrity": {
+            "quality_score": quality.get("quality_score", 0),
+            "status": quality.get("status", "unknown"),
+            "malformed_count": quality.get("malformed_count", 0),
+            "duplicate_count": quality.get("duplicate_count", 0),
+            "possible_gap_count": quality.get("possible_gap_count", 0),
+            "source_count": quality.get("source_count", 0),
+            "out_of_order": quality.get("out_of_order", False),
+            "future_timestamp_count": quality.get("future_timestamp_count", 0),
+            "warnings": quality.get("warnings", []),
+            "errors": quality.get("errors", []),
+        },
 
         # Candle data cannot supply quote-level information.
         "quote": {

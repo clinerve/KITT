@@ -214,6 +214,7 @@ def run_research_cycle(
         "timeframes": list(selected_timeframes),
         "generated_at": generated_at,
         "snapshot": snapshot,
+        "data_integrity": snapshot.get("data_integrity") or snapshot.get("quality") or {},
         "multi_timeframe": multi_timeframe,
         "structure": structure,
         "market_regime": regime,

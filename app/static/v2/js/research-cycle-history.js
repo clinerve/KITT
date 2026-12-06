@@ -112,7 +112,8 @@
         '</span></div><p>Cycle: <code>' + escapeHTML(report.cycle_id) +
         '</code></p><p>Snapshot: ' + escapeHTML(report.snapshot?.snapshot_status || "unknown") +
         ' · Multi-timeframe: ' + escapeHTML(report.multi_timeframe?.agreement || "unknown") +
-        '</p><p>Saved: ' + (persistence.persisted ? "Yes" : "No") +
+        '</p><p>Data integrity: ' + escapeHTML(report.data_integrity?.quality_score == null ? "Unavailable" : report.data_integrity.quality_score + " / 100") +
+        ' · ' + escapeHTML(report.data_integrity?.status || "unknown") + '</p><p>Saved: ' + (persistence.persisted ? "Yes" : "No") +
         (persistence.error ? " — " + escapeHTML(persistence.error) : "") +
         '</p>' + renderExplanation(report.explanation) +
         '<p class="kr-note">' + escapeHTML(report.interpretation?.note || "Research evidence only.") +

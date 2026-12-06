@@ -1,0 +1,78 @@
+from datetime import datetime, timedelta, timezone
+import pytest
+from app.services.data_quality import inspect_candles
+
+
+def series(count=4):
+    start = datetime.now(timezone.utc) - timedelta(minutes=count + 1)
+    return [{"timestamp": (start + timedelta(minutes=i)).isoformat(), "open": 1.1, "high": 1.2, "low": 1.0, "close": 1.15, "volume": 10, "source": "test"} for i in range(count)]
+
+
+def test_healthy_series_has_full_score():
+    result = inspect_candles(series(), "M1")
+    assert result["status"] == "healthy"
+    assert result["quality_score"] == 100
+    assert result["valid_ohlc_count"] == 4
+
+
+def test_duplicate_timestamp_is_reported_and_penalised():
+    rows = series()
+    rows.append(dict(rows[-1]))
+    result = inspect_candles(rows, "M1")
+    assert result["duplicate_count"] == 1
+    assert result["quality_score"] == 90
+    assert result["status"] == "warning"
+
+
+def test_gaps_and_mixed_sources_are_reported():
+    rows = series()
+    rows[2]["timestamp"] = (datetime.fromisoformat(rows[1]["timestamp"]) + timedelta(minutes=5)).isoformat()
+    rows[3]["source"] = "other"
+    result = inspect_candles(rows, "M1")
+    assert result["possible_gap_count"] >= 1
+    assert result["source_count"] == 2
+    assert result["quality_score"] < 100
+
+
+def test_invalid_ohlc_is_failed():
+    rows = series()
+    rows[1]["high"] = 0.9
+    result = inspect_candles(rows, "M1")
+    assert result["status"] == "failed"
+    assert result["malformed_count"] == 1
+    assert result["quality_score"] <= 75
+
+
+def test_out_of_order_timestamps_are_not_silently_repaired():
+    rows = series()
+    rows[0], rows[1] = rows[1], rows[0]
+    result = inspect_candles(rows, "M1")
+    assert result["out_of_order"] is True
+    assert result["status"] == "warning"
+
+
+def test_non_object_row_is_reported_not_crashed():
+    result = inspect_candles([None], "M1")
+    assert result["status"] == "failed"
+    assert result["malformed_count"] == 1
+
+
+def test_future_timestamp_is_flagged():
+    rows = series(2)
+    rows[-1]["timestamp"] = (datetime.now(timezone.utc) + timedelta(hours=1)).isoformat()
+    result = inspect_candles(rows, "M1")
+    assert result["future_timestamp_count"] == 1
+    assert result["status"] == "warning"
+
+
+def test_invalid_timeframe_and_threshold():
+    assert inspect_candles(series(), "M2")["status"] == "invalid_timeframe"
+    with pytest.raises(ValueError, match="positive integer"):
+        inspect_candles(series(), "M1", stale_after_seconds=0)
+
+
+def test_input_is_not_mutated():
+    rows = series()
+    before = [row.copy() for row in rows]
+    inspect_candles(rows, "M1")
+    assert rows == before

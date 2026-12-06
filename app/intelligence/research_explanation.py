@@ -99,6 +99,23 @@ def build_research_explanation(report: dict) -> dict:
             ),
         })
 
+    integrity = report.get("data_integrity") or snapshot.get("data_integrity") or snapshot.get("quality") or {}
+    integrity_score = integrity.get("quality_score")
+    if integrity_score is not None:
+        findings.append({
+            "title": f"Data integrity score: {integrity_score}/100",
+            "detail": (
+                f"Integrity status is {integrity.get('status', 'unknown')}; "
+                f"{integrity.get('duplicate_count', 0)} duplicates, "
+                f"{integrity.get('possible_gap_count', 0)} possible gaps, and "
+                f"{integrity.get('malformed_count', 0)} malformed rows were detected."
+            ),
+        })
+    if integrity.get("warnings"):
+        limitations.extend(str(value) for value in integrity.get("warnings", [])[:10])
+    if integrity.get("errors"):
+        limitations.append(str(len(integrity.get("errors", []))) + " data integrity error(s) were detected.")
+
     if snapshot.get("snapshot_status") != "available":
         limitations.append(
             f"Market snapshot status is {snapshot.get('snapshot_status', 'unknown')}; "
