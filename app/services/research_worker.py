@@ -1,11 +1,18 @@
 from __future__ import annotations
 
 import logging
+import os
+import socket
 import threading
 import time
+import uuid
 from datetime import datetime, timezone
 from typing import Callable
 
+from app.services.research_workers import (
+    heartbeat_research_worker, mark_research_worker_offline,
+    register_research_worker,
+)
 from app.services.research_jobs import (
     claim_research_job, complete_research_job, fail_research_job,
     recover_stale_research_jobs, renew_research_job_lease,
@@ -31,6 +38,8 @@ class ResearchWorkerManager:
         self._threads: list[threading.Thread] = []
         self._started_at = self._last_error = self._last_job_at = None
         self._jobs_completed = self._jobs_failed = self._jobs_claimed = 0
+        self.worker_id = str(uuid.uuid4())
+        self._registry_heartbeat_thread: threading.Thread | None = None
 
     @staticmethod
     def _validate_config(worker_count, poll_interval_seconds, lease_seconds, heartbeat_interval_seconds):
@@ -53,6 +62,20 @@ class ResearchWorkerManager:
             self._threads = []
             self._started_at = datetime.now(timezone.utc).isoformat()
             try:
+                register_research_worker(
+                    self.worker_id, os.getpid(), socket.gethostname(),
+                    {"worker_count": self.worker_count, "research_only": True},
+                )
+                self._registry_heartbeat_thread = threading.Thread(
+                    target=self._registry_heartbeat_loop,
+                    name=f"kitt-worker-registry-{self.worker_id[:8]}",
+                    daemon=True,
+                )
+                self._registry_heartbeat_thread.start()
+            except Exception as exc:
+                self._last_error = str(exc)[:300]
+                logger.exception("Research worker registration failed")
+            try:
                 recover_stale_research_jobs()
             except Exception as exc:
                 self._last_error = str(exc)[:300]
@@ -71,6 +94,15 @@ class ResearchWorkerManager:
         deadline = time.monotonic() + float(timeout_seconds)
         for thread in self._threads:
             thread.join(max(0.0, deadline - time.monotonic()))
+        alive = any(thread.is_alive() for thread in self._threads)
+        if not alive:
+            if self._registry_heartbeat_thread is not None:
+                self._registry_heartbeat_thread.join(timeout=1)
+            try:
+                mark_research_worker_offline(self.worker_id)
+            except Exception as exc:
+                self._record(_last_error=str(exc)[:300])
+                logger.exception("Could not mark research worker offline")
         return self.status()
 
     def status(self) -> dict:
@@ -83,6 +115,10 @@ class ResearchWorkerManager:
                 "started_at": self._started_at, "last_job_at": self._last_job_at,
                 "last_error": self._last_error, "jobs_claimed": self._jobs_claimed,
                 "jobs_completed": self._jobs_completed, "jobs_failed": self._jobs_failed,
+                "worker_id": self.worker_id,
+                "registry_heartbeat_alive": bool(
+                    self._registry_heartbeat_thread and self._registry_heartbeat_thread.is_alive()
+                ),
                 "research_only": True, "broker_orders_enabled": False,
             }
 
@@ -135,6 +171,15 @@ class ResearchWorkerManager:
         finally:
             heartbeat_stop.set()
             heartbeat_thread.join(timeout=1)
+
+    def _registry_heartbeat_loop(self) -> None:
+        while not self._stop.wait(self.heartbeat_interval_seconds):
+            try:
+                heartbeat_research_worker(self.worker_id)
+            except Exception as exc:
+                self._record(_last_error=str(exc)[:300])
+                logger.warning("Research worker registry heartbeat failed: %s", exc)
+                return
 
     def _worker_loop(self) -> None:
         while not self._stop.is_set():

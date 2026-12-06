@@ -15,6 +15,8 @@ from app.services.research_jobs import (
     get_research_job_metrics,
 )
 
+from app.services.research_workers import list_research_workers
+
 router = APIRouter(prefix="/research-jobs", tags=["Research Jobs"])
 
 
@@ -40,6 +42,14 @@ def submit_research_job(request: ResearchJobRequest):
 @router.get("/workers")
 def research_worker_status():
     return research_worker_manager.status()
+
+
+@router.get("/workers/registry")
+def research_worker_registry(stale_after_seconds: int = 180):
+    try:
+        return list_research_workers(stale_after_seconds)
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc))
 
 
 @router.get("/metrics")

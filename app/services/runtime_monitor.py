@@ -37,6 +37,9 @@ SCHEMA_COMPONENTS = {
         "research_jobs",
         "research_job_attempts",
     ),
+    "research_worker_registry": (
+        "research_workers",
+    ),
 }
 
 
