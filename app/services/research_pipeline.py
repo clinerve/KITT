@@ -7,6 +7,7 @@ from app.intelligence.confidence import calculate_evidence_score
 from app.services.market_snapshot import build_market_snapshot
 from app.services.multi_timeframe import get_multi_timeframe_analysis
 from app.services.activity_log import record_activity
+from app.services.research_history import persist_research_cycle
 
 
 SUPPORTED_SYMBOLS = {"EURUSD", "XAUUSD"}
@@ -175,7 +176,7 @@ def run_research_cycle(
     except Exception as exc:
         audit["error"] = str(exc)[:200]
 
-    return {
+    report = {
         "cycle_id": cycle_id,
         "status": cycle_status,
         "symbol": symbol,
@@ -197,3 +198,14 @@ def run_research_cycle(
             ),
         },
     }
+    persistence = {
+        "persisted": False,
+        "cycle_id": cycle_id,
+        "error": None,
+    }
+    try:
+        persistence.update(persist_research_cycle(report))
+    except Exception as exc:
+        persistence["error"] = str(exc)[:200]
+    report["persistence"] = persistence
+    return report
