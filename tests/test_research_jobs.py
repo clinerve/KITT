@@ -138,3 +138,33 @@ def test_job_metrics_report_queue_and_attempt_counts(isolated_db):
     assert metrics["attempts_total"] == 1
     assert metrics["research_only"] is True
     assert metrics["broker_orders_enabled"] is False
+
+
+def test_worker_identity_is_persisted_and_enforced(isolated_db):
+    job = research_jobs.create_research_job("EURUSD")
+    claim = research_jobs.claim_research_job(job["job_id"], worker_id="worker-a")
+    detail = research_jobs.get_research_job(job["job_id"])
+    assert detail["worker_id"] == "worker-a"
+    assert detail["attempt_history"][0]["worker_id"] == "worker-a"
+    with pytest.raises(ValueError, match="lease"):
+        research_jobs.renew_research_job_lease(job["job_id"], claim["lease_token"], 120, worker_id="worker-b")
+    assert research_jobs.renew_research_job_lease(job["job_id"], claim["lease_token"], 120, worker_id="worker-a")["renewed"]
+
+
+def test_wrong_worker_cannot_complete_or_fail_job(isolated_db):
+    job = research_jobs.create_research_job("EURUSD")
+    claim = research_jobs.claim_research_job(job["job_id"], worker_id="worker-a")
+    with pytest.raises(ValueError, match="lease"):
+        research_jobs.complete_research_job(job["job_id"], claim["lease_token"], {"ok": True}, worker_id="worker-b")
+    with pytest.raises(ValueError, match="lease"):
+        research_jobs.fail_research_job(job["job_id"], claim["lease_token"], "temporary", worker_id="worker-b")
+    assert research_jobs.complete_research_job(job["job_id"], claim["lease_token"], {"ok": True}, worker_id="worker-a")["status"] == "completed"
+
+
+def test_worker_identity_columns_are_migrated(isolated_db):
+    research_jobs.initialize_research_jobs_schema()
+    with database.get_connection() as connection:
+        job_columns = {row[1] for row in connection.execute("PRAGMA table_info(research_jobs)")}
+        attempt_columns = {row[1] for row in connection.execute("PRAGMA table_info(research_job_attempts)")}
+    assert "worker_id" in job_columns
+    assert "worker_id" in attempt_columns

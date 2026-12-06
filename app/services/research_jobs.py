@@ -40,6 +40,7 @@ def initialize_research_jobs_schema() -> None:
                 available_at TEXT NOT NULL,
                 lease_token TEXT,
                 lease_expires_at TEXT,
+                worker_id TEXT,
                 cancel_requested INTEGER NOT NULL DEFAULT 0,
                 checkpoint_json TEXT NOT NULL DEFAULT '{}',
                 result_json TEXT,
@@ -49,6 +50,13 @@ def initialize_research_jobs_schema() -> None:
                 started_at TEXT,
                 completed_at TEXT
             )
+        """)
+        columns = {row[1] for row in connection.execute("PRAGMA table_info(research_jobs)").fetchall()}
+        if "worker_id" not in columns:
+            connection.execute("ALTER TABLE research_jobs ADD COLUMN worker_id TEXT")
+        connection.execute("""
+            CREATE INDEX IF NOT EXISTS idx_research_jobs_worker
+            ON research_jobs(worker_id, status, lease_expires_at)
         """)
         connection.execute("""
             CREATE INDEX IF NOT EXISTS idx_research_jobs_queue
@@ -65,6 +73,7 @@ def initialize_research_jobs_schema() -> None:
                 attempt_number INTEGER NOT NULL,
                 status TEXT NOT NULL,
                 lease_token TEXT,
+                worker_id TEXT,
                 started_at TEXT NOT NULL,
                 finished_at TEXT,
                 error TEXT,
@@ -73,6 +82,9 @@ def initialize_research_jobs_schema() -> None:
                 FOREIGN KEY(job_id) REFERENCES research_jobs(job_id)
             )
         """)
+        attempt_columns = {row[1] for row in connection.execute("PRAGMA table_info(research_job_attempts)").fetchall()}
+        if "worker_id" not in attempt_columns:
+            connection.execute("ALTER TABLE research_job_attempts ADD COLUMN worker_id TEXT")
         connection.execute("""
             CREATE INDEX IF NOT EXISTS idx_research_job_attempts_job
             ON research_job_attempts(job_id, attempt_number)
@@ -177,9 +189,11 @@ def list_research_jobs(status: str | None = None, limit: int = 50) -> list[dict]
     return [_row(row) for row in rows]
 
 
-def claim_research_job(job_id: str | None = None, lease_seconds: int = 900) -> dict | None:
+def claim_research_job(job_id: str | None = None, lease_seconds: int = 900, worker_id: str | None = None) -> dict | None:
     if isinstance(lease_seconds, bool) or not isinstance(lease_seconds, int) or not 30 <= lease_seconds <= 3600:
         raise ValueError("lease_seconds must be between 30 and 3600.")
+    if worker_id is not None and (not isinstance(worker_id, str) or not worker_id.strip() or len(worker_id) > 80):
+        raise ValueError("worker_id must contain 1 to 80 characters.")
     initialize_research_jobs_schema()
     now = _now()
     token = str(uuid.uuid4())
@@ -201,15 +215,15 @@ def claim_research_job(job_id: str | None = None, lease_seconds: int = 900) -> d
         expires = (now + timedelta(seconds=lease_seconds)).isoformat()
         connection.execute("""
             UPDATE research_jobs SET status = 'running', attempts = ?, lease_token = ?,
-                lease_expires_at = ?, started_at = COALESCE(started_at, ?),
+                lease_expires_at = ?, worker_id = ?, started_at = COALESCE(started_at, ?),
                 updated_at = ?, error = NULL
             WHERE job_id = ?
-        """, (attempt, token, expires, now.isoformat(), now.isoformat(), row["job_id"]))
+        """, (attempt, token, expires, worker_id, now.isoformat(), now.isoformat(), row["job_id"]))
         connection.execute("""
             INSERT INTO research_job_attempts
-            (job_id, attempt_number, status, lease_token, started_at)
-            VALUES (?, ?, 'running', ?, ?)
-        """, (row["job_id"], attempt, token, now.isoformat()))
+            (job_id, attempt_number, status, lease_token, worker_id, started_at)
+            VALUES (?, ?, 'running', ?, ?, ?)
+        """, (row["job_id"], attempt, token, worker_id, now.isoformat()))
         claimed = connection.execute("SELECT * FROM research_jobs WHERE job_id = ?", (row["job_id"],)).fetchone()
     return {**_row(claimed), "lease_token": token}
 
@@ -233,7 +247,7 @@ def save_research_job_checkpoint(job_id: str, lease_token: str, checkpoint: dict
     return {"job_id": job_id, "checkpoint_saved": True, "updated_at": now}
 
 
-def complete_research_job(job_id: str, lease_token: str, result: dict) -> dict:
+def complete_research_job(job_id: str, lease_token: str, result: dict, worker_id: str | None = None) -> dict:
     if not isinstance(result, dict):
         raise ValueError("Research job result must be an object.")
     initialize_research_jobs_schema()
@@ -241,15 +255,15 @@ def complete_research_job(job_id: str, lease_token: str, result: dict) -> dict:
     with get_connection() as connection:
         connection.execute("BEGIN IMMEDIATE")
         row = connection.execute(
-            "SELECT attempts, cancel_requested FROM research_jobs WHERE job_id = ? AND status = 'running' AND lease_token = ? AND lease_expires_at > ?",
-            (job_id, lease_token, now),
+            "SELECT attempts, cancel_requested FROM research_jobs WHERE job_id = ? AND status = 'running' AND lease_token = ? AND lease_expires_at > ? AND (? IS NULL OR worker_id = ?)",
+            (job_id, lease_token, now, worker_id, worker_id),
         ).fetchone()
         if row is None:
             raise ValueError("Research job lease is no longer valid.")
         status = "cancelled" if row["cancel_requested"] else "completed"
         connection.execute("""
             UPDATE research_jobs SET status = ?, result_json = ?, lease_token = NULL,
-                lease_expires_at = NULL, completed_at = ?, updated_at = ?
+                lease_expires_at = NULL, worker_id = NULL, completed_at = ?, updated_at = ?
             WHERE job_id = ?
         """, (status, _json(result), now, now, job_id))
         connection.execute("""
@@ -260,7 +274,7 @@ def complete_research_job(job_id: str, lease_token: str, result: dict) -> dict:
 
 
 def fail_research_job(job_id: str, lease_token: str, error: str, retryable: bool | None = None,
-                      retry_delay_seconds: int | None = None) -> dict:
+                      retry_delay_seconds: int | None = None, worker_id: str | None = None) -> dict:
     if not isinstance(error, str) or not error.strip():
         raise ValueError("A failure reason is required.")
     if retry_delay_seconds is not None and (isinstance(retry_delay_seconds, bool) or not isinstance(retry_delay_seconds, int) or not 1 <= retry_delay_seconds <= 3600):
@@ -274,7 +288,8 @@ def fail_research_job(job_id: str, lease_token: str, error: str, retryable: bool
         row = connection.execute("""
             SELECT attempts, max_attempts, cancel_requested FROM research_jobs
             WHERE job_id = ? AND status = 'running' AND lease_token = ? AND lease_expires_at > ?
-        """, (job_id, lease_token, now.isoformat())).fetchone()
+                AND (? IS NULL OR worker_id = ?)
+        """, (job_id, lease_token, now.isoformat(), worker_id, worker_id)).fetchone()
         if row is None:
             raise ValueError("Research job lease is no longer valid.")
         if row["cancel_requested"]:
@@ -287,7 +302,7 @@ def fail_research_job(job_id: str, lease_token: str, error: str, retryable: bool
         message = error.strip()[:1000]
         connection.execute("""
             UPDATE research_jobs SET status = ?, error = ?, available_at = ?,
-                lease_token = NULL, lease_expires_at = NULL,
+                lease_token = NULL, lease_expires_at = NULL, worker_id = NULL,
                 completed_at = ?, updated_at = ?
             WHERE job_id = ?
         """, (status, message, available.isoformat(), now.isoformat() if status in {"failed", "cancelled"} else None, now.isoformat(), job_id))
@@ -342,7 +357,7 @@ def recover_stale_research_jobs(lease_grace_seconds: int = 0) -> dict:
             )
             connection.execute("""
                 UPDATE research_jobs SET status = ?, error = 'Worker lease expired.',
-                    lease_token = NULL, lease_expires_at = NULL, updated_at = ?,
+                    lease_token = NULL, lease_expires_at = NULL, worker_id = NULL, updated_at = ?,
                     completed_at = CASE WHEN ? IN ('failed', 'cancelled') THEN ? ELSE NULL END
                 WHERE job_id = ?
             """, (status, now, status, now, row["job_id"]))
@@ -383,7 +398,7 @@ def execute_research_job(job_id: str) -> dict:
         raise
 
 
-def renew_research_job_lease(job_id: str, lease_token: str, lease_seconds: int = 900) -> dict:
+def renew_research_job_lease(job_id: str, lease_token: str, lease_seconds: int = 900, worker_id: str | None = None) -> dict:
     if isinstance(lease_seconds, bool) or not isinstance(lease_seconds, int) or not 30 <= lease_seconds <= 3600:
         raise ValueError("lease_seconds must be between 30 and 3600.")
     initialize_research_jobs_schema()
@@ -393,8 +408,8 @@ def renew_research_job_lease(job_id: str, lease_token: str, lease_seconds: int =
         cursor = connection.execute("""
             UPDATE research_jobs SET lease_expires_at = ?, updated_at = ?
             WHERE job_id = ? AND status = 'running' AND lease_token = ?
-                AND lease_expires_at > ?
-        """, (expires, now.isoformat(), job_id, lease_token, now.isoformat()))
+                AND lease_expires_at > ? AND (? IS NULL OR worker_id = ?)
+        """, (expires, now.isoformat(), job_id, lease_token, now.isoformat(), worker_id, worker_id))
         if cursor.rowcount != 1:
             raise ValueError("Research job lease is no longer valid.")
     return {"job_id": job_id, "lease_expires_at": expires, "renewed": True}
