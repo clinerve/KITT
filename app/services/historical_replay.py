@@ -44,7 +44,6 @@ def get_historical_replay_step(
         "source": resolved_source,
         "dataset_fingerprint": manifest["dataset_fingerprint"],
         "dataset_provenance": manifest["provenance"],
-        "dataset_version": dataset_version,
         **build_replay_step(candles, manifest, partition, cursor, lookback),
     }
 

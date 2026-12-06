@@ -1,8 +1,8 @@
-import json
-
 import pytest
 
 from app.db import database
+from app.intelligence.dataset_provenance import build_dataset_provenance
+from app.intelligence.historical_replay import _fingerprint
 from app.services import dataset_versions
 
 
@@ -20,19 +20,17 @@ def candles():
     ]
 
 
-def provenance():
-    return {
-        "provenance_fingerprint": "a" * 64,
-        "dataset_fingerprint": "b" * 64,
-        "normalized_content_fingerprint": "c" * 64,
-        "schema_version": "1.0.0",
-    }
+def provenance(rows=None):
+    rows = candles() if rows is None else rows
+    fingerprint = _fingerprint(rows, "EURUSD", "M1", "fixture")
+    return build_dataset_provenance(rows, "EURUSD", "M1", "fixture", fingerprint)
 
 
 def test_dataset_version_is_immutable_and_idempotent(tmp_path, monkeypatch):
     setup_db(tmp_path, monkeypatch)
-    first = dataset_versions.persist_dataset_version(candles(), "EURUSD", "M1", "fixture", provenance())
-    second = dataset_versions.persist_dataset_version(candles(), "EURUSD", "M1", "fixture", provenance())
+    rows = candles()
+    first = dataset_versions.persist_dataset_version(rows, "EURUSD", "M1", "fixture", provenance(rows))
+    second = dataset_versions.persist_dataset_version(rows, "EURUSD", "M1", "fixture", provenance(rows))
     assert first["dataset_version_id"] == second["dataset_version_id"]
     assert second["deduplicated"] is True
     assert dataset_versions.list_dataset_versions()["count"] == 1
@@ -40,10 +38,11 @@ def test_dataset_version_is_immutable_and_idempotent(tmp_path, monkeypatch):
 
 def test_changed_snapshot_creates_new_version(tmp_path, monkeypatch):
     setup_db(tmp_path, monkeypatch)
-    first = dataset_versions.persist_dataset_version(candles(), "EURUSD", "M1", "fixture", provenance())
+    original = candles()
+    first = dataset_versions.persist_dataset_version(original, "EURUSD", "M1", "fixture", provenance(original))
     changed = candles()
     changed[2]["close"] = 1.16
-    second = dataset_versions.persist_dataset_version(changed, "EURUSD", "M1", "fixture", provenance())
+    second = dataset_versions.persist_dataset_version(changed, "EURUSD", "M1", "fixture", provenance(changed))
     assert first["dataset_version_id"] != second["dataset_version_id"]
     assert dataset_versions.list_dataset_versions()["count"] == 2
 
@@ -51,7 +50,7 @@ def test_changed_snapshot_creates_new_version(tmp_path, monkeypatch):
 def test_version_detail_returns_exact_stored_snapshot(tmp_path, monkeypatch):
     setup_db(tmp_path, monkeypatch)
     rows = candles()
-    saved = dataset_versions.persist_dataset_version(rows, "EURUSD", "M1", "fixture", provenance())
+    saved = dataset_versions.persist_dataset_version(rows, "EURUSD", "M1", "fixture", provenance(rows))
     loaded = dataset_versions.get_dataset_version(saved["dataset_version_id"])
     assert loaded["candles"] == rows
     assert loaded["snapshot_fingerprint"] == saved["snapshot_fingerprint"]
@@ -60,12 +59,11 @@ def test_version_detail_returns_exact_stored_snapshot(tmp_path, monkeypatch):
 def test_version_snapshot_is_not_overwritten_by_later_import(tmp_path, monkeypatch):
     setup_db(tmp_path, monkeypatch)
     original = candles()
-    saved = dataset_versions.persist_dataset_version(original, "EURUSD", "M1", "fixture", provenance())
+    saved = dataset_versions.persist_dataset_version(original, "EURUSD", "M1", "fixture", provenance(original))
     changed = candles()
     changed[0]["close"] = 1.17
-    dataset_versions.persist_dataset_version(changed, "EURUSD", "M1", "fixture", provenance())
-    loaded = dataset_versions.get_dataset_version(saved["dataset_version_id"])
-    assert loaded["candles"] == original
+    dataset_versions.persist_dataset_version(changed, "EURUSD", "M1", "fixture", provenance(changed))
+    assert dataset_versions.get_dataset_version(saved["dataset_version_id"])["candles"] == original
 
 
 def test_invalid_provenance_is_rejected(tmp_path, monkeypatch):
