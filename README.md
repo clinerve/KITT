@@ -1,22 +1,81 @@
 # KITT
 
-Independent Algorithmic Market Research
-and Paper Trading System.
+KITT is an independent market-intelligence, historical-research and virtual paper-simulation workspace built with FastAPI, SQLite and a responsive browser dashboard.
 
-## Version
-0.1.0
+**Current operating boundary:** market research and paper/demo simulation only. Broker order execution is not implemented and remains disabled.
 
-## Current Mode
-Paper Trading / Research Only
+## Quick start
 
-## Architecture
-- Python
-- FastAPI
-- Pydantic Settings
-- Modular services
+Python 3.12+ is recommended.
 
-## Development Status
-Foundation development.
+```bash
+python -m venv .venv
+source .venv/bin/activate
+pip install -r requirements.txt
+cp .env.example .env
+uvicorn app.main:app --host 0.0.0.0 --port 8000 --reload
+```
 
-## Safety
-Live broker execution is disabled.
+Open `/dashboard/v2` for the current workspace, `/docs` for the API schema, and `/runtime-api/health` for component diagnostics.
+
+On Windows, activate the environment with `.venv\\Scripts\\activate`.
+
+## Market data configuration
+
+KITT does not ship fabricated market prices or a preconfigured market-data vendor. Configure a trusted HTTPS JSON candle endpoint in `.env`:
+
+- `KITT_MARKET_DATA_URL`: HTTPS endpoint. KITT appends `symbol`, `timeframe` and `limit` query parameters.
+- `KITT_MARKET_DATA_TOKEN`: optional bearer token.
+- `KITT_MARKET_DATA_TIMEOUT`: request timeout in seconds (3–60).
+- `KITT_MARKET_DATA_CANDLES_PATH`: dot-separated response path, default `candles`.
+- `KITT_FIELD_TIMESTAMP`, `KITT_FIELD_OPEN`, `KITT_FIELD_HIGH`, `KITT_FIELD_LOW`, `KITT_FIELD_CLOSE`, `KITT_FIELD_VOLUME`: optional provider field mapping.
+
+Expected response shape:
+
+```json
+{
+  "candles": [
+    {
+      "timestamp": "2026-01-01T00:00:00Z",
+      "open": 1.0,
+      "high": 1.1,
+      "low": 0.9,
+      "close": 1.05,
+      "volume": 100
+    }
+  ]
+}
+```
+
+The values above illustrate the schema only; they are not market data. KITT validates and normalizes returned candles before importing them. A configured endpoint is not considered healthy until an ingestion succeeds. CSV import is also available through the API.
+
+## Main workspaces
+
+- **Overview:** backend-reported readiness, provider configuration, virtual account state and operating permission.
+- **Market Monitor:** one symbol/timeframe view, populated only from verified data.
+- **Free Setups:** generated research setups and lifecycle records.
+- **Market Analysis:** trend, structure, indicators, volatility and multi-timeframe analysis.
+- **Trading Zone:** virtual account, simulated positions, pending simulation requests, ledger and risk controls.
+- **Learning & Performance:** recorded outcomes, backtests, walk-forward evaluation, experiments and feedback.
+- **Diagnostics:** runtime component checks, research-worker state and recorded activity.
+
+Supported instruments: EURUSD and XAUUSD. Supported timeframes: M1, M5, M15, M30, H1, H4, D1 and W1.
+
+## Validation
+
+```bash
+python -m compileall -q app tests
+python -m pytest -q
+for file in app/static/v2/js/*.js; do node --check "$file"; done
+git diff --check
+```
+
+## Safety and data integrity
+
+- Demo balances, fills, positions, leverage and P&L are virtual simulation values only.
+- Real mode is a non-functional placeholder; there is no broker execution adapter.
+- Market feed health must be established by actual ingestion, not merely by endpoint configuration.
+- Missing data is represented as unavailable; KITT must not invent candles, prices, volume, spread or account values.
+- Backtest and strategy results are research observations, not promises of future performance.
+
+See [KITT completion roadmap](docs/KITT_COMPLETION_ROADMAP.md) for the seven-milestone status and release acceptance criteria.

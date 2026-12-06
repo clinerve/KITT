@@ -8,7 +8,14 @@ import urllib.parse
 import urllib.request
 from typing import Any
 
+from dotenv import load_dotenv
+
 from app.market_data.providers.base import MarketDataProvider
+
+
+# The provider reads os.environ directly, so explicitly load the project .env.
+# Existing process environment variables take precedence by default.
+load_dotenv()
 
 
 class HTTPJSONMarketDataProvider(MarketDataProvider):
