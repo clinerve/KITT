@@ -85,10 +85,7 @@ def test_worker_claim_respects_configured_pool_capacity(monkeypatch):
     calls = {}
     monkeypatch.setattr(research_worker, "claim_research_job",
                         lambda **kwargs: calls.update(kwargs) or None)
-    monkeypatch.setattr(research_worker, "record_research_worker_event", lambda *args, **kwargs: {})
     manager = research_worker.ResearchWorkerManager(worker_count=3)
-    manager._worker_loop_once_for_test = None
-    # Exercise the exact claim contract without starting background threads.
-    manager._stop.set()
-    assert calls == {}
-    assert manager.worker_count == 3
+    assert manager._claim_job() is None
+    assert calls["worker_id"] == manager.worker_id
+    assert calls["max_active_jobs"] == 3

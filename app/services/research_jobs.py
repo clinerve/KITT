@@ -61,6 +61,7 @@ def initialize_research_jobs_schema() -> None:
             CREATE INDEX IF NOT EXISTS idx_research_jobs_worker
             ON research_jobs(worker_id, status, lease_expires_at)
         """)
+        connection.execute("DROP INDEX IF EXISTS idx_research_jobs_queue")
         connection.execute("""
             CREATE INDEX IF NOT EXISTS idx_research_jobs_queue
             ON research_jobs(status, available_at, created_at, job_id)
