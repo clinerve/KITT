@@ -251,3 +251,69 @@ def test_reusable_artifact_skips_corrupted_prior_attempt(isolated_db):
         dependency_hashes={}, worker_id="worker-a",
     )
     assert loaded is None
+
+
+def test_lineage_audit_accepts_valid_dependency_chain(isolated_db):
+    job, claim = _claim()
+    upstream = artifacts.save_research_phase_artifact(
+        job["job_id"], claim["lease_token"], "market_data", {"candles": []},
+        worker_id="worker-a",
+    )
+    downstream = artifacts.save_research_phase_artifact(
+        job["job_id"], claim["lease_token"], "data_quality", {"status": "healthy"},
+        dependency_hashes={"market_data": upstream["payload_hash"]},
+        worker_id="worker-a",
+    )
+    audit = artifacts.audit_research_phase_artifact_lineage(job["job_id"])
+    assert audit["lineage_healthy"] is True
+    assert audit["verified"] == 2
+    assert downstream["payload_hash"] in {
+        item["payload_hash"] for item in audit["items"]
+    }
+
+
+def test_lineage_audit_detects_orphaned_dependency(isolated_db):
+    job, claim = _claim()
+    upstream = artifacts.save_research_phase_artifact(
+        job["job_id"], claim["lease_token"], "market_data", {"candles": []},
+        worker_id="worker-a",
+    )
+    artifacts.save_research_phase_artifact(
+        job["job_id"], claim["lease_token"], "data_quality", {"status": "healthy"},
+        dependency_hashes={"market_data": upstream["payload_hash"]},
+        worker_id="worker-a",
+    )
+    with database.get_connection() as connection:
+        connection.execute(
+            "DELETE FROM research_job_phase_artifacts WHERE job_id = ? AND phase = 'market_data'",
+            (job["job_id"],),
+        )
+    audit = artifacts.audit_research_phase_artifact_lineage(job["job_id"])
+    assert audit["lineage_healthy"] is False
+    quality = next(item for item in audit["items"] if item["phase"] == "data_quality")
+    assert "unresolved_dependency:market_data" in quality["lineage_errors"]
+
+
+def test_lineage_audit_missing_job_returns_none(isolated_db):
+    assert artifacts.audit_research_phase_artifact_lineage("missing") is None
+
+
+def test_recovery_plan_excludes_artifacts_with_broken_lineage(isolated_db):
+    job, claim = _claim()
+    upstream = artifacts.save_research_phase_artifact(
+        job["job_id"], claim["lease_token"], "market_data", {"candles": []},
+        worker_id="worker-a",
+    )
+    artifacts.save_research_phase_artifact(
+        job["job_id"], claim["lease_token"], "data_quality", {"status": "healthy"},
+        dependency_hashes={"market_data": upstream["payload_hash"]},
+        worker_id="worker-a",
+    )
+    with database.get_connection() as connection:
+        connection.execute(
+            "DELETE FROM research_job_phase_artifacts WHERE job_id = ? AND phase = 'market_data'",
+            (job["job_id"],),
+        )
+    plan = artifacts.get_research_phase_recovery_plan(job["job_id"])
+    assert plan["lineage_healthy"] is False
+    assert plan["phases"]["data_quality"]["artifact_available"] is False
