@@ -302,6 +302,26 @@
       ' ' + escapeHTML(stability?.warning || "") + '</p></details>';
   }
 
+  function renderCostStress(assessment) {
+    if (!assessment) return '<p class="kr-note">Cost stress assessment unavailable.</p>';
+    const rows = (assessment.scenarios || []).map(item =>
+      '<tr><td>' + escapeHTML(item.name) + '</td><td>' +
+      escapeHTML(item.trade_count) + '</td><td>' +
+      escapeHTML(item.net_pnl) + '</td><td>' +
+      escapeHTML(item.net_pnl_delta_vs_baseline) + '</td><td>' +
+      escapeHTML(item.total_costs) + '</td><td>' +
+      escapeHTML(item.max_drawdown) + '</td></tr>'
+    ).join("");
+    return '<details class="kr-setup"><summary>Transaction-cost stress · ' +
+      escapeHTML(assessment.sensitivity) + '</summary>' +
+      '<p class="kr-note">Same historical signal sequence, with spread and slippage multiplied together. No strategy parameters are changed.</p>' +
+      '<div class="kr-table-wrap"><table class="kr-table"><thead><tr><th>Scenario</th><th>Trades</th><th>Net P/L</th><th>Δ vs baseline</th><th>Costs</th><th>Drawdown</th></tr></thead><tbody>' +
+      (rows || '<tr><td colspan="6">No stress scenarios available.</td></tr>') +
+      '</tbody></table></div>' +
+      (assessment.sample_warning ? '<p class="kr-note">' + escapeHTML(assessment.sample_warning) + '</p>' : '') +
+      '<p class="kr-note">' + escapeHTML(assessment.interpretation || "") + '</p></details>';
+  }
+
   function renderRegimeAttribution(attribution) {
     if (!attribution) return '<p class="kr-note">Regime attribution unavailable.</p>';
     const groups = attribution.by_regime_and_volatility || {};
@@ -349,7 +369,7 @@
           ' · Max drawdown: ' + escapeHTML(metrics.max_drawdown ?? "—") +
           '</span><span>Profit factor: ' + escapeHTML(metrics.profit_factor ?? "—") +
           ' · Forced end exits: ' + escapeHTML(part.forced_end_exits ?? 0) +
-          '</span>' + renderStatisticalAssessment(part.statistical_assessment, part.chronological_stability) + renderRegimeAttribution(part.regime_attribution) + '</article>';
+          '</span>' + renderStatisticalAssessment(part.statistical_assessment, part.chronological_stability) + renderCostStress(part.robustness_assessment) + renderRegimeAttribution(part.regime_attribution) + '</article>';
       }).join("");
       target.innerHTML = '<p><strong>Evaluation:</strong> ' + escapeHTML(report.status) +
         ' · Experiment: <code>' + escapeHTML(report.experiment_id || 'not saved') + '</code>' +

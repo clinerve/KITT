@@ -58,6 +58,7 @@ def evaluate_historical_partitions(
 ) -> dict:
     """Evaluate one frozen strategy across chronological, isolated data partitions."""
     from app.intelligence.backtest import (
+        DEFAULT_COSTS,
         run_historical_backtest,
         validate_backtest_parameters,
     )
@@ -105,6 +106,94 @@ def evaluate_historical_partitions(
             evaluation_start_index=start,
         )
         trades = result["trades"]
+
+        # Re-run the same frozen signals and partition with progressively
+        # higher transaction-cost assumptions. This is descriptive stress
+        # testing, not parameter optimisation or execution.
+        base_spread = (
+            float(DEFAULT_COSTS[symbol]["spread"])
+            if spread is None else float(spread)
+        )
+        base_slippage = (
+            float(DEFAULT_COSTS[symbol]["slippage"])
+            if slippage is None else float(slippage)
+        )
+        stress_scenarios = []
+        baseline_signals = [
+            trade["signal_timestamp"] for trade in trades
+        ]
+        for multiplier in (1.0, 1.25, 1.5, 2.0):
+            if multiplier == 1.0:
+                scenario_result = result
+                label = "baseline"
+            else:
+                scenario_result = run_historical_backtest(
+                    candles=partition_rows,
+                    symbol=symbol,
+                    timeframe=timeframe,
+                    source=resolved_source,
+                    parameters=config,
+                    spread=base_spread * multiplier,
+                    slippage=base_slippage * multiplier,
+                    evaluation_start_index=start,
+                )
+                label = f"{multiplier:.2f}x_cost"
+                scenario_signals = [
+                    trade["signal_timestamp"]
+                    for trade in scenario_result["trades"]
+                ]
+                if scenario_signals != baseline_signals:
+                    raise RuntimeError(
+                        "Cost stress scenarios changed the underlying signal sequence."
+                    )
+            metrics = scenario_result["metrics"]
+            stress_scenarios.append({
+                "name": label,
+                "cost_multiplier": multiplier,
+                "spread": round(base_spread * multiplier, 10),
+                "slippage": round(base_slippage * multiplier, 10),
+                "trade_count": metrics["trade_count"],
+                "win_rate": metrics["win_rate"],
+                "net_pnl": metrics["net_pnl"],
+                "total_costs": metrics["total_costs"],
+                "profit_factor": metrics["profit_factor"],
+                "max_drawdown": metrics["max_drawdown"],
+            })
+
+        baseline_net = float(result["metrics"]["net_pnl"])
+        stressed_nets = [
+            float(item["net_pnl"]) for item in stress_scenarios
+        ]
+        if len(trades) < 5:
+            sensitivity = "insufficient_sample"
+        elif baseline_net < 0:
+            sensitivity = "negative_at_baseline"
+        elif any(value < 0 for value in stressed_nets[1:]):
+            sensitivity = "turns_negative_under_stress"
+        else:
+            sensitivity = "non_negative_through_maximum_stress"
+
+        for scenario in stress_scenarios:
+            scenario["net_pnl_delta_vs_baseline"] = round(
+                float(scenario["net_pnl"]) - baseline_net, 10
+            )
+
+        robustness_assessment = {
+            "version": "1.0.0",
+            "status": "completed",
+            "sensitivity": sensitivity,
+            "sample_warning": (
+                "Fewer than five trades; cost sensitivity is highly uncertain."
+                if len(trades) < 5 else None
+            ),
+            "signals_held_constant": True,
+            "scenarios": stress_scenarios,
+            "interpretation": (
+                "Historical sensitivity to explicit transaction-cost multipliers. "
+                "This does not establish future execution costs or future performance."
+            ),
+        }
+
         regime_attribution = attribute_trade_regimes(candles, trades)
         partitions[name] = {
             "status": "completed",
@@ -114,6 +203,7 @@ def evaluate_historical_partitions(
             "warmup_candles": section["warmup_candles"],
             "metrics": result["metrics"],
             "trade_count": len(trades),
+            "robustness_assessment": robustness_assessment,
             "regime_attribution": regime_attribution,
             "statistical_assessment": assess_research_statistics(
                 [trade["net_pnl"] for trade in trades]
@@ -133,7 +223,7 @@ def evaluate_historical_partitions(
         "status": "completed" if all(
             item["status"] == "completed" for item in partitions.values()
         ) else "partial",
-        "evaluation_engine_version": "1.2.0",
+        "evaluation_engine_version": "1.3.0",
         "backtest_engine_version": result["engine_version"] if "result" in locals() else "1.0.0",
         "strategy": "KITT Parameterized Research Strategy",
         "strategy_version": RESEARCH_STRATEGY_VERSION,
@@ -151,14 +241,27 @@ def evaluate_historical_partitions(
             "positions_closed_within_own_partition": True,
             "test_partition_used_for_parameter_tuning": False,
             "parameter_optimization_performed": False,
+            "stress_scenarios_reuse_identical_signals": True,
             "future_candles_exposed_to_signal_engine": False,
             "execution_enabled": False,
         },
         "parameters": config,
         "cost_assumptions": {
-            "spread": spread,
-            "slippage": slippage,
+            "spread": (
+                float(DEFAULT_COSTS[symbol]["spread"])
+                if spread is None else float(spread)
+            ),
+            "slippage": (
+                float(DEFAULT_COSTS[symbol]["slippage"])
+                if slippage is None else float(slippage)
+            ),
             "defaults_used_when_null": True,
+            "stress_method": {
+                "version": "1.0.0",
+                "cost_multipliers": [1.0, 1.25, 1.5, 2.0],
+                "applies_to": ["spread", "slippage"],
+                "strategy_parameters_unchanged": True,
+            },
         },
         "disclaimer": (
             "Historical simulated research only. Results depend on data quality, "

@@ -93,3 +93,39 @@ def test_partition_evaluation_does_not_score_warmup_signals(monkeypatch):
             end = report["split"]["partitions"][name]["end_index_exclusive"]
             assert signal_index >= start
             assert exit_index < end
+
+
+
+def test_partition_evaluation_includes_cost_stress_scenarios(monkeypatch):
+    rows = make_candles()
+    monkeypatch.setattr(
+        "app.services.historical_replay._load",
+        lambda *args: ("EURUSD", "M1", "fixture", rows),
+    )
+    report = evaluate_historical_partitions(
+        "EURUSD", "M1", "fixture", limit=900
+    )
+
+    assert report["evaluation_engine_version"] == "1.3.0"
+    assert report["controls"]["stress_scenarios_reuse_identical_signals"] is True
+    assert report["cost_assumptions"]["stress_method"]["cost_multipliers"] == [
+        1.0, 1.25, 1.5, 2.0
+    ]
+
+    completed = [
+        part for part in report["partitions"].values()
+        if part["status"] == "completed"
+    ]
+    assert completed
+    for part in completed:
+        assessment = part["robustness_assessment"]
+        assert assessment["status"] == "completed"
+        assert assessment["signals_held_constant"] is True
+        assert [item["cost_multiplier"] for item in assessment["scenarios"]] == [
+            1.0, 1.25, 1.5, 2.0
+        ]
+        assert assessment["scenarios"][0]["net_pnl"] == part["metrics"]["net_pnl"]
+        assert assessment["scenarios"][0]["net_pnl_delta_vs_baseline"] == 0
+        assert all(
+            item["total_costs"] >= 0 for item in assessment["scenarios"]
+        )
