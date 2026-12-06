@@ -1,0 +1,801 @@
+
+(() => {
+    "use strict";
+
+    const ROOT_ID = "kitt-market-data-console";
+    const PAGE_ID = "pageContent";
+
+    const state = {
+        symbol: "EURUSD",
+        timeframe: "H1",
+        limit: 300,
+        candles: [],
+        snapshot: null,
+        loading: false,
+        detailsOpen: false,
+        lastRequest: 0,
+        observer: null
+    };
+
+    const $ = id => document.getElementById(id);
+
+    function escapeHTML(value) {
+        return String(value ?? "").replace(/[&<>"']/g, character => ({
+            "&": "&amp;",
+            "<": "&lt;",
+            ">": "&gt;",
+            '"': "&quot;",
+            "'": "&#039;"
+        })[character]);
+    }
+
+    function price(value) {
+        const number = Number(value);
+
+        if (!Number.isFinite(number)) return "Unavailable";
+
+        return number.toFixed(
+            state.symbol === "XAUUSD" ? 2 : 5
+        );
+    }
+
+    function date(value) {
+        if (!value) return "Unavailable";
+
+        const parsed = new Date(value);
+
+        return Number.isNaN(parsed.getTime())
+            ? "Unavailable"
+            : parsed.toLocaleString();
+    }
+
+    function age(value) {
+        if (value == null) return "Unavailable";
+
+        const seconds = Math.max(0, Number(value));
+
+        if (seconds < 60) return `${Math.round(seconds)} seconds`;
+        if (seconds < 3600) return `${Math.floor(seconds / 60)} minutes`;
+
+        return `${(seconds / 3600).toFixed(1)} hours`;
+    }
+
+    function validCandle(raw) {
+        const candle = {
+            timestamp: raw.timestamp ?? raw.time ?? null,
+            open: Number(raw.open),
+            high: Number(raw.high),
+            low: Number(raw.low),
+            close: Number(raw.close),
+            volume: Number(raw.volume ?? 0),
+            source: raw.source ?? "unknown"
+        };
+
+        const values = [
+            candle.open,
+            candle.high,
+            candle.low,
+            candle.close
+        ];
+
+        if (!values.every(Number.isFinite)) return null;
+
+        if (
+            candle.high < candle.low ||
+            candle.high < Math.max(candle.open, candle.close) ||
+            candle.low > Math.min(candle.open, candle.close)
+        ) {
+            return null;
+        }
+
+        return candle;
+    }
+
+    function isMonitorPage() {
+        const page = $(PAGE_ID);
+
+        return Boolean(
+            page &&
+            /market monitor/i.test(page.innerText || "")
+        );
+    }
+
+    function createMarkup() {
+        return `
+            <section class="kitt-market-workspace" id="${ROOT_ID}">
+
+                <div class="kitt-market-heading">
+                    <div>
+                        <div class="kitt-market-eyebrow">
+                            KITT MARKET INTELLIGENCE
+                        </div>
+
+                        <h2>Market Monitor</h2>
+
+                        <p>
+                            Inspect verified stored candle data,
+                            feed freshness and market conditions.
+                        </p>
+                    </div>
+
+                    <span id="kittMarketFeedBadge"
+                          class="kitt-market-badge">
+                        Checking data
+                    </span>
+                </div>
+
+                <div class="kitt-market-controls">
+                    <label>
+                        Instrument
+
+                        <select id="kittMarketSymbol">
+                            <option value="EURUSD">EURUSD</option>
+                            <option value="XAUUSD">XAUUSD</option>
+                        </select>
+                    </label>
+
+                    <label>
+                        Timeframe
+
+                        <select id="kittMarketTimeframe">
+                            ${[
+                                "M1", "M5", "M15", "M30",
+                                "H1", "H4", "D1", "W1"
+                            ].map(value =>
+                                `<option value="${value}">${value}</option>`
+                            ).join("")}
+                        </select>
+                    </label>
+
+                    <label>
+                        Candles
+
+                        <select id="kittMarketLimit">
+                            <option value="100">100</option>
+                            <option value="300">300</option>
+                            <option value="500">500</option>
+                            <option value="1000">1000</option>
+                        </select>
+                    </label>
+
+                    <button id="kittMarketRefresh" type="button">
+                        Refresh
+                    </button>
+                </div>
+
+                <div class="kitt-market-notice" id="kittMarketNotice">
+                    Historical candle data is not the same as a
+                    verified live quote feed.
+                </div>
+
+                <div class="kitt-market-metrics">
+                    <article>
+                        <span>Latest close</span>
+                        <strong id="kittMarketClose">—</strong>
+                    </article>
+
+                    <article>
+                        <span>Latest high</span>
+                        <strong id="kittMarketHigh">—</strong>
+                    </article>
+
+                    <article>
+                        <span>Latest low</span>
+                        <strong id="kittMarketLow">—</strong>
+                    </article>
+
+                    <article>
+                        <span>Candles</span>
+                        <strong id="kittMarketCount">0</strong>
+                    </article>
+                </div>
+
+                <div class="kitt-market-chart-card">
+                    <div class="kitt-market-chart-heading">
+                        <div>
+                            <h3 id="kittMarketChartTitle">
+                                EURUSD · H1
+                            </h3>
+
+                            <span id="kittMarketChartSubtitle">
+                                Waiting for data
+                            </span>
+                        </div>
+
+                        <span id="kittMarketUpdated">
+                            Not updated
+                        </span>
+                    </div>
+
+                    <div class="kitt-market-canvas-wrap">
+                        <canvas id="kittMarketCanvas"></canvas>
+
+                        <div id="kittMarketEmpty"
+                             class="kitt-market-empty">
+                            No valid candle data available.
+                        </div>
+                    </div>
+                </div>
+
+                <div class="kitt-market-source-grid">
+                    <article>
+    <span>Provider check age</span>
+    <strong id="kittMarketProviderAge">
+        Unavailable
+    </strong>
+</article>
+
+                    <article>
+                        <span>Snapshot status</span>
+                        <strong id="kittMarketSnapshotStatus">
+                            Not checked
+                        </strong>
+                    </article>
+
+                    <article>
+                        <span>Provider status</span>
+                        <strong id="kittMarketProviderStatus">
+                            Not checked
+                        </strong>
+                    </article>
+
+                    <article>
+                        <span>Latest candle age</span>
+                        <strong id="kittMarketAge">
+                            Unavailable
+                        </strong>
+                    </article>
+                </div>
+
+                <div class="kitt-market-details-toggle">
+                    <button id="kittMarketDetailsButton" type="button">
+                        Show quote and feed details
+                    </button>
+                </div>
+
+                <div id="kittMarketDetails" hidden>
+                    <div class="kitt-market-details-grid">
+                        <article>
+                            <span>Bid</span>
+                            <strong id="kittMarketBid">Unavailable</strong>
+                        </article>
+
+                        <article>
+                            <span>Ask</span>
+                            <strong id="kittMarketAsk">Unavailable</strong>
+                        </article>
+
+                        <article>
+                            <span>Spread</span>
+                            <strong id="kittMarketSpread">Unavailable</strong>
+                        </article>
+
+                        <article>
+                            <span>Tick volume</span>
+                            <strong id="kittMarketTickVolume">Unavailable</strong>
+                        </article>
+
+                        <article>
+                            <span>Provider</span>
+                            <strong id="kittMarketProvider">Unavailable</strong>
+                        </article>
+
+                        <article>
+                            <span>Provider checked</span>
+                            <strong id="kittMarketProviderTime">
+                                Unavailable
+                            </strong>
+                        </article>
+
+                        <article>
+                            <span>Last candle timestamp</span>
+                            <strong id="kittMarketCandleTime">
+                                Unavailable
+                            </strong>
+                        </article>
+
+                        <article>
+                            <span>Order book</span>
+                            <strong>Not supplied</strong>
+                        </article>
+                    </div>
+
+                    <p class="kitt-market-detail-note">
+                        Quote-level information is displayed only when
+                        a connected provider supplies it. KITT will not
+                        calculate or invent bid, ask, spread or order-book
+                        values from OHLC candles.
+                    </p>
+                </div>
+
+                <div id="kittMarketError"
+                     class="kitt-market-error"
+                     hidden></div>
+
+            </section>
+        `;
+    }
+
+    function setText(id, value) {
+        const element = $(id);
+
+        if (element) {
+            element.textContent = String(value ?? "Unavailable");
+        }
+    }
+
+    function setBadge(label, type = "neutral") {
+        const badge = $("kittMarketFeedBadge");
+
+        if (!badge) return;
+
+        badge.textContent = label;
+        badge.dataset.state = type;
+    }
+
+    function showError(message) {
+        const element = $("kittMarketError");
+
+        if (!element) return;
+
+        element.hidden = false;
+        element.textContent = message;
+    }
+
+    function clearError() {
+        const element = $("kittMarketError");
+
+        if (!element) return;
+
+        element.hidden = true;
+        element.textContent = "";
+    }
+
+    function renderMetrics() {
+        const latest = state.candles.at(-1);
+
+        setText("kittMarketCount", state.candles.length);
+
+        if (!latest) {
+            setText("kittMarketClose", "—");
+            setText("kittMarketHigh", "—");
+            setText("kittMarketLow", "—");
+            setText("kittMarketSource", "No candle data");
+            return;
+        }
+
+        setText("kittMarketClose", price(latest.close));
+        setText("kittMarketHigh", price(latest.high));
+        setText("kittMarketLow", price(latest.low));
+        setText("kittMarketSource", latest.source);
+    }
+
+    function renderSnapshot() {
+        const data = state.snapshot;
+
+        if (!data) {
+            setBadge("Snapshot unavailable", "warning");
+            return;
+        }
+
+        setText(
+            "kittMarketSnapshotStatus",
+            data.snapshot_status || "unknown"
+        );
+
+        setText(
+            "kittMarketProviderStatus",
+            data.provider_status || "not checked"
+        );
+
+        setText(
+            "kittMarketAge",
+            age(data.latest_candle_age_seconds)
+        );
+
+        setText(
+    "kittMarketProviderAge",
+    age(data.provider_age_seconds)
+);
+
+        setText(
+            "kittMarketProvider",
+            data.provider || "No provider recorded"
+        );
+
+        setText(
+            "kittMarketProviderTime",
+            date(data.provider_checked_at)
+        );
+
+        setText(
+            "kittMarketCandleTime",
+            date(data.latest_candle?.timestamp)
+        );
+
+        setText(
+            "kittMarketBid",
+            data.quote?.bid == null
+                ? "Unavailable"
+                : price(data.quote.bid)
+        );
+
+        setText(
+            "kittMarketAsk",
+            data.quote?.ask == null
+                ? "Unavailable"
+                : price(data.quote.ask)
+        );
+
+        setText(
+            "kittMarketSpread",
+            data.quote?.spread == null
+                ? "Unavailable"
+                : String(data.quote.spread)
+        );
+
+        setText(
+            "kittMarketTickVolume",
+            data.quote?.tick_volume == null
+                ? "Unavailable"
+                : String(data.quote.tick_volume)
+        );
+
+        const providerHealthy =
+            data.provider_status === "healthy";
+
+        const freshCandle =
+            data.snapshot_status === "available";
+
+        if (providerHealthy && freshCandle) {
+            setBadge("Provider checked · Fresh candles", "success");
+        } else if (freshCandle) {
+            setBadge("Stored candles available", "neutral");
+        } else if (data.snapshot_status === "stale") {
+            setBadge("Stored candles are stale", "warning");
+        } else {
+            setBadge("Market data unavailable", "warning");
+        }
+
+        const notice = $("kittMarketNotice");
+
+        if (notice) {
+            notice.textContent =
+                `Snapshot: ${data.snapshot_status || "unknown"}. ` +
+                `Provider: ${data.provider_status || "not checked"}. ` +
+                `Source: ${data.data_source || "unknown"}. ` +
+                "Fresh candle data does not guarantee live bid/ask quotes.";
+        }
+    }
+
+    function drawChart() {
+        const canvas = $("kittMarketCanvas");
+        const empty = $("kittMarketEmpty");
+
+        if (!canvas || !empty) return;
+
+        const context = canvas.getContext("2d");
+        const candles = state.candles;
+
+        const width = canvas.clientWidth;
+        const height = canvas.clientHeight;
+        const ratio = window.devicePixelRatio || 1;
+
+        canvas.width = Math.max(1, Math.floor(width * ratio));
+        canvas.height = Math.max(1, Math.floor(height * ratio));
+
+        context.setTransform(ratio, 0, 0, ratio, 0, 0);
+        context.clearRect(0, 0, width, height);
+
+        if (!candles.length || width < 10 || height < 10) {
+            empty.hidden = false;
+            return;
+        }
+
+        empty.hidden = true;
+
+        const visibleCount = Math.min(
+            candles.length,
+            Math.max(20, Math.floor((width - 80) / 7))
+        );
+
+        const visible = candles.slice(-visibleCount);
+
+        const prices = visible.flatMap(item => [
+            item.high,
+            item.low
+        ]);
+
+        let minimum = Math.min(...prices);
+        let maximum = Math.max(...prices);
+
+        if (minimum === maximum) {
+            minimum -= 0.0001;
+            maximum += 0.0001;
+        }
+
+        const padding = {
+            top: 18,
+            right: 72,
+            bottom: 22,
+            left: 12
+        };
+
+        const chartWidth = width - padding.left - padding.right;
+        const chartHeight = height - padding.top - padding.bottom;
+
+        const margin = (maximum - minimum) * 0.06;
+
+        minimum -= margin;
+        maximum += margin;
+
+        const y = value =>
+            padding.top +
+            ((maximum - value) / (maximum - minimum)) * chartHeight;
+
+        const slot = chartWidth / visible.length;
+        const bodyWidth = Math.max(1, Math.min(9, slot * 0.62));
+
+        context.font = "11px Arial";
+        context.fillStyle = "#718096";
+        context.strokeStyle = "#e7ebf2";
+        context.lineWidth = 1;
+
+        for (let index = 0; index <= 4; index++) {
+            const lineY = padding.top + chartHeight * index / 4;
+            const value = maximum - (maximum - minimum) * index / 4;
+
+            context.beginPath();
+            context.moveTo(padding.left, lineY);
+            context.lineTo(padding.left + chartWidth, lineY);
+            context.stroke();
+
+            context.fillText(
+                price(value),
+                padding.left + chartWidth + 8,
+                lineY + 4
+            );
+        }
+
+        visible.forEach((candle, index) => {
+            const x = padding.left + slot * index + slot / 2;
+
+            const openY = y(candle.open);
+            const closeY = y(candle.close);
+            const highY = y(candle.high);
+            const lowY = y(candle.low);
+
+            const bullish = candle.close >= candle.open;
+            const color = bullish ? "#15966b" : "#d94c59";
+
+            context.strokeStyle = color;
+            context.fillStyle = color;
+            context.lineWidth = 1.2;
+
+            context.beginPath();
+            context.moveTo(x, highY);
+            context.lineTo(x, lowY);
+            context.stroke();
+
+            const top = Math.min(openY, closeY);
+            const bodyHeight = Math.max(1, Math.abs(closeY - openY));
+
+            context.fillRect(
+                x - bodyWidth / 2,
+                top,
+                bodyWidth,
+                bodyHeight
+            );
+        });
+    }
+
+    async function loadMarket() {
+        if (state.loading || !window.KITTApi) return;
+
+        const requestId = ++state.lastRequest;
+
+        state.loading = true;
+        clearError();
+        setBadge("Retrieving market data", "neutral");
+
+        const refresh = $("kittMarketRefresh");
+
+        if (refresh) {
+            refresh.disabled = true;
+            refresh.textContent = "Loading...";
+        }
+
+        try {
+            const results = await Promise.allSettled([
+                window.KITTApi.getMarket(
+                    state.symbol,
+                    state.timeframe,
+                    state.limit,
+                    { noCache: true }
+                ),
+
+                window.KITTApi.getMarketSnapshot(
+                    state.symbol,
+                    state.timeframe,
+                    state.limit,
+                    { noCache: true }
+                )
+            ]);
+
+            if (requestId !== state.lastRequest) return;
+
+            const marketResult = results[0];
+            const snapshotResult = results[1];
+
+            if (marketResult.status === "rejected") {
+                throw marketResult.reason;
+            }
+
+            const raw = Array.isArray(
+                marketResult.value.candles
+            ) ? marketResult.value.candles : [];
+
+            state.candles = raw
+                .map(validCandle)
+                .filter(Boolean);
+
+            state.snapshot = snapshotResult.status === "fulfilled"
+                ? snapshotResult.value
+                : null;
+
+            if (snapshotResult.status === "rejected") {
+                console.warn(
+                    "KITT snapshot:",
+                    snapshotResult.reason?.message
+                );
+            }
+
+            setText(
+                "kittMarketChartTitle",
+                `${state.symbol} · ${state.timeframe}`
+            );
+
+            setText(
+                "kittMarketChartSubtitle",
+                `${state.candles.length} valid candles`
+            );
+
+            setText(
+                "kittMarketUpdated",
+                `Retrieved ${new Date().toLocaleTimeString()}`
+            );
+
+            renderMetrics();
+            renderSnapshot();
+            drawChart();
+
+            if (!state.candles.length) {
+                setBadge("No valid candle data", "warning");
+            }
+
+        } catch (error) {
+            if (requestId !== state.lastRequest) return;
+
+            state.candles = [];
+            state.snapshot = null;
+
+            renderMetrics();
+            drawChart();
+            showError(error.message || "Market data request failed.");
+            setBadge("Data retrieval failed", "warning");
+
+        } finally {
+            if (requestId === state.lastRequest) {
+                state.loading = false;
+
+                if (refresh) {
+                    refresh.disabled = false;
+                    refresh.textContent = "Refresh";
+                }
+            }
+        }
+    }
+
+    function attachEvents() {
+        const symbol = $("kittMarketSymbol");
+        const timeframe = $("kittMarketTimeframe");
+        const limit = $("kittMarketLimit");
+        const refresh = $("kittMarketRefresh");
+        const detailsButton = $("kittMarketDetailsButton");
+
+        if (!symbol || !timeframe || !limit || !refresh) return;
+
+        symbol.value = state.symbol;
+        timeframe.value = state.timeframe;
+        limit.value = String(state.limit);
+
+        symbol.addEventListener("change", () => {
+            state.symbol = symbol.value;
+            loadMarket();
+        });
+
+        timeframe.addEventListener("change", () => {
+            state.timeframe = timeframe.value;
+            loadMarket();
+        });
+
+        limit.addEventListener("change", () => {
+            state.limit = Number(limit.value);
+            loadMarket();
+        });
+
+        refresh.addEventListener("click", loadMarket);
+
+        detailsButton?.addEventListener("click", () => {
+            state.detailsOpen = !state.detailsOpen;
+
+            const panel = $("kittMarketDetails");
+
+            if (panel) panel.hidden = !state.detailsOpen;
+
+            detailsButton.textContent = state.detailsOpen
+                ? "Hide quote and feed details"
+                : "Show quote and feed details";
+        });
+
+        const canvasWrap = document.querySelector(
+            ".kitt-market-canvas-wrap"
+        );
+
+        if (canvasWrap && "ResizeObserver" in window) {
+            const observer = new ResizeObserver(drawChart);
+            observer.observe(canvasWrap);
+        }
+    }
+
+    function injectConsole() {
+        const page = $(PAGE_ID);
+
+        if (!page || !isMonitorPage()) return;
+
+        if ($(ROOT_ID)) return;
+
+        page.innerHTML = createMarkup();
+
+        attachEvents();
+        loadMarket();
+    }
+
+    function observeNavigation() {
+        const page = $(PAGE_ID);
+
+        if (!page) return;
+
+        if (state.observer) {
+            state.observer.disconnect();
+        }
+
+        state.observer = new MutationObserver(() => {
+            if (isMonitorPage()) {
+                injectConsole();
+            }
+        });
+
+        state.observer.observe(page, {
+            childList: true,
+            subtree: true,
+            characterData: true
+        });
+
+        injectConsole();
+    }
+
+    function start() {
+        observeNavigation();
+    }
+
+    if (document.readyState === "loading") {
+        document.addEventListener(
+            "DOMContentLoaded",
+            start,
+            { once: true }
+        );
+    } else {
+        start();
+    }
+})();

@@ -1,0 +1,371 @@
+(() => {
+  "use strict";
+
+  const ROOT = "krCycleHistoryModule";
+  const escapeHTML = value => String(value ?? "").replace(/[&<>"']/g, char => ({
+    "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#039;"
+  })[char]);
+
+  async function api(path, options = {}) {
+    const response = await fetch(path, {
+      headers: { "Accept": "application/json", "Content-Type": "application/json" },
+      ...options
+    });
+    const payload = await response.json().catch(() => ({}));
+    if (!response.ok) throw new Error(payload.detail || "Research request failed.");
+    return payload;
+  }
+
+  function install() {
+    const page = document.getElementById("pageContent");
+    if (!page || document.getElementById(ROOT)) return;
+    if (!page.innerText.toLowerCase().includes("market analysis")) return;
+
+    page.insertAdjacentHTML("beforeend", `
+      <section class="kr-research" id="${ROOT}">
+        <header class="kr-heading">
+          <div>
+            <h2>Research Cycle Lab</h2>
+            <p>Run a complete evidence cycle and keep a durable, reviewable record.</p>
+          </div>
+          <button type="button" data-action="refresh">Refresh history</button>
+        </header>
+        <div class="kr-panel kr-cycle-panel">
+          <div class="kr-panel-body">
+            <div class="kr-controls">
+              <label>Instrument
+                <select id="krCycleSymbol"><option>EURUSD</option><option>XAUUSD</option></select>
+              </label>
+              <label>Primary timeframe
+                <select id="krCycleFrame">
+                  <option>M15</option><option>H1</option><option>H4</option>
+                  <option>M5</option><option>M30</option><option>D1</option>
+                </select>
+              </label>
+              <label>Context timeframes
+                <select id="krCycleFrames">
+                  <option value="H1,H4,D1">H1 + H4 + D1</option>
+                  <option value="M15,H1,H4">M15 + H1 + H4</option>
+                  <option value="M5,M15,H1">M5 + M15 + H1</option>
+                </select>
+              </label>
+              <button type="button" data-action="run">Run research cycle</button>
+            </div>
+            <div id="krCycleResult" class="kr-message">No cycle has been run in this session.</div>
+          </div>
+        </div>
+        <div class="kr-panel">
+          <div class="kr-panel-body">
+            <h3>Saved research history</h3>
+            <div id="krCycleHistory" class="kr-message">Loading saved reports...</div>
+            <div id="krCycleDetail"></div>
+          </div>
+        </div>
+        <div class="kr-panel" id="krReplayPanel">
+          <div class="kr-panel-body">
+            <h3>Historical Data Replay</h3>
+            <p class="kr-note">Chronological research replay with separate training, validation and test periods. Future candles are withheld from each replay step.</p>
+            <div class="kr-controls">
+              <label>Data source <input id="krReplaySource" type="text" maxlength="100" placeholder="Exact imported source name"></label>
+              <label>Dataset candles <select id="krReplayLimit"><option value="1000">1,000</option><option value="3000">3,000</option><option value="5000" selected>5,000</option><option value="10000">10,000</option></select></label>
+              <button type="button" data-action="replay-manifest">Build replay manifest</button>
+              <button type="button" data-action="replay-evaluate">Evaluate all partitions</button>
+            </div>
+            <div id="krReplayManifest" class="kr-message">Choose the exact imported data source to prepare a replay.</div>
+            <div id="krReplayEvaluation" class="kr-message">Partition evaluation has not been run.</div>
+            <div class="kr-panel"><h4>Saved experiment registry</h4><div id="krExperimentHistory" class="kr-message">Loading saved experiments...</div><div id="krExperimentDetail"></div></div>
+            <div id="krReplayStep"></div>
+          </div>
+        </div>
+      </section>`);
+
+    const root = document.getElementById(ROOT);
+    root.addEventListener("click", async event => {
+      const button = event.target.closest("[data-action], [data-cycle-id], [data-replay-partition], [data-replay-next]");
+      if (!button) return;
+      if (button.dataset.action === "run") await runCycle(root);
+      if (button.dataset.action === "refresh") await loadHistory(root);
+      if (button.dataset.action === "replay-manifest") await loadReplayManifest(root);
+      if (button.dataset.action === "replay-evaluate") await evaluateReplay(root);
+      if (button.dataset.action === "experiment-refresh") await loadExperimentHistory(root);
+      if (button.dataset.experimentId) await loadExperimentDetail(root, button.dataset.experimentId);
+      if (button.dataset.replayPartition) await startReplay(root, button.dataset.replayPartition, Number(button.dataset.cursor));
+      if (button.dataset.replayNext) await advanceReplay(root);
+      if (button.dataset.cycleId) await loadDetail(root, button.dataset.cycleId);
+    });
+    loadHistory(root);
+    loadExperimentHistory(root);
+  }
+
+  function renderExplanation(explanation) {
+    if (!explanation || typeof explanation !== "object") return "";
+    const findings = Array.isArray(explanation.findings) ? explanation.findings : [];
+    const items = findings.map(item =>
+      '<li><strong>' + escapeHTML(item.title || "Observation") + '</strong><small>' +
+      escapeHTML(item.detail || "") + '</small></li>'
+    ).join("");
+    const limitations = Array.isArray(explanation.limitations) ? explanation.limitations : [];
+    return '<section class="kr-explanation"><h3>Research explanation</h3><p>' +
+      escapeHTML(explanation.summary || "No explanation is available.") +
+      '</p><ul class="kr-findings">' + (items || '<li>No additional findings were measured.</li>') +
+      '</ul>' + (limitations.length ? '<h4>Evidence limitations</h4><ul class="kr-findings">' +
+      limitations.map(value => '<li>' + escapeHTML(value) + '</li>').join("") + '</ul>' : '') +
+      '<p class="kr-note">' + escapeHTML(explanation.disclaimer || "") + '</p></section>';
+  }
+
+  async function runCycle(root) {
+    const result = root.querySelector("#krCycleResult");
+    const symbol = root.querySelector("#krCycleSymbol").value;
+    const timeframe = root.querySelector("#krCycleFrame").value;
+    const timeframes = root.querySelector("#krCycleFrames").value;
+    const params = new URLSearchParams({ limit: "300", timeframes });
+    result.textContent = "Collecting available market data and evaluating evidence...";
+    try {
+      const report = await api(
+        "/research-api/cycle/" + encodeURIComponent(symbol) + "/" +
+        encodeURIComponent(timeframe) + "?" + params.toString(),
+        { method: "POST" }
+      );
+      const persistence = report.persistence || {};
+      result.innerHTML =
+        '<div class="kr-result-head"><strong>' +
+        escapeHTML(report.symbol + " · " + report.timeframe + " · " + report.status) +
+        '</strong><span>Evidence: ' +
+        escapeHTML(report.evidence?.score == null ? "Unavailable" : report.evidence.score + " / 100") +
+        '</span></div><p>Cycle: <code>' + escapeHTML(report.cycle_id) +
+        '</code></p><p>Snapshot: ' + escapeHTML(report.snapshot?.snapshot_status || "unknown") +
+        ' · Multi-timeframe: ' + escapeHTML(report.multi_timeframe?.agreement || "unknown") +
+        '</p><p>Data integrity: ' + escapeHTML(report.data_integrity?.quality_score == null ? "Unavailable" : report.data_integrity.quality_score + " / 100") +
+        ' · ' + escapeHTML(report.data_integrity?.status || "unknown") + '</p><p>Saved: ' + (persistence.persisted ? "Yes" : "No") +
+        (persistence.error ? " — " + escapeHTML(persistence.error) : "") +
+        '</p>' + renderExplanation(report.explanation) +
+        '<p class="kr-note">' + escapeHTML(report.interpretation?.note || "Research evidence only.") +
+        '</p>';
+      await loadHistory(root);
+    } catch (error) {
+      result.textContent = error.message;
+      result.classList.add("kr-error");
+    }
+  }
+
+  async function loadHistory(root) {
+    const target = root.querySelector("#krCycleHistory");
+    target.textContent = "Loading saved reports...";
+    try {
+      const data = await api("/research-api/cycles?limit=30");
+      if (!data.items?.length) {
+        target.textContent = "No saved research cycles yet.";
+        return;
+      }
+      target.innerHTML = '<div class="kr-table-wrap"><table class="kr-table">' +
+        '<thead><tr><th>Instrument</th><th>Timeframe</th><th>Status</th><th>Generated</th><th></th></tr></thead><tbody>' +
+        data.items.map(item => '<tr><td>' + escapeHTML(item.symbol) +
+          '</td><td>' + escapeHTML(item.timeframe) + '</td><td>' +
+          escapeHTML(item.status) + '</td><td>' + escapeHTML(item.generated_at) +
+          '</td><td><button type="button" data-cycle-id="' + escapeHTML(item.cycle_id) +
+          '">Open report</button></td></tr>').join("") +
+        '</tbody></table></div>';
+    } catch (error) {
+      target.textContent = error.message;
+      target.classList.add("kr-error");
+    }
+  }
+
+  async function loadDetail(root, cycleId) {
+    const target = root.querySelector("#krCycleDetail");
+    target.textContent = "Loading report...";
+    try {
+      const report = await api("/research-api/cycles/" + encodeURIComponent(cycleId));
+      target.innerHTML = '<details class="kr-setup" open><summary><strong>' +
+        escapeHTML(report.symbol + " · " + report.timeframe + " research report") +
+        '</strong><span>' + escapeHTML(report.status) +
+        '</span></summary><pre>' +
+        escapeHTML(JSON.stringify(report, null, 2)) + '</pre></details>';
+    } catch (error) {
+      target.textContent = error.message;
+      target.classList.add("kr-error");
+    }
+  }
+
+
+  async function loadReplayManifest(root) {
+    const target = root.querySelector("#krReplayManifest");
+    const source = root.querySelector("#krReplaySource").value.trim();
+    const symbol = root.querySelector("#krCycleSymbol").value;
+    const timeframe = root.querySelector("#krCycleFrame").value;
+    const limit = root.querySelector("#krReplayLimit").value;
+    if (!source) {
+      target.textContent = "Enter the exact source label used when importing this dataset.";
+      target.classList.add("kr-error");
+      return;
+    }
+    target.textContent = "Validating dataset and preparing chronological partitions...";
+    const params = new URLSearchParams({symbol, timeframe, source, limit});
+    try {
+      const report = await api("/research/replay/manifest?" + params.toString());
+      root.dataset.replaySymbol = symbol;
+      root.dataset.replayTimeframe = timeframe;
+      root.dataset.replaySource = source;
+      root.dataset.replayLimit = limit;
+      target.innerHTML = '<p><strong>Dataset:</strong> ' + escapeHTML(report.dataset.candle_count) +
+        ' candles · ' + escapeHTML(report.dataset.period_start) + ' to ' + escapeHTML(report.dataset.period_end) +
+        '</p><p><strong>Fingerprint:</strong> <code>' + escapeHTML(report.dataset_fingerprint) + '</code></p>' +
+        '<div class="kr-grid">' + Object.entries(report.split.partitions).map(([name, part]) =>
+          '<article class="kr-stat"><small>' + escapeHTML(name.toUpperCase()) + '</small><strong>' +
+          escapeHTML(part.candle_count) + ' candles</strong><span>' + escapeHTML(part.period_start) +
+          ' → ' + escapeHTML(part.period_end) + '</span><button type="button" data-replay-partition="' +
+          escapeHTML(name) + '" data-cursor="' + escapeHTML(part.start_index) + '">Start ' +
+          escapeHTML(name) + ' replay</button></article>').join("") + '</div>' +
+        '<p class="kr-note">Warm-up candles provide historical context only and are excluded from each partition’s scored range. Splits are chronological and never shuffled.</p>';
+      root.querySelector("#krReplayStep").innerHTML = "";
+    } catch (error) {
+      target.textContent = error.message;
+      target.classList.add("kr-error");
+    }
+  }
+
+  async function startReplay(root, partition, cursor) {
+    root.dataset.replayPartition = partition;
+    root.dataset.replayCursor = String(cursor);
+    await renderReplayStep(root);
+  }
+
+  async function advanceReplay(root) {
+    const next = Number(root.dataset.replayNextCursor);
+    if (!Number.isInteger(next)) return;
+    root.dataset.replayCursor = String(next);
+    await renderReplayStep(root);
+  }
+
+  async function renderReplayStep(root) {
+    const target = root.querySelector("#krReplayStep");
+    const params = new URLSearchParams({
+      symbol: root.dataset.replaySymbol,
+      timeframe: root.dataset.replayTimeframe,
+      source: root.dataset.replaySource,
+      partition: root.dataset.replayPartition,
+      cursor: root.dataset.replayCursor,
+      limit: root.dataset.replayLimit,
+      lookback: "100"
+    });
+    target.textContent = "Loading next chronological candle...";
+    try {
+      const step = await api("/research/replay/step?" + params.toString());
+      root.dataset.replayNextCursor = step.next_cursor == null ? "" : String(step.next_cursor);
+      const candle = step.current_candle;
+      target.innerHTML = '<section class="kr-explanation"><h3>' +
+        escapeHTML(step.partition.toUpperCase()) + ' replay · candle ' +
+        escapeHTML(step.scored_candle_count) + '</h3><p>' + escapeHTML(candle.timestamp) +
+        '</p><div class="kr-grid">' +
+        [['Open', candle.open], ['High', candle.high], ['Low', candle.low], ['Close', candle.close]].map(([label, value]) =>
+          '<div class="kr-stat"><small>' + label + '</small><strong>' + escapeHTML(value) + '</strong></div>').join("") +
+        '</div><p class="kr-note">Context candles visible: ' + escapeHTML(step.context_count) +
+        ' · Future data exposed: No · Execution: Disabled</p>' +
+        (step.has_next ? '<button type="button" data-replay-next="1">Advance one candle</button>' :
+          '<p><strong>Partition complete.</strong> No further candles remain in this segment.</p>') +
+        '</section>';
+    } catch (error) {
+      target.textContent = error.message;
+      target.classList.add("kr-error");
+    }
+  }
+
+
+  async function evaluateReplay(root) {
+    const target = root.querySelector("#krReplayEvaluation");
+    const source = root.querySelector("#krReplaySource").value.trim();
+    const symbol = root.querySelector("#krCycleSymbol").value;
+    const timeframe = root.querySelector("#krCycleFrame").value;
+    const limit = root.querySelector("#krReplayLimit").value;
+    if (!source) {
+      target.textContent = "Enter the exact source label and build a valid replay manifest first.";
+      target.classList.add("kr-error");
+      return;
+    }
+    target.textContent = "Running isolated training, validation and final holdout evaluations...";
+    try {
+      const params = new URLSearchParams({symbol, timeframe, source, limit});
+      const report = await api("/research/replay/evaluate?" + params.toString(), {method: "POST"});
+      const order = ["training", "validation", "test"];
+      const cards = order.map(name => {
+        const part = report.partitions[name] || {};
+        const metrics = part.metrics || {};
+        return '<article class="kr-stat"><small>' + escapeHTML(name.toUpperCase()) +
+          '</small><strong>' + escapeHTML(part.status || "unavailable") +
+          '</strong><span>Trades: ' + escapeHTML(part.trade_count ?? 0) +
+          ' · Win rate: ' + escapeHTML(metrics.win_rate == null ? "—" : Number(metrics.win_rate).toFixed(1) + "%") +
+          '</span><span>Net P/L: ' + escapeHTML(metrics.net_pnl ?? "—") +
+          ' · Max drawdown: ' + escapeHTML(metrics.max_drawdown ?? "—") +
+          '</span><span>Profit factor: ' + escapeHTML(metrics.profit_factor ?? "—") +
+          ' · Forced end exits: ' + escapeHTML(part.forced_end_exits ?? 0) +
+          '</span></article>';
+      }).join("");
+      target.innerHTML = '<p><strong>Evaluation:</strong> ' + escapeHTML(report.status) +
+        ' · Experiment: <code>' + escapeHTML(report.experiment_id || 'not saved') + '</code>' +
+        ' · Strategy v' + escapeHTML(report.strategy_version) +
+        '</p><p><strong>Dataset fingerprint:</strong> <code>' +
+        escapeHTML(report.dataset_fingerprint) + '</code></p><div class="kr-grid">' + cards +
+        '</div><p class="kr-note">' + escapeHTML(report.disclaimer) +
+        '</p><details class="kr-setup"><summary>Evaluation controls and parameters</summary><pre>' +
+        escapeHTML(JSON.stringify({controls: report.controls, parameters: report.parameters}, null, 2)) +
+        '</pre></details>';
+      await loadExperimentHistory(root);
+    } catch (error) {
+      target.textContent = error.message;
+      target.classList.add("kr-error");
+    }
+  }
+
+
+  async function loadExperimentHistory(root) {
+    const target = root.querySelector("#krExperimentHistory");
+    if (!target) return;
+    target.textContent = "Loading saved experiments...";
+    try {
+      const data = await api("/research/experiments?limit=30");
+      if (!data.items?.length) {
+        target.textContent = "No saved experiments yet.";
+        return;
+      }
+      target.innerHTML = '<button type="button" data-action="experiment-refresh">Refresh registry</button>' +
+        '<div class="kr-table-wrap"><table class="kr-table"><thead><tr><th>Instrument</th><th>Timeframe</th><th>Strategy</th><th>Created</th><th></th></tr></thead><tbody>' +
+        data.items.map(item => '<tr><td>' + escapeHTML(item.symbol) + '</td><td>' +
+          escapeHTML(item.timeframe) + '</td><td>' + escapeHTML(item.strategy_version) +
+          '</td><td>' + escapeHTML(item.created_at) + '</td><td><button type="button" data-experiment-id="' +
+          escapeHTML(item.experiment_id) + '">Open report</button></td></tr>').join("") +
+        '</tbody></table></div>';
+    } catch (error) {
+      target.textContent = error.message;
+      target.classList.add("kr-error");
+    }
+  }
+
+  async function loadExperimentDetail(root, experimentId) {
+    const target = root.querySelector("#krExperimentDetail");
+    target.textContent = "Loading saved experiment...";
+    try {
+      const report = await api("/research/experiments/" + encodeURIComponent(experimentId));
+      target.innerHTML = '<details class="kr-setup" open><summary><strong>' +
+        escapeHTML(report.symbol + " · " + report.timeframe + " · experiment") +
+        '</strong></summary><p>Fingerprint: <code>' + escapeHTML(report.dataset_fingerprint) +
+        '</code></p><pre>' + escapeHTML(JSON.stringify(report, null, 2)) + '</pre></details>';
+    } catch (error) {
+      target.textContent = error.message;
+      target.classList.add("kr-error");
+    }
+  }
+
+  function start() {
+    install();
+    const page = document.getElementById("pageContent");
+    if (page) new MutationObserver(install).observe(page, {
+      childList: true, subtree: true, characterData: true
+    });
+  }
+
+  if (document.readyState === "loading") {
+    document.addEventListener("DOMContentLoaded", start);
+  } else {
+    start();
+  }
+})();

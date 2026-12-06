@@ -1,0 +1,727 @@
+
+from __future__ import annotations
+
+import hashlib
+import json
+import math
+import sqlite3
+
+from datetime import datetime, timedelta, timezone
+from pathlib import Path
+from typing import Any
+
+from app.services.market_data import get_market_data
+
+
+ROOT = Path(__file__).resolve().parents[2]
+DATABASE_PATH = ROOT / "storage" / "kitt.db"
+
+TIMEFRAME_MINUTES = {
+    "M1": 1,
+    "M5": 5,
+    "M15": 15,
+    "M30": 30,
+    "H1": 60,
+    "H4": 240,
+    "D1": 1440,
+    "W1": 10080,
+}
+
+SETUP_VERSION = "1.0.0"
+STRATEGY_NAME = "KITT EMA Momentum Research"
+
+
+def utc_now() -> datetime:
+    return datetime.now(timezone.utc)
+
+
+def iso_now() -> str:
+    return utc_now().isoformat()
+
+
+def database_connection():
+    DATABASE_PATH.parent.mkdir(parents=True, exist_ok=True)
+
+    connection = sqlite3.connect(
+        str(DATABASE_PATH),
+        timeout=20,
+    )
+
+    connection.row_factory = sqlite3.Row
+    connection.execute("PRAGMA journal_mode=WAL")
+    connection.execute("PRAGMA foreign_keys=ON")
+
+    return connection
+
+
+def initialise_setup_schema() -> None:
+    with database_connection() as connection:
+        connection.execute(
+            """
+            CREATE TABLE IF NOT EXISTS kitt_research_setups (
+                id TEXT PRIMARY KEY,
+                fingerprint TEXT NOT NULL UNIQUE,
+                symbol TEXT NOT NULL,
+                timeframe TEXT NOT NULL,
+                direction TEXT NOT NULL,
+                status TEXT NOT NULL,
+                strategy_name TEXT NOT NULL,
+                strategy_version TEXT NOT NULL,
+                score INTEGER NOT NULL,
+                entry_price REAL,
+                stop_loss REAL,
+                target_1 REAL,
+                target_2 REAL,
+                target_3 REAL,
+                risk_reward_1 REAL,
+                risk_reward_2 REAL,
+                risk_reward_3 REAL,
+                atr REAL,
+                rsi REAL,
+                ema_fast REAL,
+                ema_slow REAL,
+                reasoning TEXT NOT NULL,
+                invalidation TEXT,
+                source TEXT,
+                candle_timestamp TEXT,
+                created_at TEXT NOT NULL,
+                expires_at TEXT NOT NULL,
+                updated_at TEXT NOT NULL
+            )
+            """
+        )
+
+        connection.execute(
+            """
+            CREATE INDEX IF NOT EXISTS
+            idx_kitt_setups_symbol_timeframe
+            ON kitt_research_setups(symbol, timeframe)
+            """
+        )
+
+        connection.execute(
+            """
+            CREATE INDEX IF NOT EXISTS
+            idx_kitt_setups_status_created
+            ON kitt_research_setups(status, created_at)
+            """
+        )
+
+        connection.commit()
+
+
+def ema(values: list[float], period: int) -> float | None:
+    if len(values) < period:
+        return None
+
+    multiplier = 2 / (period + 1)
+    result = sum(values[:period]) / period
+
+    for value in values[period:]:
+        result = (
+            value * multiplier
+            + result * (1 - multiplier)
+        )
+
+    return result
+
+
+def calculate_rsi(
+    closes: list[float],
+    period: int = 14,
+) -> float | None:
+    if len(closes) < period + 1:
+        return None
+
+    changes = [
+        closes[index] - closes[index - 1]
+        for index in range(1, len(closes))
+    ]
+
+    gains = [
+        max(change, 0)
+        for change in changes
+    ]
+
+    losses = [
+        abs(min(change, 0))
+        for change in changes
+    ]
+
+    average_gain = sum(gains[:period]) / period
+    average_loss = sum(losses[:period]) / period
+
+    for index in range(period, len(changes)):
+        average_gain = (
+            average_gain * (period - 1)
+            + gains[index]
+        ) / period
+
+        average_loss = (
+            average_loss * (period - 1)
+            + losses[index]
+        ) / period
+
+    if average_loss == 0:
+        return 100.0
+
+    relative_strength = average_gain / average_loss
+
+    return 100 - (100 / (1 + relative_strength))
+
+
+def calculate_atr(
+    candles: list[dict[str, Any]],
+    period: int = 14,
+) -> float | None:
+    if len(candles) < period + 1:
+        return None
+
+    true_ranges = []
+
+    for index in range(1, len(candles)):
+        current = candles[index]
+        previous = candles[index - 1]
+
+        high = float(current["high"])
+        low = float(current["low"])
+        previous_close = float(previous["close"])
+
+        true_ranges.append(
+            max(
+                high - low,
+                abs(high - previous_close),
+                abs(low - previous_close),
+            )
+        )
+
+    if len(true_ranges) < period:
+        return None
+
+    value = sum(true_ranges[:period]) / period
+
+    for current_range in true_ranges[period:]:
+        value = (
+            value * (period - 1) + current_range
+        ) / period
+
+    return value
+
+
+def safe_float(value: Any) -> float | None:
+    try:
+        result = float(value)
+
+        if math.isfinite(result):
+            return result
+
+    except (TypeError, ValueError):
+        pass
+
+    return None
+
+
+def candle_fingerprint(
+    symbol: str,
+    timeframe: str,
+    timestamp: str,
+    direction: str,
+) -> str:
+    raw = (
+        f"{symbol}|{timeframe}|{timestamp}|"
+        f"{direction}|{SETUP_VERSION}"
+    )
+
+    return hashlib.sha256(
+        raw.encode("utf-8")
+    ).hexdigest()
+
+
+def expiry_timeframe(timeframe: str) -> timedelta:
+    minutes = TIMEFRAME_MINUTES[timeframe]
+
+    return timedelta(minutes=minutes * 8)
+
+
+def calculate_score(
+    direction: str,
+    fast_ema: float,
+    slow_ema: float,
+    rsi: float,
+    close: float,
+    previous_high: float,
+    previous_low: float,
+) -> tuple[int, list[str]]:
+    score = 0
+    reasons = []
+
+    if direction == "BUY":
+        if fast_ema > slow_ema:
+            score += 30
+            reasons.append("Fast EMA is above slow EMA.")
+
+        if close > fast_ema:
+            score += 15
+            reasons.append("Price is above the fast EMA.")
+
+        if 50 <= rsi <= 68:
+            score += 20
+            reasons.append("RSI supports positive momentum.")
+
+        if close > previous_high:
+            score += 25
+            reasons.append("Latest close exceeded the previous candle high.")
+
+        if close > slow_ema:
+            score += 10
+            reasons.append("Price is above the slow EMA.")
+
+    elif direction == "SELL":
+        if fast_ema < slow_ema:
+            score += 30
+            reasons.append("Fast EMA is below slow EMA.")
+
+        if close < fast_ema:
+            score += 15
+            reasons.append("Price is below the fast EMA.")
+
+        if 32 <= rsi <= 50:
+            score += 20
+            reasons.append("RSI supports negative momentum.")
+
+        if close < previous_low:
+            score += 25
+            reasons.append("Latest close fell below the previous candle low.")
+
+        if close < slow_ema:
+            score += 10
+            reasons.append("Price is below the slow EMA.")
+
+    return min(score, 100), reasons
+
+
+def build_setup(
+    symbol: str,
+    timeframe: str,
+    candles: list[dict[str, Any]],
+) -> dict[str, Any]:
+    if len(candles) < 100:
+        raise ValueError(
+            "At least 100 candles are required."
+        )
+
+    normalised = []
+
+    for candle in candles:
+        try:
+            item = {
+                "timestamp": str(candle.get("timestamp", "")),
+                "open": float(candle["open"]),
+                "high": float(candle["high"]),
+                "low": float(candle["low"]),
+                "close": float(candle["close"]),
+                "source": str(candle.get("source", "unknown")),
+            }
+
+            if not all(
+                math.isfinite(item[key])
+                for key in ("open", "high", "low", "close")
+            ):
+                continue
+
+            if (
+                item["high"] < item["low"]
+                or item["high"] < max(item["open"], item["close"])
+                or item["low"] > min(item["open"], item["close"])
+            ):
+                continue
+
+            normalised.append(item)
+
+        except (KeyError, TypeError, ValueError):
+            continue
+
+    if len(normalised) < 100:
+        raise ValueError(
+            "Not enough valid OHLC candles after validation."
+        )
+
+    closes = [item["close"] for item in normalised]
+
+    fast_ema = ema(closes, 20)
+    slow_ema = ema(closes, 50)
+    rsi = calculate_rsi(closes, 14)
+    atr = calculate_atr(normalised, 14)
+
+    if any(
+        value is None
+        for value in (fast_ema, slow_ema, rsi, atr)
+    ):
+        raise ValueError(
+            "Indicator calculation could not be completed."
+        )
+
+    latest = normalised[-1]
+    previous = normalised[-2]
+
+    close = latest["close"]
+
+    direction = "WAIT"
+
+    if fast_ema > slow_ema and close > fast_ema and rsi >= 50:
+        direction = "BUY"
+
+    elif fast_ema < slow_ema and close < fast_ema and rsi <= 50:
+        direction = "SELL"
+
+    score, reasoning = calculate_score(
+        direction,
+        fast_ema,
+        slow_ema,
+        rsi,
+        close,
+        previous["high"],
+        previous["low"],
+    )
+
+    status = (
+        "PENDING"
+        if direction in {"BUY", "SELL"} and score >= 60
+        else "WAIT"
+    )
+
+    entry = stop = target_1 = target_2 = target_3 = None
+    rr_1 = rr_2 = rr_3 = None
+
+    if status == "PENDING":
+        risk_distance = atr * 1.5
+
+        if direction == "BUY":
+            stop = close - risk_distance
+            target_1 = close + risk_distance
+            target_2 = close + risk_distance * 2
+            target_3 = close + risk_distance * 3
+
+        else:
+            stop = close + risk_distance
+            target_1 = close - risk_distance
+            target_2 = close - risk_distance * 2
+            target_3 = close - risk_distance * 3
+
+        entry = close
+
+        rr_1 = 1.0
+        rr_2 = 2.0
+        rr_3 = 3.0
+
+        reasoning.append(
+            "Hypothetical levels use an ATR-based research model."
+        )
+
+    if direction == "WAIT":
+        reasoning.append(
+            "The current conditions do not meet the research setup threshold."
+        )
+
+    reasoning.append(
+        "The score measures rule alignment, not probability of profit."
+    )
+
+    timestamp = latest["timestamp"] or iso_now()
+
+    return {
+        "symbol": symbol,
+        "timeframe": timeframe,
+        "direction": direction,
+        "status": status,
+        "strategy_name": STRATEGY_NAME,
+        "strategy_version": SETUP_VERSION,
+        "score": score,
+        "entry_price": entry,
+        "stop_loss": stop,
+        "target_1": target_1,
+        "target_2": target_2,
+        "target_3": target_3,
+        "risk_reward_1": rr_1,
+        "risk_reward_2": rr_2,
+        "risk_reward_3": rr_3,
+        "atr": atr,
+        "rsi": rsi,
+        "ema_fast": fast_ema,
+        "ema_slow": slow_ema,
+        "reasoning": reasoning,
+        "invalidation": (
+            "Review the setup if price closes beyond the "
+            "opposing EMA structure or the ATR stop reference."
+        ),
+        "source": latest["source"],
+        "candle_timestamp": timestamp,
+    }
+
+
+def persist_setup(setup: dict[str, Any]) -> dict[str, Any]:
+    created = utc_now()
+    expires = created + expiry_timeframe(setup["timeframe"])
+
+    fingerprint = candle_fingerprint(
+        setup["symbol"],
+        setup["timeframe"],
+        setup["candle_timestamp"],
+        setup["direction"],
+    )
+
+    setup_id = fingerprint[:24]
+
+    with database_connection() as connection:
+        connection.execute(
+            """
+            INSERT OR IGNORE INTO kitt_research_setups (
+                id, fingerprint, symbol, timeframe,
+                direction, status, strategy_name,
+                strategy_version, score, entry_price,
+                stop_loss, target_1, target_2, target_3,
+                risk_reward_1, risk_reward_2, risk_reward_3,
+                atr, rsi, ema_fast, ema_slow, reasoning,
+                invalidation, source, candle_timestamp,
+                created_at, expires_at, updated_at
+            )
+            VALUES (
+                ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?,
+                ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?
+            )
+            """,
+            (
+                setup_id,
+                fingerprint,
+                setup["symbol"],
+                setup["timeframe"],
+                setup["direction"],
+                setup["status"],
+                setup["strategy_name"],
+                setup["strategy_version"],
+                setup["score"],
+                setup["entry_price"],
+                setup["stop_loss"],
+                setup["target_1"],
+                setup["target_2"],
+                setup["target_3"],
+                setup["risk_reward_1"],
+                setup["risk_reward_2"],
+                setup["risk_reward_3"],
+                setup["atr"],
+                setup["rsi"],
+                setup["ema_fast"],
+                setup["ema_slow"],
+                json.dumps(setup["reasoning"]),
+                setup["invalidation"],
+                setup["source"],
+                setup["candle_timestamp"],
+                created.isoformat(),
+                expires.isoformat(),
+                created.isoformat(),
+            ),
+        )
+
+        connection.commit()
+
+        row = connection.execute(
+            """
+            SELECT * FROM kitt_research_setups
+            WHERE fingerprint = ?
+            """,
+            (fingerprint,),
+        ).fetchone()
+
+        result = row_to_dict(row)
+
+    if result is None:
+        raise RuntimeError(
+            "Persisted setup could not be retrieved."
+        )
+
+    from app.services.setup_lifecycle import create_setup
+
+    create_setup(
+        setup_id=result["id"],
+        symbol=result["symbol"],
+        timeframe=result["timeframe"],
+        direction=result["direction"],
+        setup_data=result,
+    )
+
+    return result
+
+
+def row_to_dict(row: sqlite3.Row | None) -> dict[str, Any] | None:
+    if row is None:
+        return None
+
+    result = dict(row)
+
+    try:
+        result["reasoning"] = json.loads(
+            result.get("reasoning") or "[]"
+        )
+    except (TypeError, json.JSONDecodeError):
+        result["reasoning"] = []
+
+    return result
+
+
+
+def update_setup_lifecycle() -> int:
+    from app.services.setup_lifecycle import (
+        expire_generated_setups,
+    )
+
+    return expire_generated_setups(iso_now())
+
+
+    with database_connection() as connection:
+        cursor = connection.execute(
+            """
+            UPDATE kitt_research_setups
+            SET status = 'EXPIRED', updated_at = ?
+            WHERE status IN ('PENDING', 'WAIT', 'ACTIVE')
+              AND expires_at <= ?
+            """,
+            (now, now),
+        )
+
+        connection.commit()
+
+        return cursor.rowcount
+
+
+def generate_setup(
+    symbol: str,
+    timeframe: str,
+    limit: int = 500,
+) -> dict[str, Any]:
+    symbol = symbol.upper()
+    timeframe = timeframe.upper()
+
+    if symbol not in {"EURUSD", "XAUUSD"}:
+        raise ValueError("Unsupported symbol.")
+
+    if timeframe not in TIMEFRAME_MINUTES:
+        raise ValueError("Unsupported timeframe.")
+
+    initialise_setup_schema()
+    update_setup_lifecycle()
+
+    candles = get_market_data(
+        symbol,
+        timeframe,
+        min(max(limit, 100), 5000),
+    )
+
+    if not candles:
+        raise ValueError(
+            f"No stored candles available for {symbol} {timeframe}."
+        )
+
+    setup = build_setup(
+        symbol,
+        timeframe,
+        candles,
+    )
+
+    return persist_setup(setup)
+
+
+def list_setups(
+    symbol: str | None = None,
+    timeframe: str | None = None,
+    status: str | None = None,
+    limit: int = 100,
+) -> list[dict[str, Any]]:
+    initialise_setup_schema()
+    update_setup_lifecycle()
+
+    conditions = []
+    parameters: list[Any] = []
+
+    if symbol:
+        conditions.append("symbol = ?")
+        parameters.append(symbol.upper())
+
+    if timeframe:
+        conditions.append("timeframe = ?")
+        parameters.append(timeframe.upper())
+
+    if status:
+        conditions.append("status = ?")
+        parameters.append(status.upper())
+
+    where_clause = (
+        "WHERE " + " AND ".join(conditions)
+        if conditions else ""
+    )
+
+    query = f"""
+        SELECT * FROM kitt_research_setups
+        {where_clause}
+        ORDER BY created_at DESC
+        LIMIT ?
+    """
+
+    parameters.append(min(max(limit, 1), 500))
+
+    with database_connection() as connection:
+        rows = connection.execute(
+            query,
+            parameters,
+        ).fetchall()
+
+    return [
+        row_to_dict(row)
+        for row in rows
+    ]
+
+
+def get_setup(setup_id: str) -> dict[str, Any] | None:
+    initialise_setup_schema()
+    update_setup_lifecycle()
+
+    with database_connection() as connection:
+        row = connection.execute(
+            """
+            SELECT * FROM kitt_research_setups
+            WHERE id = ?
+            """,
+            (setup_id,),
+        ).fetchone()
+
+    return row_to_dict(row)
+
+
+def setup_summary() -> dict[str, Any]:
+    initialise_setup_schema()
+    update_setup_lifecycle()
+
+    with database_connection() as connection:
+        rows = connection.execute(
+            """
+            SELECT status, COUNT(*) AS total
+            FROM kitt_research_setups
+            GROUP BY status
+            """
+        ).fetchall()
+
+    counts = {
+        row["status"]: row["total"]
+        for row in rows
+    }
+
+    return {
+        "total": sum(counts.values()),
+        "pending": counts.get("PENDING", 0),
+        "active": counts.get("ACTIVE", 0),
+        "wait": counts.get("WAIT", 0),
+        "expired": counts.get("EXPIRED", 0),
+        "invalidated": counts.get("INVALIDATED", 0),
+        "completed": counts.get("COMPLETED", 0),
+        "strategy": STRATEGY_NAME,
+        "strategy_version": SETUP_VERSION,
+    }
