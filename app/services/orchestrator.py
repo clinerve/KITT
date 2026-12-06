@@ -378,6 +378,12 @@ def run_research_cycle(
     report["module_count"] = len(report["modules"])
     report["error_count"] = len(errors)
     report["errors"] = errors
+    report["recovery"] = {
+        "checkpointing": "phase_metadata",
+        "policy": "replay_from_start",
+        "resumable": False,
+        "reason": "phase_outputs_not_persisted",
+    }
     report["execution_policy"] = {
         "research_only": True,
         "broker_orders_enabled": False,
