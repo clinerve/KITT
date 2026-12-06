@@ -3,6 +3,7 @@ from __future__ import annotations
 from fastapi import APIRouter, HTTPException
 from pydantic import BaseModel, Field
 
+from app.services.research_worker import research_worker_manager
 from app.services.research_jobs import (
     cancel_research_job,
     create_research_job,
@@ -34,6 +35,11 @@ def submit_research_job(request: ResearchJobRequest):
         )
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc))
+
+
+@router.get("/workers")
+def research_worker_status():
+    return research_worker_manager.status()
 
 
 @router.get("/metrics")

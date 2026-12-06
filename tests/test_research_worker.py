@@ -47,3 +47,17 @@ def test_worker_status_explicitly_disables_broker_orders():
     status = research_worker.ResearchWorkerManager().status()
     assert status["enabled"] is False
     assert status["broker_orders_enabled"] is False
+
+
+def test_worker_counters_increment_atomically():
+    manager = research_worker.ResearchWorkerManager()
+    threads = []
+    for _ in range(8):
+        thread = __import__("threading").Thread(
+            target=lambda: [manager._increment("_jobs_claimed") for _ in range(250)]
+        )
+        threads.append(thread)
+        thread.start()
+    for thread in threads:
+        thread.join()
+    assert manager.status()["jobs_claimed"] == 2000
