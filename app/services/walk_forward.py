@@ -32,22 +32,16 @@ def run_walk_forward_validation(
     limit: int = 10000,
     development_ratio: float = 0.70,
     minimum_observations: int = 20,
+    window_count: int = 3,
 ) -> dict:
     initialize_walk_forward_schema()
-
-    if not 1 <= limit <= 20000:
+    if isinstance(limit, bool) or not isinstance(limit, int) or not 1 <= limit <= 20000:
         raise ValueError("limit must be between 1 and 20000")
 
     with get_connection() as conn:
         rows = conn.execute(
             """
-            SELECT
-                trade_id,
-                symbol,
-                timeframe,
-                side,
-                net_pnl,
-                created_at
+            SELECT trade_id, symbol, timeframe, side, net_pnl, created_at
             FROM execution_learning_records
             ORDER BY created_at ASC, id ASC
             LIMIT ?
@@ -56,25 +50,19 @@ def run_walk_forward_validation(
         ).fetchall()
 
     grouped = {}
-
     for raw in rows:
         record = dict(raw)
-        key = (
-            record["symbol"],
-            record["timeframe"],
-            record["side"],
-        )
+        key = (record["symbol"], record["timeframe"], record["side"])
         grouped.setdefault(key, []).append(record)
 
     segment_reports = []
-
     for (symbol, timeframe, side), records in grouped.items():
         result = evaluate_walk_forward(
             records=records,
             development_ratio=development_ratio,
             minimum_observations=minimum_observations,
+            window_count=window_count,
         )
-
         segment_reports.append({
             "symbol": symbol,
             "timeframe": timeframe,
@@ -82,91 +70,66 @@ def run_walk_forward_validation(
             **result,
         })
 
-    passed = sum(
-        1 for item in segment_reports
-        if item.get("validation_passed")
-    )
-
+    passed = sum(1 for item in segment_reports if item.get("validation_passed"))
     report = {
-        "status": "completed",
+        "status": "completed" if segment_reports else "no_observations",
         "observations_used": len(rows),
         "segments_tested": len(segment_reports),
         "segments_passed": passed,
         "segments": segment_reports,
+        "window_count": window_count,
         "promotion_status": "manual_review_required",
         "created_at": _now(),
+        "controls": {
+            "paper_history_only": True,
+            "broker_execution": False,
+            "automatic_strategy_promotion": False,
+        },
     }
 
     with get_connection() as conn:
         cursor = conn.execute(
             """
             INSERT INTO walk_forward_reports (
-                observations_used,
-                segments_tested,
-                segments_passed,
-                report_json,
-                created_at
-            )
-            VALUES (?, ?, ?, ?, ?)
+                observations_used, segments_tested, segments_passed,
+                report_json, created_at
+            ) VALUES (?, ?, ?, ?, ?)
             """,
             (
-                len(rows),
-                len(segment_reports),
-                passed,
-                json.dumps(report, sort_keys=True),
-                report["created_at"],
+                len(rows), len(segment_reports), passed,
+                json.dumps(report, sort_keys=True), report["created_at"],
             ),
         )
-
         report["report_id"] = cursor.lastrowid
-
     return report
 
 
 def get_walk_forward_history(limit: int = 20) -> dict:
     initialize_walk_forward_schema()
-
     if not 1 <= limit <= 200:
         raise ValueError("limit must be between 1 and 200")
-
     with get_connection() as conn:
         rows = conn.execute(
             """
-            SELECT
-                id,
-                observations_used,
-                segments_tested,
-                segments_passed,
-                created_at
+            SELECT id, observations_used, segments_tested, segments_passed, created_at
             FROM walk_forward_reports
             ORDER BY id DESC
             LIMIT ?
             """,
             (limit,),
         ).fetchall()
-
-    return {
-        "status": "available",
-        "reports": [dict(row) for row in rows],
-    }
+    return {"status": "available", "reports": [dict(row) for row in rows]}
 
 
 def get_walk_forward_report(report_id: int) -> dict:
     initialize_walk_forward_schema()
-
     with get_connection() as conn:
         row = conn.execute(
-            """
-            SELECT id, report_json
-            FROM walk_forward_reports
-            WHERE id = ?
-            """,
+            "SELECT id, report_json FROM walk_forward_reports WHERE id = ?",
             (report_id,),
         ).fetchone()
-
     if row is None:
         raise ValueError(f"Walk-forward report {report_id} was not found")
-
     report = json.loads(row["report_json"])
     report["report_id"] = row["id"]
     return report

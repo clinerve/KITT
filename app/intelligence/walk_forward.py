@@ -2,7 +2,7 @@ from math import isfinite
 from typing import Any
 
 
-WALK_FORWARD_VERSION = "1.0.0"
+WALK_FORWARD_VERSION = "2.0.0"
 
 
 def _finite(value: Any) -> float:
@@ -19,12 +19,10 @@ def _max_drawdown(values: list[float]) -> float:
     equity = 0.0
     peak = 0.0
     maximum = 0.0
-
     for value in values:
         equity += value
         peak = max(peak, equity)
         maximum = max(maximum, peak - equity)
-
     return maximum
 
 
@@ -32,24 +30,16 @@ def _metrics(values: list[float]) -> dict:
     count = len(values)
     wins = sum(1 for value in values if value > 0)
     losses = sum(1 for value in values if value < 0)
-
     gross_profit = sum(value for value in values if value > 0)
     gross_loss = abs(sum(value for value in values if value < 0))
-
     return {
         "observations": count,
         "wins": wins,
         "losses": losses,
         "win_rate": round(wins / count, 6) if count else 0.0,
         "net_pnl": round(sum(values), 8),
-        "average_net_pnl": round(
-            sum(values) / count, 8
-        ) if count else 0.0,
-        "profit_factor": (
-            round(gross_profit / gross_loss, 6)
-            if gross_loss > 0
-            else None
-        ),
+        "average_net_pnl": round(sum(values) / count, 8) if count else 0.0,
+        "profit_factor": round(gross_profit / gross_loss, 6) if gross_loss > 0 else None,
         "maximum_drawdown": round(_max_drawdown(values), 8),
     }
 
@@ -58,13 +48,25 @@ def evaluate_walk_forward(
     records: list[dict],
     development_ratio: float = 0.70,
     minimum_observations: int = 20,
+    window_count: int = 3,
 ) -> dict:
     if not isinstance(records, list):
         raise ValueError("records must be a list.")
-    if isinstance(development_ratio, bool) or not isinstance(development_ratio, (int, float)) or not isfinite(float(development_ratio)) or not 0.50 <= development_ratio <= 0.90:
+    if (
+        isinstance(development_ratio, bool)
+        or not isinstance(development_ratio, (int, float))
+        or not isfinite(float(development_ratio))
+        or not 0.50 <= development_ratio <= 0.90
+    ):
         raise ValueError("development_ratio must be finite and between 0.50 and 0.90.")
-    if isinstance(minimum_observations, bool) or not isinstance(minimum_observations, int) or minimum_observations < 4:
+    if (
+        isinstance(minimum_observations, bool)
+        or not isinstance(minimum_observations, int)
+        or minimum_observations < 4
+    ):
         raise ValueError("minimum_observations must be an integer of at least 4.")
+    if isinstance(window_count, bool) or not isinstance(window_count, int) or not 2 <= window_count <= 10:
+        raise ValueError("window_count must be an integer between 2 and 10.")
 
     normalized = []
     seen_ids = set()
@@ -95,54 +97,99 @@ def evaluate_walk_forward(
             "development": _metrics(values),
             "validation": _metrics([]),
             "validation_passed": False,
+            "windows": [],
+            "windows_passed": 0,
+            "windows_required": window_count,
+            "warnings": ["The total sample is below the configured minimum."],
         }
 
-    split_index = int(count * development_ratio)
-    split_index = max(2, min(split_index, count - 2))
+    development_count = max(2, int(count * development_ratio))
+    remaining = count - development_count
+    per_window = remaining // window_count
+    if per_window < 2:
+        return {
+            "engine_version": WALK_FORWARD_VERSION,
+            "status": "insufficient_window_data",
+            "observations": count,
+            "required_observations": minimum_observations,
+            "development": _metrics(values[:development_count]),
+            "validation": _metrics([]),
+            "validation_passed": False,
+            "windows": [],
+            "windows_passed": 0,
+            "windows_required": window_count,
+            "warnings": [
+                f"At least {window_count * 2} post-development observations are required "
+                "to populate every validation window with two observations."
+            ],
+        }
 
-    development_values = values[:split_index]
-    validation_values = values[split_index:]
+    development_values = values[:development_count]
+    validation_values = values[development_count:development_count + per_window * window_count]
+    windows = []
+    cursor = development_count
+    for index in range(window_count):
+        end = cursor + per_window
+        sample = values[cursor:end]
+        metrics = _metrics(sample)
+        passed = (
+            metrics["observations"] >= 2
+            and metrics["net_pnl"] > 0
+            and metrics["average_net_pnl"] > 0
+        )
+        windows.append({
+            "window": index + 1,
+            "development_observations": cursor,
+            "validation_start_index": cursor,
+            "validation_end_index_exclusive": end,
+            "validation": metrics,
+            "passed": passed,
+            "sample_sufficient": metrics["observations"] >= 2,
+        })
+        cursor = end
 
     development = _metrics(development_values)
     validation = _metrics(validation_values)
-
+    windows_passed = sum(1 for item in windows if item["passed"])
     validation_passed = (
-        validation["observations"] >= 2
-        and development["net_pnl"] > 0
-        and validation["net_pnl"] > 0
-        and validation["average_net_pnl"] > 0
+        development["net_pnl"] > 0
+        and windows_passed == window_count
     )
-
-    if validation_passed:
-        status = "historical_validation_passed"
-        explanation = (
-            "Both chronological samples have positive net P/L. "
-            "This is historical evidence, not a guarantee of future results."
-        )
-    elif development["net_pnl"] <= 0:
-        status = "development_sample_failed"
-        explanation = (
-            "The earlier development sample did not produce positive net P/L."
-        )
-    elif validation["net_pnl"] <= 0:
-        status = "out_of_sample_failed"
-        explanation = (
-            "The later validation sample did not retain positive net P/L."
-        )
-    else:
-        status = "inconclusive"
-        explanation = (
-            "The available results do not satisfy the validation conditions."
-        )
+    warnings = []
+    if count - cursor:
+        warnings.append(f"{count - cursor} trailing observations were excluded to keep windows equal-sized.")
+    if development["net_pnl"] <= 0:
+        warnings.append("The initial development sample did not produce positive net P/L.")
+    if windows_passed < window_count:
+        warnings.append("Not every sequential validation window retained positive net P/L.")
 
     return {
         "engine_version": WALK_FORWARD_VERSION,
-        "status": status,
+        "status": "historical_validation_passed" if validation_passed else "out_of_sample_inconsistent",
         "observations": count,
         "development_ratio": development_ratio,
         "development": development,
         "validation": validation,
         "validation_passed": validation_passed,
-        "explanation": explanation,
+        "windows": windows,
+        "windows_passed": windows_passed,
+        "windows_required": window_count,
+        "consistency_rate": round(windows_passed / window_count, 6),
+        "warnings": warnings,
+        "explanation": (
+            "The development sample and every sequential validation window were positive. "
+            "This is historical evidence, not a guarantee of future results."
+            if validation_passed
+            else "The evidence did not remain positive across every sequential validation window."
+        ),
         "promotion_status": "not_promoted",
+        "controls": {
+            "chronological_order": True,
+            "expanding_development_history": True,
+            "validation_windows_non_overlapping": True,
+            "equal_sized_validation_windows": True,
+            "validation_windows_used_for_parameter_tuning": False,
+            "final_holdout_used_for_parameter_tuning": False,
+            "execution_enabled": False,
+        },
     }

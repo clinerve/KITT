@@ -751,12 +751,14 @@ def validate_strategy_walk_forward(
         ge=4,
         le=1000,
     ),
+    window_count: int = Query(default=3, ge=2, le=10),
 ):
     try:
         return run_walk_forward_validation(
             limit=limit,
             development_ratio=development_ratio,
             minimum_observations=minimum_observations,
+            window_count=window_count,
         )
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc))
