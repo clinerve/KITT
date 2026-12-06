@@ -197,3 +197,39 @@ def test_backtest_rejects_mixed_source_snapshot(monkeypatch):
         assert "multiple data sources" in str(error)
     else:
         raise AssertionError("Mixed-source snapshot was accepted.")
+
+
+
+def test_backtest_rejects_unsupported_timeframe_before_loading(monkeypatch):
+    def fail_load(**kwargs):
+        raise AssertionError("Unsupported timeframe must be rejected first.")
+
+    monkeypatch.setattr(backtest, "load_candles", fail_load)
+    try:
+        backtest.execute_historical_backtest(
+            symbol="EURUSD", timeframe="Q1", source="unit-test"
+        )
+    except ValueError as error:
+        assert "Unsupported backtest timeframe" in str(error)
+    else:
+        raise AssertionError("Unsupported timeframe was accepted.")
+
+
+def test_backtest_rejects_blank_resolved_source(monkeypatch):
+    monkeypatch.setattr(
+        backtest,
+        "load_candles",
+        lambda **kwargs: {
+            "candles": sample_candles(),
+            "source": "   ",
+            "available_sources": ["   "],
+        },
+    )
+    try:
+        backtest.execute_historical_backtest(
+            symbol="EURUSD", timeframe="M1", source="   "
+        )
+    except ValueError as error:
+        assert "non-empty historical data source" in str(error)
+    else:
+        raise AssertionError("Blank source was accepted.")

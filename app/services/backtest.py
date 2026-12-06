@@ -19,6 +19,10 @@ def execute_historical_backtest(
     symbol = str(symbol).upper().strip()
     timeframe = str(timeframe).upper().strip()
 
+    supported_timeframes = {"M1", "M5", "M15", "M30", "H1", "H4", "D1", "W1"}
+    if timeframe not in supported_timeframes:
+        raise ValueError("Unsupported backtest timeframe.")
+
     limit = int(limit)
     if not 101 <= limit <= 10000:
         raise ValueError("limit must be between 101 and 10000.")
@@ -61,8 +65,8 @@ def execute_historical_backtest(
     if not candles:
         raise ValueError("No historical candles are available.")
 
-    if resolved_source is None:
-        raise ValueError("A historical data source is required.")
+    if not isinstance(resolved_source, str) or not resolved_source.strip():
+        raise ValueError("A non-empty historical data source is required.")
 
     result = run_historical_backtest(
         candles=candles,

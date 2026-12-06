@@ -1074,10 +1074,11 @@ def run_backtest_endpoint(
 def backtest_history_endpoint(
     limit: int = Query(default=50, ge=1, le=200),
 ):
+    backtests = get_backtest_history(limit)
     return {
         "status": "success",
-        "count": len(get_backtest_history(limit)),
-        "backtests": get_backtest_history(limit),
+        "count": len(backtests),
+        "backtests": backtests,
     }
 
 
