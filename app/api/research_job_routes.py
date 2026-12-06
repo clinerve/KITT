@@ -13,6 +13,7 @@ from app.services.research_jobs import (
     recover_stale_research_jobs,
     renew_research_job_lease,
     get_research_job_metrics,
+    list_research_job_checkpoint_events,
     list_research_job_recoveries,
 )
 
@@ -111,6 +112,16 @@ def research_job_detail(job_id: str):
     if result is None:
         raise HTTPException(status_code=404, detail="Research job not found.")
     return result
+
+
+@router.get("/{job_id}/checkpoint-events")
+def research_job_checkpoint_events(job_id: str, limit: int = 100):
+    try:
+        if get_research_job(job_id) is None:
+            raise HTTPException(status_code=404, detail="Research job not found.")
+        return list_research_job_checkpoint_events(job_id, limit)
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc))
 
 
 @router.post("/{job_id}/execute")

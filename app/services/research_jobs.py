@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+import hashlib
+import hmac
 import json
 import sqlite3
 import uuid
@@ -16,6 +18,12 @@ class ResearchJobCancelled(Exception):
 
 SUPPORTED_SYMBOLS = {"EURUSD", "XAUUSD"}
 SUPPORTED_TIMEFRAMES = {"M1", "M5", "M15", "M30", "H1", "H4", "D1", "W1"}
+CHECKPOINT_SCHEMA_VERSION = 1
+RESEARCH_PHASES = (
+    "market_data", "data_quality", "market_analysis", "multi_timeframe",
+    "feed_status", "dataset_summary", "evidence_assessment", "finalize",
+)
+LEGACY_PHASE_ALIASES = {"data_validation": "data_quality"}
 
 
 def _now() -> datetime:
@@ -48,6 +56,7 @@ def initialize_research_jobs_schema() -> None:
                 worker_id TEXT,
                 recovery_count INTEGER NOT NULL DEFAULT 0,
                 cancel_requested INTEGER NOT NULL DEFAULT 0,
+                cancel_requested_at TEXT,
                 checkpoint_json TEXT NOT NULL DEFAULT '{}',
                 result_json TEXT,
                 error TEXT,
@@ -62,6 +71,8 @@ def initialize_research_jobs_schema() -> None:
             connection.execute("ALTER TABLE research_jobs ADD COLUMN worker_id TEXT")
         if "recovery_count" not in columns:
             connection.execute("ALTER TABLE research_jobs ADD COLUMN recovery_count INTEGER NOT NULL DEFAULT 0")
+        if "cancel_requested_at" not in columns:
+            connection.execute("ALTER TABLE research_jobs ADD COLUMN cancel_requested_at TEXT")
         connection.execute("""
             CREATE INDEX IF NOT EXISTS idx_research_jobs_worker
             ON research_jobs(worker_id, status, lease_expires_at)
@@ -90,6 +101,23 @@ def initialize_research_jobs_schema() -> None:
         connection.execute("""
             CREATE INDEX IF NOT EXISTS idx_research_job_recoveries_job
             ON research_job_recoveries(job_id, recovery_number)
+        """)
+        connection.execute("""
+            CREATE TABLE IF NOT EXISTS research_job_checkpoint_events (
+                event_id INTEGER PRIMARY KEY AUTOINCREMENT,
+                job_id TEXT NOT NULL,
+                attempt_number INTEGER NOT NULL DEFAULT 0,
+                worker_id TEXT,
+                event_type TEXT NOT NULL,
+                reason TEXT,
+                checkpoint_sequence INTEGER,
+                created_at TEXT NOT NULL,
+                FOREIGN KEY(job_id) REFERENCES research_jobs(job_id)
+            )
+        """)
+        connection.execute("""
+            CREATE INDEX IF NOT EXISTS idx_research_job_checkpoint_events
+            ON research_job_checkpoint_events(job_id, event_id DESC)
         """)
         connection.execute("""
             CREATE TABLE IF NOT EXISTS research_job_attempts (
@@ -129,6 +157,66 @@ def _validate(symbol: str, timeframe: str, candle_limit: int) -> tuple[str, str,
     return symbol, timeframe, candle_limit
 
 
+def _checkpoint_fingerprint(job: dict) -> str:
+    identity = {"symbol": str(job["symbol"]).upper(),
+                "timeframe": str(job["timeframe"]).upper(),
+                "candle_limit": int(job["candle_limit"])}
+    return hashlib.sha256(_json(identity).encode("utf-8")).hexdigest()
+
+
+def _validate_checkpoint(checkpoint: dict, job: dict) -> tuple[bool, str]:
+    if not checkpoint:
+        return False, "empty"
+    if not isinstance(checkpoint, dict) or checkpoint.get("schema_version") != CHECKPOINT_SCHEMA_VERSION:
+        return False, "unsupported_or_legacy_schema"
+    checksum = checkpoint.get("checksum")
+    body = {key: value for key, value in checkpoint.items() if key != "checksum"}
+    expected = hashlib.sha256(_json(body).encode("utf-8")).hexdigest()
+    if not isinstance(checksum, str) or not hmac.compare_digest(checksum, expected):
+        return False, "integrity_mismatch"
+    if checkpoint.get("job_fingerprint") != _checkpoint_fingerprint(job):
+        return False, "job_parameters_mismatch"
+    sequence = checkpoint.get("sequence")
+    if isinstance(sequence, bool) or not isinstance(sequence, int) or sequence < 1:
+        return False, "invalid_sequence"
+    phase = checkpoint.get("phase")
+    if phase not in RESEARCH_PHASES:
+        return False, "unknown_phase"
+    completed = checkpoint.get("completed_phases", [])
+    if not isinstance(completed, list) or any(item not in RESEARCH_PHASES for item in completed):
+        return False, "invalid_completed_phases"
+    indexes = [RESEARCH_PHASES.index(item) for item in completed]
+    if indexes != sorted(set(indexes)) or any(index > RESEARCH_PHASES.index(phase) for index in indexes):
+        return False, "non_monotonic_completed_phases"
+    if not isinstance(checkpoint.get("details", {}), dict):
+        return False, "invalid_details"
+    return True, "verified"
+
+
+def _seal_checkpoint(job: dict, payload: dict, sequence: int) -> dict:
+    if not isinstance(payload, dict):
+        raise ValueError("checkpoint must be an object.")
+    phase = LEGACY_PHASE_ALIASES.get(payload.get("phase"), payload.get("phase"))
+    if phase not in RESEARCH_PHASES:
+        raise ValueError("checkpoint phase is not a supported research phase.")
+    completed = payload.get("completed_phases", [])
+    if not isinstance(completed, list) or any(item not in RESEARCH_PHASES for item in completed):
+        raise ValueError("checkpoint completed_phases contains an unsupported phase.")
+    indexes = [RESEARCH_PHASES.index(item) for item in completed]
+    if indexes != sorted(set(indexes)) or any(index > RESEARCH_PHASES.index(phase) for index in indexes):
+        raise ValueError("checkpoint completed_phases must be unique and ordered.")
+    details = {key: value for key, value in payload.items()
+               if key not in {"phase", "completed_phases", "completed"}}
+    body = {"schema_version": CHECKPOINT_SCHEMA_VERSION,
+            "job_fingerprint": _checkpoint_fingerprint(job),
+            "sequence": sequence, "phase": phase,
+            "completed_phases": completed,
+            "completed": bool(payload.get("completed", False)),
+            "details": details}
+    body["checksum"] = hashlib.sha256(_json(body).encode("utf-8")).hexdigest()
+    return body
+
+
 def _row(row: sqlite3.Row | None) -> dict | None:
     if row is None:
         return None
@@ -137,6 +225,12 @@ def _row(row: sqlite3.Row | None) -> dict | None:
         raw = item.pop(key, None)
         item[key.removesuffix("_json")] = json.loads(raw) if raw else ({} if key == "checkpoint_json" else None)
     item["cancel_requested"] = bool(item["cancel_requested"])
+    valid, status = _validate_checkpoint(item["checkpoint"], item)
+    item["checkpoint_status"] = status
+    item["checkpoint_version"] = item["checkpoint"].get("schema_version") if valid else None
+    item["checkpoint_sequence"] = item["checkpoint"].get("sequence") if valid else None
+    if not valid:
+        item["checkpoint"] = {}
     return item
 
 
@@ -245,6 +339,17 @@ def claim_research_job(job_id: str | None = None, lease_seconds: int = 900, work
         row = connection.execute(query, values).fetchone()
         if row is None:
             return None
+        checkpoint = json.loads(row["checkpoint_json"] or "{}")
+        checkpoint_valid, checkpoint_reason = _validate_checkpoint(checkpoint, dict(row))
+        if checkpoint and not checkpoint_valid:
+            connection.execute("""
+                INSERT INTO research_job_checkpoint_events
+                (job_id, attempt_number, worker_id, event_type, reason, created_at)
+                VALUES (?, ?, ?, 'checkpoint_rejected', ?, ?)
+            """, (row["job_id"], row["attempts"], worker_id, checkpoint_reason, now.isoformat()))
+            connection.execute("UPDATE research_jobs SET checkpoint_json = '{}' WHERE job_id = ?",
+                               (row["job_id"],))
+            row = connection.execute("SELECT * FROM research_jobs WHERE job_id = ?", (row["job_id"],)).fetchone()
         attempt = row["attempts"] + 1
         expires = (now + timedelta(seconds=lease_seconds)).isoformat()
         connection.execute("""
@@ -282,18 +387,27 @@ def save_research_job_checkpoint(job_id: str, lease_token: str, checkpoint: dict
     initialize_research_jobs_schema()
     now = _iso()
     with get_connection() as connection:
-        cursor = connection.execute("""
-            UPDATE research_jobs SET checkpoint_json = ?, updated_at = ?
-            WHERE job_id = ? AND status = 'running' AND lease_token = ? AND lease_expires_at > ?
-                AND (? IS NULL OR worker_id = ?)
-        """, (_json(checkpoint), now, job_id, lease_token, now, worker_id, worker_id))
-        if cursor.rowcount != 1:
+        connection.execute("BEGIN IMMEDIATE")
+        row = connection.execute("""
+            SELECT * FROM research_jobs
+            WHERE job_id = ? AND status = 'running' AND lease_token = ?
+                AND lease_expires_at > ? AND (? IS NULL OR worker_id = ?)
+        """, (job_id, lease_token, now, worker_id, worker_id)).fetchone()
+        if row is None:
             raise ValueError("Research job lease is no longer valid.")
-        connection.execute("""
-            UPDATE research_job_attempts SET checkpoint_json = ?
-            WHERE job_id = ? AND lease_token = ?
-        """, (_json(checkpoint), job_id, lease_token))
-    return {"job_id": job_id, "checkpoint_saved": True, "updated_at": now}
+        job = dict(row)
+        previous = json.loads(row["checkpoint_json"] or "{}")
+        valid, _ = _validate_checkpoint(previous, job)
+        sequence = previous["sequence"] + 1 if valid else 1
+        sealed = _seal_checkpoint(job, checkpoint, sequence)
+        encoded = _json(sealed)
+        connection.execute("UPDATE research_jobs SET checkpoint_json = ?, updated_at = ? WHERE job_id = ?",
+                           (encoded, now, job_id))
+        connection.execute("UPDATE research_job_attempts SET checkpoint_json = ? WHERE job_id = ? AND lease_token = ?",
+                           (encoded, job_id, lease_token))
+    return {"job_id": job_id, "checkpoint_saved": True,
+            "checkpoint_sequence": sequence, "checkpoint_version": CHECKPOINT_SCHEMA_VERSION,
+            "updated_at": now}
 
 
 def complete_research_job(job_id: str, lease_token: str, result: dict, worker_id: str | None = None) -> dict:
@@ -379,8 +493,10 @@ def cancel_research_job(job_id: str) -> dict:
         elif row["status"] == "running":
             status = "running"
             connection.execute("""
-                UPDATE research_jobs SET cancel_requested = 1, updated_at = ? WHERE job_id = ?
-            """, (now, job_id))
+                UPDATE research_jobs SET cancel_requested = 1,
+                    cancel_requested_at = COALESCE(cancel_requested_at, ?), updated_at = ?
+                WHERE job_id = ?
+            """, (now, now, job_id))
         else:
             status = row["status"]
     return {"job_id": job_id, "status": status, "cancel_requested": status == "running"}
@@ -446,6 +562,23 @@ def recover_stale_research_jobs(lease_grace_seconds: int = 0) -> dict:
                 terminal += 1
     return {"recovered_for_retry": recovered, "terminal": terminal,
             "recovered_job_ids": recovery_ids, "recovery_policy": "Expired leases only; bounded by max_attempts.",
+            "research_only": True, "broker_orders_enabled": False}
+
+
+def list_research_job_checkpoint_events(job_id: str, limit: int = 100) -> dict:
+    if not isinstance(job_id, str) or not job_id.strip():
+        raise ValueError("job_id is required.")
+    if isinstance(limit, bool) or not isinstance(limit, int) or not 1 <= limit <= 500:
+        raise ValueError("limit must be between 1 and 500.")
+    initialize_research_jobs_schema()
+    with get_connection() as connection:
+        rows = connection.execute("""
+            SELECT event_id, job_id, attempt_number, worker_id, event_type,
+                   reason, checkpoint_sequence, created_at
+            FROM research_job_checkpoint_events
+            WHERE job_id = ? ORDER BY event_id DESC LIMIT ?
+        """, (job_id, limit)).fetchall()
+    return {"items": [dict(row) for row in rows], "total": len(rows),
             "research_only": True, "broker_orders_enabled": False}
 
 

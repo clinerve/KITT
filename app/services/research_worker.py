@@ -42,6 +42,9 @@ class ResearchWorkerManager:
         self._jobs_completed = self._jobs_failed = self._jobs_claimed = 0
         self._jobs_lease_lost = 0
         self._shutdown_timed_out = False
+        self._shutdown_started_at = None
+        self._shutdown_completed_at = None
+        self._active_jobs: dict[str, str] = {}
         self._registry_healthy = threading.Event()
         self.worker_id = str(uuid.uuid4())
         self._registry_heartbeat_thread: threading.Thread | None = None
@@ -103,6 +106,7 @@ class ResearchWorkerManager:
     def stop(self, timeout_seconds: float = 30.0) -> dict:
         if not 0 <= float(timeout_seconds) <= 300:
             raise ValueError("timeout_seconds must be between 0 and 300.")
+        self._shutdown_started_at = datetime.now(timezone.utc).isoformat()
         self._stop.set()
         deadline = time.monotonic() + float(timeout_seconds)
         for thread in self._threads:
@@ -113,6 +117,7 @@ class ResearchWorkerManager:
             self._event("shutdown_timeout", {"active_threads": sum(t.is_alive() for t in self._threads),
                                                "timeout_seconds": float(timeout_seconds)}, "warning")
         if not alive:
+            self._shutdown_completed_at = datetime.now(timezone.utc).isoformat()
             self._registry_healthy.clear()
             if self._registry_heartbeat_thread is not None:
                 self._registry_heartbeat_thread.join(timeout=1)
@@ -135,6 +140,10 @@ class ResearchWorkerManager:
                 "jobs_completed": self._jobs_completed, "jobs_failed": self._jobs_failed,
                 "jobs_lease_lost": self._jobs_lease_lost,
                 "shutdown_timed_out": self._shutdown_timed_out,
+                "shutdown_started_at": self._shutdown_started_at,
+                "shutdown_completed_at": self._shutdown_completed_at,
+                "active_job_ids": sorted(self._active_jobs),
+                "active_job_count": len(self._active_jobs),
                 "registry_healthy": self._registry_healthy.is_set(),
                 "worker_id": self.worker_id,
                 "registry_heartbeat_alive": bool(
@@ -164,6 +173,8 @@ class ResearchWorkerManager:
         self._event("job_lease_lost", {"job_id": job_id, "reason": str(reason)[:200]}, "error")
 
     def _run_job(self, job: dict) -> None:
+        with self._lock:
+            self._active_jobs[job["job_id"]] = self.worker_id
         heartbeat_stop = threading.Event()
         lease_lost = threading.Event()
         token = job["lease_token"]
@@ -254,6 +265,8 @@ class ResearchWorkerManager:
         finally:
             heartbeat_stop.set()
             heartbeat_thread.join(timeout=1)
+            with self._lock:
+                self._active_jobs.pop(job["job_id"], None)
 
     def _registry_heartbeat_loop(self) -> None:
         while not self._stop.wait(self.heartbeat_interval_seconds):
