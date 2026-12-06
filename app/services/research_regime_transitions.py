@@ -85,8 +85,10 @@ def analyse_regime_transitions(candles: list[dict[str, Any]], start_index: int, 
     states, volatility_states, unknown = [], [], 0
     for index in range(start_index, end_index_exclusive):
         history = candles[max(0, index - lookback + 1):index + 1]
+        state = None
+        volatility = None
         if len(history) < 50:
-            state = None
+            pass
         else:
             result = analyse_market_regime(history)
             state = result.get("regime") if result.get("status") == "ready" else None
