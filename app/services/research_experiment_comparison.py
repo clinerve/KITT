@@ -8,6 +8,7 @@ from typing import Any
 
 from app.db.database import get_connection
 from app.services.research_experiments import get_research_experiment
+from app.services.research_dataset_lineage import validate_comparison_lineage
 
 COMPATIBILITY_FIELDS = (
     "dataset_fingerprint", "symbol", "timeframe",
@@ -57,10 +58,11 @@ def compare_research_experiments(
     if baseline is None or candidate is None:
         raise ValueError("One or both saved experiments were not found.")
 
-    incompatibilities = [
+    incompatibilities = validate_comparison_lineage(baseline, candidate)
+    incompatibilities.extend(
         field for field in COMPATIBILITY_FIELDS
-        if baseline.get(field) != candidate.get(field)
-    ]
+        if baseline.get(field) != candidate.get(field) and field not in incompatibilities
+    )
     compatible = not incompatibilities
     partitions: dict[str, Any] = {}
     if compatible:

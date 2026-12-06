@@ -7,6 +7,7 @@ import sqlite3
 from typing import Any
 
 from app.db.database import get_connection
+from app.services.research_dataset_lineage import validate_experiment_dataset_lineage
 
 
 def _canonical(value: Any) -> str:
@@ -22,6 +23,7 @@ def _experiment_identity(report: dict) -> tuple[str, dict]:
     missing = [key for key in required if key not in report]
     if missing:
         raise ValueError("Experiment report is missing identity fields: " + ", ".join(missing))
+    lineage = validate_experiment_dataset_lineage(report)
     identity = {key: report[key] for key in required}
     provenance = report.get("dataset_provenance")
     if provenance is not None:
@@ -31,11 +33,10 @@ def _experiment_identity(report: dict) -> tuple[str, dict]:
         if not isinstance(provenance_fingerprint, str) or len(provenance_fingerprint) != 64:
             raise ValueError("Dataset provenance fingerprint must be SHA-256.")
         identity["dataset_provenance_fingerprint"] = provenance_fingerprint
-        version_id = report.get("dataset_version", {}).get("dataset_version_id") if isinstance(report.get("dataset_version"), dict) else None
-        if version_id is not None:
-            if not isinstance(version_id, str) or len(version_id) != 64:
-                raise ValueError("Dataset version ID must be SHA-256.")
-            identity["dataset_version_id"] = version_id
+    if lineage["versioned"]:
+        identity["dataset_version_id"] = lineage["dataset_version_id"]
+        identity["snapshot_fingerprint"] = lineage["snapshot_fingerprint"]
+        identity["dataset_provenance_fingerprint"] = lineage["provenance_fingerprint"]
     if len(str(identity["dataset_fingerprint"])) != 64:
         raise ValueError("Experiment dataset fingerprint must be SHA-256.")
     if identity["symbol"] not in {"EURUSD", "XAUUSD"}:
@@ -153,4 +154,7 @@ def get_research_experiment(experiment_id: str) -> dict | None:
         report = json.loads(row["report_json"])
     except (TypeError, json.JSONDecodeError) as exc:
         raise sqlite3.DatabaseError("Stored experiment report is invalid.") from exc
-    return report if isinstance(report, dict) else None
+    if not isinstance(report, dict):
+        return None
+    validate_experiment_dataset_lineage(report)
+    return report
