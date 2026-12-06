@@ -1,3 +1,5 @@
+from datetime import datetime, timedelta, timezone
+
 import pytest
 
 from app.intelligence.indicators import (
@@ -26,9 +28,9 @@ def make_candles(count=150):
 
         candles.append({
             "timestamp": (
-                f"2026-01-{(index % 28) + 1:02d}"
-                f"T{index % 24:02d}:00:00+00:00"
-            ),
+                datetime(2026, 1, 1, tzinfo=timezone.utc)
+                + timedelta(hours=index)
+            ).isoformat(),
             "open": close - 0.00005,
             "high": close + 0.0002,
             "low": close - 0.0002,

@@ -14,6 +14,9 @@ def classify_market_regime(
     baseline_period: int = 20,
 ) -> dict:
     """Classify volatility and broad market state from supplied ATR history."""
+    if not isinstance(baseline_period, int) or isinstance(baseline_period, bool) or baseline_period < 5:
+        raise ValueError("Baseline period must be an integer of at least five.")
+
     if not isinstance(indicators, dict) or indicators.get("status") != "ready":
         return {
             "status": "insufficient_data",
@@ -21,9 +24,6 @@ def classify_market_regime(
             "volatility": "unknown",
             "reason": "Indicator inputs are not ready.",
         }
-
-    if not isinstance(baseline_period, int) or isinstance(baseline_period, bool) or baseline_period < 5:
-        raise ValueError("Baseline period must be an integer of at least five.")
 
     valid_atr = []
     for value in atr_history:
