@@ -477,3 +477,25 @@
         grid-template-columns: 1fr;
     }
 }
+
+/* Research Cycle Lab */
+.kr-cycle-panel { padding: 0; }
+.kr-cycle-panel .kr-panel-body { padding-top: 17px; }
+#krCycleHistory button,
+#krCycleHistory button[data-cycle-id] {
+  min-height: 34px;
+  border: 1px solid var(--border, #dce2eb);
+  border-radius: 7px;
+  padding: 7px 10px;
+  background: var(--accent, #263d72);
+  color: #fff;
+  cursor: pointer;
+  font: inherit;
+}
+#krCycleDetail { margin-top: 14px; }
+#krCycleDetail pre {
+  max-height: 460px;
+  overflow: auto;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
