@@ -25,7 +25,7 @@ def analyse_structural_breaks(
         raise ValueError("start_index must be an integer.")
     if isinstance(end_index_exclusive, bool) or not isinstance(end_index_exclusive, int):
         raise ValueError("end_index_exclusive must be an integer.")
-    if not 1 <= start_index < end_index_exclusive <= len(candles):
+    if not 0 <= start_index < end_index_exclusive <= len(candles):
         raise ValueError("Partition must start after one context candle and end within candles.")
     if isinstance(swing_window, bool) or not isinstance(swing_window, int) or not 1 <= swing_window <= 20:
         raise ValueError("swing_window must be an integer between 1 and 20.")
@@ -34,6 +34,8 @@ def analyse_structural_breaks(
     counts: Counter[str] = Counter()
     unclassified = 0
     for index in range(start_index, end_index_exclusive):
+        if index == start_index:
+            continue
         prior_history = candles[:index]
         current_history = candles[: index + 1]
         prior_swings = detect_swing_points(prior_history, window=swing_window)
@@ -104,6 +106,7 @@ def analyse_structural_breaks(
             "uses_only_current_and_prior_candles": True,
             "context_candles_are_not_scored": True,
             "events_cross_partition_boundaries": False,
+            "first_partition_candle_used_only_as_boundary_context": True,
             "events_are_descriptive_not_predictive": True,
             "execution_enabled": False,
         },

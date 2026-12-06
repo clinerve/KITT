@@ -47,6 +47,10 @@ def test_newly_confirmed_level_cannot_break_on_same_candle(monkeypatch):
     monkeypatch.setattr(module, "classify_structure", lambda _: {
         "status": "ready", "direction": "unknown"
     })
+    rows[10]["open"] = 12.0
+    rows[10]["high"] = 12.5
+    rows[10]["low"] = 11.5
+    rows[10]["close"] = 12.0
     result = module.analyse_structural_breaks(rows, 10, 12, swing_window=1)
     assert result["event_count"] == 0
 
@@ -69,4 +73,4 @@ def test_context_before_partition_is_not_scored(monkeypatch):
 
 def test_invalid_partition_rejected():
     with pytest.raises(ValueError, match="Partition"):
-        module.analyse_structural_breaks(make_candles(), 0, 5)
+        module.analyse_structural_breaks(make_candles(), -1, 5)
