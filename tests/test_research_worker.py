@@ -89,3 +89,51 @@ def test_worker_claim_respects_configured_pool_capacity(monkeypatch):
     assert manager._claim_job() is None
     assert calls["worker_id"] == manager.worker_id
     assert calls["max_active_jobs"] == 3
+
+
+
+def test_lease_loss_prevents_stale_completion(monkeypatch):
+    import time
+    calls = {"completed": 0, "events": []}
+    monkeypatch.setattr(research_worker, "renew_research_job_lease",
+                        lambda *args, **kwargs: (_ for _ in ()).throw(ValueError("lease expired")))
+    monkeypatch.setattr(research_worker, "complete_research_job",
+                        lambda *args, **kwargs: calls.update(completed=calls["completed"] + 1))
+    monkeypatch.setattr(research_worker, "record_research_worker_event",
+                        lambda worker_id, event_type, details=None, severity="info":
+                        calls["events"].append((event_type, severity)))
+    manager = research_worker.ResearchWorkerManager(
+        heartbeat_interval_seconds=5,
+        runner=lambda **kwargs: (time.sleep(0.05) or {"ok": True}),
+    )
+    manager.heartbeat_interval_seconds = 0.01
+    job = {"job_id": "lease-lost-job", "lease_token": "token", "symbol": "EURUSD",
+           "timeframe": "H1", "candle_limit": 300}
+    manager._run_job(job)
+    assert calls["completed"] == 0
+    assert manager.status()["jobs_lease_lost"] == 1
+    assert ("job_lease_lost", "error") in calls["events"]
+
+
+def test_registry_heartbeat_failure_stops_new_claims(monkeypatch):
+    monkeypatch.setattr(research_worker, "heartbeat_research_worker",
+                        lambda worker_id: (_ for _ in ()).throw(RuntimeError("registry unavailable")))
+    monkeypatch.setattr(research_worker, "record_research_worker_event", lambda *args, **kwargs: {})
+    manager = research_worker.ResearchWorkerManager(heartbeat_interval_seconds=5)
+    manager._registry_healthy.set()
+    manager._registry_heartbeat_loop()
+    assert manager._stop.is_set()
+    assert not manager.status()["registry_healthy"]
+
+
+def test_shutdown_timeout_is_visible():
+    manager = research_worker.ResearchWorkerManager()
+    blocker = __import__("threading").Event()
+    thread = __import__("threading").Thread(target=blocker.wait, daemon=True)
+    thread.start()
+    manager._threads = [thread]
+    manager._event = lambda *args, **kwargs: None
+    status = manager.stop(timeout_seconds=0)
+    assert status["shutdown_timed_out"] is True
+    blocker.set()
+    thread.join(timeout=1)

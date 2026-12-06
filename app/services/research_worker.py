@@ -38,6 +38,9 @@ class ResearchWorkerManager:
         self._threads: list[threading.Thread] = []
         self._started_at = self._last_error = self._last_job_at = None
         self._jobs_completed = self._jobs_failed = self._jobs_claimed = 0
+        self._jobs_lease_lost = 0
+        self._shutdown_timed_out = False
+        self._registry_healthy = threading.Event()
         self.worker_id = str(uuid.uuid4())
         self._registry_heartbeat_thread: threading.Thread | None = None
 
@@ -59,6 +62,8 @@ class ResearchWorkerManager:
             if any(thread.is_alive() for thread in self._threads):
                 return self.status()
             self._stop.clear()
+            self._registry_healthy.clear()
+            self._shutdown_timed_out = False
             self._threads = []
             self._started_at = datetime.now(timezone.utc).isoformat()
             try:
@@ -71,8 +76,11 @@ class ResearchWorkerManager:
                     name=f"kitt-worker-registry-{self.worker_id[:8]}",
                     daemon=True,
                 )
+                self._registry_healthy.set()
                 self._registry_heartbeat_thread.start()
             except Exception as exc:
+                self._registry_healthy.clear()
+                self._stop.set()
                 self._last_error = str(exc)[:300]
                 logger.exception("Research worker registration failed")
             try:
@@ -95,6 +103,10 @@ class ResearchWorkerManager:
         for thread in self._threads:
             thread.join(max(0.0, deadline - time.monotonic()))
         alive = any(thread.is_alive() for thread in self._threads)
+        self._shutdown_timed_out = alive
+        if alive:
+            self._event("shutdown_timeout", {"active_threads": sum(t.is_alive() for t in self._threads),
+                                               "timeout_seconds": float(timeout_seconds)}, "warning")
         if not alive:
             if self._registry_heartbeat_thread is not None:
                 self._registry_heartbeat_thread.join(timeout=1)
@@ -115,6 +127,9 @@ class ResearchWorkerManager:
                 "started_at": self._started_at, "last_job_at": self._last_job_at,
                 "last_error": self._last_error, "jobs_claimed": self._jobs_claimed,
                 "jobs_completed": self._jobs_completed, "jobs_failed": self._jobs_failed,
+                "jobs_lease_lost": self._jobs_lease_lost,
+                "shutdown_timed_out": self._shutdown_timed_out,
+                "registry_healthy": self._registry_healthy.is_set(),
                 "worker_id": self.worker_id,
                 "registry_heartbeat_alive": bool(
                     self._registry_heartbeat_thread and self._registry_heartbeat_thread.is_alive()
@@ -139,6 +154,7 @@ class ResearchWorkerManager:
 
     def _run_job(self, job: dict) -> None:
         heartbeat_stop = threading.Event()
+        lease_lost = threading.Event()
         token = job["lease_token"]
 
         def heartbeat() -> None:
@@ -146,8 +162,11 @@ class ResearchWorkerManager:
                 try:
                     renew_research_job_lease(job["job_id"], token, self.lease_seconds, worker_id=self.worker_id)
                 except Exception as exc:
+                    lease_lost.set()
                     self._record(_last_error=str(exc)[:300])
-                    logger.warning("Research job lease renewal failed: %s", exc)
+                    self._event("job_lease_lost", {"job_id": job["job_id"],
+                                                   "reason": str(exc)[:200]}, "error")
+                    logger.warning("Research job lease lost: %s", exc)
                     return
 
         heartbeat_thread = threading.Thread(target=heartbeat,
@@ -161,11 +180,23 @@ class ResearchWorkerManager:
                 runner = self._runner
             result = runner(symbol=job["symbol"], timeframe=job["timeframe"],
                             limit=job["candle_limit"])
+            heartbeat_stop.set()
+            heartbeat_thread.join(timeout=1)
+            if lease_lost.is_set():
+                self._increment("_jobs_lease_lost")
+                self._record(_last_job_at=datetime.now(timezone.utc).isoformat())
+                return
             complete_research_job(job["job_id"], token, result, worker_id=self.worker_id)
             self._event("job_completed", {"job_id": job["job_id"]})
             self._increment("_jobs_completed")
             self._record(_last_job_at=datetime.now(timezone.utc).isoformat())
         except Exception as exc:
+            heartbeat_stop.set()
+            heartbeat_thread.join(timeout=1)
+            if lease_lost.is_set():
+                self._increment("_jobs_lease_lost")
+                self._record(_last_error=str(exc)[:300])
+                return
             try:
                 outcome = fail_research_job(job["job_id"], token, str(exc), worker_id=self.worker_id)
                 self._event("job_failed", {"job_id": job["job_id"], "status": outcome["status"],
@@ -193,6 +224,9 @@ class ResearchWorkerManager:
                 except Exception:
                     logger.exception("Could not record worker heartbeat failure")
                 logger.warning("Research worker registry heartbeat failed: %s", exc)
+                self._registry_healthy.clear()
+                self._event("registry_unhealthy_stop", {"reason": str(exc)[:200]}, "error")
+                self._stop.set()
                 return
 
     def _claim_job(self) -> dict | None:
@@ -202,6 +236,9 @@ class ResearchWorkerManager:
     def _worker_loop(self) -> None:
         while not self._stop.is_set():
             try:
+                if not self._registry_healthy.is_set():
+                    self._stop.wait(self.poll_interval_seconds)
+                    continue
                 job = self._claim_job()
                 if job is None:
                     self._stop.wait(self.poll_interval_seconds)
