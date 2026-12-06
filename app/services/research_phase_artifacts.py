@@ -3,6 +3,7 @@ from __future__ import annotations
 import hashlib
 import hmac
 import json
+import re
 import sqlite3
 from datetime import datetime, timezone
 from typing import Any
@@ -100,14 +101,25 @@ def _verified_row(row: sqlite3.Row, job: dict) -> tuple[bool, str, dict | None]:
         return False, "invalid_artifact_shape", None
     if len(row["payload_json"].encode("utf-8")) > MAX_ARTIFACT_BYTES:
         return False, "artifact_too_large", None
-    actual = _artifact_hash(
-        row["job_id"], row["phase"], row["attempt_number"],
-        row["job_fingerprint"], payload, dependencies,
-    )
-    if not hmac.compare_digest(str(row["payload_hash"]), actual):
-        return False, "integrity_mismatch", None
+    if set(dependencies) != set(PHASE_DEPENDENCIES.get(row["phase"], ())):
+        return False, "dependency_contract_mismatch", None
+    if any(
+        not isinstance(key, str) or not isinstance(value, str)
+        or re.fullmatch(r"[0-9a-f]{64}", value) is None
+        for key, value in dependencies.items()
+    ):
+        return False, "invalid_dependency_hashes", None
     if row["phase"] not in PHASE_DEPENDENCIES:
         return False, "unknown_phase", None
+    try:
+        actual = _artifact_hash(
+            row["job_id"], row["phase"], row["attempt_number"],
+            row["job_fingerprint"], payload, dependencies,
+        )
+    except (TypeError, ValueError, OverflowError):
+        return False, "malformed_artifact", None
+    if not hmac.compare_digest(str(row["payload_hash"]), actual):
+        return False, "integrity_mismatch", None
     return True, "verified", {
         "artifact_id": row["artifact_id"],
         "job_id": row["job_id"],
@@ -321,108 +333,3 @@ def list_research_phase_artifacts(job_id: str, include_payload: bool = False) ->
             artifact.pop("payload", None)
         items.append(artifact)
     return {"job_id": job_id, "total": len(items), "items": items}
-
-
-
-def audit_research_phase_artifact_lineage(job_id: str) -> dict | None:
-    """Verify that every recorded dependency points to a verified upstream artifact."""
-    initialize_phase_artifacts_schema()
-    with get_connection() as connection:
-        job_row = connection.execute(
-            "SELECT * FROM research_jobs WHERE job_id = ?", (job_id,)
-        ).fetchone()
-        if job_row is None:
-            return None
-        rows = connection.execute(
-            """SELECT * FROM research_job_phase_artifacts
-               WHERE job_id = ?
-               ORDER BY attempt_number ASC, artifact_id ASC""",
-            (job_id,),
-        ).fetchall()
-
-    job = dict(job_row)
-    verified_by_hash: dict[str, tuple[str, int]] = {}
-    audited = []
-    for row in rows:
-        valid, reason, artifact = _verified_row(row, job)
-        lineage_errors = []
-        if valid and artifact is not None:
-            expected_dependencies = set(PHASE_DEPENDENCIES[artifact["phase"]])
-            actual_dependencies = set(artifact["dependency_hashes"])
-            if actual_dependencies != expected_dependencies:
-                lineage_errors.append("dependency_contract_mismatch")
-            else:
-                for dependency in PHASE_DEPENDENCIES[artifact["phase"]]:
-                    reference = verified_by_hash.get(artifact["dependency_hashes"][dependency])
-                    if reference is None or reference[0] != dependency:
-                        lineage_errors.append(f"unresolved_dependency:{dependency}")
-                    elif reference[1] > artifact["attempt_number"]:
-                        lineage_errors.append(f"future_dependency:{dependency}")
-            if not lineage_errors:
-                verified_by_hash[artifact["payload_hash"]] = (
-                    artifact["phase"], artifact["attempt_number"]
-                )
-        audited.append({
-            "artifact_id": row["artifact_id"],
-            "phase": row["phase"],
-            "attempt_number": row["attempt_number"],
-            "payload_hash": row["payload_hash"],
-            "integrity_verified": valid,
-            "integrity_reason": reason,
-            "lineage_verified": bool(valid and not lineage_errors),
-            "lineage_errors": lineage_errors,
-        })
-
-    invalid = [item for item in audited if not item["lineage_verified"]]
-    return {
-        "job_id": job_id,
-        "total": len(audited),
-        "verified": len(audited) - len(invalid),
-        "invalid": len(invalid),
-        "lineage_healthy": not invalid,
-        "items": audited,
-        "research_only": True,
-        "broker_orders_enabled": False,
-    }
-
-
-def get_research_phase_recovery_plan(job_id: str) -> dict | None:
-    listing = list_research_phase_artifacts(job_id, include_payload=False)
-    if listing is None:
-        return None
-    lineage = audit_research_phase_artifact_lineage(job_id)
-    lineage_hashes = {item["payload_hash"] for item in lineage["items"] if item["lineage_verified"]} if lineage else set()
-    latest: dict[str, dict] = {}
-    for item in listing["items"]:
-        if item["phase"] not in latest and item["verified"] and item["payload_hash"] in lineage_hashes:
-            latest[item["phase"]] = item
-    phases = {}
-    for phase, dependencies in PHASE_DEPENDENCIES.items():
-        artifact = latest.get(phase)
-        missing = [dependency for dependency in dependencies if dependency not in latest]
-        phases[phase] = {
-            "artifact_available": artifact is not None,
-            "artifact_hash": artifact.get("payload_hash") if artifact else None,
-            "artifact_attempt": artifact.get("attempt_number") if artifact else None,
-            "dependencies_available": not missing,
-            "missing_dependencies": missing,
-            "reusable": False,
-            "reason": (
-                "requires_active_lease_and_dependency_match" if artifact and not missing
-                else "artifact_missing_or_lineage_invalid" if not artifact
-                else "dependency_artifact_missing"
-            ),
-        }
-    return {
-        "job_id": job_id,
-        "artifact_schema_version": ARTIFACT_SCHEMA_VERSION,
-        "artifact_count": listing["total"],
-        "lineage_healthy": bool(lineage and lineage["lineage_healthy"]),
-        "lineage_invalid_count": lineage["invalid"] if lineage else 0,
-        "phases": phases,
-        "resume_enabled": False,
-        "policy": "verified_phase_reuse_with_replay_fallback",
-        "reason": "requires_active_worker_lease_and_dependency_match",
-        "research_only": True,
-        "broker_orders_enabled": False,
-    }

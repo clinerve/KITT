@@ -317,3 +317,35 @@ def test_recovery_plan_excludes_artifacts_with_broken_lineage(isolated_db):
     plan = artifacts.get_research_phase_recovery_plan(job["job_id"])
     assert plan["lineage_healthy"] is False
     assert plan["phases"]["data_quality"]["artifact_available"] is False
+
+
+def test_artifact_with_non_finite_json_value_is_reported_not_raised(isolated_db):
+    job, claim = _claim()
+    saved = artifacts.save_research_phase_artifact(
+        job["job_id"], claim["lease_token"], "market_data", {"safe": True},
+        worker_id="worker-a",
+    )
+    with database.get_connection() as connection:
+        connection.execute(
+            "UPDATE research_job_phase_artifacts SET payload_json = ? WHERE artifact_id = ?",
+            ('{"unsafe":NaN}', saved["artifact_id"]),
+        )
+    listing = artifacts.list_research_phase_artifacts(job["job_id"])
+    assert listing["items"][0]["verified"] is False
+    assert listing["items"][0]["verification_reason"] == "malformed_artifact"
+
+
+def test_artifact_with_wrong_dependency_contract_is_rejected(isolated_db):
+    job, claim = _claim()
+    saved = artifacts.save_research_phase_artifact(
+        job["job_id"], claim["lease_token"], "market_data", {"safe": True},
+        worker_id="worker-a",
+    )
+    with database.get_connection() as connection:
+        connection.execute(
+            "UPDATE research_job_phase_artifacts SET dependency_hashes_json = ? WHERE artifact_id = ?",
+            ('{"unexpected":"' + "a" * 64 + '"}', saved["artifact_id"]),
+        )
+    listing = artifacts.list_research_phase_artifacts(job["job_id"])
+    assert listing["items"][0]["verified"] is False
+    assert listing["items"][0]["verification_reason"] == "dependency_contract_mismatch"
