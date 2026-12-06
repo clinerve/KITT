@@ -157,6 +157,16 @@ def _validate(symbol: str, timeframe: str, candle_limit: int) -> tuple[str, str,
     return symbol, timeframe, candle_limit
 
 
+def _decode_checkpoint(raw: str | None) -> dict:
+    if not raw:
+        return {}
+    try:
+        value = json.loads(raw)
+    except (TypeError, json.JSONDecodeError):
+        return {"_malformed_checkpoint": True}
+    return value if isinstance(value, dict) else {"_malformed_checkpoint": True}
+
+
 def _checkpoint_fingerprint(job: dict) -> str:
     identity = {"symbol": str(job["symbol"]).upper(),
                 "timeframe": str(job["timeframe"]).upper(),
@@ -167,7 +177,7 @@ def _checkpoint_fingerprint(job: dict) -> str:
 def _validate_checkpoint(checkpoint: dict, job: dict) -> tuple[bool, str]:
     if not checkpoint:
         return False, "empty"
-    if not isinstance(checkpoint, dict) or checkpoint.get("schema_version") != CHECKPOINT_SCHEMA_VERSION:
+    if not isinstance(checkpoint, dict) or isinstance(checkpoint.get("schema_version"), bool) or checkpoint.get("schema_version") != CHECKPOINT_SCHEMA_VERSION:
         return False, "unsupported_or_legacy_schema"
     checksum = checkpoint.get("checksum")
     body = {key: value for key, value in checkpoint.items() if key != "checksum"}
@@ -196,7 +206,10 @@ def _validate_checkpoint(checkpoint: dict, job: dict) -> tuple[bool, str]:
 def _seal_checkpoint(job: dict, payload: dict, sequence: int) -> dict:
     if not isinstance(payload, dict):
         raise ValueError("checkpoint must be an object.")
-    phase = LEGACY_PHASE_ALIASES.get(payload.get("phase"), payload.get("phase"))
+    raw_phase = payload.get("phase")
+    if not isinstance(raw_phase, str):
+        raise ValueError("checkpoint phase must be a supported research phase.")
+    phase = LEGACY_PHASE_ALIASES.get(raw_phase, raw_phase)
     if phase not in RESEARCH_PHASES:
         raise ValueError("checkpoint phase is not a supported research phase.")
     completed = payload.get("completed_phases", [])
@@ -223,7 +236,10 @@ def _row(row: sqlite3.Row | None) -> dict | None:
     item = dict(row)
     for key in ("checkpoint_json", "result_json"):
         raw = item.pop(key, None)
-        item[key.removesuffix("_json")] = json.loads(raw) if raw else ({} if key == "checkpoint_json" else None)
+        if key == "checkpoint_json":
+            item["checkpoint"] = _decode_checkpoint(raw)
+        else:
+            item["result"] = json.loads(raw) if raw else None
     item["cancel_requested"] = bool(item["cancel_requested"])
     valid, status = _validate_checkpoint(item["checkpoint"], item)
     item["checkpoint_status"] = status
@@ -280,12 +296,14 @@ def get_research_job(job_id: str) -> dict | None:
         """, (job_id,)).fetchall()
     result = _row(row)
     if result is not None:
-        result["attempt_history"] = [
-            {**dict(item), "checkpoint": json.loads(item["checkpoint_json"] or "{}")}
-            for item in attempts
-        ]
-        for item in result["attempt_history"]:
-            item.pop("checkpoint_json", None)
+        result["attempt_history"] = []
+        for attempt in attempts:
+            item = dict(attempt)
+            checkpoint = _decode_checkpoint(item.pop("checkpoint_json", None))
+            valid, status = _validate_checkpoint(checkpoint, dict(row))
+            item["checkpoint_status"] = status
+            item["checkpoint"] = checkpoint if valid else {}
+            result["attempt_history"].append(item)
     return result
 
 
@@ -339,7 +357,7 @@ def claim_research_job(job_id: str | None = None, lease_seconds: int = 900, work
         row = connection.execute(query, values).fetchone()
         if row is None:
             return None
-        checkpoint = json.loads(row["checkpoint_json"] or "{}")
+        checkpoint = _decode_checkpoint(row["checkpoint_json"])
         checkpoint_valid, checkpoint_reason = _validate_checkpoint(checkpoint, dict(row))
         if checkpoint and not checkpoint_valid:
             connection.execute("""
@@ -396,7 +414,7 @@ def save_research_job_checkpoint(job_id: str, lease_token: str, checkpoint: dict
         if row is None:
             raise ValueError("Research job lease is no longer valid.")
         job = dict(row)
-        previous = json.loads(row["checkpoint_json"] or "{}")
+        previous = _decode_checkpoint(row["checkpoint_json"])
         valid, _ = _validate_checkpoint(previous, job)
         sequence = previous["sequence"] + 1 if valid else 1
         sealed = _seal_checkpoint(job, checkpoint, sequence)
