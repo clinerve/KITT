@@ -73,6 +73,7 @@
             </div>
             <div id="krReplayManifest" class="kr-message">Choose the exact imported data source to prepare a replay.</div>
             <div id="krReplayEvaluation" class="kr-message">Partition evaluation has not been run.</div>
+            <div class="kr-panel"><h4>Saved experiment registry</h4><div id="krExperimentHistory" class="kr-message">Loading saved experiments...</div><div id="krExperimentDetail"></div></div>
             <div id="krReplayStep"></div>
           </div>
         </div>
@@ -86,11 +87,14 @@
       if (button.dataset.action === "refresh") await loadHistory(root);
       if (button.dataset.action === "replay-manifest") await loadReplayManifest(root);
       if (button.dataset.action === "replay-evaluate") await evaluateReplay(root);
+      if (button.dataset.action === "experiment-refresh") await loadExperimentHistory(root);
+      if (button.dataset.experimentId) await loadExperimentDetail(root, button.dataset.experimentId);
       if (button.dataset.replayPartition) await startReplay(root, button.dataset.replayPartition, Number(button.dataset.cursor));
       if (button.dataset.replayNext) await advanceReplay(root);
       if (button.dataset.cycleId) await loadDetail(root, button.dataset.cycleId);
     });
     loadHistory(root);
+    loadExperimentHistory(root);
   }
 
   function renderExplanation(explanation) {
@@ -297,6 +301,7 @@
           '</span></article>';
       }).join("");
       target.innerHTML = '<p><strong>Evaluation:</strong> ' + escapeHTML(report.status) +
+        ' · Experiment: <code>' + escapeHTML(report.experiment_id || 'not saved') + '</code>' +
         ' · Strategy v' + escapeHTML(report.strategy_version) +
         '</p><p><strong>Dataset fingerprint:</strong> <code>' +
         escapeHTML(report.dataset_fingerprint) + '</code></p><div class="kr-grid">' + cards +
@@ -304,6 +309,46 @@
         '</p><details class="kr-setup"><summary>Evaluation controls and parameters</summary><pre>' +
         escapeHTML(JSON.stringify({controls: report.controls, parameters: report.parameters}, null, 2)) +
         '</pre></details>';
+      await loadExperimentHistory(root);
+    } catch (error) {
+      target.textContent = error.message;
+      target.classList.add("kr-error");
+    }
+  }
+
+
+  async function loadExperimentHistory(root) {
+    const target = root.querySelector("#krExperimentHistory");
+    if (!target) return;
+    target.textContent = "Loading saved experiments...";
+    try {
+      const data = await api("/research/experiments?limit=30");
+      if (!data.items?.length) {
+        target.textContent = "No saved experiments yet.";
+        return;
+      }
+      target.innerHTML = '<button type="button" data-action="experiment-refresh">Refresh registry</button>' +
+        '<div class="kr-table-wrap"><table class="kr-table"><thead><tr><th>Instrument</th><th>Timeframe</th><th>Strategy</th><th>Created</th><th></th></tr></thead><tbody>' +
+        data.items.map(item => '<tr><td>' + escapeHTML(item.symbol) + '</td><td>' +
+          escapeHTML(item.timeframe) + '</td><td>' + escapeHTML(item.strategy_version) +
+          '</td><td>' + escapeHTML(item.created_at) + '</td><td><button type="button" data-experiment-id="' +
+          escapeHTML(item.experiment_id) + '">Open report</button></td></tr>').join("") +
+        '</tbody></table></div>';
+    } catch (error) {
+      target.textContent = error.message;
+      target.classList.add("kr-error");
+    }
+  }
+
+  async function loadExperimentDetail(root, experimentId) {
+    const target = root.querySelector("#krExperimentDetail");
+    target.textContent = "Loading saved experiment...";
+    try {
+      const report = await api("/research/experiments/" + encodeURIComponent(experimentId));
+      target.innerHTML = '<details class="kr-setup" open><summary><strong>' +
+        escapeHTML(report.symbol + " · " + report.timeframe + " · experiment") +
+        '</strong></summary><p>Fingerprint: <code>' + escapeHTML(report.dataset_fingerprint) +
+        '</code></p><pre>' + escapeHTML(JSON.stringify(report, null, 2)) + '</pre></details>';
     } catch (error) {
       target.textContent = error.message;
       target.classList.add("kr-error");

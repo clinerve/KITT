@@ -140,6 +140,11 @@ def evaluate_historical_partitions(
             "execution_enabled": False,
         },
         "parameters": config,
+        "cost_assumptions": {
+            "spread": spread,
+            "slippage": slippage,
+            "defaults_used_when_null": True,
+        },
         "disclaimer": (
             "Historical simulated research only. Results depend on data quality, "
             "cost assumptions and model limitations; they do not predict or guarantee "

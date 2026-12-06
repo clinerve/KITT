@@ -24,6 +24,7 @@ from app.intelligence.research_comparison_schema import (
 from app.intelligence.backtest_validation_schema import (
     initialize_backtest_validation_schema,
 )
+from app.services.research_experiments import initialize_research_experiment_schema
 
 from app.services.learning import initialize_learning_schema
 from app.services.feedback import initialize_feedback_schema
@@ -69,6 +70,7 @@ def startup_event():
     initialize_research_backtest_schema()
     initialize_research_comparison_schema()
     initialize_backtest_validation_schema()
+    initialize_research_experiment_schema()
 
     initialise_setup_lifecycle()
     initialise_activity_schema()

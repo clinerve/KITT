@@ -89,6 +89,11 @@ from app.services.historical_replay import (
     get_historical_replay_step,
     evaluate_historical_partitions,
 )
+from app.services.research_experiments import (
+    persist_research_experiment,
+    list_research_experiments,
+    get_research_experiment,
+)
 
 router = APIRouter()
 
@@ -898,16 +903,43 @@ def historical_replay_evaluate_endpoint(
     parameters: dict | None = Body(default=None),
 ):
     try:
-        return evaluate_historical_partitions(
+        report = evaluate_historical_partitions(
             symbol=symbol,
             timeframe=timeframe,
             source=source,
             limit=limit,
             parameters=parameters,
         )
+        return persist_research_experiment(report)
     except ValueError as error:
         raise HTTPException(status_code=400, detail=str(error))
 
+
+
+
+# REPRODUCIBLE RESEARCH EXPERIMENT REGISTRY
+# --------------------------------------------------
+
+@router.get("/research/experiments")
+def research_experiment_history_endpoint(
+    symbol: str | None = None,
+    timeframe: str | None = None,
+    limit: int = Query(default=50, ge=1, le=200),
+):
+    try:
+        return list_research_experiments(
+            symbol=symbol, timeframe=timeframe, limit=limit
+        )
+    except ValueError as error:
+        raise HTTPException(status_code=400, detail=str(error))
+
+
+@router.get("/research/experiments/{experiment_id}")
+def research_experiment_detail_endpoint(experiment_id: str):
+    result = get_research_experiment(experiment_id)
+    if result is None:
+        raise HTTPException(status_code=404, detail="Research experiment not found.")
+    return result
 
 # HISTORICAL BACKTEST ROUTES
 # --------------------------------------------------
