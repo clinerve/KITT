@@ -198,7 +198,8 @@ class ResearchWorkerManager:
     def _worker_loop(self) -> None:
         while not self._stop.is_set():
             try:
-                job = claim_research_job(lease_seconds=self.lease_seconds, worker_id=self.worker_id)
+                job = claim_research_job(lease_seconds=self.lease_seconds, worker_id=self.worker_id,
+                                         max_active_jobs=self.worker_count)
                 if job is None:
                     self._stop.wait(self.poll_interval_seconds)
                     continue

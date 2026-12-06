@@ -183,3 +183,52 @@ def test_attempt_history_exposes_claiming_worker(isolated_db):
     research_jobs.claim_research_job(job["job_id"], worker_id="worker-z")
     detail = research_jobs.get_research_job(job["job_id"])
     assert detail["attempt_history"][0]["worker_id"] == "worker-z"
+
+
+
+def test_recovery_is_audited_and_delays_retry(isolated_db):
+    job = research_jobs.create_research_job("EURUSD", max_attempts=3)
+    research_jobs.claim_research_job(job["job_id"], worker_id="worker-old")
+    with database.get_connection() as connection:
+        connection.execute("UPDATE research_jobs SET lease_expires_at = '2000-01-01T00:00:00+00:00' WHERE job_id = ?", (job["job_id"],))
+    result = research_jobs.recover_stale_research_jobs()
+    detail = research_jobs.get_research_job(job["job_id"])
+    audit = research_jobs.list_research_job_recoveries(job["job_id"])
+    assert result["recovered_for_retry"] == 1
+    assert detail["recovery_count"] == 1
+    assert detail["worker_id"] is None
+    assert audit["total"] == 1
+    assert audit["items"][0]["previous_worker_id"] == "worker-old"
+    assert audit["items"][0]["outcome"] == "retry_wait"
+    assert detail["available_at"] > detail["updated_at"]
+
+
+def test_recovery_does_not_touch_unexpired_or_missing_leases(isolated_db):
+    live = research_jobs.create_research_job("EURUSD")
+    research_jobs.claim_research_job(live["job_id"])
+    with database.get_connection() as connection:
+        connection.execute("UPDATE research_jobs SET lease_expires_at = NULL WHERE job_id = ?", (live["job_id"],))
+    result = research_jobs.recover_stale_research_jobs()
+    assert result["recovered_for_retry"] == 0
+    assert research_jobs.get_research_job(live["job_id"])["status"] == "running"
+
+
+def test_worker_capacity_is_enforced_atomically(isolated_db):
+    first = research_jobs.create_research_job("EURUSD")
+    second = research_jobs.create_research_job("XAUUSD")
+    claim = research_jobs.claim_research_job(first["job_id"], worker_id="pool-a", max_active_jobs=1)
+    assert claim is not None
+    assert research_jobs.claim_research_job(second["job_id"], worker_id="pool-a", max_active_jobs=1) is None
+    assert research_jobs.claim_research_job(second["job_id"], worker_id="pool-a", max_active_jobs=2) is not None
+
+
+def test_recovery_attempt_limit_becomes_terminal(isolated_db):
+    job = research_jobs.create_research_job("EURUSD", max_attempts=1)
+    research_jobs.claim_research_job(job["job_id"], worker_id="worker-expired")
+    with database.get_connection() as connection:
+        connection.execute("UPDATE research_jobs SET lease_expires_at = '2000-01-01T00:00:00+00:00' WHERE job_id = ?", (job["job_id"],))
+    result = research_jobs.recover_stale_research_jobs()
+    detail = research_jobs.get_research_job(job["job_id"])
+    assert result["terminal"] == 1
+    assert detail["status"] == "failed"
+    assert detail["recovery_count"] == 1

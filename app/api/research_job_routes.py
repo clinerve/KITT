@@ -13,6 +13,7 @@ from app.services.research_jobs import (
     recover_stale_research_jobs,
     renew_research_job_lease,
     get_research_job_metrics,
+    list_research_job_recoveries,
 )
 
 from app.services.research_workers import (
@@ -66,6 +67,14 @@ def research_worker_events(worker_id: str | None = None, limit: int = 100):
 def research_worker_registry(stale_after_seconds: int = 180):
     try:
         return list_research_workers(stale_after_seconds)
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc))
+
+
+@router.get("/recoveries")
+def research_job_recoveries(job_id: str | None = None, limit: int = 100):
+    try:
+        return list_research_job_recoveries(job_id, limit)
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc))
 

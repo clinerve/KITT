@@ -41,6 +41,7 @@ def initialize_research_jobs_schema() -> None:
                 lease_token TEXT,
                 lease_expires_at TEXT,
                 worker_id TEXT,
+                recovery_count INTEGER NOT NULL DEFAULT 0,
                 cancel_requested INTEGER NOT NULL DEFAULT 0,
                 checkpoint_json TEXT NOT NULL DEFAULT '{}',
                 result_json TEXT,
@@ -54,17 +55,36 @@ def initialize_research_jobs_schema() -> None:
         columns = {row[1] for row in connection.execute("PRAGMA table_info(research_jobs)").fetchall()}
         if "worker_id" not in columns:
             connection.execute("ALTER TABLE research_jobs ADD COLUMN worker_id TEXT")
+        if "recovery_count" not in columns:
+            connection.execute("ALTER TABLE research_jobs ADD COLUMN recovery_count INTEGER NOT NULL DEFAULT 0")
         connection.execute("""
             CREATE INDEX IF NOT EXISTS idx_research_jobs_worker
             ON research_jobs(worker_id, status, lease_expires_at)
         """)
         connection.execute("""
             CREATE INDEX IF NOT EXISTS idx_research_jobs_queue
-            ON research_jobs(status, available_at, created_at)
+            ON research_jobs(status, available_at, created_at, job_id)
         """)
         connection.execute("""
             CREATE INDEX IF NOT EXISTS idx_research_jobs_status
             ON research_jobs(status, updated_at DESC)
+        """)
+        connection.execute("""
+            CREATE TABLE IF NOT EXISTS research_job_recoveries (
+                recovery_id INTEGER PRIMARY KEY AUTOINCREMENT,
+                job_id TEXT NOT NULL,
+                attempt_number INTEGER NOT NULL,
+                recovery_number INTEGER NOT NULL,
+                previous_worker_id TEXT,
+                previous_lease_expires_at TEXT,
+                outcome TEXT NOT NULL,
+                recovered_at TEXT NOT NULL,
+                FOREIGN KEY(job_id) REFERENCES research_jobs(job_id)
+            )
+        """)
+        connection.execute("""
+            CREATE INDEX IF NOT EXISTS idx_research_job_recoveries_job
+            ON research_job_recoveries(job_id, recovery_number)
         """)
         connection.execute("""
             CREATE TABLE IF NOT EXISTS research_job_attempts (
@@ -189,16 +209,25 @@ def list_research_jobs(status: str | None = None, limit: int = 50) -> list[dict]
     return [_row(row) for row in rows]
 
 
-def claim_research_job(job_id: str | None = None, lease_seconds: int = 900, worker_id: str | None = None) -> dict | None:
+def claim_research_job(job_id: str | None = None, lease_seconds: int = 900, worker_id: str | None = None, max_active_jobs: int | None = None) -> dict | None:
     if isinstance(lease_seconds, bool) or not isinstance(lease_seconds, int) or not 30 <= lease_seconds <= 3600:
         raise ValueError("lease_seconds must be between 30 and 3600.")
     if worker_id is not None and (not isinstance(worker_id, str) or not worker_id.strip() or len(worker_id) > 80):
         raise ValueError("worker_id must contain 1 to 80 characters.")
+    if max_active_jobs is not None and (isinstance(max_active_jobs, bool) or not isinstance(max_active_jobs, int) or not 1 <= max_active_jobs <= 4):
+        raise ValueError("max_active_jobs must be between 1 and 4.")
     initialize_research_jobs_schema()
     now = _now()
     token = str(uuid.uuid4())
     with get_connection() as connection:
         connection.execute("BEGIN IMMEDIATE")
+        if worker_id is not None and max_active_jobs is not None:
+            active = connection.execute(
+                "SELECT COUNT(*) FROM research_jobs WHERE worker_id = ? AND status = 'running'",
+                (worker_id,),
+            ).fetchone()[0]
+            if active >= max_active_jobs:
+                return None
         query = """
             SELECT * FROM research_jobs
             WHERE status IN ('queued', 'retry_wait') AND available_at <= ?
@@ -343,35 +372,81 @@ def recover_stale_research_jobs(lease_grace_seconds: int = 0) -> dict:
         raise ValueError("lease_grace_seconds must be between 0 and 300.")
     initialize_research_jobs_schema()
     cutoff = (_now() - timedelta(seconds=lease_grace_seconds)).isoformat()
-    now = _iso()
-    recovered = failed = 0
+    now_dt = _now()
+    now = now_dt.isoformat()
+    recovered = terminal = 0
+    recovery_ids = []
     with get_connection() as connection:
         connection.execute("BEGIN IMMEDIATE")
         rows = connection.execute("""
-            SELECT job_id, attempts, max_attempts, cancel_requested
+            SELECT job_id, attempts, max_attempts, recovery_count, cancel_requested,
+                   worker_id, lease_expires_at
             FROM research_jobs
-            WHERE status = 'running' AND lease_expires_at <= ?
+            WHERE status = 'running' AND lease_expires_at IS NOT NULL AND lease_expires_at <= ?
+            ORDER BY lease_expires_at, created_at, job_id
         """, (cutoff,)).fetchall()
         for row in rows:
-            status = "cancelled" if row["cancel_requested"] else (
-                "retry_wait" if row["attempts"] < row["max_attempts"] else "failed"
-            )
-            connection.execute("""
-                UPDATE research_jobs SET status = ?, error = 'Worker lease expired.',
-                    lease_token = NULL, lease_expires_at = NULL, worker_id = NULL, updated_at = ?,
-                    completed_at = CASE WHEN ? IN ('failed', 'cancelled') THEN ? ELSE NULL END
-                WHERE job_id = ?
-            """, (status, now, status, now, row["job_id"]))
+            if row["cancel_requested"]:
+                status = "cancelled"
+            elif row["attempts"] < row["max_attempts"]:
+                status = "retry_wait"
+            else:
+                status = "failed"
+            recovery_number = row["recovery_count"] + 1
+            # Retry delay grows with the failed attempt and remains bounded.
+            delay = min(900, 15 * (2 ** max(0, row["attempts"] - 1)))
+            available = now_dt + timedelta(seconds=delay) if status == "retry_wait" else now_dt
+            cursor = connection.execute("""
+                UPDATE research_jobs SET status = ?, recovery_count = ?,
+                    error = 'Worker lease expired.', available_at = ?,
+                    lease_token = NULL, lease_expires_at = NULL, worker_id = NULL,
+                    updated_at = ?, completed_at = ?
+                WHERE job_id = ? AND status = 'running'
+                    AND lease_expires_at IS NOT NULL AND lease_expires_at <= ?
+            """, (status, recovery_number, available.isoformat(), now,
+                  now if status in {"failed", "cancelled"} else None,
+                  row["job_id"], cutoff))
+            if cursor.rowcount != 1:
+                continue
             connection.execute("""
                 UPDATE research_job_attempts SET status = 'interrupted', finished_at = ?,
                     error = 'Worker lease expired.'
-                WHERE job_id = ? AND attempt_number = ?
+                WHERE job_id = ? AND attempt_number = ? AND status = 'running'
             """, (now, row["job_id"], row["attempts"]))
+            connection.execute("""
+                INSERT INTO research_job_recoveries
+                (job_id, attempt_number, recovery_number, previous_worker_id,
+                 previous_lease_expires_at, outcome, recovered_at)
+                VALUES (?, ?, ?, ?, ?, ?, ?)
+            """, (row["job_id"], row["attempts"], recovery_number, row["worker_id"],
+                  row["lease_expires_at"], status, now))
+            recovery_ids.append(row["job_id"])
             if status == "retry_wait":
                 recovered += 1
             else:
-                failed += 1
-    return {"recovered_for_retry": recovered, "terminal": failed}
+                terminal += 1
+    return {"recovered_for_retry": recovered, "terminal": terminal,
+            "recovered_job_ids": recovery_ids, "recovery_policy": "Expired leases only; bounded by max_attempts.",
+            "research_only": True, "broker_orders_enabled": False}
+
+
+def list_research_job_recoveries(job_id: str | None = None, limit: int = 100) -> dict:
+    if isinstance(limit, bool) or not isinstance(limit, int) or not 1 <= limit <= 500:
+        raise ValueError("limit must be between 1 and 500.")
+    initialize_research_jobs_schema()
+    with get_connection() as connection:
+        if job_id:
+            rows = connection.execute("""
+                SELECT * FROM research_job_recoveries WHERE job_id = ?
+                ORDER BY recovery_id DESC LIMIT ?
+            """, (job_id, limit)).fetchall()
+        else:
+            rows = connection.execute("""
+                SELECT * FROM research_job_recoveries
+                ORDER BY recovery_id DESC LIMIT ?
+            """, (limit,)).fetchall()
+    return {"items": [dict(row) for row in rows], "total": len(rows),
+            "research_only": True, "broker_orders_enabled": False}
 
 
 def _classify_retryable_error(error: str) -> bool:

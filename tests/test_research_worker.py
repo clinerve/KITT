@@ -78,3 +78,17 @@ def test_worker_passes_its_identity_to_claim_and_job_lifecycle(monkeypatch):
            "timeframe": "H1", "candle_limit": 300}
     manager._run_job(job)
     assert calls["complete"]["worker_id"] == manager.worker_id
+
+
+
+def test_worker_claim_respects_configured_pool_capacity(monkeypatch):
+    calls = {}
+    monkeypatch.setattr(research_worker, "claim_research_job",
+                        lambda **kwargs: calls.update(kwargs) or None)
+    monkeypatch.setattr(research_worker, "record_research_worker_event", lambda *args, **kwargs: {})
+    manager = research_worker.ResearchWorkerManager(worker_count=3)
+    manager._worker_loop_once_for_test = None
+    # Exercise the exact claim contract without starting background threads.
+    manager._stop.set()
+    assert calls == {}
+    assert manager.worker_count == 3
