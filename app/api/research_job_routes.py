@@ -1,0 +1,73 @@
+from __future__ import annotations
+
+from fastapi import APIRouter, HTTPException
+from pydantic import BaseModel, Field
+
+from app.services.research_jobs import (
+    cancel_research_job,
+    create_research_job,
+    execute_research_job,
+    get_research_job,
+    list_research_jobs,
+    recover_stale_research_jobs,
+)
+
+router = APIRouter(prefix="/research-jobs", tags=["Research Jobs"])
+
+
+class ResearchJobRequest(BaseModel):
+    symbol: str = Field(min_length=3, max_length=12)
+    timeframe: str = "H1"
+    candle_limit: int = Field(default=300, ge=30, le=2000)
+    idempotency_key: str | None = Field(default=None, max_length=160)
+    max_attempts: int = Field(default=3, ge=1, le=5)
+
+
+@router.post("", status_code=202)
+def submit_research_job(request: ResearchJobRequest):
+    try:
+        return create_research_job(
+            request.symbol, request.timeframe, request.candle_limit,
+            request.idempotency_key, request.max_attempts,
+        )
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc))
+
+
+@router.get("")
+def research_jobs(status: str | None = None, limit: int = 50):
+    try:
+        return {"items": list_research_jobs(status=status, limit=limit)}
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc))
+
+
+@router.get("/{job_id}")
+def research_job_detail(job_id: str):
+    result = get_research_job(job_id)
+    if result is None:
+        raise HTTPException(status_code=404, detail="Research job not found.")
+    return result
+
+
+@router.post("/{job_id}/execute")
+def execute_job(job_id: str):
+    try:
+        return execute_research_job(job_id)
+    except LookupError as exc:
+        raise HTTPException(status_code=404, detail=str(exc))
+    except ValueError as exc:
+        raise HTTPException(status_code=409, detail=str(exc))
+
+
+@router.post("/{job_id}/cancel")
+def cancel_job(job_id: str):
+    result = cancel_research_job(job_id)
+    if result is None:
+        raise HTTPException(status_code=404, detail="Research job not found.")
+    return result
+
+
+@router.post("/maintenance/recover-stale")
+def recover_stale_jobs():
+    return recover_stale_research_jobs()

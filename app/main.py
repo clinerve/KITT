@@ -34,6 +34,7 @@ from app.services.walk_forward import initialize_walk_forward_schema
 from app.services.setup_lifecycle import initialise_setup_lifecycle
 from app.services.activity_log import initialise_activity_schema
 from app.services.feed_monitor import initialise_feed_monitor
+from app.services.research_jobs import initialize_research_jobs_schema
 
 from app.api.routes import router
 from app.api.dashboard import router as dashboard_router
@@ -46,6 +47,7 @@ from app.api.orchestrator_routes import router as orchestrator_router
 from app.api.runtime_routes import router as runtime_router
 from app.api.scheduler_routes import router as scheduler_router
 from app.api.activity_routes import router as activity_router
+from app.api.research_job_routes import router as research_job_router
 
 
 app = FastAPI(
@@ -79,6 +81,7 @@ def startup_event():
     initialise_setup_lifecycle()
     initialise_activity_schema()
     initialise_feed_monitor()
+    initialize_research_jobs_schema()
 
 
 app.include_router(router)
@@ -92,6 +95,7 @@ app.include_router(orchestrator_router)
 app.include_router(runtime_router)
 app.include_router(scheduler_router)
 app.include_router(activity_router)
+app.include_router(research_job_router)
 
 
 @app.get("/status")

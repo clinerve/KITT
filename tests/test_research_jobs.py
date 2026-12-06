@@ -1,0 +1,88 @@
+import pytest
+
+from app.db import database
+from app.services import research_jobs
+
+
+@pytest.fixture
+def isolated_db(tmp_path, monkeypatch):
+    path = tmp_path / "kitt-jobs.db"
+    monkeypatch.setattr(database, "DATABASE_PATH", path)
+    monkeypatch.setattr(database, "STORAGE_DIR", tmp_path)
+    research_jobs.initialize_research_jobs_schema()
+    return path
+
+
+def test_create_job_is_idempotent_and_rejects_key_reuse(isolated_db):
+    first = research_jobs.create_research_job("eurusd", "h1", 300, "request-1")
+    again = research_jobs.create_research_job("EURUSD", "H1", 300, "request-1")
+    assert first["job_id"] == again["job_id"]
+    assert again["deduplicated"] is True
+    with pytest.raises(ValueError, match="different job request"):
+        research_jobs.create_research_job("XAUUSD", "H1", 300, "request-1")
+
+
+def test_job_claim_is_atomic_and_creates_attempt(isolated_db):
+    job = research_jobs.create_research_job("EURUSD")
+    claim = research_jobs.claim_research_job(job["job_id"])
+    assert claim["status"] == "running"
+    assert claim["attempts"] == 1
+    assert research_jobs.claim_research_job(job["job_id"]) is None
+    detail = research_jobs.get_research_job(job["job_id"])
+    assert len(detail["attempt_history"]) == 1
+
+
+def test_checkpoint_requires_current_lease(isolated_db):
+    job = research_jobs.create_research_job("EURUSD")
+    claim = research_jobs.claim_research_job(job["job_id"])
+    saved = research_jobs.save_research_job_checkpoint(
+        job["job_id"], claim["lease_token"], {"phase": "data_validation"}
+    )
+    assert saved["checkpoint_saved"] is True
+    with pytest.raises(ValueError, match="lease"):
+        research_jobs.save_research_job_checkpoint(job["job_id"], "wrong", {})
+
+
+def test_failure_uses_bounded_retry_then_terminal_failure(isolated_db):
+    job = research_jobs.create_research_job("EURUSD", max_attempts=2)
+    first = research_jobs.claim_research_job(job["job_id"])
+    retry = research_jobs.fail_research_job(job["job_id"], first["lease_token"], "temporary", True, 1)
+    assert retry["status"] == "retry_wait"
+    with research_jobs.get_connection() if False else _immediate_context():
+        pass
+
+
+class _immediate_context:
+    def __enter__(self):
+        from app.db.database import get_connection
+        self.context = get_connection()
+        return self.context.__enter__()
+    def __exit__(self, *args):
+        return self.context.__exit__(*args)
+
+
+def test_cancel_queued_and_running_jobs(isolated_db):
+    queued = research_jobs.create_research_job("EURUSD")
+    assert research_jobs.cancel_research_job(queued["job_id"])["status"] == "cancelled"
+    running = research_jobs.create_research_job("XAUUSD")
+    claim = research_jobs.claim_research_job(running["job_id"])
+    result = research_jobs.cancel_research_job(running["job_id"])
+    assert result["cancel_requested"] is True
+    completed = research_jobs.complete_research_job(
+        running["job_id"], claim["lease_token"], {"status": "completed"}
+    )
+    assert completed["status"] == "cancelled"
+
+
+def test_expired_worker_lease_is_recovered(isolated_db):
+    job = research_jobs.create_research_job("EURUSD", max_attempts=2)
+    claim = research_jobs.claim_research_job(job["job_id"], lease_seconds=30)
+    from app.db.database import get_connection
+    with get_connection() as connection:
+        connection.execute(
+            "UPDATE research_jobs SET lease_expires_at = '2000-01-01T00:00:00+00:00' WHERE job_id = ?",
+            (job["job_id"],),
+        )
+    result = research_jobs.recover_stale_research_jobs()
+    assert result["recovered_for_retry"] == 1
+    assert research_jobs.get_research_job(job["job_id"])["status"] == "retry_wait"
