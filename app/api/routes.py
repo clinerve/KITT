@@ -89,6 +89,7 @@ from app.services.historical_replay import (
     get_historical_replay_step,
     evaluate_historical_partitions,
 )
+from app.services.dataset_versions import list_dataset_versions, get_dataset_version
 from app.services.research_experiments import (
     persist_research_experiment,
     list_research_experiments,
@@ -931,6 +932,29 @@ def historical_replay_evaluate_endpoint(
         raise HTTPException(status_code=400, detail=str(error))
 
 
+
+
+# IMMUTABLE HISTORICAL DATASET VERSIONS
+# --------------------------------------------------
+
+@router.get("/research/datasets/versions")
+def dataset_version_history_endpoint(
+    symbol: str | None = None,
+    timeframe: str | None = None,
+    limit: int = Query(default=50, ge=1, le=200),
+):
+    try:
+        return list_dataset_versions(symbol=symbol, timeframe=timeframe, limit=limit)
+    except ValueError as error:
+        raise HTTPException(status_code=400, detail=str(error))
+
+
+@router.get("/research/datasets/versions/{dataset_version_id}")
+def dataset_version_detail_endpoint(dataset_version_id: str):
+    result = get_dataset_version(dataset_version_id)
+    if result is None:
+        raise HTTPException(status_code=404, detail="Dataset version not found.")
+    return result
 
 
 # REPRODUCIBLE RESEARCH EXPERIMENT REGISTRY

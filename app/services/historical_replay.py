@@ -44,6 +44,7 @@ def get_historical_replay_step(
         "source": resolved_source,
         "dataset_fingerprint": manifest["dataset_fingerprint"],
         "dataset_provenance": manifest["provenance"],
+        "dataset_version": dataset_version,
         **build_replay_step(candles, manifest, partition, cursor, lookback),
     }
 
@@ -65,6 +66,7 @@ def evaluate_historical_partitions(
     )
     from app.intelligence.research_strategy import RESEARCH_STRATEGY_VERSION
     from app.intelligence.historical_replay import build_replay_manifest
+    from app.services.dataset_versions import persist_dataset_version
     from app.services.research_regime_attribution import attribute_trade_regimes
     from app.services.research_regime_robustness import assess_regime_robustness
     from app.services.data_quality import inspect_candles
@@ -84,6 +86,10 @@ def evaluate_historical_partitions(
         candles, symbol, timeframe, resolved_source,
         warmup_candles=max(50, config["minimum_candles"]),
     )
+    dataset_version = persist_dataset_version(
+        candles, symbol, timeframe, resolved_source, manifest["provenance"]
+    )
+    # Historical integrity is assessed independently of live-feed staleness.
     # Historical integrity is assessed independently of live-feed staleness.
     dataset_quality = inspect_candles(candles, timeframe, stale_after_seconds=10**15)
     partitions = {}

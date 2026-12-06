@@ -1,0 +1,173 @@
+from __future__ import annotations
+
+from datetime import datetime, timezone
+from hashlib import sha256
+import json
+import sqlite3
+from typing import Any
+
+from app.db.database import get_connection
+
+
+def _canonical(value: Any) -> str:
+    return json.dumps(value, sort_keys=True, separators=(",", ":"), allow_nan=False, default=str)
+
+
+def _snapshot_fingerprint(candles: list[dict]) -> str:
+    return sha256(_canonical(candles).encode("utf-8")).hexdigest()
+
+
+def initialize_dataset_version_schema() -> None:
+    with get_connection() as connection:
+        connection.execute("""
+            CREATE TABLE IF NOT EXISTS research_dataset_versions (
+                dataset_version_id TEXT PRIMARY KEY,
+                symbol TEXT NOT NULL,
+                timeframe TEXT NOT NULL,
+                source_label TEXT NOT NULL,
+                dataset_fingerprint TEXT NOT NULL,
+                provenance_fingerprint TEXT NOT NULL,
+                snapshot_fingerprint TEXT NOT NULL,
+                row_count INTEGER NOT NULL,
+                first_timestamp TEXT NOT NULL,
+                last_timestamp TEXT NOT NULL,
+                provenance_json TEXT NOT NULL,
+                snapshot_json TEXT NOT NULL,
+                created_at TEXT NOT NULL
+            )
+        """)
+        connection.execute("""
+            CREATE INDEX IF NOT EXISTS idx_dataset_versions_market
+            ON research_dataset_versions(symbol, timeframe, created_at DESC)
+        """)
+        connection.execute("""
+            CREATE INDEX IF NOT EXISTS idx_dataset_versions_dataset
+            ON research_dataset_versions(dataset_fingerprint)
+        """)
+
+
+def persist_dataset_version(
+    candles: list[dict], symbol: str, timeframe: str, source: str, provenance: dict
+) -> dict:
+    if not isinstance(candles, list) or not candles:
+        raise ValueError("A non-empty candle snapshot is required.")
+    if not isinstance(provenance, dict):
+        raise ValueError("Dataset provenance must be an object.")
+    provenance_fingerprint = provenance.get("provenance_fingerprint")
+    dataset_fingerprint = provenance.get("dataset_fingerprint")
+    if not isinstance(provenance_fingerprint, str) or len(provenance_fingerprint) != 64:
+        raise ValueError("A valid provenance fingerprint is required.")
+    if not isinstance(dataset_fingerprint, str) or len(dataset_fingerprint) != 64:
+        raise ValueError("A valid dataset fingerprint is required.")
+    normalized = []
+    for index, row in enumerate(candles):
+        if not isinstance(row, dict):
+            raise ValueError(f"Snapshot row {index} must be an object.")
+        normalized.append(dict(row))
+    snapshot_json = _canonical(normalized)
+    snapshot_fingerprint = _snapshot_fingerprint(normalized)
+    identity = {
+        "symbol": symbol, "timeframe": timeframe, "source": source,
+        "dataset_fingerprint": dataset_fingerprint,
+        "provenance_fingerprint": provenance_fingerprint,
+        "snapshot_fingerprint": snapshot_fingerprint,
+    }
+    version_id = sha256(_canonical(identity).encode("utf-8")).hexdigest()
+    now = datetime.now(timezone.utc).isoformat()
+    initialize_dataset_version_schema()
+    with get_connection() as connection:
+        connection.execute("""
+            INSERT OR IGNORE INTO research_dataset_versions (
+                dataset_version_id, symbol, timeframe, source_label,
+                dataset_fingerprint, provenance_fingerprint, snapshot_fingerprint,
+                row_count, first_timestamp, last_timestamp, provenance_json,
+                snapshot_json, created_at
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+        """, (
+            version_id, symbol, timeframe, source, dataset_fingerprint,
+            provenance_fingerprint, snapshot_fingerprint, len(normalized),
+            str(normalized[0].get("timestamp", "")),
+            str(normalized[-1].get("timestamp", "")),
+            _canonical(provenance), snapshot_json, now,
+        ))
+        row = connection.execute(
+            "SELECT created_at FROM research_dataset_versions WHERE dataset_version_id = ?",
+            (version_id,),
+        ).fetchone()
+    if row is None:
+        raise sqlite3.DatabaseError("Dataset version persistence failed.")
+    return {
+        **identity,
+        "dataset_version_id": version_id,
+        "row_count": len(normalized),
+        "created_at": row["created_at"],
+        "deduplicated": row["created_at"] != now,
+        "immutable": True,
+    }
+
+
+def list_dataset_versions(
+    symbol: str | None = None, timeframe: str | None = None, limit: int = 50
+) -> dict:
+    if isinstance(limit, bool) or not isinstance(limit, int) or not 1 <= limit <= 200:
+        raise ValueError("limit must be between 1 and 200.")
+    clauses = []
+    values: list[Any] = []
+    if symbol:
+        symbol = str(symbol).strip().upper()
+        if symbol not in {"EURUSD", "XAUUSD"}:
+            raise ValueError("Unsupported dataset instrument.")
+        clauses.append("symbol = ?")
+        values.append(symbol)
+    if timeframe:
+        timeframe = str(timeframe).strip().upper()
+        if timeframe not in {"M1", "M5", "M15", "M30", "H1", "H4", "D1", "W1"}:
+            raise ValueError("Unsupported dataset timeframe.")
+        clauses.append("timeframe = ?")
+        values.append(timeframe)
+    where = "WHERE " + " AND ".join(clauses) if clauses else ""
+    values.append(limit)
+    initialize_dataset_version_schema()
+    with get_connection() as connection:
+        rows = connection.execute(f"""
+            SELECT dataset_version_id, symbol, timeframe, source_label,
+                   dataset_fingerprint, provenance_fingerprint, snapshot_fingerprint,
+                   row_count, first_timestamp, last_timestamp, created_at
+            FROM research_dataset_versions {where}
+            ORDER BY created_at DESC, dataset_version_id DESC LIMIT ?
+        """, values).fetchall()
+    return {"items": [dict(row) for row in rows], "count": len(rows)}
+
+
+def get_dataset_version(dataset_version_id: str) -> dict | None:
+    if not isinstance(dataset_version_id, str) or len(dataset_version_id) != 64:
+        return None
+    initialize_dataset_version_schema()
+    with get_connection() as connection:
+        row = connection.execute(
+            "SELECT * FROM research_dataset_versions WHERE dataset_version_id = ?",
+            (dataset_version_id,),
+        ).fetchone()
+    if row is None:
+        return None
+    try:
+        candles = json.loads(row["snapshot_json"])
+        provenance = json.loads(row["provenance_json"])
+    except (TypeError, json.JSONDecodeError) as exc:
+        raise sqlite3.DatabaseError("Stored dataset version is invalid.") from exc
+    if not isinstance(candles, list) or _snapshot_fingerprint(candles) != row["snapshot_fingerprint"]:
+        raise sqlite3.DatabaseError("Stored dataset snapshot failed fingerprint verification.")
+    return {
+        "dataset_version_id": row["dataset_version_id"],
+        "symbol": row["symbol"], "timeframe": row["timeframe"],
+        "source_label": row["source_label"],
+        "dataset_fingerprint": row["dataset_fingerprint"],
+        "provenance_fingerprint": row["provenance_fingerprint"],
+        "snapshot_fingerprint": row["snapshot_fingerprint"],
+        "row_count": row["row_count"],
+        "first_timestamp": row["first_timestamp"],
+        "last_timestamp": row["last_timestamp"],
+        "provenance": provenance, "candles": candles,
+        "created_at": row["created_at"], "immutable": True,
+        "snapshot_verified": True,
+    }

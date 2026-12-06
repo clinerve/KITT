@@ -31,6 +31,11 @@ def _experiment_identity(report: dict) -> tuple[str, dict]:
         if not isinstance(provenance_fingerprint, str) or len(provenance_fingerprint) != 64:
             raise ValueError("Dataset provenance fingerprint must be SHA-256.")
         identity["dataset_provenance_fingerprint"] = provenance_fingerprint
+        version_id = report.get("dataset_version", {}).get("dataset_version_id") if isinstance(report.get("dataset_version"), dict) else None
+        if version_id is not None:
+            if not isinstance(version_id, str) or len(version_id) != 64:
+                raise ValueError("Dataset version ID must be SHA-256.")
+            identity["dataset_version_id"] = version_id
     if len(str(identity["dataset_fingerprint"])) != 64:
         raise ValueError("Experiment dataset fingerprint must be SHA-256.")
     if identity["symbol"] not in {"EURUSD", "XAUUSD"}:
