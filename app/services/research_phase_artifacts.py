@@ -333,3 +333,155 @@ def list_research_phase_artifacts(job_id: str, include_payload: bool = False) ->
             artifact.pop("payload", None)
         items.append(artifact)
     return {"job_id": job_id, "total": len(items), "items": items}
+
+
+
+def audit_research_phase_artifact_lineage(job_id: str) -> dict | None:
+    """Verify artifact integrity and that every dependency resolves upstream.
+
+    This is an audit only. It never grants a worker lease or authorizes reuse.
+    """
+    initialize_phase_artifacts_schema()
+    with get_connection() as connection:
+        job_row = connection.execute(
+            "SELECT * FROM research_jobs WHERE job_id = ?", (job_id,)
+        ).fetchone()
+        if job_row is None:
+            return None
+        job = dict(job_row)
+        rows = connection.execute(
+            """SELECT * FROM research_job_phase_artifacts
+               WHERE job_id = ? ORDER BY artifact_id ASC""",
+            (job_id,),
+        ).fetchall()
+
+    verified_by_phase: dict[str, list[dict]] = {}
+    items = []
+    verified_count = 0
+
+    for row in rows:
+        valid, reason, artifact = _verified_row(row, job)
+        errors: list[str] = []
+        phase = str(row["phase"])
+
+        if not valid or artifact is None:
+            errors.append(f"artifact_unverified:{reason}")
+        else:
+            verified_count += 1
+            for dependency in PHASE_DEPENDENCIES[phase]:
+                dependency_hash = artifact["dependency_hashes"].get(dependency)
+                matches = [
+                    candidate
+                    for candidate in verified_by_phase.get(dependency, [])
+                    if hmac.compare_digest(
+                        str(candidate["payload_hash"]),
+                        str(dependency_hash or ""),
+                    )
+                ]
+                if not matches:
+                    errors.append(f"unresolved_dependency:{dependency}")
+                    continue
+                if not any(
+                    int(candidate["artifact_id"]) < int(row["artifact_id"])
+                    for candidate in matches
+                ):
+                    errors.append(f"dependency_order_violation:{dependency}")
+
+            verified_by_phase.setdefault(phase, []).append({
+                "artifact_id": row["artifact_id"],
+                "payload_hash": artifact["payload_hash"],
+            })
+
+        items.append({
+            "artifact_id": row["artifact_id"],
+            "job_id": job_id,
+            "phase": phase,
+            "attempt_number": row["attempt_number"],
+            "payload_hash": row["payload_hash"],
+            "verified": bool(valid),
+            "verification_reason": reason,
+            "lineage_errors": errors,
+            "lineage_healthy": not errors,
+        })
+
+    lineage_healthy = all(item["lineage_healthy"] for item in items)
+    return {
+        "job_id": job_id,
+        "lineage_healthy": lineage_healthy,
+        "total": len(items),
+        "verified": verified_count,
+        "invalid": len(items) - verified_count,
+        "items": items,
+    }
+
+
+def get_research_phase_recovery_plan(job_id: str) -> dict | None:
+    """Return an advisory recovery inventory without authorizing artifact reuse.
+
+    Reuse is decided only by load_reusable_research_phase_artifact(), which
+    requires the current worker lease, attempt and exact dependency hashes.
+    """
+    initialize_phase_artifacts_schema()
+    with get_connection() as connection:
+        job_row = connection.execute(
+            "SELECT * FROM research_jobs WHERE job_id = ?", (job_id,)
+        ).fetchone()
+    if job_row is None:
+        return None
+
+    job = dict(job_row)
+    listing = list_research_phase_artifacts(job_id, include_payload=False)
+    lineage = audit_research_phase_artifact_lineage(job_id)
+    lineage_items = {
+        item["artifact_id"]: item
+        for item in (lineage or {}).get("items", [])
+    }
+
+    latest_by_phase: dict[str, dict] = {}
+    for item in (listing or {}).get("items", []):
+        phase = item["phase"]
+        if phase not in latest_by_phase:
+            latest_by_phase[phase] = item
+
+    phases = {}
+    for phase in PHASE_DEPENDENCIES:
+        artifact = latest_by_phase.get(phase)
+        lineage_item = lineage_items.get(
+            artifact.get("artifact_id") if artifact else None
+        )
+        lineage_errors = (
+            lineage_item.get("lineage_errors", [])
+            if lineage_item else []
+        )
+        artifact_verified = bool(artifact and artifact.get("verified"))
+        lineage_valid = bool(lineage_item and lineage_item.get("lineage_healthy"))
+        available = artifact_verified and lineage_valid
+
+        if available:
+            reason = "requires_active_lease_and_dependency_match"
+        elif artifact and not artifact_verified:
+            reason = artifact.get("verification_reason", "artifact_unverified")
+        elif artifact and lineage_errors:
+            reason = "broken_lineage"
+        else:
+            reason = "artifact_unavailable"
+
+        phases[phase] = {
+            "artifact_available": available,
+            "reusable": False,
+            "reason": reason,
+            "artifact_id": artifact.get("artifact_id") if artifact else None,
+            "attempt_number": artifact.get("attempt_number") if artifact else None,
+            "payload_hash": artifact.get("payload_hash") if artifact else None,
+            "lineage_errors": lineage_errors,
+        }
+
+    return {
+        "job_id": job_id,
+        "job_status": job.get("status"),
+        "current_attempt": int(job.get("attempts") or 0),
+        "lineage_healthy": bool((lineage or {}).get("lineage_healthy")),
+        "resume_enabled": False,
+        "resume_reason": "requires_active_worker_lease_and_exact_dependency_validation",
+        "phases": phases,
+    }
