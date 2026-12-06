@@ -428,3 +428,55 @@ def test_checkpoint_payload_size_is_bounded(isolated_db):
             job["job_id"], claim["lease_token"],
             {"phase": "market_data", "large": "x" * 70000},
         )
+
+
+def test_cancel_and_completion_race_has_one_consistent_terminal_state(isolated_db):
+    import threading
+    job = research_jobs.create_research_job("EURUSD")
+    claim = research_jobs.claim_research_job(job["job_id"])
+    barrier = threading.Barrier(2)
+    outcomes = {}
+
+    def request_cancel():
+        barrier.wait()
+        outcomes["cancel"] = research_jobs.cancel_research_job(job["job_id"])
+
+    def complete():
+        barrier.wait()
+        outcomes["complete"] = research_jobs.complete_research_job(
+            job["job_id"], claim["lease_token"], {"status": "completed"}
+        )
+
+    threads = [threading.Thread(target=request_cancel), threading.Thread(target=complete)]
+    for thread in threads:
+        thread.start()
+    for thread in threads:
+        thread.join(3)
+    detail = research_jobs.get_research_job(job["job_id"])
+    assert detail["status"] in {"completed", "cancelled"}
+    if outcomes["cancel"]["cancel_requested"]:
+        assert detail["status"] == "cancelled"
+    else:
+        assert detail["status"] == "completed"
+
+
+def test_checkpoint_event_limit_is_validated(isolated_db):
+    with pytest.raises(ValueError, match="limit"):
+        research_jobs.list_research_job_checkpoint_events("job-1", limit=0)
+
+
+def test_attempt_history_keeps_verified_checkpoint_snapshot(isolated_db):
+    job = research_jobs.create_research_job("EURUSD", max_attempts=2)
+    first = research_jobs.claim_research_job(job["job_id"], worker_id="worker-a")
+    research_jobs.save_research_job_checkpoint(
+        job["job_id"], first["lease_token"],
+        {"phase": "market_data", "completed_phases": ["market_data"]},
+        worker_id="worker-a",
+    )
+    research_jobs.fail_research_job(
+        job["job_id"], first["lease_token"], "temporary provider timeout",
+        worker_id="worker-a",
+    )
+    detail = research_jobs.get_research_job(job["job_id"])
+    assert detail["attempt_history"][0]["checkpoint_status"] == "verified"
+    assert detail["attempt_history"][0]["checkpoint"]["phase"] == "market_data"
