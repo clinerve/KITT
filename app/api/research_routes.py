@@ -23,7 +23,7 @@ from app.services.setup_lifecycle import (
     transition_setup,
     setup_events,
 )
-
+from app.services.research_pipeline import run_research_cycle
 
 router = APIRouter(prefix="/research-api", tags=["Research Intelligence"])
 
@@ -60,7 +60,44 @@ class EvidenceScoreRequest(BaseModel):
     timeframe_agreement: str = "unknown"
     data_quality: str = "unknown"
 
+@router.post("/cycle/{symbol}/{timeframe}")
+def research_cycle(
+    symbol: str,
+    timeframe: str,
+    limit: int = Query(default=300, ge=30, le=2000),
+    timeframes: str = Query(default="H1,H4,D1"),
+):
+    try:
+        selected_timeframes = [
+            value.strip().upper()
+            for value in timeframes.split(",")
+            if value.strip()
+        ]
 
+        if not selected_timeframes:
+            raise ValueError(
+                "At least one analysis timeframe is required."
+            )
+
+        return run_research_cycle(
+            symbol=symbol,
+            timeframe=timeframe,
+            limit=limit,
+            timeframes=selected_timeframes,
+        )
+
+    except ValueError as exc:
+        raise HTTPException(
+            status_code=400,
+            detail=str(exc),
+        )
+
+    except Exception:
+        raise HTTPException(
+            status_code=500,
+            detail="The research cycle could not be completed.",
+        )
+    
 @router.get("/multi-timeframe/{symbol}")
 def multi_timeframe(
     symbol: str,

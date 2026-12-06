@@ -434,6 +434,49 @@ getMarketSnapshot(
             );
         },
 
+                runResearchCycle(
+            symbol,
+            timeframe,
+            limit = 300,
+            timeframes = ["H1", "H4", "D1"],
+            options = {}
+        ) {
+            symbol = validateSymbol(symbol);
+            timeframe = validateTimeframe(timeframe);
+
+            const safeLimit = Math.max(
+                30,
+                Math.min(Number(limit) || 300, 2000)
+            );
+
+            if (
+                !Array.isArray(timeframes) ||
+                timeframes.length === 0 ||
+                timeframes.length > 5
+            ) {
+                throw new Error(
+                    "Select between one and five analysis timeframes."
+                );
+            }
+
+            const selected = timeframes.map(
+                validateTimeframe
+            );
+
+            const params = new URLSearchParams({
+                limit: String(safeLimit),
+                timeframes: selected.join(",")
+            });
+
+            return request(
+                `/research-api/cycle/${symbol}/${timeframe}?${params}`,
+                {
+                    ...options,
+                    method: "POST"
+                }
+            );
+        },
+
         clearCache() {
             cache.clear();
         },

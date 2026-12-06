@@ -1,0 +1,199 @@
+from __future__ import annotations
+
+from datetime import datetime, timezone
+from uuid import uuid4
+
+from app.intelligence.confidence import calculate_evidence_score
+from app.services.market_snapshot import build_market_snapshot
+from app.services.multi_timeframe import get_multi_timeframe_analysis
+from app.services.activity_log import record_activity
+
+
+SUPPORTED_SYMBOLS = {"EURUSD", "XAUUSD"}
+
+SUPPORTED_TIMEFRAMES = {
+    "M1", "M5", "M15", "M30",
+    "H1", "H4", "D1", "W1",
+}
+
+
+def _normalise_timeframes(
+    base_timeframe: str,
+    requested: list[str] | tuple[str, ...] | None,
+) -> tuple[str, ...]:
+    values = [base_timeframe.upper()]
+
+    if requested:
+        values.extend(
+            str(value).strip().upper()
+            for value in requested
+            if str(value).strip()
+        )
+    else:
+        values.extend(["H1", "H4", "D1"])
+
+    result = tuple(dict.fromkeys(values))
+
+    if len(result) > 5:
+        raise ValueError(
+            "A research cycle supports at most five timeframes."
+        )
+
+    if any(
+        value not in SUPPORTED_TIMEFRAMES
+        for value in result
+    ):
+        raise ValueError(
+            "One or more research timeframes are unsupported."
+        )
+
+    return result
+
+
+def run_research_cycle(
+    symbol: str,
+    timeframe: str,
+    limit: int = 300,
+    timeframes: list[str] | tuple[str, ...] | None = None,
+) -> dict:
+    symbol = str(symbol).strip().upper()
+    timeframe = str(timeframe).strip().upper()
+
+    if symbol not in SUPPORTED_SYMBOLS:
+        raise ValueError("Unsupported research instrument.")
+
+    if timeframe not in SUPPORTED_TIMEFRAMES:
+        raise ValueError("Unsupported research timeframe.")
+
+    limit = max(30, min(int(limit), 2000))
+
+    selected_timeframes = _normalise_timeframes(
+        timeframe,
+        timeframes,
+    )
+
+    cycle_id = uuid4().hex
+    generated_at = datetime.now(timezone.utc).isoformat()
+
+    snapshot = build_market_snapshot(
+        symbol=symbol,
+        timeframe=timeframe,
+        limit=limit,
+    )
+
+    multi_timeframe = get_multi_timeframe_analysis(
+        symbol=symbol,
+        timeframes=selected_timeframes,
+        limit=limit,
+    )
+
+    quality = snapshot.get("quality") or {}
+    snapshot_status = snapshot.get("snapshot_status", "unknown")
+
+    agreement = multi_timeframe.get(
+        "agreement",
+        "unknown",
+    )
+
+    if agreement not in {
+        "bullish",
+        "bearish",
+        "neutral",
+    }:
+        agreement = "unknown"
+
+    if snapshot_status == "available":
+        data_quality = (
+            "healthy"
+            if quality.get("status") == "healthy"
+            else "good"
+            if quality.get("status") == "warning"
+            and not quality.get("errors")
+            else "poor"
+        )
+    elif snapshot_status in {"invalid", "stale"}:
+        data_quality = "poor"
+    else:
+        data_quality = "unknown"
+
+    evidence = calculate_evidence_score(
+        trend=agreement,
+        structure="unknown",
+        momentum="unknown",
+        volatility="unknown",
+        timeframe_agreement=agreement,
+        data_quality=data_quality,
+    )
+
+    if snapshot_status == "available":
+        cycle_status = (
+            "completed"
+            if multi_timeframe.get("status") == "available"
+            else "completed_with_gaps"
+        )
+    elif snapshot_status == "unavailable":
+        cycle_status = "no_market_data"
+    else:
+        cycle_status = "completed_with_warnings"
+
+    audit = {
+        "recorded": False,
+        "event_id": None,
+        "error": None,
+    }
+
+    severity = (
+        "INFO"
+        if cycle_status == "completed"
+        else "WARNING"
+    )
+
+    try:
+        event_id = record_activity(
+            category="RESEARCH",
+            event="RESEARCH_CYCLE_COMPLETED",
+            severity=severity,
+            symbol=symbol,
+            timeframe=timeframe,
+            reference_id=cycle_id,
+            message=(
+                f"Research cycle {cycle_status} for "
+                f"{symbol} {timeframe}."
+            ),
+            details={
+                "cycle_id": cycle_id,
+                "cycle_status": cycle_status,
+                "snapshot_status": snapshot_status,
+                "timeframes": list(selected_timeframes),
+                "evidence_score": evidence.get("score"),
+            },
+        )
+
+        audit["recorded"] = True
+        audit["event_id"] = event_id
+
+    except Exception as exc:
+        audit["error"] = str(exc)[:200]
+
+    return {
+        "cycle_id": cycle_id,
+        "status": cycle_status,
+        "symbol": symbol,
+        "timeframe": timeframe,
+        "requested_limit": limit,
+        "timeframes": list(selected_timeframes),
+        "generated_at": generated_at,
+        "snapshot": snapshot,
+        "multi_timeframe": multi_timeframe,
+        "evidence": evidence,
+        "audit": audit,
+        "interpretation": {
+            "setup_created": False,
+            "automatic_execution": False,
+            "note": (
+                "This cycle produces research evidence only. "
+                "An evidence score is not a win probability, "
+                "forecast accuracy, or guarantee of performance."
+            ),
+        },
+    }

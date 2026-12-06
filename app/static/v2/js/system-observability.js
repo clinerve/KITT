@@ -224,9 +224,13 @@
 
         if (!container) return;
 
-        const items = Array.isArray(data.items)
-            ? data.items.slice(0, 8)
-            : [];
+        const records = Array.isArray(data.activity)
+            ? data.activity
+            : Array.isArray(data.items)
+                ? data.items
+                : [];
+
+        const items = records.slice(0, 8);
 
         if (!items.length) {
             container.innerHTML = `
