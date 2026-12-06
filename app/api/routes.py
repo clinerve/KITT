@@ -94,6 +94,10 @@ from app.services.research_experiments import (
     list_research_experiments,
     get_research_experiment,
 )
+from app.services.research_experiment_comparison import (
+    compare_research_experiments,
+    list_research_experiment_comparisons,
+)
 
 router = APIRouter()
 
@@ -940,6 +944,27 @@ def research_experiment_detail_endpoint(experiment_id: str):
     if result is None:
         raise HTTPException(status_code=404, detail="Research experiment not found.")
     return result
+
+
+@router.post("/research/experiments/compare")
+def compare_research_experiments_endpoint(payload: dict = Body(...)):
+    try:
+        return compare_research_experiments(
+            baseline_experiment_id=str(payload.get("baseline_experiment_id", "")),
+            candidate_experiment_id=str(payload.get("candidate_experiment_id", "")),
+        )
+    except ValueError as error:
+        raise HTTPException(status_code=400, detail=str(error))
+
+
+@router.get("/research/experiment-comparisons")
+def research_experiment_comparison_history_endpoint(
+    limit: int = Query(default=50, ge=1, le=200),
+):
+    try:
+        return list_research_experiment_comparisons(limit=limit)
+    except ValueError as error:
+        raise HTTPException(status_code=400, detail=str(error))
 
 # HISTORICAL BACKTEST ROUTES
 # --------------------------------------------------
