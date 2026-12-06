@@ -94,6 +94,10 @@ from app.services.research_experiments import (
     list_research_experiments,
     get_research_experiment,
 )
+from app.services.research_regime_comparison import (
+    compare_regime_conditioned_experiments,
+)
+
 from app.services.research_experiment_comparison import (
     compare_research_experiments,
     list_research_experiment_comparisons,
@@ -950,6 +954,17 @@ def research_experiment_detail_endpoint(experiment_id: str):
     if result is None:
         raise HTTPException(status_code=404, detail="Research experiment not found.")
     return result
+
+
+@router.post("/research/experiments/compare-regimes")
+def compare_regime_conditioned_experiments_endpoint(payload: dict = Body(...)):
+    try:
+        return compare_regime_conditioned_experiments(
+            baseline_experiment_id=str(payload.get("baseline_experiment_id", "")),
+            candidate_experiment_id=str(payload.get("candidate_experiment_id", "")),
+        )
+    except ValueError as error:
+        raise HTTPException(status_code=400, detail=str(error))
 
 
 @router.post("/research/experiments/compare")
