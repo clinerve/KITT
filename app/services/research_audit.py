@@ -47,6 +47,9 @@ def append_research_audit_event(aggregate_type: str, aggregate_id: str,
     initialize_research_audit_schema()
     created_at = datetime.now(timezone.utc).isoformat()
     with get_connection() as connection:
+        # Serialize the read-previous-hash + insert pair. Without this write
+        # reservation, concurrent writers can create two children of one hash.
+        connection.execute("BEGIN IMMEDIATE")
         previous = connection.execute(
             "SELECT event_hash FROM research_audit_events ORDER BY event_id DESC LIMIT 1"
         ).fetchone()

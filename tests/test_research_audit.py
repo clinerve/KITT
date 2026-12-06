@@ -1,4 +1,5 @@
 import pytest
+from concurrent.futures import ThreadPoolExecutor
 
 from app.db import database
 from app.services import research_audit, research_experiments
@@ -56,3 +57,18 @@ def test_modified_audit_event_breaks_chain(tmp_path, monkeypatch):
         )
     with pytest.raises(Exception, match="chain integrity"):
         research_audit.verify_research_audit_chain()
+
+
+def test_concurrent_audit_appends_preserve_single_chain(tmp_path, monkeypatch):
+    setup_db(tmp_path, monkeypatch)
+    with ThreadPoolExecutor(max_workers=8) as pool:
+        results = list(pool.map(
+            lambda index: research_audit.append_research_audit_event(
+                "concurrency_test", str(index), "created", {"index": index}
+            ),
+            range(24),
+        ))
+    assert len(results) == 24
+    verified = research_audit.verify_research_audit_chain()
+    assert verified["valid"] is True
+    assert verified["event_count"] == 24

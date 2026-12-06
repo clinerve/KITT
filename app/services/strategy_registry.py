@@ -1,26 +1,24 @@
-
 from __future__ import annotations
 
 import hashlib
 import json
-import sqlite3
 from datetime import datetime, timezone
-from pathlib import Path
 from typing import Any
 
+from app.db.database import get_connection
+from app.services.research_audit import append_research_audit_event
 
-DB_PATH = Path("storage/kitt.db")
+
+def _canonical(value: Any) -> str:
+    return json.dumps(value, sort_keys=True, separators=(",", ":"), allow_nan=False)
 
 
-def _connect():
-    DB_PATH.parent.mkdir(parents=True, exist_ok=True)
-    connection = sqlite3.connect(DB_PATH)
-    connection.row_factory = sqlite3.Row
-    return connection
+def _fingerprint(definition: dict) -> str:
+    return hashlib.sha256(_canonical(definition).encode("utf-8")).hexdigest()
 
 
 def initialise_registry():
-    with _connect() as conn:
+    with get_connection() as conn:
         conn.execute("""
             CREATE TABLE IF NOT EXISTS kitt_strategy_versions (
                 id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -31,16 +29,17 @@ def initialise_registry():
                 status TEXT NOT NULL,
                 validation_json TEXT,
                 created_at TEXT NOT NULL,
+                definition_sha256 TEXT,
                 UNIQUE(strategy_name, version)
             )
         """)
-
-
-def _fingerprint(definition: dict) -> str:
-    encoded = json.dumps(
-        definition, sort_keys=True, separators=(",", ":")
-    ).encode("utf-8")
-    return hashlib.sha256(encoded).hexdigest()
+        columns = {row["name"] for row in conn.execute(
+            "PRAGMA table_info(kitt_strategy_versions)"
+        ).fetchall()}
+        if "definition_sha256" not in columns:
+            conn.execute(
+                "ALTER TABLE kitt_strategy_versions ADD COLUMN definition_sha256 TEXT"
+            )
 
 
 def register_strategy(
@@ -48,20 +47,23 @@ def register_strategy(
     version: str,
     definition: dict[str, Any],
 ):
-    if not strategy_name.strip() or not version.strip():
-        raise ValueError("Strategy name and version are required.")
+    if not isinstance(strategy_name, str) or not strategy_name.strip():
+        raise ValueError("Strategy name is required.")
+    if not isinstance(version, str) or not version.strip():
+        raise ValueError("Strategy version is required.")
     if not isinstance(definition, dict) or not definition:
         raise ValueError("A non-empty strategy definition is required.")
 
     initialise_registry()
+    canonical_definition = _canonical(definition)
     fingerprint = _fingerprint(definition)
     now = datetime.now(timezone.utc).isoformat()
 
-    with _connect() as conn:
+    with get_connection() as conn:
         existing = conn.execute("""
             SELECT fingerprint FROM kitt_strategy_versions
             WHERE strategy_name = ? AND version = ?
-        """, (strategy_name, version)).fetchone()
+        """, (strategy_name.strip(), version.strip())).fetchone()
 
         if existing:
             if existing["fingerprint"] != fingerprint:
@@ -74,16 +76,17 @@ def register_strategy(
         conn.execute("""
             INSERT INTO kitt_strategy_versions (
                 strategy_name, version, fingerprint, definition_json,
-                status, created_at
-            ) VALUES (?, ?, ?, ?, 'draft', ?)
+                status, created_at, definition_sha256
+            ) VALUES (?, ?, ?, ?, 'draft', ?, ?)
         """, (
-            strategy_name,
-            version,
-            fingerprint,
-            json.dumps(definition, sort_keys=True),
-            now,
+            strategy_name.strip(), version.strip(), fingerprint,
+            canonical_definition, now, fingerprint,
         ))
 
+    append_research_audit_event(
+        "strategy_version", f"{strategy_name.strip()}:{version.strip()}",
+        "registered", {"fingerprint": fingerprint, "status": "draft"},
+    )
     return get_strategy(strategy_name, version)
 
 
@@ -96,34 +99,51 @@ def update_strategy_status(
     allowed = {"draft", "validated", "retired"}
     if status not in allowed:
         raise ValueError("Status must be draft, validated, or retired.")
-
+    if validation is not None and not isinstance(validation, dict):
+        raise ValueError("Validation evidence must be an object.")
     if status == "validated":
         if not validation or validation.get("passed") is not True:
-            raise ValueError(
-                "Validation evidence with passed=true is required."
-            )
+            raise ValueError("Validation evidence with passed=true is required.")
 
     initialise_registry()
-    with _connect() as conn:
-        cursor = conn.execute("""
+    with get_connection() as conn:
+        row = conn.execute("""
+            SELECT status FROM kitt_strategy_versions
+            WHERE strategy_name = ? AND version = ?
+        """, (strategy_name, version)).fetchone()
+        if row is None:
+            raise ValueError("Strategy version not found.")
+
+        previous_status = row["status"]
+        transitions = {
+            "draft": {"draft", "validated", "retired"},
+            "validated": {"validated", "retired"},
+            "retired": {"retired"},
+        }
+        if status not in transitions.get(previous_status, set()):
+            raise ValueError(
+                f"Invalid strategy lifecycle transition: {previous_status} -> {status}."
+            )
+        conn.execute("""
             UPDATE kitt_strategy_versions
             SET status = ?, validation_json = ?
             WHERE strategy_name = ? AND version = ?
         """, (
-            status,
-            json.dumps(validation or {}),
-            strategy_name,
-            version,
+            status, _canonical(validation or {}), strategy_name, version,
         ))
-        if cursor.rowcount == 0:
-            raise ValueError("Strategy version not found.")
 
+    if status != previous_status or validation is not None:
+        append_research_audit_event(
+            "strategy_version", f"{strategy_name}:{version}", "status_changed",
+            {"previous_status": previous_status, "status": status,
+             "validation": validation or {}},
+        )
     return get_strategy(strategy_name, version)
 
 
 def get_strategy(strategy_name: str, version: str):
     initialise_registry()
-    with _connect() as conn:
+    with get_connection() as conn:
         row = conn.execute("""
             SELECT * FROM kitt_strategy_versions
             WHERE strategy_name = ? AND version = ?
@@ -133,33 +153,48 @@ def get_strategy(strategy_name: str, version: str):
         return None
 
     result = dict(row)
-    result["definition"] = json.loads(result.pop("definition_json"))
-    result["validation"] = json.loads(result.pop("validation_json") or "{}")
+    definition = json.loads(result.pop("definition_json"))
+    validation = json.loads(result.pop("validation_json") or "{}")
+    fingerprint = _fingerprint(definition)
+    if fingerprint != result["fingerprint"]:
+        raise ValueError("Stored strategy definition integrity verification failed.")
+    if result.get("definition_sha256") and result["definition_sha256"] != fingerprint:
+        raise ValueError("Stored strategy definition hash verification failed.")
+    result["definition"] = definition
+    result["validation"] = validation
+    result["integrity"] = {
+        "status": "verified" if result.get("definition_sha256") else "legacy_unverified",
+        "definition_sha256": result.get("definition_sha256"),
+    }
     return result
 
 
 def list_strategies(strategy_name: str | None = None):
     initialise_registry()
-    with _connect() as conn:
+    with get_connection() as conn:
         if strategy_name:
             rows = conn.execute("""
                 SELECT strategy_name, version, fingerprint, status,
-                       created_at, validation_json
+                       created_at, validation_json, definition_sha256
                 FROM kitt_strategy_versions
                 WHERE strategy_name = ?
-                ORDER BY created_at DESC
+                ORDER BY created_at DESC, id DESC
             """, (strategy_name,)).fetchall()
         else:
             rows = conn.execute("""
                 SELECT strategy_name, version, fingerprint, status,
-                       created_at, validation_json
+                       created_at, validation_json, definition_sha256
                 FROM kitt_strategy_versions
-                ORDER BY created_at DESC
+                ORDER BY created_at DESC, id DESC
             """).fetchall()
 
     results = []
     for row in rows:
         item = dict(row)
         item["validation"] = json.loads(item.pop("validation_json") or "{}")
+        item["integrity"] = {
+            "status": "verified" if item.get("definition_sha256") else "legacy_unverified",
+            "definition_sha256": item.get("definition_sha256"),
+        }
         results.append(item)
     return results
