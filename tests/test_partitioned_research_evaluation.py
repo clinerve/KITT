@@ -62,8 +62,14 @@ def test_partition_evaluator_returns_fingerprint_and_isolation_controls(monkeypa
     assert report["controls"]["signals_scored_only_inside_own_partition"] is True
     assert report["controls"]["positions_closed_within_own_partition"] is True
     assert report["controls"]["test_partition_used_for_parameter_tuning"] is False
+    assert report["dataset_quality"]["status"] == "healthy"
+    assert report["dataset_quality"]["quality_score"] == 100
     assert set(report["partitions"]) == {"training", "validation", "test"}
     for part in report["partitions"].values():
+        if part["status"] == "completed":
+            assert part["evidence_quality"]["status"] == "assessed"
+            assert part["evidence_quality"]["dimensions"]["partition_isolation"] == "verified"
+            assert part["evidence_quality"]["controls"]["execution_enabled"] is False
         for trade in part.get("trades", []):
             assert trade["exit_reason"] in {"stop_loss", "take_profit", "end_of_dataset"}
 
