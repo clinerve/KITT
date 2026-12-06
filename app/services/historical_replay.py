@@ -64,6 +64,10 @@ def evaluate_historical_partitions(
     from app.intelligence.research_strategy import RESEARCH_STRATEGY_VERSION
     from app.intelligence.historical_replay import build_replay_manifest
     from app.services.research_regime_attribution import attribute_trade_regimes
+    from app.intelligence.research_statistics import (
+        assess_research_statistics,
+        assess_chronological_stability,
+    )
 
     symbol = str(symbol).upper().strip()
     timeframe = str(timeframe).upper().strip()
@@ -111,6 +115,14 @@ def evaluate_historical_partitions(
             "metrics": result["metrics"],
             "trade_count": len(trades),
             "regime_attribution": regime_attribution,
+            "statistical_assessment": assess_research_statistics(
+                [trade["net_pnl"] for trade in trades]
+            ),
+            "chronological_stability": assess_chronological_stability(
+                [trade["net_pnl"] for trade in sorted(
+                    trades, key=lambda item: str(item.get("exit_timestamp", ""))
+                )]
+            ),
             "forced_end_exits": sum(
                 trade["exit_reason"] == "end_of_dataset" for trade in trades
             ),
@@ -121,7 +133,7 @@ def evaluate_historical_partitions(
         "status": "completed" if all(
             item["status"] == "completed" for item in partitions.values()
         ) else "partial",
-        "evaluation_engine_version": "1.1.0",
+        "evaluation_engine_version": "1.2.0",
         "backtest_engine_version": result["engine_version"] if "result" in locals() else "1.0.0",
         "strategy": "KITT Parameterized Research Strategy",
         "strategy_version": RESEARCH_STRATEGY_VERSION,

@@ -274,6 +274,34 @@
   }
 
 
+  function renderStatisticalAssessment(assessment, stability) {
+    if (!assessment) return '<p class="kr-note">Statistical assessment unavailable.</p>';
+    const interval = assessment.win_rate_confidence_interval;
+    const meanInterval = assessment.average_net_pnl_confidence_interval;
+    const windows = Array.isArray(stability?.windows) ? stability.windows : [];
+    return '<details class="kr-setup"><summary>Statistical confidence · ' +
+      escapeHTML(assessment.sample_grade) + ' · ' + escapeHTML(assessment.observations) +
+      ' observations</summary><p>Win rate: ' +
+      escapeHTML(assessment.win_rate_percent == null ? "—" : assessment.win_rate_percent + "%") +
+      ' · 95% Wilson interval: ' +
+      escapeHTML(interval ? interval.lower_percent + "%–" + interval.upper_percent + "%" : "Unavailable") +
+      '</p><p>Average net P/L: ' + escapeHTML(assessment.average_net_pnl ?? "—") +
+      ' · 95% interval: ' +
+      escapeHTML(meanInterval ? meanInterval.lower + " to " + meanInterval.upper : "Unavailable") +
+      '</p><p><strong>Sample interpretation:</strong> ' + escapeHTML(assessment.interpretation) +
+      '</p><p><strong>Chronological stability:</strong> ' +
+      escapeHTML(stability?.status || "unavailable") + ' · Positive windows: ' +
+      escapeHTML(stability?.positive_windows ?? 0) + ' / ' +
+      escapeHTML(stability?.windows_required ?? 0) + '</p>' +
+      (windows.length ? '<ul>' + windows.map(item => '<li>Window ' +
+        escapeHTML(item.window) + ': ' + escapeHTML(item.observations) +
+        ' observations · Net P/L ' + escapeHTML(item.net_pnl) +
+        ' · ' + (item.positive_net_pnl ? 'positive' : 'not positive') +
+        '</li>').join("") + '</ul>' : '') +
+      '<p class="kr-note">' + escapeHTML((assessment.limitations || []).join(" ")) +
+      ' ' + escapeHTML(stability?.warning || "") + '</p></details>';
+  }
+
   function renderRegimeAttribution(attribution) {
     if (!attribution) return '<p class="kr-note">Regime attribution unavailable.</p>';
     const groups = attribution.by_regime_and_volatility || {};
@@ -321,7 +349,7 @@
           ' · Max drawdown: ' + escapeHTML(metrics.max_drawdown ?? "—") +
           '</span><span>Profit factor: ' + escapeHTML(metrics.profit_factor ?? "—") +
           ' · Forced end exits: ' + escapeHTML(part.forced_end_exits ?? 0) +
-          '</span>' + renderRegimeAttribution(part.regime_attribution) + '</article>';
+          '</span>' + renderStatisticalAssessment(part.statistical_assessment, part.chronological_stability) + renderRegimeAttribution(part.regime_attribution) + '</article>';
       }).join("");
       target.innerHTML = '<p><strong>Evaluation:</strong> ' + escapeHTML(report.status) +
         ' · Experiment: <code>' + escapeHTML(report.experiment_id || 'not saved') + '</code>' +
