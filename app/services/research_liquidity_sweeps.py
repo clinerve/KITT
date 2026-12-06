@@ -37,8 +37,6 @@ def analyse_liquidity_sweeps(
     unclassified = 0
 
     for index in range(start_index, end_index_exclusive):
-        if index == start_index:
-            continue
         # Prefix ends before the current candle: only pivots confirmed earlier
         # than this candle can be considered candidate reference levels.
         swings = detect_swing_points(candles[:index], window=swing_window)

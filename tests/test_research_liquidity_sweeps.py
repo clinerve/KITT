@@ -77,7 +77,7 @@ def test_reference_level_must_be_confirmed_before_event(monkeypatch):
     monkeypatch.setattr(
         "app.services.research_liquidity_sweeps.detect_swing_points", unconfirmed
     )
-    result = analyse_liquidity_sweeps(rows, 10, 14, swing_window=1)
+    result = analyse_liquidity_sweeps(rows, 9, 14, swing_window=1)
     assert result["event_count"] == 0
 
 
