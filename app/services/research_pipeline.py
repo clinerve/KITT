@@ -4,6 +4,7 @@ from datetime import datetime, timezone
 from uuid import uuid4
 
 from app.intelligence.confidence import calculate_evidence_score
+from app.intelligence.research_explanation import build_research_explanation
 from app.intelligence.regime import analyse_market_regime
 from app.intelligence.structure import classify_structure, detect_swing_points
 from app.services.market_snapshot import build_market_snapshot
@@ -239,6 +240,7 @@ def run_research_cycle(
             ),
         },
     }
+    report["explanation"] = build_research_explanation(report)
     persistence = {"persisted": False, "cycle_id": cycle_id, "error": None}
     try:
         persistence.update(persist_research_cycle(report))

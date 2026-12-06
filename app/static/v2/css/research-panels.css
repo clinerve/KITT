@@ -499,3 +499,28 @@
   white-space: pre-wrap;
   overflow-wrap: anywhere;
 }
+
+ 
+/* Batch 32: transparent research explanation */
+.kr-explanation {
+  margin: 14px 0;
+  padding: 15px;
+  border: 1px solid var(--border, #e4e8ef);
+  border-radius: 10px;
+  background: var(--surface-subtle, #f8faff);
+}
+.kr-explanation h3,
+.kr-explanation h4 {
+  margin: 0 0 9px;
+  color: var(--text-primary, #26364d);
+}
+.kr-explanation h4 { margin-top: 14px; font-size: .86rem; }
+.kr-explanation > p {
+  margin: 0 0 10px;
+  color: var(--text-primary, #34445b);
+  font-size: .88rem;
+  line-height: 1.65;
+}
+.kr-explanation .kr-findings { margin: 8px 0; }
+.kr-explanation .kr-findings li { margin: 6px 0; }
+.kr-explanation .kr-findings small { line-height: 1.55; }

@@ -74,6 +74,22 @@
     loadHistory(root);
   }
 
+  function renderExplanation(explanation) {
+    if (!explanation || typeof explanation !== "object") return "";
+    const findings = Array.isArray(explanation.findings) ? explanation.findings : [];
+    const items = findings.map(item =>
+      '<li><strong>' + escapeHTML(item.title || "Observation") + '</strong><small>' +
+      escapeHTML(item.detail || "") + '</small></li>'
+    ).join("");
+    const limitations = Array.isArray(explanation.limitations) ? explanation.limitations : [];
+    return '<section class="kr-explanation"><h3>Research explanation</h3><p>' +
+      escapeHTML(explanation.summary || "No explanation is available.") +
+      '</p><ul class="kr-findings">' + (items || '<li>No additional findings were measured.</li>') +
+      '</ul>' + (limitations.length ? '<h4>Evidence limitations</h4><ul class="kr-findings">' +
+      limitations.map(value => '<li>' + escapeHTML(value) + '</li>').join("") + '</ul>' : '') +
+      '<p class="kr-note">' + escapeHTML(explanation.disclaimer || "") + '</p></section>';
+  }
+
   async function runCycle(root) {
     const result = root.querySelector("#krCycleResult");
     const symbol = root.querySelector("#krCycleSymbol").value;
@@ -98,7 +114,8 @@
         ' · Multi-timeframe: ' + escapeHTML(report.multi_timeframe?.agreement || "unknown") +
         '</p><p>Saved: ' + (persistence.persisted ? "Yes" : "No") +
         (persistence.error ? " — " + escapeHTML(persistence.error) : "") +
-        '</p><p class="kr-note">' + escapeHTML(report.interpretation?.note || "Research evidence only.") +
+        '</p>' + renderExplanation(report.explanation) +
+        '<p class="kr-note">' + escapeHTML(report.interpretation?.note || "Research evidence only.") +
         '</p>';
       await loadHistory(root);
     } catch (error) {
