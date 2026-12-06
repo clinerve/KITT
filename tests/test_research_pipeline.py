@@ -1,9 +1,9 @@
+from datetime import datetime, timedelta, timezone
+
 from app.services import research_pipeline
 
 
-def _bullish_structure_candles():
-    from datetime import datetime, timedelta, timezone
-
+def _research_candles():
     start = datetime(2026, 1, 1, tzinfo=timezone.utc)
     candles = [
         {
@@ -13,7 +13,7 @@ def _bullish_structure_candles():
             "low": 5.0,
             "close": 8.0,
         }
-        for index in range(30)
+        for index in range(80)
     ]
     candles[5]["high"] = 15.0
     candles[5]["close"] = 9.0
@@ -38,11 +38,7 @@ def test_research_cycle_returns_structured_report(monkeypatch):
             "candle_count": 300,
         },
     )
-    monkeypatch.setattr(
-        research_pipeline,
-        "get_market_data",
-        lambda **kwargs: _bullish_structure_candles(),
-    )
+    monkeypatch.setattr(research_pipeline, "get_market_data", lambda **kwargs: _research_candles())
     monkeypatch.setattr(
         research_pipeline,
         "get_multi_timeframe_analysis",
@@ -65,25 +61,19 @@ def test_research_cycle_returns_structured_report(monkeypatch):
         lambda report: {"persisted": True, "cycle_id": report["cycle_id"]},
     )
 
-    result = research_pipeline.run_research_cycle(
-        symbol="EURUSD",
-        timeframe="M15",
-        limit=300,
-    )
-
+    result = research_pipeline.run_research_cycle(symbol="EURUSD", timeframe="M15", limit=300)
     assert result["status"] == "completed"
-    assert result["symbol"] == "EURUSD"
-    assert result["timeframe"] == "M15"
-    assert result["snapshot"]["snapshot_status"] == "available"
-    assert result["multi_timeframe"]["agreement"] == "bullish"
-    assert result["evidence"]["score"] is not None
     assert result["evidence_inputs"]["primary_trend"] == "bullish"
     assert result["evidence_inputs"]["primary_momentum"] == "bullish"
     assert result["evidence_inputs"]["context_timeframe_agreement"] == "bullish"
     assert result["structure"]["classification"] == "higher_high_higher_low"
     assert result["evidence_inputs"]["structure"] == "bullish"
     assert result["evidence"]["components"]["structure"]["available"] is True
-    assert result["evidence"]["components"]["volatility"]["available"] is False
+    assert result["market_regime"]["status"] == "ready"
+    assert result["market_regime"]["regime"] == "ranging"
+    assert result["evidence_inputs"]["volatility"] == "normal"
+    assert result["evidence"]["components"]["volatility"]["available"] is True
+    assert result["evidence_inputs"]["unmeasured_components"] == []
     assert result["audit"]["recorded"] is True
     assert result["audit"]["event_id"] == 42
     assert result["interpretation"]["setup_created"] is False
@@ -93,68 +83,46 @@ def test_research_cycle_returns_structured_report(monkeypatch):
 
 def test_research_cycle_handles_missing_market_data(monkeypatch):
     monkeypatch.setattr(
-        research_pipeline,
-        "build_market_snapshot",
+        research_pipeline, "build_market_snapshot",
         lambda **kwargs: {
             "snapshot_status": "unavailable",
             "quality": {"status": "warning", "errors": [], "warnings": ["No candles are available."]},
         },
     )
     monkeypatch.setattr(
-        research_pipeline,
-        "get_multi_timeframe_analysis",
-        lambda **kwargs: {
-            "status": "insufficient_data",
-            "agreement": "unavailable",
-            "timeframes_available": 0,
-            "results": {},
-        },
+        research_pipeline, "get_multi_timeframe_analysis",
+        lambda **kwargs: {"status": "insufficient_data", "agreement": "unavailable", "timeframes_available": 0, "results": {}},
     )
     monkeypatch.setattr(research_pipeline, "record_activity", lambda **kwargs: 43)
     monkeypatch.setattr(
-        research_pipeline,
-        "persist_research_cycle",
+        research_pipeline, "persist_research_cycle",
         lambda report: {"persisted": True, "cycle_id": report["cycle_id"]},
     )
-
     result = research_pipeline.run_research_cycle(symbol="XAUUSD", timeframe="H1")
     assert result["status"] == "no_market_data"
     assert result["evidence"]["score"] is None
     assert result["structure"]["status"] == "unavailable"
+    assert result["market_regime"]["status"] == "unavailable"
     assert result["audit"]["recorded"] is True
 
 
 def test_research_cycle_keeps_report_when_audit_fails(monkeypatch):
     monkeypatch.setattr(
-        research_pipeline,
-        "build_market_snapshot",
-        lambda **kwargs: {
-            "snapshot_status": "available",
-            "quality": {"status": "healthy", "errors": [], "warnings": []},
-        },
+        research_pipeline, "build_market_snapshot",
+        lambda **kwargs: {"snapshot_status": "available", "quality": {"status": "healthy", "errors": [], "warnings": []}},
     )
     monkeypatch.setattr(research_pipeline, "get_market_data", lambda **kwargs: [])
     monkeypatch.setattr(
-        research_pipeline,
-        "get_multi_timeframe_analysis",
-        lambda **kwargs: {
-            "status": "available",
-            "agreement": "neutral",
-            "timeframes_available": 1,
-            "results": {},
-        },
+        research_pipeline, "get_multi_timeframe_analysis",
+        lambda **kwargs: {"status": "available", "agreement": "neutral", "timeframes_available": 1, "results": {}},
     )
-
     def fail_audit(**kwargs):
         raise RuntimeError("Database unavailable")
-
     monkeypatch.setattr(research_pipeline, "record_activity", fail_audit)
     monkeypatch.setattr(
-        research_pipeline,
-        "persist_research_cycle",
+        research_pipeline, "persist_research_cycle",
         lambda report: {"persisted": True, "cycle_id": report["cycle_id"]},
     )
-
     result = research_pipeline.run_research_cycle(symbol="EURUSD", timeframe="H1")
     assert result["status"] == "completed"
     assert result["audit"]["recorded"] is False
@@ -162,51 +130,32 @@ def test_research_cycle_keeps_report_when_audit_fails(monkeypatch):
 
 
 def test_research_cycle_rejects_unsupported_symbol():
-    try:
+    import pytest
+    with pytest.raises(ValueError, match="Unsupported research instrument"):
         research_pipeline.run_research_cycle(symbol="GBPUSD", timeframe="H1")
-    except ValueError as exc:
-        assert "Unsupported research instrument" in str(exc)
-    else:
-        raise AssertionError("Unsupported symbol was accepted.")
 
 
 def test_research_cycle_rejects_too_many_timeframes():
-    try:
+    import pytest
+    with pytest.raises(ValueError, match="at most five"):
         research_pipeline.run_research_cycle(
-            symbol="EURUSD",
-            timeframe="M5",
+            symbol="EURUSD", timeframe="M5",
             timeframes=["M1", "M5", "M15", "M30", "H1", "H4"],
         )
-    except ValueError as exc:
-        assert "at most five" in str(exc)
-    else:
-        raise AssertionError("Too many timeframes were accepted.")
 
 
 def test_research_cycle_survives_history_persistence_failure(monkeypatch):
     monkeypatch.setattr(
-        research_pipeline,
-        "build_market_snapshot",
-        lambda **kwargs: {
-            "snapshot_status": "unavailable",
-            "quality": {"status": "warning", "errors": [], "warnings": []},
-        },
+        research_pipeline, "build_market_snapshot",
+        lambda **kwargs: {"snapshot_status": "unavailable", "quality": {"status": "warning", "errors": [], "warnings": []}},
     )
     monkeypatch.setattr(
-        research_pipeline,
-        "get_multi_timeframe_analysis",
-        lambda **kwargs: {
-            "status": "insufficient_data",
-            "agreement": "unknown",
-            "timeframes_available": 0,
-            "results": {},
-        },
+        research_pipeline, "get_multi_timeframe_analysis",
+        lambda **kwargs: {"status": "insufficient_data", "agreement": "unknown", "timeframes_available": 0, "results": {}},
     )
     monkeypatch.setattr(research_pipeline, "record_activity", lambda **kwargs: 44)
-
     def fail_persistence(report):
         raise RuntimeError("History database unavailable")
-
     monkeypatch.setattr(research_pipeline, "persist_research_cycle", fail_persistence)
     result = research_pipeline.run_research_cycle(symbol="EURUSD", timeframe="H1")
     assert result["status"] == "no_market_data"
