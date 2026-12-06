@@ -3,6 +3,12 @@ import pytest
 from app.services import research_worker
 
 
+@pytest.fixture(autouse=True)
+def default_research_job_callbacks(monkeypatch):
+    monkeypatch.setattr(research_worker, "is_research_job_cancel_requested", lambda *args, **kwargs: False)
+    monkeypatch.setattr(research_worker, "save_research_job_checkpoint", lambda *args, **kwargs: {"checkpoint_saved": True})
+
+
 def test_worker_manager_rejects_invalid_pool_configuration():
     with pytest.raises(ValueError, match="worker_count"):
         research_worker.ResearchWorkerManager(worker_count=0)
