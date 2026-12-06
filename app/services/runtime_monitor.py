@@ -15,8 +15,29 @@ DB_PATH = ROOT / "storage" / "kitt.db"
 
 _STARTED_AT = time.monotonic()
 
+SCHEMA_COMPONENTS = {
+    "research_setups": (
+        "kitt_research_setups",
+        "kitt_setup_lifecycle",
+        "kitt_setup_events",
+    ),
+    "demo_simulation": (
+        "kitt_demo_accounts",
+        "kitt_demo_positions",
+        "kitt_demo_ledger",
+    ),
+    "activity_centre": (
+        "kitt_activity_log",
+    ),
+    "orchestration": (
+        "kitt_orchestration_runs",
+    ),
+}
+
 
 def _database_check():
+    started = time.perf_counter()
+
     try:
         DB_PATH.parent.mkdir(
             parents=True,
@@ -33,6 +54,10 @@ def _database_check():
         return {
             "status": "healthy",
             "database": "SQLite",
+            "latency_ms": round(
+                (time.perf_counter() - started) * 1000,
+                2,
+            ),
         }
 
     except Exception as exc:
@@ -67,14 +92,77 @@ def _feed_check():
         }
 
 
-def get_runtime_report():
-    database = _database_check()
-    market_feed = _feed_check()
+def _schema_check(component: str, required_tables: tuple[str, ...]):
+    if not DB_PATH.exists():
+        return {
+            "status": "not_configured",
+            "required_tables": list(required_tables),
+            "available_tables": [],
+            "missing_tables": list(required_tables),
+        }
 
+    try:
+        with sqlite3.connect(
+            str(DB_PATH),
+            timeout=5,
+        ) as conn:
+            rows = conn.execute(
+                """
+                SELECT name
+                FROM sqlite_master
+                WHERE type = 'table'
+                """
+            ).fetchall()
+
+        available = {
+            row[0]
+            for row in rows
+        }
+
+        present = [
+            table
+            for table in required_tables
+            if table in available
+        ]
+
+        missing = [
+            table
+            for table in required_tables
+            if table not in available
+        ]
+
+        if not missing:
+            status = "healthy"
+        elif not present:
+            status = "not_configured"
+        else:
+            status = "warning"
+
+        return {
+            "status": status,
+            "required_tables": list(required_tables),
+            "available_tables": present,
+            "missing_tables": missing,
+        }
+
+    except Exception as exc:
+        return {
+            "status": "failed",
+            "message": str(exc)[:200],
+        }
+
+
+def get_runtime_report():
     modules = {
-        "database": database,
-        "market_feed": market_feed,
+        "database": _database_check(),
+        "market_feed": _feed_check(),
     }
+
+    for component, tables in SCHEMA_COMPONENTS.items():
+        modules[component] = _schema_check(
+            component,
+            tables,
+        )
 
     failures = [
         name
@@ -90,6 +178,11 @@ def get_runtime_report():
             "not_configured",
         }
     ]
+
+    healthy = sum(
+        module["status"] == "healthy"
+        for module in modules.values()
+    )
 
     if failures:
         overall = "degraded"
@@ -108,6 +201,19 @@ def get_runtime_report():
         "checked_at": datetime.now(
             timezone.utc
         ).isoformat(),
+        "summary": {
+            "total_components": len(modules),
+            "healthy": healthy,
+            "warning": sum(
+                module["status"] == "warning"
+                for module in modules.values()
+            ),
+            "failed": len(failures),
+            "not_configured": sum(
+                module["status"] == "not_configured"
+                for module in modules.values()
+            ),
+        },
         "modules": modules,
         "failures": failures,
         "warnings": warnings,

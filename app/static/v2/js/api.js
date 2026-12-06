@@ -168,6 +168,10 @@ const rootApiPattern =
             return request("/system/health", options);
         },
 
+        getRuntimeHealth(options = {}) {
+    return request("/runtime-api/health", options);
+},
+
         getDatasets(options = {}) {
             return request("/market/datasets", options);
         },
@@ -232,43 +236,6 @@ getMarketSnapshot(
             return request("/setup-api/summary", options);
         },
 
-        getResearchSetups(filters = {}, options = {}) {
-            const params = new URLSearchParams();
-
-            if (filters.symbol) {
-                params.set("symbol", filters.symbol);
-            }
-
-            if (filters.timeframe) {
-                params.set("timeframe", filters.timeframe);
-            }
-
-            if (filters.status) {
-                params.set("status", filters.status);
-            }
-
-            params.set("limit", String(filters.limit || 100));
-
-            return fetch(
-                `/setup-api/?${params.toString()}`,
-                {
-                    headers: { "Accept": "application/json" }
-                }
-            ).then(async response => {
-                const data = await response.json();
-
-                if (!response.ok) {
-                    throw new KITTApiError(
-                        data.detail || "Setup retrieval failed.",
-                        response.status,
-                        "/setup-api/"
-                    );
-                }
-
-                return data;
-            });
-        },
-
                 generateResearchSetup(
             symbol,
             timeframe,
@@ -291,29 +258,6 @@ getMarketSnapshot(
                 }
             );
         },
-
-        getResearchSetup(setupId) {
-            return fetch(
-                `/setup-api/${encodeURIComponent(setupId)}`,
-                {
-                    headers: { "Accept": "application/json" }
-                }
-            ).then(async response => {
-                const data = await response.json();
-
-                if (!response.ok) {
-                    throw new KITTApiError(
-                        data.detail || "Setup not found.",
-                        response.status,
-                        "/setup-api/"
-                    );
-                }
-
-                return data;
-            });
-        },
-
-                request,
 
         getCurrentDemoAccount(options = {}) {
             return request("/demo-api/accounts/current", options);
