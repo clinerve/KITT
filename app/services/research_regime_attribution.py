@@ -71,6 +71,12 @@ def attribute_trade_regimes(
     for trade in trades:
         if not isinstance(trade, dict):
             raise ValueError("Every trade must be an object.")
+        try:
+            net_pnl = float(trade["net_pnl"])
+        except (KeyError, TypeError, ValueError) as exc:
+            raise ValueError("Every attributed trade requires numeric net_pnl.") from exc
+        if not isfinite(net_pnl):
+            raise ValueError("Attributed trade net_pnl must be finite.")
         timestamp = str(trade.get("signal_timestamp", ""))
         if timestamp not in timestamp_indexes:
             raise ValueError("Trade signal timestamp is not present in the source candles.")

@@ -56,3 +56,26 @@ def test_regime_attribution_rejects_non_finite_trade_result():
 def test_regime_attribution_rejects_too_small_lookback():
     with pytest.raises(ValueError, match="lookback"):
         attribute_trade_regimes(make_candles(), [], lookback=20)
+
+
+def test_regime_classifier_never_receives_candles_after_signal(monkeypatch):
+    candles = make_candles()
+    signal_index = 90
+    observed = {}
+
+    def classify(history):
+        observed["last_timestamp"] = history[-1]["timestamp"]
+        observed["count"] = len(history)
+        return {"status": "ready", "regime": "trending", "volatility": "normal"}
+
+    monkeypatch.setattr(
+        "app.services.research_regime_attribution.analyse_market_regime",
+        classify,
+    )
+    result = attribute_trade_regimes(
+        candles,
+        [{"signal_timestamp": candles[signal_index]["timestamp"], "net_pnl": 1.5}],
+    )
+    assert observed["last_timestamp"] == candles[signal_index]["timestamp"]
+    assert observed["count"] == signal_index + 1
+    assert result["classified_trades"] == 1
