@@ -8,9 +8,11 @@ WALK_FORWARD_VERSION = "1.0.0"
 def _finite(value: Any) -> float:
     try:
         number = float(value)
-        return number if isfinite(number) else 0.0
-    except (TypeError, ValueError):
-        return 0.0
+    except (TypeError, ValueError) as error:
+        raise ValueError("Walk-forward net_pnl values must be numeric and finite.") from error
+    if not isfinite(number):
+        raise ValueError("Walk-forward net_pnl values must be numeric and finite.")
+    return number
 
 
 def _max_drawdown(values: list[float]) -> float:
@@ -57,18 +59,31 @@ def evaluate_walk_forward(
     development_ratio: float = 0.70,
     minimum_observations: int = 20,
 ) -> dict:
-    if not 0.50 <= development_ratio <= 0.90:
-        raise ValueError("development_ratio must be between 0.50 and 0.90")
+    if not isinstance(records, list):
+        raise ValueError("records must be a list.")
+    if isinstance(development_ratio, bool) or not isinstance(development_ratio, (int, float)) or not isfinite(float(development_ratio)) or not 0.50 <= development_ratio <= 0.90:
+        raise ValueError("development_ratio must be finite and between 0.50 and 0.90.")
+    if isinstance(minimum_observations, bool) or not isinstance(minimum_observations, int) or minimum_observations < 4:
+        raise ValueError("minimum_observations must be an integer of at least 4.")
 
-    if minimum_observations < 4:
-        raise ValueError("minimum_observations must be at least 4")
+    normalized = []
+    seen_ids = set()
+    for index, item in enumerate(records):
+        if not isinstance(item, dict):
+            raise ValueError("Every walk-forward record must be an object.")
+        created_at = item.get("created_at")
+        if not isinstance(created_at, str) or not created_at.strip():
+            raise ValueError("Every walk-forward record requires a timestamp.")
+        trade_id = item.get("trade_id")
+        if trade_id is not None:
+            identity = str(trade_id)
+            if identity in seen_ids:
+                raise ValueError("Walk-forward records contain duplicate trade IDs.")
+            seen_ids.add(identity)
+        normalized.append((created_at, str(trade_id or index), _finite(item.get("net_pnl"))))
 
-    ordered = sorted(
-        records,
-        key=lambda item: str(item.get("created_at") or ""),
-    )
-
-    values = [_finite(item.get("net_pnl")) for item in ordered]
+    normalized.sort(key=lambda item: (item[0], item[1]))
+    values = [item[2] for item in normalized]
     count = len(values)
 
     if count < minimum_observations:
