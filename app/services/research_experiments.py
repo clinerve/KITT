@@ -23,6 +23,14 @@ def _experiment_identity(report: dict) -> tuple[str, dict]:
     if missing:
         raise ValueError("Experiment report is missing identity fields: " + ", ".join(missing))
     identity = {key: report[key] for key in required}
+    provenance = report.get("dataset_provenance")
+    if provenance is not None:
+        if not isinstance(provenance, dict):
+            raise ValueError("dataset_provenance must be an object.")
+        provenance_fingerprint = provenance.get("provenance_fingerprint")
+        if not isinstance(provenance_fingerprint, str) or len(provenance_fingerprint) != 64:
+            raise ValueError("Dataset provenance fingerprint must be SHA-256.")
+        identity["dataset_provenance_fingerprint"] = provenance_fingerprint
     if len(str(identity["dataset_fingerprint"])) != 64:
         raise ValueError("Experiment dataset fingerprint must be SHA-256.")
     if identity["symbol"] not in {"EURUSD", "XAUUSD"}:

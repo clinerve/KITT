@@ -64,3 +64,25 @@ def test_experiment_rejects_invalid_fingerprint_and_filters(tmp_path, monkeypatc
         raise AssertionError("Invalid fingerprint was accepted.")
     research_experiments.persist_research_experiment(report())
     assert research_experiments.list_research_experiments(symbol="XAUUSD")["count"] == 0
+
+
+def test_provenance_fingerprint_participates_in_experiment_identity(tmp_path, monkeypatch):
+    setup_db(tmp_path, monkeypatch)
+    first_report = report()
+    first_report["dataset_provenance"] = {"provenance_fingerprint": "b" * 64}
+    first = research_experiments.persist_research_experiment(first_report)
+    changed_report = report()
+    changed_report["dataset_provenance"] = {"provenance_fingerprint": "c" * 64}
+    second = research_experiments.persist_research_experiment(changed_report)
+    assert first["experiment_id"] != second["experiment_id"]
+
+
+def test_experiment_rejects_malformed_provenance_fingerprint():
+    invalid = report()
+    invalid["dataset_provenance"] = {"provenance_fingerprint": "bad"}
+    try:
+        research_experiments._experiment_identity(invalid)
+    except ValueError as exc:
+        assert "provenance fingerprint" in str(exc)
+    else:
+        raise AssertionError("Malformed provenance fingerprint was accepted.")

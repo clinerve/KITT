@@ -6,6 +6,8 @@ import json
 from math import isfinite
 from typing import Any
 
+from app.intelligence.dataset_provenance import build_dataset_provenance
+
 
 REPLAY_ENGINE_VERSION = "1.0.0"
 SUPPORTED_SYMBOLS = {"EURUSD", "XAUUSD"}
@@ -120,13 +122,17 @@ def build_replay_manifest(
             "scored_end_index_exclusive": end,
         }
 
+    dataset_fingerprint = _fingerprint(candles, symbol, timeframe, source)
+    provenance = build_dataset_provenance(candles, symbol, timeframe, source, dataset_fingerprint)
+
     return {
         "engine_version": REPLAY_ENGINE_VERSION,
         "status": "ready",
         "symbol": symbol,
         "timeframe": timeframe,
         "source": source,
-        "dataset_fingerprint": _fingerprint(candles, symbol, timeframe, source),
+        "dataset_fingerprint": dataset_fingerprint,
+        "provenance": provenance,
         "dataset": {
             "candle_count": count,
             "period_start": timestamps[0].isoformat(),
