@@ -7,6 +7,8 @@ import sqlite3
 from typing import Any
 
 from app.db.database import get_connection
+from app.intelligence.dataset_provenance import build_dataset_provenance
+from app.intelligence.historical_replay import _fingerprint
 
 
 def _canonical(value: Any) -> str:
@@ -155,19 +157,43 @@ def get_dataset_version(dataset_version_id: str) -> dict | None:
         provenance = json.loads(row["provenance_json"])
     except (TypeError, json.JSONDecodeError) as exc:
         raise sqlite3.DatabaseError("Stored dataset version is invalid.") from exc
-    if not isinstance(candles, list) or _snapshot_fingerprint(candles) != row["snapshot_fingerprint"]:
-        raise sqlite3.DatabaseError("Stored dataset snapshot failed fingerprint verification.")
+    if not isinstance(candles, list) or not candles or any(not isinstance(item, dict) for item in candles):
+        raise sqlite3.DatabaseError("Stored dataset snapshot is invalid.")
+    symbol, timeframe, source = row["symbol"], row["timeframe"], row["source_label"]
+    snapshot_fingerprint = _snapshot_fingerprint(candles)
+    dataset_fingerprint = _fingerprint(candles, symbol, timeframe, source)
+    expected_provenance = build_dataset_provenance(
+        candles, symbol, timeframe, source, dataset_fingerprint
+    )
+    identity = {
+        "symbol": symbol, "timeframe": timeframe, "source": source,
+        "dataset_fingerprint": dataset_fingerprint,
+        "provenance_fingerprint": expected_provenance["provenance_fingerprint"],
+        "snapshot_fingerprint": snapshot_fingerprint,
+    }
+    expected_version_id = sha256(_canonical(identity).encode("utf-8")).hexdigest()
+    if (
+        snapshot_fingerprint != row["snapshot_fingerprint"]
+        or dataset_fingerprint != row["dataset_fingerprint"]
+        or expected_provenance != provenance
+        or expected_provenance["provenance_fingerprint"] != row["provenance_fingerprint"]
+        or len(candles) != row["row_count"]
+        or str(candles[0].get("timestamp", "")) != row["first_timestamp"]
+        or str(candles[-1].get("timestamp", "")) != row["last_timestamp"]
+        or expected_version_id != row["dataset_version_id"]
+    ):
+        raise sqlite3.DatabaseError("Stored dataset version failed lineage integrity verification.")
     return {
         "dataset_version_id": row["dataset_version_id"],
         "symbol": row["symbol"], "timeframe": row["timeframe"],
         "source_label": row["source_label"],
         "dataset_fingerprint": row["dataset_fingerprint"],
         "provenance_fingerprint": row["provenance_fingerprint"],
-        "snapshot_fingerprint": row["snapshot_fingerprint"],
+        "snapshot_fingerprint": snapshot_fingerprint,
         "row_count": row["row_count"],
         "first_timestamp": row["first_timestamp"],
         "last_timestamp": row["last_timestamp"],
         "provenance": provenance, "candles": candles,
         "created_at": row["created_at"], "immutable": True,
-        "snapshot_verified": True,
+        "snapshot_verified": True, "provenance_verified": True,
     }

@@ -72,3 +72,17 @@ def test_invalid_provenance_is_rejected(tmp_path, monkeypatch):
     invalid["provenance_fingerprint"] = "bad"
     with pytest.raises(ValueError, match="provenance"):
         dataset_versions.persist_dataset_version(candles(), "EURUSD", "M1", "fixture", invalid)
+
+
+
+def test_tampered_provenance_is_rejected(tmp_path, monkeypatch):
+    setup_db(tmp_path, monkeypatch)
+    rows = candles()
+    saved = dataset_versions.persist_dataset_version(rows, "EURUSD", "M1", "fixture", provenance(rows))
+    with database.get_connection() as connection:
+        connection.execute(
+            "UPDATE research_dataset_versions SET provenance_json = ? WHERE dataset_version_id = ?",
+            ('{"provenance_fingerprint":"' + "f" * 64 + '"}', saved["dataset_version_id"]),
+        )
+    with pytest.raises(Exception, match="lineage integrity"):
+        dataset_versions.get_dataset_version(saved["dataset_version_id"])
