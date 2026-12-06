@@ -22,8 +22,8 @@ def test_worker_start_is_idempotent_and_shutdown_is_graceful(monkeypatch):
 
 
 def test_worker_processes_claimed_job(monkeypatch):
-    monkeypatch.setattr(research_worker, "complete_research_job", lambda *args: {"status": "completed"})
-    monkeypatch.setattr(research_worker, "renew_research_job_lease", lambda *args: {})
+    monkeypatch.setattr(research_worker, "complete_research_job", lambda *args, **kwargs: {"status": "completed"})
+    monkeypatch.setattr(research_worker, "renew_research_job_lease", lambda *args, **kwargs: {})
     manager = research_worker.ResearchWorkerManager(runner=lambda **kwargs: {"status": "completed"})
     job = {"job_id": "job-1", "lease_token": "token", "symbol": "EURUSD",
            "timeframe": "H1", "candle_limit": 300}
@@ -32,7 +32,7 @@ def test_worker_processes_claimed_job(monkeypatch):
 
 
 def test_worker_persists_processing_failure(monkeypatch):
-    monkeypatch.setattr(research_worker, "fail_research_job", lambda *args: {"status": "failed"})
+    monkeypatch.setattr(research_worker, "fail_research_job", lambda *args, **kwargs: {"status": "failed"})
     monkeypatch.setattr(research_worker, "renew_research_job_lease", lambda *args: {})
     manager = research_worker.ResearchWorkerManager(
         runner=lambda **kwargs: (_ for _ in ()).throw(RuntimeError("provider timeout")))
@@ -61,3 +61,19 @@ def test_worker_counters_increment_atomically():
     for thread in threads:
         thread.join()
     assert manager.status()["jobs_claimed"] == 2000
+
+
+
+def test_worker_passes_its_identity_to_claim_and_job_lifecycle(monkeypatch):
+    calls = {}
+    monkeypatch.setattr(research_worker, "claim_research_job",
+                        lambda **kwargs: calls.setdefault("claim", kwargs) or None)
+    monkeypatch.setattr(research_worker, "renew_research_job_lease",
+                        lambda *args, **kwargs: calls.setdefault("renew", kwargs))
+    monkeypatch.setattr(research_worker, "complete_research_job",
+                        lambda *args, **kwargs: calls.setdefault("complete", kwargs) or {"status": "completed"})
+    manager = research_worker.ResearchWorkerManager(runner=lambda **kwargs: {"ok": True})
+    job = {"job_id": "job-x", "lease_token": "token", "symbol": "EURUSD",
+           "timeframe": "H1", "candle_limit": 300}
+    manager._run_job(job)
+    assert calls["complete"]["worker_id"] == manager.worker_id

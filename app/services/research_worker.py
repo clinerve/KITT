@@ -11,7 +11,7 @@ from typing import Callable
 
 from app.services.research_workers import (
     heartbeat_research_worker, mark_research_worker_offline,
-    register_research_worker,
+    register_research_worker, record_research_worker_event,
 )
 from app.services.research_jobs import (
     claim_research_job, complete_research_job, fail_research_job,
@@ -138,7 +138,7 @@ class ResearchWorkerManager:
         def heartbeat() -> None:
             while not heartbeat_stop.wait(self.heartbeat_interval_seconds):
                 try:
-                    renew_research_job_lease(job["job_id"], token, self.lease_seconds)
+                    renew_research_job_lease(job["job_id"], token, self.lease_seconds, worker_id=self.worker_id)
                 except Exception as exc:
                     self._record(_last_error=str(exc)[:300])
                     logger.warning("Research job lease renewal failed: %s", exc)
@@ -155,12 +155,12 @@ class ResearchWorkerManager:
                 runner = self._runner
             result = runner(symbol=job["symbol"], timeframe=job["timeframe"],
                             limit=job["candle_limit"])
-            complete_research_job(job["job_id"], token, result)
+            complete_research_job(job["job_id"], token, result, worker_id=self.worker_id)
             self._increment("_jobs_completed")
             self._record(_last_job_at=datetime.now(timezone.utc).isoformat())
         except Exception as exc:
             try:
-                outcome = fail_research_job(job["job_id"], token, str(exc))
+                outcome = fail_research_job(job["job_id"], token, str(exc), worker_id=self.worker_id)
                 if outcome["status"] == "failed":
                     self._increment("_jobs_failed")
             except Exception as failure:
@@ -178,13 +178,18 @@ class ResearchWorkerManager:
                 heartbeat_research_worker(self.worker_id)
             except Exception as exc:
                 self._record(_last_error=str(exc)[:300])
+                try:
+                    record_research_worker_event(self.worker_id, "registry_heartbeat_failed",
+                                                  {"error": str(exc)[:200]}, "warning")
+                except Exception:
+                    logger.exception("Could not record worker heartbeat failure")
                 logger.warning("Research worker registry heartbeat failed: %s", exc)
                 return
 
     def _worker_loop(self) -> None:
         while not self._stop.is_set():
             try:
-                job = claim_research_job(lease_seconds=self.lease_seconds)
+                job = claim_research_job(lease_seconds=self.lease_seconds, worker_id=self.worker_id)
                 if job is None:
                     self._stop.wait(self.poll_interval_seconds)
                     continue
@@ -192,6 +197,11 @@ class ResearchWorkerManager:
                 self._run_job(job)
             except Exception as exc:
                 self._record(_last_error=str(exc)[:300])
+                try:
+                    record_research_worker_event(self.worker_id, "worker_loop_error",
+                                                  {"error": str(exc)[:200]}, "error")
+                except Exception:
+                    logger.exception("Could not record worker loop failure")
                 logger.exception("Research worker loop error")
                 self._stop.wait(self.poll_interval_seconds)
 

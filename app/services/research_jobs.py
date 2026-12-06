@@ -207,7 +207,7 @@ def claim_research_job(job_id: str | None = None, lease_seconds: int = 900, work
         if job_id:
             query += " AND job_id = ?"
             values.append(job_id)
-        query += " ORDER BY created_at, job_id LIMIT 1"
+        query += " ORDER BY available_at, created_at, job_id LIMIT 1"
         row = connection.execute(query, values).fetchone()
         if row is None:
             return None
@@ -350,7 +350,7 @@ def recover_stale_research_jobs(lease_grace_seconds: int = 0) -> dict:
         rows = connection.execute("""
             SELECT job_id, attempts, max_attempts, cancel_requested
             FROM research_jobs
-            WHERE status = 'running' AND lease_expires_at <= ?
+            WHERE status = 'running' AND lease_expires_at IS NOT NULL AND lease_expires_at <= ?
         """, (cutoff,)).fetchall()
         for row in rows:
             status = "cancelled" if row["cancel_requested"] else (
