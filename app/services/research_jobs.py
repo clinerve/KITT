@@ -189,6 +189,9 @@ def _validate_checkpoint(checkpoint: dict, job: dict) -> tuple[bool, str]:
     sequence = checkpoint.get("sequence")
     if isinstance(sequence, bool) or not isinstance(sequence, int) or sequence < 1:
         return False, "invalid_sequence"
+    attempt_number = checkpoint.get("attempt_number", 0)
+    if isinstance(attempt_number, bool) or not isinstance(attempt_number, int) or attempt_number < 0:
+        return False, "invalid_attempt_number"
     phase = checkpoint.get("phase")
     if phase not in RESEARCH_PHASES:
         return False, "unknown_phase"
@@ -207,7 +210,7 @@ def _validate_checkpoint(checkpoint: dict, job: dict) -> tuple[bool, str]:
     return True, "verified"
 
 
-def _seal_checkpoint(job: dict, payload: dict, sequence: int) -> dict:
+def _seal_checkpoint(job: dict, payload: dict, sequence: int, attempt_number: int) -> dict:
     if not isinstance(payload, dict):
         raise ValueError("checkpoint must be an object.")
     raw_phase = payload.get("phase")
@@ -226,7 +229,7 @@ def _seal_checkpoint(job: dict, payload: dict, sequence: int) -> dict:
                if key not in {"phase", "completed_phases", "completed"}}
     body = {"schema_version": CHECKPOINT_SCHEMA_VERSION,
             "job_fingerprint": _checkpoint_fingerprint(job),
-            "sequence": sequence, "phase": phase,
+            "sequence": sequence, "attempt_number": attempt_number, "phase": phase,
             "completed_phases": completed,
             "completed": bool(payload.get("completed", False)),
             "details": details}
@@ -251,6 +254,13 @@ def _row(row: sqlite3.Row | None) -> dict | None:
     item["checkpoint_status"] = status
     item["checkpoint_version"] = item["checkpoint"].get("schema_version") if valid else None
     item["checkpoint_sequence"] = item["checkpoint"].get("sequence") if valid else None
+    item["checkpoint_attempt_number"] = item["checkpoint"].get("attempt_number") if valid else None
+    item["checkpoint_recovery"] = {
+        "verified": valid,
+        "policy": "replay_from_start",
+        "resumable": False,
+        "reason": ("phase_outputs_not_persisted" if valid else status),
+    }
     if not valid:
         item["checkpoint"] = {}
     return item
@@ -423,12 +433,27 @@ def save_research_job_checkpoint(job_id: str, lease_token: str, checkpoint: dict
         previous = _decode_checkpoint(row["checkpoint_json"])
         valid, _ = _validate_checkpoint(previous, job)
         sequence = previous["sequence"] + 1 if valid else 1
-        sealed = _seal_checkpoint(job, checkpoint, sequence)
+        current_attempt = int(job["attempts"])
+        if valid and int(previous.get("attempt_number", 0)) == current_attempt:
+            previous_phase_index = RESEARCH_PHASES.index(previous["phase"])
+            new_phase_index = RESEARCH_PHASES.index(LEGACY_PHASE_ALIASES.get(checkpoint.get("phase"), checkpoint.get("phase")))
+            previous_completed = set(previous.get("completed_phases", []))
+            new_completed = set(checkpoint.get("completed_phases", []))
+            if new_phase_index < previous_phase_index:
+                raise ValueError("checkpoint phase cannot move backwards within an attempt.")
+            if not previous_completed.issubset(new_completed):
+                raise ValueError("checkpoint cannot remove completed phases within an attempt.")
+        sealed = _seal_checkpoint(job, checkpoint, sequence, current_attempt)
         encoded = _json(sealed)
         connection.execute("UPDATE research_jobs SET checkpoint_json = ?, updated_at = ? WHERE job_id = ?",
                            (encoded, now, job_id))
         connection.execute("UPDATE research_job_attempts SET checkpoint_json = ? WHERE job_id = ? AND lease_token = ?",
                            (encoded, job_id, lease_token))
+        connection.execute("""
+            INSERT INTO research_job_checkpoint_events
+            (job_id, attempt_number, worker_id, event_type, reason, checkpoint_sequence, created_at)
+            VALUES (?, ?, ?, 'checkpoint_saved', 'verified_phase_progress', ?, ?)
+        """, (job_id, current_attempt, worker_id, sequence, now))
     return {"job_id": job_id, "checkpoint_saved": True,
             "checkpoint_sequence": sequence, "checkpoint_version": CHECKPOINT_SCHEMA_VERSION,
             "updated_at": now}
@@ -589,6 +614,30 @@ def recover_stale_research_jobs(lease_grace_seconds: int = 0) -> dict:
             "research_only": True, "broker_orders_enabled": False}
 
 
+def get_research_job_recovery_status(job_id: str) -> dict | None:
+    job = get_research_job(job_id)
+    if job is None:
+        return None
+    checkpoint = job.get("checkpoint") or {}
+    events = list_research_job_checkpoint_events(job_id, limit=100)
+    return {
+        "job_id": job_id,
+        "job_status": job["status"],
+        "attempts": job["attempts"],
+        "max_attempts": job["max_attempts"],
+        "checkpoint_status": job["checkpoint_status"],
+        "checkpoint_sequence": job.get("checkpoint_sequence"),
+        "checkpoint_phase": checkpoint.get("phase"),
+        "checkpoint_attempt_number": job.get("checkpoint_attempt_number"),
+        "recovery_policy": "replay_from_start",
+        "resumable": False,
+        "recovery_reason": job["checkpoint_recovery"]["reason"],
+        "checkpoint_events": events["items"],
+        "research_only": True,
+        "broker_orders_enabled": False,
+    }
+
+
 def list_research_job_checkpoint_events(job_id: str, limit: int = 100) -> dict:
     if not isinstance(job_id, str) or not job_id.strip():
         raise ValueError("job_id is required.")
@@ -683,6 +732,10 @@ def get_research_job_metrics() -> dict:
             SELECT MIN(created_at) AS oldest_queued_at
             FROM research_jobs WHERE status IN ('queued', 'retry_wait')
         """).fetchone()
+        checkpoint_events = connection.execute("""
+            SELECT event_type, COUNT(*) AS count
+            FROM research_job_checkpoint_events GROUP BY event_type
+        """).fetchall()
     counts = {status: 0 for status in JOB_STATUSES}
     counts.update({row["status"]: row["count"] for row in rows})
     return {
@@ -693,6 +746,9 @@ def get_research_job_metrics() -> dict:
         "terminal_jobs": counts["completed"] + counts["failed"] + counts["cancelled"],
         "attempts_total": attempts["total"] or 0,
         "attempts_finished": attempts["finished"] or 0,
+        "checkpoint_events": {row["event_type"]: row["count"] for row in checkpoint_events},
+        "checkpoint_recovery_policy": "replay_from_start",
+        "checkpoint_resume_enabled": False,
         "oldest_waiting_job_at": oldest["oldest_queued_at"],
         "research_only": True,
         "broker_orders_enabled": False,

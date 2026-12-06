@@ -480,3 +480,60 @@ def test_attempt_history_keeps_verified_checkpoint_snapshot(isolated_db):
     detail = research_jobs.get_research_job(job["job_id"])
     assert detail["attempt_history"][0]["checkpoint_status"] == "verified"
     assert detail["attempt_history"][0]["checkpoint"]["phase"] == "market_data"
+
+
+def test_checkpoint_phase_cannot_regress_within_same_attempt(isolated_db):
+    job = research_jobs.create_research_job("EURUSD")
+    claim = research_jobs.claim_research_job(job["job_id"])
+    research_jobs.save_research_job_checkpoint(
+        job["job_id"], claim["lease_token"],
+        {"phase": "market_analysis", "completed_phases": ["market_data", "data_quality"]},
+    )
+    with pytest.raises(ValueError, match="cannot move backwards"):
+        research_jobs.save_research_job_checkpoint(
+            job["job_id"], claim["lease_token"],
+            {"phase": "data_quality", "completed_phases": ["market_data"]},
+        )
+
+
+def test_checkpoint_phase_can_replay_on_new_attempt(isolated_db):
+    job = research_jobs.create_research_job("EURUSD", max_attempts=2)
+    first = research_jobs.claim_research_job(job["job_id"])
+    research_jobs.save_research_job_checkpoint(
+        job["job_id"], first["lease_token"],
+        {"phase": "market_analysis", "completed_phases": ["market_data", "data_quality"]},
+    )
+    research_jobs.fail_research_job(job["job_id"], first["lease_token"], "temporary provider timeout")
+    with database.get_connection() as connection:
+        connection.execute("UPDATE research_jobs SET available_at = '2000-01-01T00:00:00+00:00' WHERE job_id = ?",
+                           (job["job_id"],))
+    second = research_jobs.claim_research_job(job["job_id"])
+    replay = research_jobs.save_research_job_checkpoint(
+        job["job_id"], second["lease_token"],
+        {"phase": "market_data", "completed_phases": []},
+    )
+    detail = research_jobs.get_research_job(job["job_id"])
+    assert replay["checkpoint_sequence"] == 2
+    assert detail["checkpoint"]["attempt_number"] == 2
+    assert detail["checkpoint_recovery"]["policy"] == "replay_from_start"
+
+
+def test_recovery_status_explains_replay_only_policy(isolated_db):
+    job = research_jobs.create_research_job("EURUSD")
+    recovery = research_jobs.get_research_job_recovery_status(job["job_id"])
+    assert recovery["recovery_policy"] == "replay_from_start"
+    assert recovery["resumable"] is False
+    assert recovery["recovery_reason"] == "empty"
+    assert recovery["broker_orders_enabled"] is False
+
+
+def test_checkpoint_saves_are_audited_and_counted(isolated_db):
+    job = research_jobs.create_research_job("EURUSD")
+    claim = research_jobs.claim_research_job(job["job_id"])
+    research_jobs.save_research_job_checkpoint(
+        job["job_id"], claim["lease_token"],
+        {"phase": "market_data", "completed_phases": []},
+    )
+    events = research_jobs.list_research_job_checkpoint_events(job["job_id"])
+    assert events["items"][0]["event_type"] == "checkpoint_saved"
+    assert research_jobs.get_research_job_metrics()["checkpoint_events"]["checkpoint_saved"] == 1

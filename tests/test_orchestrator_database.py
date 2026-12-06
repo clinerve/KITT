@@ -86,3 +86,16 @@ def test_orchestrator_emits_durable_phase_progress(monkeypatch):
                          "multi_timeframe", "feed_status", "dataset_summary",
                          "evidence_assessment"]
     assert result["execution_policy"]["broker_orders_enabled"] is False
+
+
+def test_orchestrator_declares_replay_only_checkpoint_policy(monkeypatch):
+    monkeypatch.setattr(orchestrator, "get_market_data", lambda **kwargs: [])
+    monkeypatch.setattr(orchestrator, "inspect_candles", lambda *args: {"status": "warning"})
+    monkeypatch.setattr(orchestrator, "run_market_analysis", lambda **kwargs: {})
+    monkeypatch.setattr(orchestrator, "get_multi_timeframe_analysis", lambda **kwargs: {"status": "available"})
+    monkeypatch.setattr(orchestrator, "get_latest_feed_status", lambda **kwargs: [])
+    monkeypatch.setattr(orchestrator, "get_market_data_summary", lambda: {})
+    monkeypatch.setattr(orchestrator, "_save_run", lambda **kwargs: None)
+    result = orchestrator.run_research_cycle("EURUSD", "H1", 100)
+    assert result["recovery"]["policy"] == "replay_from_start"
+    assert result["recovery"]["resumable"] is False

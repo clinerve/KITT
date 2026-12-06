@@ -162,13 +162,15 @@ def run_research_cycle(
         if cancel_check is not None and cancel_check():
             raise ResearchJobCancelled(f"Research cycle cancelled before {name}.")
         if progress_callback is not None:
-            progress_callback({"phase": name, "completed_phases": completed_phases[:]})
+            progress_callback({"phase": name, "completed_phases": completed_phases[:],
+                                "recovery_policy": "replay_from_start"})
 
     def _phase_done(name: str) -> None:
         completed_phases.append(name)
         if progress_callback is not None:
             progress_callback({"phase": name, "completed": True,
-                               "completed_phases": completed_phases[:]})
+                               "completed_phases": completed_phases[:],
+                               "recovery_policy": "replay_from_start"})
 
     # 1. Retrieve the requested candle dataset.
     _phase("market_data")

@@ -14,6 +14,7 @@ from app.services.research_jobs import (
     renew_research_job_lease,
     get_research_job_metrics,
     list_research_job_checkpoint_events,
+    get_research_job_recovery_status,
     list_research_job_recoveries,
 )
 
@@ -109,6 +110,14 @@ def research_jobs(status: str | None = None, limit: int = 50):
 @router.get("/{job_id}")
 def research_job_detail(job_id: str):
     result = get_research_job(job_id)
+    if result is None:
+        raise HTTPException(status_code=404, detail="Research job not found.")
+    return result
+
+
+@router.get("/{job_id}/recovery")
+def research_job_recovery_status(job_id: str):
+    result = get_research_job_recovery_status(job_id)
     if result is None:
         raise HTTPException(status_code=404, detail="Research job not found.")
     return result
