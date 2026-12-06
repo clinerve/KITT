@@ -172,3 +172,82 @@ def test_dependent_artifact_rejects_missing_upstream(isolated_db):
             job["job_id"], claim["lease_token"], "data_quality", {"valid": True},
             dependency_hashes={"market_data": "a" * 64}, worker_id="worker-a",
         )
+
+
+
+def test_verified_prior_attempt_artifact_can_be_loaded(isolated_db):
+    job, claim = _claim()
+    saved = artifacts.save_research_phase_artifact(
+        job["job_id"], claim["lease_token"], "market_data",
+        {"candles": [{"close": 1.2}]}, worker_id="worker-a",
+    )
+    with database.get_connection() as connection:
+        connection.execute(
+            "UPDATE research_jobs SET attempts = 2 WHERE job_id = ?",
+            (job["job_id"],),
+        )
+    loaded = artifacts.load_reusable_research_phase_artifact(
+        job["job_id"], claim["lease_token"], "market_data", 2,
+        dependency_hashes={}, worker_id="worker-a",
+    )
+    assert loaded["reusable"] is True
+    assert loaded["payload_hash"] == saved["payload_hash"]
+    assert loaded["payload"]["candles"][0]["close"] == 1.2
+
+
+def test_reusable_artifact_requires_exact_dependency_hashes(isolated_db):
+    job, claim = _claim()
+    upstream = artifacts.save_research_phase_artifact(
+        job["job_id"], claim["lease_token"], "market_data", {"candles": []},
+        worker_id="worker-a",
+    )
+    artifacts.save_research_phase_artifact(
+        job["job_id"], claim["lease_token"], "data_quality", {"status": "healthy"},
+        dependency_hashes={"market_data": upstream["payload_hash"]},
+        worker_id="worker-a",
+    )
+    with database.get_connection() as connection:
+        connection.execute(
+            "UPDATE research_jobs SET attempts = 2 WHERE job_id = ?",
+            (job["job_id"],),
+        )
+    loaded = artifacts.load_reusable_research_phase_artifact(
+        job["job_id"], claim["lease_token"], "data_quality", 2,
+        dependency_hashes={"market_data": "f" * 64}, worker_id="worker-a",
+    )
+    assert loaded is None
+
+
+def test_reusable_artifact_rejects_stale_lease_and_attempt(isolated_db):
+    job, claim = _claim()
+    artifacts.save_research_phase_artifact(
+        job["job_id"], claim["lease_token"], "market_data", {},
+        worker_id="worker-a",
+    )
+    with pytest.raises(ValueError, match="lease or attempt"):
+        artifacts.load_reusable_research_phase_artifact(
+            job["job_id"], "wrong-token", "market_data", 1,
+            dependency_hashes={}, worker_id="worker-a",
+        )
+
+
+def test_reusable_artifact_skips_corrupted_prior_attempt(isolated_db):
+    job, claim = _claim()
+    artifacts.save_research_phase_artifact(
+        job["job_id"], claim["lease_token"], "market_data", {"candles": []},
+        worker_id="worker-a",
+    )
+    with database.get_connection() as connection:
+        connection.execute(
+            "UPDATE research_jobs SET attempts = 2 WHERE job_id = ?",
+            (job["job_id"],),
+        )
+        connection.execute(
+            "UPDATE research_job_phase_artifacts SET payload_json = ? WHERE job_id = ?",
+            ('{"candles":[{"close":99}]}', job["job_id"]),
+        )
+    loaded = artifacts.load_reusable_research_phase_artifact(
+        job["job_id"], claim["lease_token"], "market_data", 2,
+        dependency_hashes={}, worker_id="worker-a",
+    )
+    assert loaded is None

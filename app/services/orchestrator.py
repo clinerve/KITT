@@ -114,6 +114,7 @@ def run_research_cycle(
     cancel_check=None,
     progress_callback=None,
     artifact_callback=None,
+    artifact_loader=None,
 ) -> dict:
     symbol = symbol.upper()
     timeframe = timeframe.upper()
@@ -160,6 +161,7 @@ def run_research_cycle(
     completed_phases: list[str] = []
     phase_artifact_hashes: dict[str, str] = {}
     artifact_warnings: list[str] = []
+    reused_phases: set[str] = set()
 
     def _phase(name: str) -> None:
         if cancel_check is not None and cancel_check():
@@ -168,9 +170,35 @@ def run_research_cycle(
             progress_callback({"phase": name, "completed_phases": completed_phases[:],
                                 "recovery_policy": "replay_from_start"})
 
+    def _load_phase_artifact(name: str) -> dict | None:
+        if artifact_loader is None:
+            return None
+        from app.services.research_phase_artifacts import PHASE_DEPENDENCIES
+        dependencies = PHASE_DEPENDENCIES.get(name, ())
+        if any(dependency not in phase_artifact_hashes for dependency in dependencies):
+            return None
+        dependency_hashes = {
+            dependency: phase_artifact_hashes[dependency]
+            for dependency in dependencies
+        }
+        try:
+            loaded = artifact_loader(name, dependency_hashes)
+        except Exception as exc:
+            artifact_warnings.append(f"{name}: artifact load failed: {str(exc)[:160]}")
+            return None
+        if not isinstance(loaded, dict) or not isinstance(loaded.get("payload"), dict):
+            return None
+        payload_hash = loaded.get("payload_hash")
+        if not isinstance(payload_hash, str) or len(payload_hash) != 64:
+            artifact_warnings.append(f"{name}: loader returned an invalid artifact hash")
+            return None
+        phase_artifact_hashes[name] = payload_hash
+        reused_phases.add(name)
+        return loaded["payload"]
+
     def _phase_done(name: str, payload: dict | None = None) -> None:
         completed_phases.append(name)
-        if artifact_callback is not None and isinstance(payload, dict):
+        if artifact_callback is not None and name not in reused_phases and isinstance(payload, dict):
             from app.services.research_phase_artifacts import PHASE_DEPENDENCIES
             dependencies = PHASE_DEPENDENCIES.get(name, ())
             dependency_hashes = {
@@ -183,6 +211,8 @@ def run_research_cycle(
                     saved = artifact_callback(name, payload, dependency_hashes)
                     if isinstance(saved, dict) and saved.get("payload_hash"):
                         phase_artifact_hashes[name] = saved["payload_hash"]
+                    else:
+                        artifact_warnings.append(f"{name}: artifact was not persisted")
                 except Exception as exc:
                     artifact_warnings.append(f"{name}: {str(exc)[:180]}")
             else:
@@ -193,175 +223,138 @@ def run_research_cycle(
             progress_callback({"phase": name, "completed": True,
                                "completed_phases": completed_phases[:],
                                "artifact_saved": name in phase_artifact_hashes,
+                               "artifact_reused": name in reused_phases,
                                "recovery_policy": "replay_from_start"})
 
     # 1. Retrieve the requested candle dataset.
     _phase("market_data")
     candles = []
-
-    try:
-        candles = get_market_data(
-            symbol=symbol,
-            timeframe=timeframe,
-            limit=limit,
-        )
-
-        if source:
-            candles = [
-                candle
-                for candle in candles
-                if candle.get("source") == source
-            ]
-
+    cached = _load_phase_artifact("market_data")
+    if (
+        cached is not None
+        and isinstance(cached.get("candles"), list)
+        and cached.get("symbol") == symbol
+        and cached.get("timeframe") == timeframe
+        and cached.get("source") == source
+    ):
+        candles = cached["candles"]
         report["modules"]["market_data"] = {
             "status": "available" if candles else "unavailable",
-            "candle_count": len(candles),
-            "symbol": symbol,
-            "timeframe": timeframe,
-            "source": source,
+            "candle_count": len(candles), "symbol": symbol,
+            "timeframe": timeframe, "source": source,
         }
-
-    except Exception as exc:
-        errors.append(f"Market data: {str(exc)[:300]}")
-        report["modules"]["market_data"] = {
-            "status": "failed",
-            "message": str(exc)[:300],
-        }
-
+    else:
+        if cached is not None:
+            reused_phases.discard("market_data")
+            phase_artifact_hashes.pop("market_data", None)
+            artifact_warnings.append("market_data: cached candle payload had an invalid shape")
+        try:
+            candles = get_market_data(symbol=symbol, timeframe=timeframe, limit=limit)
+            if source:
+                candles = [candle for candle in candles if candle.get("source") == source]
+            report["modules"]["market_data"] = {
+                "status": "available" if candles else "unavailable",
+                "candle_count": len(candles), "symbol": symbol,
+                "timeframe": timeframe, "source": source,
+            }
+        except Exception as exc:
+            errors.append(f"Market data: {str(exc)[:300]}")
+            report["modules"]["market_data"] = {"status": "failed", "message": str(exc)[:300]}
     _phase_done("market_data", {"candles": candles, "symbol": symbol, "timeframe": timeframe, "source": source})
 
-    # 2. Validate the dataset.
     _phase("data_quality")
-    try:
-        quality = inspect_candles(candles, timeframe)
-        report["modules"]["data_quality"] = quality
-
-    except Exception as exc:
-        errors.append(f"Data quality: {str(exc)[:300]}")
-        report["modules"]["data_quality"] = {
-            "status": "failed",
-            "message": str(exc)[:300],
-        }
-
+    cached = _load_phase_artifact("data_quality")
+    if cached is not None:
+        report["modules"]["data_quality"] = cached
+    else:
+        try:
+            quality = inspect_candles(candles, timeframe)
+            report["modules"]["data_quality"] = quality
+        except Exception as exc:
+            errors.append(f"Data quality: {str(exc)[:300]}")
+            report["modules"]["data_quality"] = {"status": "failed", "message": str(exc)[:300]}
     _phase_done("data_quality", report["modules"].get("data_quality", {}))
 
-    # 3. Run the existing intelligence engine.
     _phase("market_analysis")
-    try:
-        if not candles:
-            raise ValueError("No stored candles are available.")
-
-        analysis = run_market_analysis(
-            symbol=symbol,
-            timeframe=timeframe,
-            limit=limit,
-            source=source,
-        )
-
-        report["modules"]["market_analysis"] = {
-            "status": "available",
-            "result": analysis,
-        }
-
-    except Exception as exc:
-        errors.append(f"Market analysis: {str(exc)[:300]}")
-        report["modules"]["market_analysis"] = {
-            "status": "failed",
-            "message": str(exc)[:300],
-        }
-
+    cached = _load_phase_artifact("market_analysis")
+    if cached is not None:
+        report["modules"]["market_analysis"] = cached
+    else:
+        try:
+            if not candles:
+                raise ValueError("No stored candles are available.")
+            analysis = run_market_analysis(
+                symbol=symbol, timeframe=timeframe, limit=limit, source=source,
+            )
+            report["modules"]["market_analysis"] = {"status": "available", "result": analysis}
+        except Exception as exc:
+            errors.append(f"Market analysis: {str(exc)[:300]}")
+            report["modules"]["market_analysis"] = {"status": "failed", "message": str(exc)[:300]}
     _phase_done("market_analysis", report["modules"].get("market_analysis", {}))
 
-    # 4. Compare higher and lower timeframes.
     _phase("multi_timeframe")
-    try:
-        mtf = get_multi_timeframe_analysis(
-            symbol=symbol,
-            timeframes=("H1", "H4", "D1"),
-            limit=limit,
-        )
-
-        report["modules"]["multi_timeframe"] = mtf
-
-    except Exception as exc:
-        errors.append(f"Multi-timeframe: {str(exc)[:300]}")
-        report["modules"]["multi_timeframe"] = {
-            "status": "failed",
-            "message": str(exc)[:300],
-        }
-
+    cached = _load_phase_artifact("multi_timeframe")
+    if cached is not None:
+        report["modules"]["multi_timeframe"] = cached
+    else:
+        try:
+            mtf = get_multi_timeframe_analysis(
+                symbol=symbol, timeframes=("H1", "H4", "D1"), limit=limit,
+            )
+            report["modules"]["multi_timeframe"] = mtf
+        except Exception as exc:
+            errors.append(f"Multi-timeframe: {str(exc)[:300]}")
+            report["modules"]["multi_timeframe"] = {"status": "failed", "message": str(exc)[:300]}
     _phase_done("multi_timeframe", report["modules"].get("multi_timeframe", {}))
 
-    # 5. Obtain the latest feed-monitor record.
     _phase("feed_status")
-    try:
-        feed_records = get_latest_feed_status(
-            symbol=symbol,
-            timeframe=timeframe,
-        )
-
-        report["modules"]["feed_status"] = {
-            "status": "available" if feed_records else "unavailable",
-            "records": feed_records,
-        }
-
-    except Exception as exc:
-        errors.append(f"Feed monitor: {str(exc)[:300]}")
-        report["modules"]["feed_status"] = {
-            "status": "failed",
-            "message": str(exc)[:300],
-        }
-
+    cached = _load_phase_artifact("feed_status")
+    if cached is not None:
+        report["modules"]["feed_status"] = cached
+    else:
+        try:
+            feed_records = get_latest_feed_status(symbol=symbol, timeframe=timeframe)
+            report["modules"]["feed_status"] = {
+                "status": "available" if feed_records else "unavailable",
+                "records": feed_records,
+            }
+        except Exception as exc:
+            errors.append(f"Feed monitor: {str(exc)[:300]}")
+            report["modules"]["feed_status"] = {"status": "failed", "message": str(exc)[:300]}
     _phase_done("feed_status", report["modules"].get("feed_status", {}))
 
-    # 6. Collect a summary of stored market datasets.
     _phase("dataset_summary")
-    try:
-        summary = get_market_data_summary()
-
-        report["modules"]["dataset_summary"] = {
-            "status": "available",
-            "result": summary,
-        }
-
-    except Exception as exc:
-        errors.append(f"Dataset summary: {str(exc)[:300]}")
-        report["modules"]["dataset_summary"] = {
-            "status": "failed",
-            "message": str(exc)[:300],
-        }
-
+    cached = _load_phase_artifact("dataset_summary")
+    if cached is not None:
+        report["modules"]["dataset_summary"] = cached
+    else:
+        try:
+            summary = get_market_data_summary()
+            report["modules"]["dataset_summary"] = {"status": "available", "result": summary}
+        except Exception as exc:
+            errors.append(f"Dataset summary: {str(exc)[:300]}")
+            report["modules"]["dataset_summary"] = {"status": "failed", "message": str(exc)[:300]}
     _phase_done("dataset_summary", report["modules"].get("dataset_summary", {}))
 
-    # 7. Calculate evidence coverage.
     _phase("evidence_assessment")
-    quality_status = (
-        report.get("modules", {})
-        .get("data_quality", {})
-        .get("status", "unknown")
-    )
-
-    agreement = (
-        report.get("modules", {})
-        .get("multi_timeframe", {})
-        .get("agreement", "unknown")
-    )
-
-    try:
-        evidence = calculate_evidence_score(
-            timeframe_agreement=agreement,
-            data_quality=quality_status,
+    cached = _load_phase_artifact("evidence_assessment")
+    if cached is not None:
+        report["modules"]["evidence_assessment"] = cached
+    else:
+        quality_status = (
+            report.get("modules", {}).get("data_quality", {}).get("status", "unknown")
         )
-
-        report["modules"]["evidence_assessment"] = evidence
-
-    except Exception as exc:
-        errors.append(f"Evidence assessment: {str(exc)[:300]}")
-        report["modules"]["evidence_assessment"] = {
-            "status": "failed",
-            "message": str(exc)[:300],
-        }
-
+        agreement = (
+            report.get("modules", {}).get("multi_timeframe", {}).get("agreement", "unknown")
+        )
+        try:
+            evidence = calculate_evidence_score(
+                timeframe_agreement=agreement, data_quality=quality_status,
+            )
+            report["modules"]["evidence_assessment"] = evidence
+        except Exception as exc:
+            errors.append(f"Evidence assessment: {str(exc)[:300]}")
+            report["modules"]["evidence_assessment"] = {"status": "failed", "message": str(exc)[:300]}
     _phase_done("evidence_assessment", report["modules"].get("evidence_assessment", {}))
 
     _phase("finalize")

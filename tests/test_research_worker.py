@@ -278,3 +278,29 @@ def test_worker_supplies_lease_bound_phase_artifact_callback(monkeypatch):
         "artifact-worker-job", "lease-token", "market_data",
     )
     assert captured["kwargs"]["worker_id"] == manager.worker_id
+
+
+
+def test_worker_supplies_lease_bound_artifact_loader(monkeypatch):
+    captured = {}
+    monkeypatch.setattr(research_worker, "complete_research_job",
+                        lambda *args, **kwargs: {"status": "completed"})
+    monkeypatch.setattr(
+        research_worker, "load_reusable_research_phase_artifact",
+        lambda *args, **kwargs: captured.update(args=args, kwargs=kwargs)
+        or {"payload_hash": "c" * 64, "payload": {}},
+    )
+    def runner(**kwargs):
+        loaded = kwargs["artifact_loader"]("market_data", {})
+        assert loaded["payload_hash"] == "c" * 64
+        return {"status": "completed"}
+    manager = research_worker.ResearchWorkerManager(runner=runner)
+    manager._run_job({
+        "job_id": "artifact-loader-job", "lease_token": "loader-token",
+        "symbol": "EURUSD", "timeframe": "H1", "candle_limit": 300,
+        "attempts": 2,
+    })
+    assert captured["args"][:4] == (
+        "artifact-loader-job", "loader-token", "market_data", 2,
+    )
+    assert captured["kwargs"]["worker_id"] == manager.worker_id

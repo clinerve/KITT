@@ -153,3 +153,45 @@ def test_orchestrator_skips_downstream_artifact_when_dependency_missing(monkeypa
     assert result["recovery"]["artifacts_saved"] == 0
     assert any("upstream phase artifact was unavailable" in warning
                for warning in result["recovery"]["artifact_warnings"])
+
+
+
+def test_orchestrator_reuses_verified_market_data_and_quality_artifacts(monkeypatch):
+    calls = {"market_data": 0, "quality": 0, "loaded": []}
+    monkeypatch.setattr(
+        orchestrator, "get_market_data",
+        lambda **kwargs: calls.update(market_data=calls["market_data"] + 1) or [],
+    )
+    def inspect(candles, timeframe):
+        calls["quality"] += 1
+        return {"status": "healthy"}
+    monkeypatch.setattr(orchestrator, "inspect_candles", inspect)
+    monkeypatch.setattr(orchestrator, "run_market_analysis", lambda **kwargs: {"bias": "neutral"})
+    monkeypatch.setattr(orchestrator, "get_multi_timeframe_analysis", lambda **kwargs: {"agreement": "mixed"})
+    monkeypatch.setattr(orchestrator, "get_latest_feed_status", lambda **kwargs: [])
+    monkeypatch.setattr(orchestrator, "get_market_data_summary", lambda: {})
+    monkeypatch.setattr(orchestrator, "_save_run", lambda **kwargs: None)
+
+    market_data_hash = "c" * 64
+    quality_hash = "d" * 64
+    def load(phase, dependencies):
+        calls["loaded"].append((phase, dependencies))
+        if phase == "market_data":
+            return {
+                "payload_hash": market_data_hash,
+                "payload": {"candles": [{"close": 1.25}], "symbol": "EURUSD",
+                            "timeframe": "H1", "source": None},
+            }
+        if phase == "data_quality" and dependencies == {"market_data": market_data_hash}:
+            return {"payload_hash": quality_hash, "payload": {"status": "healthy"}}
+        return None
+
+    result = orchestrator.run_research_cycle(
+        "EURUSD", "H1", 100, artifact_loader=load,
+        artifact_callback=lambda *args: {"payload_hash": "e" * 64},
+    )
+    assert calls["market_data"] == 0
+    assert calls["quality"] == 0
+    assert ("data_quality", {"market_data": market_data_hash}) in calls["loaded"]
+    assert result["recovery"]["resumable"] is False
+    assert result["recovery"]["artifacts_saved"] == 8

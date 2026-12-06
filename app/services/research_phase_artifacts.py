@@ -221,6 +221,77 @@ def save_research_phase_artifact(
         }
 
 
+def load_reusable_research_phase_artifact(
+    job_id: str,
+    lease_token: str,
+    phase: str,
+    current_attempt: int,
+    dependency_hashes: dict[str, str] | None = None,
+    worker_id: str | None = None,
+) -> dict | None:
+    if phase not in PHASE_DEPENDENCIES:
+        raise ValueError("Unsupported research phase.")
+    if isinstance(current_attempt, bool) or not isinstance(current_attempt, int) or current_attempt < 1:
+        raise ValueError("current_attempt must be a positive integer.")
+    expected = dependency_hashes or {}
+    required = set(PHASE_DEPENDENCIES[phase])
+    if not isinstance(expected, dict) or set(expected) != required:
+        raise ValueError("Artifact dependency hashes do not match the phase contract.")
+    if any(not isinstance(key, str) or not isinstance(value, str) or len(value) != 64
+           for key, value in expected.items()):
+        raise ValueError("Artifact dependency hashes are invalid.")
+    initialize_phase_artifacts_schema()
+    now = datetime.now(timezone.utc)
+    with get_connection() as connection:
+        job_row = connection.execute(
+            "SELECT * FROM research_jobs WHERE job_id = ?", (job_id,)
+        ).fetchone()
+        if job_row is None:
+            raise LookupError("Research job not found.")
+        job = dict(job_row)
+        if (
+            job["status"] != "running"
+            or not lease_token
+            or not hmac.compare_digest(str(job["lease_token"] or ""), str(lease_token))
+            or not job["lease_expires_at"]
+            or datetime.fromisoformat(job["lease_expires_at"]) <= now
+            or (worker_id is not None and job["worker_id"] != worker_id)
+            or int(job["attempts"]) != current_attempt
+        ):
+            raise ValueError("Research job lease or attempt is no longer valid.")
+        rows = connection.execute(
+            """SELECT * FROM research_job_phase_artifacts
+               WHERE job_id = ? AND phase = ? AND attempt_number < ?
+               ORDER BY attempt_number DESC, artifact_id DESC""",
+            (job_id, phase, current_attempt),
+        ).fetchall()
+    for row in rows:
+        valid, _, artifact = _verified_row(row, job)
+        if not valid or artifact is None:
+            continue
+        stored_dependencies = artifact["dependency_hashes"]
+        if set(stored_dependencies) != required:
+            continue
+        if any(
+            not hmac.compare_digest(
+                str(stored_dependencies.get(dependency, "")),
+                expected[dependency],
+            )
+            for dependency in required
+        ):
+            continue
+        return {
+            "job_id": job_id,
+            "phase": phase,
+            "attempt_number": artifact["attempt_number"],
+            "payload_hash": artifact["payload_hash"],
+            "payload": artifact["payload"],
+            "verified": True,
+            "reusable": True,
+        }
+    return None
+
+
 def list_research_phase_artifacts(job_id: str, include_payload: bool = False) -> dict | None:
     initialize_phase_artifacts_schema()
     with get_connection() as connection:

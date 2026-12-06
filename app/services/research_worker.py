@@ -19,7 +19,9 @@ from app.services.research_jobs import (
     save_research_job_checkpoint, is_research_job_cancel_requested,
     ResearchJobCancelled,
 )
-from app.services.research_phase_artifacts import save_research_phase_artifact
+from app.services.research_phase_artifacts import (
+    load_reusable_research_phase_artifact, save_research_phase_artifact,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -232,10 +234,20 @@ class ResearchWorkerManager:
                     }, "warning")
                     return None
 
+            def artifact_loader(phase: str, dependency_hashes: dict) -> dict | None:
+                if lease_lost.is_set():
+                    return None
+                return load_reusable_research_phase_artifact(
+                    job["job_id"], token, phase, int(job.get("attempts", 1)),
+                    dependency_hashes=dependency_hashes,
+                    worker_id=self.worker_id,
+                )
+
             result = runner(symbol=job["symbol"], timeframe=job["timeframe"],
                             limit=job["candle_limit"], cancel_check=cancel_check,
                             progress_callback=progress_callback,
-                            artifact_callback=artifact_callback)
+                            artifact_callback=artifact_callback,
+                            artifact_loader=artifact_loader)
             heartbeat_stop.set()
             heartbeat_thread.join(timeout=1)
             if lease_lost.is_set():
