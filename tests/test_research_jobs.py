@@ -88,3 +88,53 @@ def test_expired_worker_lease_is_recovered(isolated_db):
     result = research_jobs.recover_stale_research_jobs()
     assert result["recovered_for_retry"] == 1
     assert research_jobs.get_research_job(job["job_id"])["status"] == "retry_wait"
+
+
+def test_lease_heartbeat_extends_only_a_live_lease(isolated_db):
+    job = research_jobs.create_research_job("EURUSD")
+    claim = research_jobs.claim_research_job(job["job_id"], lease_seconds=60)
+    renewed = research_jobs.renew_research_job_lease(job["job_id"], claim["lease_token"], 120)
+    assert renewed["renewed"] is True
+    assert renewed["lease_expires_at"] > claim["lease_expires_at"]
+
+
+def test_expired_lease_cannot_write_checkpoint_or_complete(isolated_db):
+    job = research_jobs.create_research_job("EURUSD")
+    claim = research_jobs.claim_research_job(job["job_id"])
+    with database.get_connection() as connection:
+        connection.execute("UPDATE research_jobs SET lease_expires_at = '2000-01-01T00:00:00+00:00' WHERE job_id = ?", (job["job_id"],))
+    with pytest.raises(ValueError, match="lease"):
+        research_jobs.save_research_job_checkpoint(job["job_id"], claim["lease_token"], {})
+    with pytest.raises(ValueError, match="lease"):
+        research_jobs.complete_research_job(job["job_id"], claim["lease_token"], {})
+
+
+def test_retry_delay_uses_bounded_exponential_backoff(isolated_db):
+    from datetime import datetime
+    job = research_jobs.create_research_job("EURUSD", max_attempts=3)
+    claim = research_jobs.claim_research_job(job["job_id"])
+    result = research_jobs.fail_research_job(job["job_id"], claim["lease_token"], "temporary provider timeout")
+    assert result["status"] == "retry_wait"
+    detail = research_jobs.get_research_job(job["job_id"])
+    delay = (datetime.fromisoformat(detail["available_at"]) - datetime.fromisoformat(detail["updated_at"])).total_seconds()
+    assert 14 <= delay <= 16
+
+
+def test_permanent_failure_is_not_retried(isolated_db):
+    job = research_jobs.create_research_job("EURUSD", max_attempts=4)
+    claim = research_jobs.claim_research_job(job["job_id"])
+    result = research_jobs.fail_research_job(job["job_id"], claim["lease_token"], "Unsupported research instrument.")
+    assert result["status"] == "failed"
+
+
+def test_job_metrics_report_queue_and_attempt_counts(isolated_db):
+    research_jobs.create_research_job("EURUSD")
+    running = research_jobs.create_research_job("XAUUSD")
+    research_jobs.claim_research_job(running["job_id"])
+    metrics = research_jobs.get_research_job_metrics()
+    assert metrics["total_jobs"] == 2
+    assert metrics["waiting_jobs"] == 1
+    assert metrics["active_jobs"] == 1
+    assert metrics["attempts_total"] == 1
+    assert metrics["research_only"] is True
+    assert metrics["broker_orders_enabled"] is False

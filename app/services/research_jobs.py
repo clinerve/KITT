@@ -222,8 +222,8 @@ def save_research_job_checkpoint(job_id: str, lease_token: str, checkpoint: dict
     with get_connection() as connection:
         cursor = connection.execute("""
             UPDATE research_jobs SET checkpoint_json = ?, updated_at = ?
-            WHERE job_id = ? AND status = 'running' AND lease_token = ?
-        """, (_json(checkpoint), now, job_id, lease_token))
+            WHERE job_id = ? AND status = 'running' AND lease_token = ? AND lease_expires_at > ?
+        """, (_json(checkpoint), now, job_id, lease_token, now))
         if cursor.rowcount != 1:
             raise ValueError("Research job lease is no longer valid.")
         connection.execute("""
@@ -241,8 +241,8 @@ def complete_research_job(job_id: str, lease_token: str, result: dict) -> dict:
     with get_connection() as connection:
         connection.execute("BEGIN IMMEDIATE")
         row = connection.execute(
-            "SELECT attempts, cancel_requested FROM research_jobs WHERE job_id = ? AND status = 'running' AND lease_token = ?",
-            (job_id, lease_token),
+            "SELECT attempts, cancel_requested FROM research_jobs WHERE job_id = ? AND status = 'running' AND lease_token = ? AND lease_expires_at > ?",
+            (job_id, lease_token, now),
         ).fetchone()
         if row is None:
             raise ValueError("Research job lease is no longer valid.")
@@ -259,26 +259,29 @@ def complete_research_job(job_id: str, lease_token: str, result: dict) -> dict:
     return {"job_id": job_id, "status": status, "completed_at": now}
 
 
-def fail_research_job(job_id: str, lease_token: str, error: str, retryable: bool = True,
-                      retry_delay_seconds: int = 30) -> dict:
+def fail_research_job(job_id: str, lease_token: str, error: str, retryable: bool | None = None,
+                      retry_delay_seconds: int | None = None) -> dict:
     if not isinstance(error, str) or not error.strip():
         raise ValueError("A failure reason is required.")
-    if isinstance(retry_delay_seconds, bool) or not isinstance(retry_delay_seconds, int) or not 1 <= retry_delay_seconds <= 3600:
+    if retry_delay_seconds is not None and (isinstance(retry_delay_seconds, bool) or not isinstance(retry_delay_seconds, int) or not 1 <= retry_delay_seconds <= 3600):
         raise ValueError("retry_delay_seconds must be between 1 and 3600.")
+    if retryable is None:
+        retryable = _classify_retryable_error(error)
     initialize_research_jobs_schema()
     now = _now()
     with get_connection() as connection:
         connection.execute("BEGIN IMMEDIATE")
         row = connection.execute("""
             SELECT attempts, max_attempts, cancel_requested FROM research_jobs
-            WHERE job_id = ? AND status = 'running' AND lease_token = ?
-        """, (job_id, lease_token)).fetchone()
+            WHERE job_id = ? AND status = 'running' AND lease_token = ? AND lease_expires_at > ?
+        """, (job_id, lease_token, now.isoformat())).fetchone()
         if row is None:
             raise ValueError("Research job lease is no longer valid.")
         if row["cancel_requested"]:
             status, available = "cancelled", now
         elif retryable and row["attempts"] < row["max_attempts"]:
-            status, available = "retry_wait", now + timedelta(seconds=retry_delay_seconds)
+            delay = retry_delay_seconds if retry_delay_seconds is not None else min(900, 15 * (2 ** (row["attempts"] - 1)))
+            status, available = "retry_wait", now + timedelta(seconds=delay)
         else:
             status, available = "failed", now
         message = error.strip()[:1000]
@@ -355,6 +358,12 @@ def recover_stale_research_jobs(lease_grace_seconds: int = 0) -> dict:
     return {"recovered_for_retry": recovered, "terminal": failed}
 
 
+def _classify_retryable_error(error: str) -> bool:
+    message = str(error).strip().lower()
+    permanent_markers = ("unsupported", "invalid", "not found", "permission denied", "validation")
+    return not any(marker in message for marker in permanent_markers)
+
+
 def execute_research_job(job_id: str) -> dict:
     claimed = claim_research_job(job_id=job_id)
     if claimed is None:
@@ -370,5 +379,54 @@ def execute_research_job(job_id: str) -> dict:
         )
         return complete_research_job(job_id, claimed["lease_token"], result)
     except Exception as exc:
-        fail_research_job(job_id, claimed["lease_token"], str(exc), retryable=True)
+        fail_research_job(job_id, claimed["lease_token"], str(exc))
         raise
+
+
+def renew_research_job_lease(job_id: str, lease_token: str, lease_seconds: int = 900) -> dict:
+    if isinstance(lease_seconds, bool) or not isinstance(lease_seconds, int) or not 30 <= lease_seconds <= 3600:
+        raise ValueError("lease_seconds must be between 30 and 3600.")
+    initialize_research_jobs_schema()
+    now = _now()
+    expires = (now + timedelta(seconds=lease_seconds)).isoformat()
+    with get_connection() as connection:
+        cursor = connection.execute("""
+            UPDATE research_jobs SET lease_expires_at = ?, updated_at = ?
+            WHERE job_id = ? AND status = 'running' AND lease_token = ?
+                AND lease_expires_at > ?
+        """, (expires, now.isoformat(), job_id, lease_token, now.isoformat()))
+        if cursor.rowcount != 1:
+            raise ValueError("Research job lease is no longer valid.")
+    return {"job_id": job_id, "lease_expires_at": expires, "renewed": True}
+
+
+def get_research_job_metrics() -> dict:
+    initialize_research_jobs_schema()
+    with get_connection() as connection:
+        rows = connection.execute("""
+            SELECT status, COUNT(*) AS count
+            FROM research_jobs GROUP BY status
+        """).fetchall()
+        attempts = connection.execute("""
+            SELECT COUNT(*) AS total,
+                   SUM(CASE WHEN status IN ('completed', 'failed', 'cancelled', 'interrupted') THEN 1 ELSE 0 END) AS finished
+            FROM research_job_attempts
+        """).fetchone()
+        oldest = connection.execute("""
+            SELECT MIN(created_at) AS oldest_queued_at
+            FROM research_jobs WHERE status IN ('queued', 'retry_wait')
+        """).fetchone()
+    counts = {status: 0 for status in JOB_STATUSES}
+    counts.update({row["status"]: row["count"] for row in rows})
+    return {
+        "total_jobs": sum(counts.values()),
+        "by_status": counts,
+        "active_jobs": counts["running"],
+        "waiting_jobs": counts["queued"] + counts["retry_wait"],
+        "terminal_jobs": counts["completed"] + counts["failed"] + counts["cancelled"],
+        "attempts_total": attempts["total"] or 0,
+        "attempts_finished": attempts["finished"] or 0,
+        "oldest_waiting_job_at": oldest["oldest_queued_at"],
+        "research_only": True,
+        "broker_orders_enabled": False,
+    }

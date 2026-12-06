@@ -10,6 +10,8 @@ from app.services.research_jobs import (
     get_research_job,
     list_research_jobs,
     recover_stale_research_jobs,
+    renew_research_job_lease,
+    get_research_job_metrics,
 )
 
 router = APIRouter(prefix="/research-jobs", tags=["Research Jobs"])
@@ -32,6 +34,24 @@ def submit_research_job(request: ResearchJobRequest):
         )
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc))
+
+
+@router.get("/metrics")
+def research_job_metrics():
+    return get_research_job_metrics()
+
+
+class LeaseHeartbeatRequest(BaseModel):
+    lease_token: str = Field(min_length=1, max_length=64)
+    lease_seconds: int = Field(default=900, ge=30, le=3600)
+
+
+@router.post("/{job_id}/heartbeat")
+def heartbeat_job(job_id: str, request: LeaseHeartbeatRequest):
+    try:
+        return renew_research_job_lease(job_id, request.lease_token, request.lease_seconds)
+    except ValueError as exc:
+        raise HTTPException(status_code=409, detail=str(exc))
 
 
 @router.get("")
