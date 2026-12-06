@@ -200,6 +200,10 @@ def _validate_checkpoint(checkpoint: dict, job: dict) -> tuple[bool, str]:
         return False, "non_monotonic_completed_phases"
     if not isinstance(checkpoint.get("details", {}), dict):
         return False, "invalid_details"
+    if not isinstance(checkpoint.get("completed", False), bool):
+        return False, "invalid_completion_flag"
+    if len(_json(checkpoint).encode("utf-8")) > 65536:
+        return False, "checkpoint_too_large"
     return True, "verified"
 
 
@@ -226,6 +230,8 @@ def _seal_checkpoint(job: dict, payload: dict, sequence: int) -> dict:
             "completed_phases": completed,
             "completed": bool(payload.get("completed", False)),
             "details": details}
+    if len(_json(body).encode("utf-8")) > 65536:
+        raise ValueError("checkpoint exceeds the 64 KB storage limit.")
     body["checksum"] = hashlib.sha256(_json(body).encode("utf-8")).hexdigest()
     return body
 

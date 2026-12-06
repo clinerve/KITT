@@ -69,6 +69,8 @@ class ResearchWorkerManager:
             self._stop.clear()
             self._registry_healthy.clear()
             self._shutdown_timed_out = False
+            self._shutdown_started_at = None
+            self._shutdown_completed_at = None
             self._threads = []
             self._started_at = datetime.now(timezone.utc).isoformat()
             try:

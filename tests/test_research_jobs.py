@@ -379,3 +379,52 @@ def test_running_cancellation_records_first_request_time(isolated_db):
     assert first["cancel_requested"] is True
     assert second["cancel_requested"] is True
     assert detail["cancel_requested_at"]
+
+
+def test_malformed_checkpoint_json_is_quarantined_without_blocking_retry(isolated_db):
+    job = research_jobs.create_research_job("EURUSD", max_attempts=2)
+    claim = research_jobs.claim_research_job(job["job_id"])
+    with database.get_connection() as connection:
+        connection.execute(
+            "UPDATE research_jobs SET checkpoint_json = ? WHERE job_id = ?",
+            ("{not-valid-json", job["job_id"]),
+        )
+    research_jobs.fail_research_job(job["job_id"], claim["lease_token"], "temporary provider timeout")
+    with database.get_connection() as connection:
+        connection.execute(
+            "UPDATE research_jobs SET available_at = '2000-01-01T00:00:00+00:00' WHERE job_id = ?",
+            (job["job_id"],),
+        )
+    retry = research_jobs.claim_research_job(job["job_id"])
+    assert retry["status"] == "running"
+    assert retry["checkpoint"] == {}
+    assert research_jobs.list_research_job_checkpoint_events(job["job_id"])["items"][0]["reason"] == "unsupported_or_legacy_schema"
+
+
+def test_legacy_unversioned_checkpoint_is_not_resumed(isolated_db):
+    job = research_jobs.create_research_job("EURUSD", max_attempts=2)
+    claim = research_jobs.claim_research_job(job["job_id"])
+    with database.get_connection() as connection:
+        connection.execute(
+            "UPDATE research_jobs SET checkpoint_json = ? WHERE job_id = ?",
+            ('{"phase":"market_analysis","completed_phases":["market_data"]}', job["job_id"]),
+        )
+    research_jobs.fail_research_job(job["job_id"], claim["lease_token"], "temporary provider timeout")
+    with database.get_connection() as connection:
+        connection.execute(
+            "UPDATE research_jobs SET available_at = '2000-01-01T00:00:00+00:00' WHERE job_id = ?",
+            (job["job_id"],),
+        )
+    retry = research_jobs.claim_research_job(job["job_id"])
+    assert retry["checkpoint"] == {}
+    assert research_jobs.list_research_job_checkpoint_events(job["job_id"])["items"][0]["reason"] == "unsupported_or_legacy_schema"
+
+
+def test_checkpoint_payload_size_is_bounded(isolated_db):
+    job = research_jobs.create_research_job("EURUSD")
+    claim = research_jobs.claim_research_job(job["job_id"])
+    with pytest.raises(ValueError, match="64 KB"):
+        research_jobs.save_research_job_checkpoint(
+            job["job_id"], claim["lease_token"],
+            {"phase": "market_data", "large": "x" * 70000},
+        )

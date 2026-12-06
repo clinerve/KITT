@@ -223,3 +223,17 @@ def test_worker_tracks_active_job_and_shutdown_metadata(monkeypatch):
     release.set()
     thread.join(2)
     assert manager.status()["active_job_count"] == 0
+
+
+def test_shutdown_status_resets_when_worker_manager_restarts(monkeypatch):
+    monkeypatch.setattr(research_worker, "register_research_worker", lambda *args, **kwargs: {})
+    monkeypatch.setattr(research_worker, "mark_research_worker_offline", lambda *args, **kwargs: {})
+    monkeypatch.setattr(research_worker, "recover_stale_research_jobs", lambda: {})
+    monkeypatch.setattr(research_worker, "claim_research_job", lambda **kwargs: None)
+    manager = research_worker.ResearchWorkerManager(poll_interval_seconds=0.1)
+    manager.start()
+    manager.stop(timeout_seconds=1)
+    assert manager.status()["shutdown_completed_at"] is not None
+    manager.start()
+    assert manager.status()["shutdown_started_at"] is None
+    manager.stop(timeout_seconds=1)
