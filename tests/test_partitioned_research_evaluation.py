@@ -129,3 +129,28 @@ def test_partition_evaluation_includes_cost_stress_scenarios(monkeypatch):
         assert all(
             item["total_costs"] >= 0 for item in assessment["scenarios"]
         )
+
+
+
+def test_partition_evaluation_includes_regime_robustness_assessment(monkeypatch):
+    rows = make_candles()
+    monkeypatch.setattr(
+        "app.services.historical_replay._load",
+        lambda *args: ("EURUSD", "M1", "fixture", rows),
+    )
+    report = evaluate_historical_partitions(
+        "EURUSD", "M1", "fixture", limit=900
+    )
+    assert report["evaluation_engine_version"] == "1.4.0"
+    completed = [
+        part for part in report["partitions"].values()
+        if part["status"] == "completed"
+    ]
+    assert completed
+    for part in completed:
+        assessment = part["regime_robustness"]
+        assert assessment["classified_trades"] == part["regime_attribution"]["classified_trades"]
+        assert assessment["controls"]["parameter_optimization_performed"] is False
+        assert assessment["controls"]["holdout_used_for_optimization"] is False
+        assert assessment["positive_groups"] + assessment["negative_groups"] + assessment["flat_groups"] == assessment["eligible_group_count"]
+        assert assessment["observed_group_count"] == len(part["regime_attribution"]["by_regime_and_volatility"])

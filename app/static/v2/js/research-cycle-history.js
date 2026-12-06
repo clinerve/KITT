@@ -342,6 +342,32 @@
       '</p></details>';
   }
 
+  function renderRegimeRobustness(assessment) {
+    if (!assessment) return '<p class="kr-note">Regime robustness assessment unavailable.</p>';
+    const rows = (assessment.groups || []).map(group =>
+      '<tr><td>' + escapeHTML(group.name) + '</td><td>' +
+      escapeHTML(group.trade_count) + '</td><td>' +
+      escapeHTML(group.net_pnl) + '</td><td>' +
+      escapeHTML(group.sample_status) + '</td></tr>'
+    ).join("");
+    return '<details class="kr-setup"><summary>Regime robustness · ' +
+      escapeHTML(assessment.status) + '</summary>' +
+      '<p class="kr-note">Eligible groups: ' + escapeHTML(assessment.eligible_group_count) +
+      ' / ' + escapeHTML(assessment.observed_group_count) +
+      ' · Positive groups: ' + escapeHTML(assessment.positive_groups) +
+      ' · Negative groups: ' + escapeHTML(assessment.negative_groups) +
+      ' · Flat groups: ' + escapeHTML(assessment.flat_groups) + '</p>' +
+      '<p class="kr-note">Positive-group consistency: ' +
+      escapeHTML(assessment.positive_group_consistency_percent == null ? "—" : assessment.positive_group_consistency_percent + "%") +
+      ' · Largest positive-group share: ' +
+      escapeHTML(assessment.largest_positive_group_share_percent == null ? "—" : assessment.largest_positive_group_share_percent + "%") +
+      '</p><div class="kr-table-wrap"><table class="kr-table"><thead><tr><th>Regime / volatility</th><th>Trades</th><th>Net P/L</th><th>Sample</th></tr></thead><tbody>' +
+      (rows || '<tr><td colspan="4">No regime groups available.</td></tr>') +
+      '</tbody></table></div><ul>' +
+      (assessment.limitations || []).map(note => '<li>' + escapeHTML(note) + '</li>').join("") +
+      '</ul></details>';
+  }
+
   async function evaluateReplay(root) {
     const target = root.querySelector("#krReplayEvaluation");
     const source = root.querySelector("#krReplaySource").value.trim();
@@ -369,7 +395,7 @@
           ' · Max drawdown: ' + escapeHTML(metrics.max_drawdown ?? "—") +
           '</span><span>Profit factor: ' + escapeHTML(metrics.profit_factor ?? "—") +
           ' · Forced end exits: ' + escapeHTML(part.forced_end_exits ?? 0) +
-          '</span>' + renderStatisticalAssessment(part.statistical_assessment, part.chronological_stability) + renderCostStress(part.robustness_assessment) + renderRegimeAttribution(part.regime_attribution) + '</article>';
+          '</span>' + renderStatisticalAssessment(part.statistical_assessment, part.chronological_stability) + renderCostStress(part.robustness_assessment) + renderRegimeAttribution(part.regime_attribution) + renderRegimeRobustness(part.regime_robustness) + '</article>';
       }).join("");
       target.innerHTML = '<p><strong>Evaluation:</strong> ' + escapeHTML(report.status) +
         ' · Experiment: <code>' + escapeHTML(report.experiment_id || 'not saved') + '</code>' +
