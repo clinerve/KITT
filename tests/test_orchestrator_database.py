@@ -178,12 +178,13 @@ def test_orchestrator_reuses_verified_market_data_and_quality_artifacts(monkeypa
         calls["loaded"].append((phase, dependencies))
         if phase == "market_data":
             return {
-                "payload_hash": market_data_hash,
+                "payload_hash": market_data_hash, "verified": True, "reusable": True,
                 "payload": {"candles": [{"close": 1.25}], "symbol": "EURUSD",
                             "timeframe": "H1", "source": None},
             }
         if phase == "data_quality" and dependencies == {"market_data": market_data_hash}:
-            return {"payload_hash": quality_hash, "payload": {"status": "healthy"}}
+            return {"payload_hash": quality_hash, "verified": True, "reusable": True,
+                    "payload": {"status": "healthy"}}
         return None
 
     result = orchestrator.run_research_cycle(
@@ -196,3 +197,53 @@ def test_orchestrator_reuses_verified_market_data_and_quality_artifacts(monkeypa
     assert result["recovery"]["resumable"] is True
     assert result["recovery"]["artifacts_reused"] == ["data_quality", "market_data"]
     assert result["recovery"]["artifacts_saved"] == 6
+
+
+
+def test_orchestrator_rejects_unverified_artifact_and_recomputes(monkeypatch):
+    calls = {"market_data": 0}
+    monkeypatch.setattr(
+        orchestrator, "get_market_data",
+        lambda **kwargs: calls.update(market_data=calls["market_data"] + 1) or [],
+    )
+    monkeypatch.setattr(orchestrator, "inspect_candles", lambda *args: {"status": "warning"})
+    monkeypatch.setattr(orchestrator, "run_market_analysis", lambda **kwargs: {})
+    monkeypatch.setattr(orchestrator, "get_multi_timeframe_analysis", lambda **kwargs: {"agreement": "unknown"})
+    monkeypatch.setattr(orchestrator, "get_latest_feed_status", lambda **kwargs: [])
+    monkeypatch.setattr(orchestrator, "get_market_data_summary", lambda: {})
+    monkeypatch.setattr(orchestrator, "_save_run", lambda **kwargs: None)
+
+    def load(phase, dependencies):
+        if phase == "market_data":
+            return {
+                "payload_hash": "a" * 64,
+                "verified": False,
+                "reusable": True,
+                "payload": {"candles": [{"close": 1.2}], "symbol": "EURUSD",
+                            "timeframe": "H1", "source": None},
+            }
+        return None
+
+    result = orchestrator.run_research_cycle(
+        "EURUSD", "H1", 100, artifact_loader=load,
+    )
+    assert calls["market_data"] == 1
+    assert result["recovery"]["artifacts_reused"] == []
+    assert any("unverified or non-reusable" in warning
+               for warning in result["recovery"]["artifact_warnings"])
+
+
+def test_orchestrator_rejects_non_hex_artifact_hashes(monkeypatch):
+    monkeypatch.setattr(orchestrator, "get_market_data", lambda **kwargs: [])
+    monkeypatch.setattr(orchestrator, "inspect_candles", lambda *args: {"status": "warning"})
+    monkeypatch.setattr(orchestrator, "run_market_analysis", lambda **kwargs: {})
+    monkeypatch.setattr(orchestrator, "get_multi_timeframe_analysis", lambda **kwargs: {"agreement": "unknown"})
+    monkeypatch.setattr(orchestrator, "get_latest_feed_status", lambda **kwargs: [])
+    monkeypatch.setattr(orchestrator, "get_market_data_summary", lambda: {})
+    monkeypatch.setattr(orchestrator, "_save_run", lambda **kwargs: None)
+    result = orchestrator.run_research_cycle(
+        "EURUSD", "H1", 100,
+        artifact_callback=lambda *args: {"payload_hash": "z" * 64},
+    )
+    assert result["recovery"]["artifacts_saved"] == 0
+    assert any("valid hash" in warning for warning in result["recovery"]["artifact_warnings"])

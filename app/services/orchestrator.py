@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import json
+import re
 import sqlite3
 import time
 import uuid
@@ -186,10 +187,16 @@ def run_research_cycle(
         except Exception as exc:
             artifact_warnings.append(f"{name}: artifact load failed: {str(exc)[:160]}")
             return None
-        if not isinstance(loaded, dict) or not isinstance(loaded.get("payload"), dict):
+        if (
+            not isinstance(loaded, dict)
+            or loaded.get("verified") is not True
+            or loaded.get("reusable") is not True
+            or not isinstance(loaded.get("payload"), dict)
+        ):
+            artifact_warnings.append(f"{name}: loader returned an unverified or non-reusable artifact")
             return None
         payload_hash = loaded.get("payload_hash")
-        if not isinstance(payload_hash, str) or len(payload_hash) != 64:
+        if not isinstance(payload_hash, str) or re.fullmatch(r"[0-9a-f]{64}", payload_hash) is None:
             artifact_warnings.append(f"{name}: loader returned an invalid artifact hash")
             return None
         phase_artifact_hashes[name] = payload_hash
@@ -209,10 +216,11 @@ def run_research_cycle(
             if len(dependency_hashes) == len(dependencies):
                 try:
                     saved = artifact_callback(name, payload, dependency_hashes)
-                    if isinstance(saved, dict) and saved.get("payload_hash"):
-                        phase_artifact_hashes[name] = saved["payload_hash"]
+                    saved_hash = saved.get("payload_hash") if isinstance(saved, dict) else None
+                    if isinstance(saved_hash, str) and re.fullmatch(r"[0-9a-f]{64}", saved_hash):
+                        phase_artifact_hashes[name] = saved_hash
                     else:
-                        artifact_warnings.append(f"{name}: artifact was not persisted")
+                        artifact_warnings.append(f"{name}: artifact was not persisted with a valid hash")
                 except Exception as exc:
                     artifact_warnings.append(f"{name}: {str(exc)[:180]}")
             else:
