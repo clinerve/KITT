@@ -600,6 +600,25 @@
       '<p class="kr-note">' + escapeHTML(analysis.disclaimer || '') + '</p></details>';
   }
 
+  function renderEvidenceQuality(assessment) {
+    if (!assessment) return '<details class="kr-setup"><summary>Evidence quality · unavailable</summary><p class="kr-note">No unified evidence assessment was returned.</p></details>';
+    const d = assessment.dimensions || {};
+    const rows = [
+      ['Overall evidence grade', assessment.grade],
+      ['Data integrity', d.data_integrity + ' · score ' + (d.data_quality_score ?? '—')],
+      ['Trade sample', d.trade_sample + ' · ' + (d.trade_observations ?? 0) + ' observations'],
+      ['Chronological consistency', d.chronological_consistency + ' · ' + (d.positive_chronological_windows_percent == null ? '—' : d.positive_chronological_windows_percent + '% positive windows')],
+      ['Regime coverage', d.regime_coverage + ' · eligible ' + (d.eligible_regime_groups ?? 0) + ' · small ' + (d.small_sample_regime_groups ?? 0)],
+      ['Partition isolation', d.partition_isolation]
+    ].map(([label, value]) => '<tr><th>' + escapeHTML(label) + '</th><td>' + escapeHTML(value) + '</td></tr>').join('');
+    const limitations = (assessment.limitations || []).map(item => '<li>' + escapeHTML(item) + '</li>').join('');
+    return '<details class="kr-setup"><summary>Unified evidence quality · ' + escapeHTML(assessment.grade || assessment.status) + '</summary>' +
+      '<p class="kr-note">A multi-dimensional evidence review. It deliberately does not create a synthetic confidence percentage.</p>' +
+      '<div class="kr-table-wrap"><table class="kr-table"><tbody>' + rows + '</tbody></table></div>' +
+      (limitations ? '<h4>Evidence limitations</h4><ul>' + limitations + '</ul>' : '<p>No additional limitations were reported by these checks.</p>') +
+      '<p class="kr-note">' + escapeHTML(assessment.interpretation || '') + '</p></details>';
+  }
+
   async function evaluateReplay(root) {
     const target = root.querySelector("#krReplayEvaluation");
     const source = root.querySelector("#krReplaySource").value.trim();
@@ -627,7 +646,7 @@
           ' · Max drawdown: ' + escapeHTML(metrics.max_drawdown ?? "—") +
           '</span><span>Profit factor: ' + escapeHTML(metrics.profit_factor ?? "—") +
           ' · Forced end exits: ' + escapeHTML(part.forced_end_exits ?? 0) +
-          '</span>' + renderStatisticalAssessment(part.statistical_assessment, part.chronological_stability) + renderCostStress(part.robustness_assessment) + renderRegimeAttribution(part.regime_attribution) + renderRegimeRobustness(part.regime_robustness) + renderRegimeTransitions(part.regime_transitions) + renderStructureTransitions(part.structure_transitions) + renderStructuralBreaks(part.structural_breaks) + renderBreakoutOutcomes(part.breakout_outcomes) + renderLiquiditySweeps(part.liquidity_sweeps) + renderLiquiditySweepOutcomes(part.liquidity_sweep_outcomes) + renderEventConfluence(part.event_confluence) + renderEventSequences(part.event_sequences) + '</article>';
+          '</span>' + renderStatisticalAssessment(part.statistical_assessment, part.chronological_stability) + renderCostStress(part.robustness_assessment) + renderRegimeAttribution(part.regime_attribution) + renderRegimeRobustness(part.regime_robustness) + renderRegimeTransitions(part.regime_transitions) + renderStructureTransitions(part.structure_transitions) + renderStructuralBreaks(part.structural_breaks) + renderBreakoutOutcomes(part.breakout_outcomes) + renderLiquiditySweeps(part.liquidity_sweeps) + renderLiquiditySweepOutcomes(part.liquidity_sweep_outcomes) + renderEventConfluence(part.event_confluence) + renderEventSequences(part.event_sequences) + renderEvidenceQuality(part.evidence_quality) + '</article>';
       }).join("");
       target.innerHTML = '<p><strong>Evaluation:</strong> ' + escapeHTML(report.status) +
         ' · Experiment: <code>' + escapeHTML(report.experiment_id || 'not saved') + '</code>' +

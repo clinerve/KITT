@@ -43,6 +43,7 @@ def get_historical_replay_step(
         "timeframe": timeframe,
         "source": resolved_source,
         "dataset_fingerprint": manifest["dataset_fingerprint"],
+        "dataset_quality": dataset_quality,
         **build_replay_step(candles, manifest, partition, cursor, lookback),
     }
 
@@ -66,6 +67,8 @@ def evaluate_historical_partitions(
     from app.intelligence.historical_replay import build_replay_manifest
     from app.services.research_regime_attribution import attribute_trade_regimes
     from app.services.research_regime_robustness import assess_regime_robustness
+    from app.services.data_quality import inspect_candles
+    from app.services.research_evidence_quality import assess_research_evidence_quality
     from app.intelligence.research_statistics import (
         assess_research_statistics,
         assess_chronological_stability,
@@ -81,6 +84,8 @@ def evaluate_historical_partitions(
         candles, symbol, timeframe, resolved_source,
         warmup_candles=max(50, config["minimum_candles"]),
     )
+    # Historical integrity is assessed independently of live-feed staleness.
+    dataset_quality = inspect_candles(candles, timeframe, stale_after_seconds=10**15)
     partitions = {}
     for name, section in manifest["split"]["partitions"].items():
         start = section["start_index"]
@@ -229,6 +234,27 @@ def evaluate_historical_partitions(
         )
         regime_attribution = attribute_trade_regimes(candles, trades)
         regime_robustness = assess_regime_robustness(regime_attribution)
+        statistical_assessment = assess_research_statistics(
+            [trade["net_pnl"] for trade in trades]
+        )
+        chronological_stability = assess_chronological_stability(
+            [trade["net_pnl"] for trade in sorted(
+                trades, key=lambda item: str(item.get("exit_timestamp", ""))
+            )]
+        )
+        evidence_quality = assess_research_evidence_quality(
+            dataset_quality,
+            len(trades),
+            statistical_assessment,
+            chronological_stability,
+            regime_robustness,
+            {
+                "signals_scored_only_inside_own_partition": True,
+                "positions_closed_within_own_partition": True,
+                "test_partition_used_for_parameter_tuning": False,
+                "parameter_optimization_performed": False,
+            },
+        )
         partitions[name] = {
             "status": "completed",
             "period_start": section["period_start"],
@@ -247,14 +273,9 @@ def evaluate_historical_partitions(
             "liquidity_sweep_outcomes": liquidity_sweep_outcomes,
             "event_confluence": event_confluence,
             "event_sequences": event_sequences,
-            "statistical_assessment": assess_research_statistics(
-                [trade["net_pnl"] for trade in trades]
-            ),
-            "chronological_stability": assess_chronological_stability(
-                [trade["net_pnl"] for trade in sorted(
-                    trades, key=lambda item: str(item.get("exit_timestamp", ""))
-                )]
-            ),
+            "statistical_assessment": statistical_assessment,
+            "chronological_stability": chronological_stability,
+            "evidence_quality": evidence_quality,
             "forced_end_exits": sum(
                 trade["exit_reason"] == "end_of_dataset" for trade in trades
             ),
@@ -265,7 +286,7 @@ def evaluate_historical_partitions(
         "status": "completed" if all(
             item["status"] == "completed" for item in partitions.values()
         ) else "partial",
-        "evaluation_engine_version": "2.3.0",
+        "evaluation_engine_version": "2.4.0",
         "backtest_engine_version": result["engine_version"] if "result" in locals() else "1.0.0",
         "strategy": "KITT Parameterized Research Strategy",
         "strategy_version": RESEARCH_STRATEGY_VERSION,
