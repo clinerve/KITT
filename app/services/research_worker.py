@@ -19,6 +19,7 @@ from app.services.research_jobs import (
     save_research_job_checkpoint, is_research_job_cancel_requested,
     ResearchJobCancelled,
 )
+from app.services.research_phase_artifacts import save_research_phase_artifact
 
 logger = logging.getLogger(__name__)
 
@@ -215,9 +216,26 @@ class ResearchWorkerManager:
             def progress_callback(checkpoint: dict) -> None:
                 save_research_job_checkpoint(job["job_id"], token, checkpoint, worker_id=self.worker_id)
 
+            def artifact_callback(phase: str, payload: dict, dependency_hashes: dict) -> dict | None:
+                if lease_lost.is_set():
+                    return None
+                try:
+                    return save_research_phase_artifact(
+                        job["job_id"], token, phase, payload,
+                        dependency_hashes=dependency_hashes,
+                        worker_id=self.worker_id,
+                    )
+                except Exception as exc:
+                    self._event("phase_artifact_save_skipped", {
+                        "job_id": job["job_id"], "phase": phase,
+                        "reason": str(exc)[:200],
+                    }, "warning")
+                    return None
+
             result = runner(symbol=job["symbol"], timeframe=job["timeframe"],
                             limit=job["candle_limit"], cancel_check=cancel_check,
-                            progress_callback=progress_callback)
+                            progress_callback=progress_callback,
+                            artifact_callback=artifact_callback)
             heartbeat_stop.set()
             heartbeat_thread.join(timeout=1)
             if lease_lost.is_set():

@@ -253,3 +253,28 @@ def test_worker_emits_replay_warning_for_verified_prior_checkpoint(monkeypatch):
     replay = next(event for event in events if event[0] == "job_recovery_replay_required")
     assert replay[1]["checkpoint_sequence"] == 4
     assert replay[2] == "warning"
+
+
+
+def test_worker_supplies_lease_bound_phase_artifact_callback(monkeypatch):
+    captured = {}
+    monkeypatch.setattr(research_worker, "complete_research_job",
+                        lambda *args, **kwargs: {"status": "completed"})
+    monkeypatch.setattr(research_worker, "save_research_phase_artifact",
+                        lambda *args, **kwargs: captured.update(args=args, kwargs=kwargs)
+                        or {"payload_hash": "b" * 64})
+    def runner(**kwargs):
+        result = kwargs["artifact_callback"](
+            "market_data", {"candles": []}, {},
+        )
+        assert result["payload_hash"] == "b" * 64
+        return {"status": "completed"}
+    manager = research_worker.ResearchWorkerManager(runner=runner)
+    manager._run_job({
+        "job_id": "artifact-worker-job", "lease_token": "lease-token",
+        "symbol": "EURUSD", "timeframe": "H1", "candle_limit": 300,
+    })
+    assert captured["args"][:3] == (
+        "artifact-worker-job", "lease-token", "market_data",
+    )
+    assert captured["kwargs"]["worker_id"] == manager.worker_id

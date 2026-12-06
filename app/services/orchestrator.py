@@ -113,6 +113,7 @@ def run_research_cycle(
     source: str | None = None,
     cancel_check=None,
     progress_callback=None,
+    artifact_callback=None,
 ) -> dict:
     symbol = symbol.upper()
     timeframe = timeframe.upper()
@@ -157,6 +158,8 @@ def run_research_cycle(
     }
 
     completed_phases: list[str] = []
+    phase_artifact_hashes: dict[str, str] = {}
+    artifact_warnings: list[str] = []
 
     def _phase(name: str) -> None:
         if cancel_check is not None and cancel_check():
@@ -165,11 +168,31 @@ def run_research_cycle(
             progress_callback({"phase": name, "completed_phases": completed_phases[:],
                                 "recovery_policy": "replay_from_start"})
 
-    def _phase_done(name: str) -> None:
+    def _phase_done(name: str, payload: dict | None = None) -> None:
         completed_phases.append(name)
+        if artifact_callback is not None and isinstance(payload, dict):
+            from app.services.research_phase_artifacts import PHASE_DEPENDENCIES
+            dependencies = PHASE_DEPENDENCIES.get(name, ())
+            dependency_hashes = {
+                dependency: phase_artifact_hashes[dependency]
+                for dependency in dependencies
+                if dependency in phase_artifact_hashes
+            }
+            if len(dependency_hashes) == len(dependencies):
+                try:
+                    saved = artifact_callback(name, payload, dependency_hashes)
+                    if isinstance(saved, dict) and saved.get("payload_hash"):
+                        phase_artifact_hashes[name] = saved["payload_hash"]
+                except Exception as exc:
+                    artifact_warnings.append(f"{name}: {str(exc)[:180]}")
+            else:
+                artifact_warnings.append(
+                    f"{name}: required upstream phase artifact was unavailable"
+                )
         if progress_callback is not None:
             progress_callback({"phase": name, "completed": True,
                                "completed_phases": completed_phases[:],
+                               "artifact_saved": name in phase_artifact_hashes,
                                "recovery_policy": "replay_from_start"})
 
     # 1. Retrieve the requested candle dataset.
@@ -205,7 +228,7 @@ def run_research_cycle(
             "message": str(exc)[:300],
         }
 
-    _phase_done("market_data")
+    _phase_done("market_data", {"candles": candles, "symbol": symbol, "timeframe": timeframe, "source": source})
 
     # 2. Validate the dataset.
     _phase("data_quality")
@@ -220,7 +243,7 @@ def run_research_cycle(
             "message": str(exc)[:300],
         }
 
-    _phase_done("data_quality")
+    _phase_done("data_quality", report["modules"].get("data_quality", {}))
 
     # 3. Run the existing intelligence engine.
     _phase("market_analysis")
@@ -247,7 +270,7 @@ def run_research_cycle(
             "message": str(exc)[:300],
         }
 
-    _phase_done("market_analysis")
+    _phase_done("market_analysis", report["modules"].get("market_analysis", {}))
 
     # 4. Compare higher and lower timeframes.
     _phase("multi_timeframe")
@@ -267,7 +290,7 @@ def run_research_cycle(
             "message": str(exc)[:300],
         }
 
-    _phase_done("multi_timeframe")
+    _phase_done("multi_timeframe", report["modules"].get("multi_timeframe", {}))
 
     # 5. Obtain the latest feed-monitor record.
     _phase("feed_status")
@@ -289,7 +312,7 @@ def run_research_cycle(
             "message": str(exc)[:300],
         }
 
-    _phase_done("feed_status")
+    _phase_done("feed_status", report["modules"].get("feed_status", {}))
 
     # 6. Collect a summary of stored market datasets.
     _phase("dataset_summary")
@@ -308,7 +331,7 @@ def run_research_cycle(
             "message": str(exc)[:300],
         }
 
-    _phase_done("dataset_summary")
+    _phase_done("dataset_summary", report["modules"].get("dataset_summary", {}))
 
     # 7. Calculate evidence coverage.
     _phase("evidence_assessment")
@@ -339,7 +362,7 @@ def run_research_cycle(
             "message": str(exc)[:300],
         }
 
-    _phase_done("evidence_assessment")
+    _phase_done("evidence_assessment", report["modules"].get("evidence_assessment", {}))
 
     _phase("finalize")
 
@@ -378,11 +401,20 @@ def run_research_cycle(
     report["module_count"] = len(report["modules"])
     report["error_count"] = len(errors)
     report["errors"] = errors
+    _phase_done("finalize", {
+        "status": overall_status,
+        "module_count": len(report["modules"]),
+        "error_count": len(errors),
+        "artifact_phases": sorted(phase_artifact_hashes),
+    })
     report["recovery"] = {
-        "checkpointing": "phase_metadata",
+        "checkpointing": "phase_artifacts",
         "policy": "replay_from_start",
         "resumable": False,
-        "reason": "phase_outputs_not_persisted",
+        "reason": "phase_consumers_not_integrated",
+        "artifacts_saved": len(phase_artifact_hashes),
+        "artifact_phases": sorted(phase_artifact_hashes),
+        "artifact_warnings": artifact_warnings,
     }
     report["execution_policy"] = {
         "research_only": True,
