@@ -17,6 +17,7 @@ from app.services.feed_monitor import get_latest_feed_status
 from app.services.intelligence import run_market_analysis
 from app.intelligence.confidence import calculate_evidence_score
 from app.services.activity_log import record_activity
+from app.services.research_jobs import ResearchJobCancelled
 
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -110,6 +111,8 @@ def run_research_cycle(
     timeframe: str = "H1",
     limit: int = 300,
     source: str | None = None,
+    cancel_check=None,
+    progress_callback=None,
 ) -> dict:
     symbol = symbol.upper()
     timeframe = timeframe.upper()
@@ -153,7 +156,22 @@ def run_research_cycle(
         "modules": {},
     }
 
+    completed_phases: list[str] = []
+
+    def _phase(name: str) -> None:
+        if cancel_check is not None and cancel_check():
+            raise ResearchJobCancelled(f"Research cycle cancelled before {name}.")
+        if progress_callback is not None:
+            progress_callback({"phase": name, "completed_phases": completed_phases[:]})
+
+    def _phase_done(name: str) -> None:
+        completed_phases.append(name)
+        if progress_callback is not None:
+            progress_callback({"phase": name, "completed": True,
+                               "completed_phases": completed_phases[:]})
+
     # 1. Retrieve the requested candle dataset.
+    _phase("market_data")
     candles = []
 
     try:
@@ -185,7 +203,10 @@ def run_research_cycle(
             "message": str(exc)[:300],
         }
 
+    _phase_done("market_data")
+
     # 2. Validate the dataset.
+    _phase("data_quality")
     try:
         quality = inspect_candles(candles, timeframe)
         report["modules"]["data_quality"] = quality
@@ -197,7 +218,10 @@ def run_research_cycle(
             "message": str(exc)[:300],
         }
 
+    _phase_done("data_quality")
+
     # 3. Run the existing intelligence engine.
+    _phase("market_analysis")
     try:
         if not candles:
             raise ValueError("No stored candles are available.")
@@ -221,7 +245,10 @@ def run_research_cycle(
             "message": str(exc)[:300],
         }
 
+    _phase_done("market_analysis")
+
     # 4. Compare higher and lower timeframes.
+    _phase("multi_timeframe")
     try:
         mtf = get_multi_timeframe_analysis(
             symbol=symbol,
@@ -238,7 +265,10 @@ def run_research_cycle(
             "message": str(exc)[:300],
         }
 
+    _phase_done("multi_timeframe")
+
     # 5. Obtain the latest feed-monitor record.
+    _phase("feed_status")
     try:
         feed_records = get_latest_feed_status(
             symbol=symbol,
@@ -257,7 +287,10 @@ def run_research_cycle(
             "message": str(exc)[:300],
         }
 
+    _phase_done("feed_status")
+
     # 6. Collect a summary of stored market datasets.
+    _phase("dataset_summary")
     try:
         summary = get_market_data_summary()
 
@@ -273,7 +306,10 @@ def run_research_cycle(
             "message": str(exc)[:300],
         }
 
+    _phase_done("dataset_summary")
+
     # 7. Calculate evidence coverage.
+    _phase("evidence_assessment")
     quality_status = (
         report.get("modules", {})
         .get("data_quality", {})
@@ -300,6 +336,10 @@ def run_research_cycle(
             "status": "failed",
             "message": str(exc)[:300],
         }
+
+    _phase_done("evidence_assessment")
+
+    _phase("finalize")
 
     # 8. Determine overall completion state.
     module_statuses = [
