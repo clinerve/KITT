@@ -35,6 +35,22 @@ def _digest(value: str) -> str:
     return hashlib.sha256(value.encode("utf-8")).hexdigest()
 
 
+def _artifact_hash(
+    job_id: str, phase: str, attempt_number: int, job_fingerprint: str,
+    payload: dict, dependency_hashes: dict[str, str],
+) -> str:
+    envelope = {
+        "schema_version": ARTIFACT_SCHEMA_VERSION,
+        "job_id": job_id,
+        "phase": phase,
+        "attempt_number": attempt_number,
+        "job_fingerprint": job_fingerprint,
+        "dependency_hashes": dependency_hashes,
+        "payload": payload,
+    }
+    return _digest(_canonical(envelope))
+
+
 def initialize_phase_artifacts_schema() -> None:
     initialize_research_jobs_schema()
     with get_connection() as connection:
@@ -84,7 +100,10 @@ def _verified_row(row: sqlite3.Row, job: dict) -> tuple[bool, str, dict | None]:
         return False, "invalid_artifact_shape", None
     if len(row["payload_json"].encode("utf-8")) > MAX_ARTIFACT_BYTES:
         return False, "artifact_too_large", None
-    actual = _digest(_canonical(payload))
+    actual = _artifact_hash(
+        row["job_id"], row["phase"], row["attempt_number"],
+        row["job_fingerprint"], payload, dependencies,
+    )
     if not hmac.compare_digest(str(row["payload_hash"]), actual):
         return False, "integrity_mismatch", None
     if row["phase"] not in PHASE_DEPENDENCIES:
@@ -175,6 +194,10 @@ def save_research_phase_artifact(
         ).fetchone()
         if existing:
             raise ValueError("A phase artifact is immutable once stored for an attempt.")
+        fingerprint = _job_fingerprint(dict(job))
+        content_hash = _artifact_hash(
+            job_id, phase, attempt, fingerprint, payload, dependency_hashes
+        )
         cursor = connection.execute(
             """INSERT INTO research_job_phase_artifacts (
                 job_id, phase, schema_version, attempt_number, worker_id,
@@ -183,8 +206,8 @@ def save_research_phase_artifact(
             ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""",
             (
                 job_id, phase, ARTIFACT_SCHEMA_VERSION, attempt, worker_id,
-                _job_fingerprint(dict(job)), _canonical(dependency_hashes),
-                payload_json, _digest(payload_json), now.isoformat(),
+                fingerprint, _canonical(dependency_hashes),
+                payload_json, content_hash, now.isoformat(),
             ),
         )
         return {
@@ -192,7 +215,7 @@ def save_research_phase_artifact(
             "job_id": job_id,
             "phase": phase,
             "attempt_number": attempt,
-            "payload_hash": _digest(payload_json),
+            "payload_hash": content_hash,
             "stored": True,
             "immutable": True,
         }
