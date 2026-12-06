@@ -61,7 +61,7 @@ def heartbeat_research_worker(worker_id: str) -> dict:
     with get_connection() as connection:
         cursor = connection.execute("""
             UPDATE research_workers SET last_heartbeat_at = ?, status = 'online'
-            WHERE worker_id = ? AND status = 'online'
+            WHERE worker_id = ? AND status IN ('online', 'stale')
         """, (now, worker_id))
         if cursor.rowcount != 1:
             raise ValueError("Research worker is not registered as online.")

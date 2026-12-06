@@ -49,3 +49,15 @@ def test_stale_worker_detection_is_durable(isolated_db):
 def test_worker_registry_rejects_unsafe_staleness_window(isolated_db):
     with pytest.raises(ValueError, match="stale_after_seconds"):
         research_workers.list_research_workers(1)
+
+def test_stale_worker_can_recover_when_heartbeat_resumes(isolated_db):
+    research_workers.register_research_worker("worker-a", 123, "host-a")
+    with database.get_connection() as connection:
+        connection.execute(
+            "UPDATE research_workers SET last_heartbeat_at = '2000-01-01T00:00:00+00:00' WHERE worker_id = 'worker-a'"
+        )
+    assert research_workers.list_research_workers(stale_after_seconds=15)["stale"] == 1
+    research_workers.heartbeat_research_worker("worker-a")
+    report = research_workers.list_research_workers(stale_after_seconds=15)
+    assert report["online"] == 1
+    assert report["stale"] == 0
