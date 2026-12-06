@@ -7,7 +7,7 @@ def payloads():
     return (
         {"events": [
             {"index": 3, "direction": "bearish"},
-            {"index": 5, "direction": "bullish"},
+            {"index": 5, "direction": "bearish"},
             {"index": 7, "direction": "unknown"},
         ]},
         {"events": [

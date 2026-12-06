@@ -32,7 +32,7 @@ def test_cost_stress_reports_explicit_multiplier_and_sensitivity(monkeypatch):
 
     assert report["cost_assumptions"]["spread"] > 0
     assert report["cost_assumptions"]["slippage"] > 0
-    assert report["evaluation_engine_version"] == "1.3.0"
+    assert report["evaluation_engine_version"] == "2.3.0"
     for partition in report["partitions"].values():
         if partition["status"] != "completed":
             continue
