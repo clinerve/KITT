@@ -90,7 +90,7 @@ def compare_research_experiments(
                 "read_only_evidence": name == "test",
             }
 
-    ordered_ids = sorted((baseline_experiment_id, candidate_experiment_id))
+    ordered_ids = (baseline_experiment_id, candidate_experiment_id)
     comparison_id = sha256(_canonical({
         "experiments": ordered_ids,
         "compatibility_fields": COMPATIBILITY_FIELDS,

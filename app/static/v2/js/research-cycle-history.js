@@ -88,6 +88,7 @@
       if (button.dataset.action === "replay-manifest") await loadReplayManifest(root);
       if (button.dataset.action === "replay-evaluate") await evaluateReplay(root);
       if (button.dataset.action === "experiment-refresh") await loadExperimentHistory(root);
+      if (button.dataset.action === "experiment-compare") await compareSelectedExperiments(root);
       if (button.dataset.experimentId) await loadExperimentDetail(root, button.dataset.experimentId);
       if (button.dataset.replayPartition) await startReplay(root, button.dataset.replayPartition, Number(button.dataset.cursor));
       if (button.dataset.replayNext) await advanceReplay(root);
@@ -327,9 +328,10 @@
         target.textContent = "No saved experiments yet.";
         return;
       }
-      target.innerHTML = '<button type="button" data-action="experiment-refresh">Refresh registry</button>' +
-        '<div class="kr-table-wrap"><table class="kr-table"><thead><tr><th>Instrument</th><th>Timeframe</th><th>Strategy</th><th>Created</th><th></th></tr></thead><tbody>' +
-        data.items.map(item => '<tr><td>' + escapeHTML(item.symbol) + '</td><td>' +
+      target.innerHTML = '<div class="kr-controls"><button type="button" data-action="experiment-refresh">Refresh registry</button><button type="button" data-action="experiment-compare">Compare selected (2)</button></div>' +
+        '<p class="kr-note">Select exactly two experiments. Comparisons require identical datasets, market, evaluation engines, partition boundaries and cost assumptions.</p>' +
+        '<div class="kr-table-wrap"><table class="kr-table"><thead><tr><th>Select</th><th>Instrument</th><th>Timeframe</th><th>Strategy</th><th>Created</th><th></th></tr></thead><tbody>' +
+        data.items.map(item => '<tr><td><input type="checkbox" data-experiment-select value="' + escapeHTML(item.experiment_id) + '" aria-label="Select experiment"></td><td>' + escapeHTML(item.symbol) + '</td><td>' +
           escapeHTML(item.timeframe) + '</td><td>' + escapeHTML(item.strategy_version) +
           '</td><td>' + escapeHTML(item.created_at) + '</td><td><button type="button" data-experiment-id="' +
           escapeHTML(item.experiment_id) + '">Open report</button></td></tr>').join("") +
@@ -349,6 +351,47 @@
         escapeHTML(report.symbol + " · " + report.timeframe + " · experiment") +
         '</strong></summary><p>Fingerprint: <code>' + escapeHTML(report.dataset_fingerprint) +
         '</code></p><pre>' + escapeHTML(JSON.stringify(report, null, 2)) + '</pre></details>';
+    } catch (error) {
+      target.textContent = error.message;
+      target.classList.add("kr-error");
+    }
+  }
+
+
+  async function compareSelectedExperiments(root) {
+    const target = root.querySelector("#krExperimentDetail");
+    const selected = Array.from(root.querySelectorAll("[data-experiment-select]:checked"))
+      .map(input => input.value);
+    if (selected.length !== 2) {
+      target.textContent = "Select exactly two saved experiments before comparing.";
+      target.classList.add("kr-error");
+      return;
+    }
+    target.textContent = "Checking dataset and evaluation compatibility...";
+    try {
+      const result = await api("/research/experiments/compare", {
+        method: "POST",
+        body: JSON.stringify({
+          baseline_experiment_id: selected[0],
+          candidate_experiment_id: selected[1]
+        })
+      });
+      const rows = Object.entries(result.partitions || {}).map(([name, part]) =>
+        '<tr><td>' + escapeHTML(name.toUpperCase()) + '</td><td>' +
+        escapeHTML(part.baseline_trade_count) + '</td><td>' +
+        escapeHTML(part.candidate_trade_count) + '</td><td><pre>' +
+        escapeHTML(JSON.stringify(part.metric_deltas_candidate_minus_baseline)) +
+        '</pre></td><td>' + escapeHTML(part.sample_warning || "—") + '</td></tr>'
+      ).join("");
+      target.innerHTML = '<section class="kr-explanation"><h3>Experiment comparison · ' +
+        escapeHTML(result.status) + '</h3><p>Comparison ID: <code>' +
+        escapeHTML(result.comparison_id) + '</code></p>' +
+        (result.incompatibilities?.length ? '<p>Incompatible fields: ' +
+          escapeHTML(result.incompatibilities.join(", ")) + '</p>' : '') +
+        (rows ? '<div class="kr-table-wrap"><table class="kr-table"><thead><tr><th>Partition</th><th>Baseline trades</th><th>Candidate trades</th><th>Metric deltas</th><th>Sample note</th></tr></thead><tbody>' +
+          rows + '</tbody></table></div>' : '<p>No metric comparison was produced because the experiments are incompatible.</p>') +
+        '<p class="kr-note">' + escapeHTML(result.disclaimer) +
+        ' Holdout evidence is read-only; it cannot be used as an optimisation target.</p></section>';
     } catch (error) {
       target.textContent = error.message;
       target.classList.add("kr-error");
