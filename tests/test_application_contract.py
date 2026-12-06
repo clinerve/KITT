@@ -20,6 +20,9 @@ def test_primary_product_api_routes_are_registered():
         "/control-api/mode",
         "/runtime-api/health",
         "/activity-api/events",
+        "/research/backtests/run",
+        "/research/backtests/history",
+        "/research/backtests/{backtest_id}",
     }
 
     assert required.issubset(paths)

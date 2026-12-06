@@ -320,6 +320,22 @@ getMarketSnapshot(
             );
         },
 
+        getBacktestHistory(limit = 50, options = {}) {
+            const safeLimit = Math.max(1, Math.min(Number(limit) || 50, 200));
+            return request(`/research/backtests/history?limit=${safeLimit}`, options);
+        },
+
+        getBacktestDetails(backtestId, options = {}) {
+            if (!backtestId) {
+                throw new Error("A backtest ID is required.");
+            }
+            return request(
+                `/research/backtests/${encodeURIComponent(backtestId)}`,
+                options
+            );
+        },
+
+
         getActivity(filters = {}, options = {}) {
             const params = new URLSearchParams();
 

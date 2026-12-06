@@ -110,6 +110,13 @@
 
                 <button
                     type="button"
+                    data-kitt-learning-tab="backtests"
+                >
+                    Backtest History
+                </button>
+
+                <button
+                    type="button"
                     data-kitt-learning-tab="activity"
                 >
                     Activity Log
@@ -195,6 +202,12 @@
             if (action?.dataset.learningAction === "refresh") {
                 refresh();
             }
+
+            const backtestButton = event.target.closest("[data-backtest-id]");
+            if (backtestButton) {
+                loadBacktestDetails(backtestButton.dataset.backtestId);
+            }
+
         });
 
         root.addEventListener("change", event => {
@@ -687,6 +700,87 @@
             });
     }
 
+    async function backtestsView() {
+        const result = await window.KITTApi.getBacktestHistory(100, { noCache: true });
+        const runs = Array.isArray(result.backtests) ? result.backtests : [];
+        if (!runs.length) {
+            return `
+                <section class="kitt-learning-panel">
+                    <h3>No historical backtests recorded</h3>
+                    <p>Run a research backtest after importing or configuring a verified historical dataset. KITT will list the persisted results here.</p>
+                    <p class="kitt-learning-muted">No sample metrics or synthetic results are displayed.</p>
+                </section>
+            `;
+        }
+        const rows = runs.map(run => {
+            const metrics = run.metrics || {};
+            const dataset = run.dataset || {};
+            return `
+                <tr>
+                    <td>
+                        <strong>${escapeHTML(run.symbol || "—")}</strong>
+                        <small>${escapeHTML(run.timeframe || "—")} · ${escapeHTML(run.source || "Source unavailable")}</small>
+                    </td>
+                    <td>${Number(dataset.candles || 0).toLocaleString()}</td>
+                    <td>${Number(metrics.trade_count || 0).toLocaleString()}</td>
+                    <td>${number(metrics.win_rate)}%</td>
+                    <td>${number(metrics.net_pnl)}</td>
+                    <td>${metrics.profit_factor == null ? "—" : number(metrics.profit_factor, 3)}</td>
+                    <td>${escapeHTML(run.status || "unknown")}</td>
+                    <td><button type="button" data-backtest-id="${escapeHTML(run.backtest_id)}">Inspect</button></td>
+                </tr>
+            `;
+        }).join("");
+        return `
+            <section class="kitt-learning-panel">
+                <div class="kitt-learning-panel-heading">
+                    <div>
+                        <h3>Historical backtest registry</h3>
+                        <p>Persisted research runs with their dataset and engine-reported metrics.</p>
+                    </div>
+                    <span class="kitt-learning-tag">RESEARCH ONLY</span>
+                </div>
+                <div class="kitt-learning-table-wrap">
+                    <table class="kitt-learning-table">
+                        <thead><tr>
+                            <th>Instrument</th><th>Candles</th><th>Trades</th>
+                            <th>Win rate</th><th>Net P&amp;L</th><th>Profit factor</th>
+                            <th>Status</th><th>Details</th>
+                        </tr></thead>
+                        <tbody>${rows}</tbody>
+                    </table>
+                </div>
+                <p class="kitt-learning-muted">Historical results are sensitive to dataset quality and modelling assumptions. They are not forecasts.</p>
+                <div id="kittBacktestDetail" aria-live="polite"></div>
+            </section>
+        `;
+    }
+
+    async function loadBacktestDetails(backtestId) {
+        const target = $("kittBacktestDetail");
+        if (!target) return;
+        target.textContent = "Loading persisted backtest details...";
+        try {
+            const result = await window.KITTApi.getBacktestDetails(backtestId, { noCache: true });
+            const costs = result.cost_assumptions || {};
+            const dataset = result.dataset || {};
+            const parameters = result.parameters || {};
+            target.innerHTML = `
+                <div class="kitt-learning-panel">
+                    <h3>Backtest details</h3>
+                    <p><strong>ID:</strong> ${escapeHTML(result.backtest_id)}</p>
+                    <p><strong>Dataset period:</strong> ${escapeHTML(dataset.period_start || "—")} to ${escapeHTML(dataset.period_end || "—")}</p>
+                    <p><strong>Engine:</strong> ${escapeHTML(result.engine_version || "—")}</p>
+                    <p><strong>Cost assumptions:</strong> spread ${escapeHTML(costs.spread ?? "not recorded")}, slippage ${escapeHTML(costs.slippage ?? "not recorded")}, quantity ${escapeHTML(costs.quantity ?? "not recorded")}</p>
+                    <p><strong>Parameters:</strong></p>
+                    <pre>${escapeHTML(JSON.stringify(parameters, null, 2))}</pre>
+                </div>
+            `;
+        } catch (error) {
+            target.textContent = error.message || "Unable to load backtest details.";
+        }
+    }
+
     async function render() {
         const content = $("kittLearningContent");
         if (!content || state.loading) return;
@@ -698,6 +792,8 @@
         try {
             if (state.tab === "performance") {
                 content.innerHTML = await performanceView();
+            } else if (state.tab === "backtests") {
+                content.innerHTML = await backtestsView();
             } else if (state.tab === "activity") {
                 content.innerHTML = await activityView();
             } else {
