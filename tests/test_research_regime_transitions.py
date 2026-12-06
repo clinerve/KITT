@@ -64,3 +64,49 @@ def test_classifier_receives_no_future_candles(monkeypatch):
     monkeypatch.setattr(transitions, "analyse_market_regime", classify)
     transitions.analyse_regime_transitions(rows, 70, 75)
     assert seen == [row["timestamp"] for row in rows[70:75]]
+
+
+
+def test_volatility_transition_matrix_and_duration(monkeypatch):
+    rows = make_candles(120)
+    labels = ["low", "low", "normal", "high", "high", "normal"]
+
+    def classify(history):
+        i = int((datetime.fromisoformat(history[-1]["timestamp"]) -
+                 datetime.fromisoformat(rows[0]["timestamp"])).total_seconds() // 60)
+        return {
+            "status": "ready",
+            "regime": "trending",
+            "volatility": labels[(i - 50) % len(labels)],
+        }
+
+    monkeypatch.setattr(transitions, "analyse_market_regime", classify)
+    result = transitions.analyse_regime_transitions(rows, 50, 80)
+    assert result["volatility_transition_pairs"] == 29
+    for row in result["volatility_transition_matrix"].values():
+        values = [
+            item["frequency_percent"]
+            for item in row["transitions"].values()
+            if item["frequency_percent"] is not None
+        ]
+        if row["observations"]:
+            assert sum(values) == pytest.approx(100, abs=0.02)
+    assert result["duration_by_volatility"]["high"]["completed_runs"] > 0
+
+
+def test_unknown_volatility_breaks_volatility_adjacency(monkeypatch):
+    rows = make_candles(105)
+
+    def classify(history):
+        index = int((datetime.fromisoformat(history[-1]["timestamp"]) -
+                     datetime.fromisoformat(rows[0]["timestamp"])).total_seconds() // 60)
+        return {
+            "status": "ready",
+            "regime": "trending",
+            "volatility": None if index == 52 else "normal",
+        }
+
+    monkeypatch.setattr(transitions, "analyse_market_regime", classify)
+    result = transitions.analyse_regime_transitions(rows, 50, 55)
+    assert result["volatility_transition_pairs"] == 2
+    assert result["valid_adjacent_pairs"] == 4

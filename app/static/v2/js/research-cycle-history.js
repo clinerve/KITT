@@ -377,6 +377,19 @@
         return '<td>' + escapeHTML(item.count ?? 0) + ' · ' + escapeHTML(item.frequency_percent == null ? '—' : item.frequency_percent + '%') + '</td>';
       }).join('') + '<td>' + escapeHTML(row.sample_status || 'unavailable') + '</td></tr>'
     ).join('');
+    const volatilityRows = Object.entries(analysis.volatility_transition_matrix || {}).map(([from, row]) =>
+      '<tr><td>' + escapeHTML(from) + '</td>' +
+      ['low', 'normal', 'high'].map(to => {
+        const item = row.transitions?.[to] || {};
+        return '<td>' + escapeHTML(item.count ?? 0) + ' · ' +
+          escapeHTML(item.frequency_percent == null ? '—' : item.frequency_percent + '%') + '</td>';
+      }).join('') + '<td>' + escapeHTML(row.sample_status || 'unavailable') + '</td></tr>'
+    ).join('');
+    const volatilityDurations = Object.entries(analysis.duration_by_volatility || {}).map(([name, item]) =>
+      '<li>' + escapeHTML(name) + ': median ' + escapeHTML(item.median_bars ?? '—') +
+      ' bars · mean ' + escapeHTML(item.mean_bars ?? '—') + ' · runs ' +
+      escapeHTML(item.completed_runs ?? 0) + '</li>'
+    ).join('');
     const durations = Object.entries(analysis.duration_by_regime || {}).map(([name, item]) =>
       '<li>' + escapeHTML(name) + ': median ' + escapeHTML(item.median_bars ?? '—') +
       ' bars · mean ' + escapeHTML(item.mean_bars ?? '—') + ' · completed runs ' +
@@ -391,6 +404,11 @@
       '<p class="kr-note">Classified candles: ' + escapeHTML(analysis.classified_candles ?? 0) +
       ' · Unclassified: ' + escapeHTML(analysis.unclassified_candles ?? 0) +
       ' · Lookback: ' + escapeHTML(analysis.lookback_candles ?? '—') + '</p>' +
+      '<h4>Volatility transitions</h4><p class="kr-note">Rows are the prior volatility state; columns are the next state.</p>' +
+      '<div class="kr-table-wrap"><table class="kr-table"><thead><tr><th>From / to</th><th>Low</th><th>Normal</th><th>High</th><th>Sample</th></tr></thead><tbody>' +
+      (volatilityRows || '<tr><td colspan="5">No volatility transition observations.</td></tr>') +
+      '</tbody></table></div><h4>Volatility duration</h4><ul>' + volatilityDurations + '</ul>' +
+      '<p class="kr-note">Volatility adjacent pairs: ' + escapeHTML(analysis.volatility_transition_pairs ?? 0) + '</p>' +
       '<p class="kr-note">' + escapeHTML(analysis.disclaimer || '') + '</p></details>';
   }
 
