@@ -228,22 +228,8 @@ getMarketSnapshot(
         },
 
 
-               getSetupSummary(options = {}) {
-            return fetch("/setup-api/summary", {
-                headers: { "Accept": "application/json" }
-            }).then(async response => {
-                const data = await response.json();
-
-                if (!response.ok) {
-                    throw new KITTApiError(
-                        data.detail || "Setup summary failed.",
-                        response.status,
-                        "/setup-api/summary"
-                    );
-                }
-
-                return data;
-            });
+                     getSetupSummary(options = {}) {
+            return request("/setup-api/summary", options);
         },
 
         getResearchSetups(filters = {}, options = {}) {
@@ -283,29 +269,27 @@ getMarketSnapshot(
             });
         },
 
-        generateResearchSetup(symbol, timeframe, limit = 500) {
+                generateResearchSetup(
+            symbol,
+            timeframe,
+            limit = 500,
+            options = {}
+        ) {
             symbol = validateSymbol(symbol);
             timeframe = validateTimeframe(timeframe);
 
-            return fetch(
-                `/setup-api/generate/${symbol}/${timeframe}?limit=${limit}`,
+            const safeLimit = Math.max(
+                100,
+                Math.min(Number(limit) || 500, 5000)
+            );
+
+            return request(
+                `/setup-api/generate/${symbol}/${timeframe}?limit=${safeLimit}`,
                 {
-                    method: "POST",
-                    headers: { "Accept": "application/json" }
+                    ...options,
+                    method: "POST"
                 }
-            ).then(async response => {
-                const data = await response.json();
-
-                if (!response.ok) {
-                    throw new KITTApiError(
-                        data.detail || "Setup generation failed.",
-                        response.status,
-                        "/setup-api/generate"
-                    );
-                }
-
-                return data;
-            });
+            );
         },
 
         getResearchSetup(setupId) {

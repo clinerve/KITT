@@ -17,7 +17,15 @@ router = APIRouter(
     prefix="/setup-api",
     tags=["Research Setups"],
 )
-
+class SetupTransitionRequest(BaseModel):
+    status: str = Field(
+        min_length=3,
+        max_length=20,
+    )
+    reason: str = Field(
+        min_length=3,
+        max_length=500,
+    )
 
 @router.post("/generate/{symbol}/{timeframe}")
 def api_generate_setup(

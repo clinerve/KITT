@@ -605,7 +605,7 @@
         }
 
         try {
-                       const [data, analyticsResult] = await Promise.all([
+                             const setupPromise =
                 window.KITTApi.getResearchSetups(
                     {
                         symbol: state.symbol,
@@ -614,56 +614,49 @@
                         limit: 200
                     },
                     { noCache: true }
-                ),
+                );
+
+            const analyticsPromise =
                 window.KITTApi.getResearchSetupAnalytics(
                     {
                         symbol: state.symbol,
                         timeframe: state.timeframe
                     },
                     { noCache: true }
-                )
-            ]);
+                );
 
-            const analyticsContainer = $("freeSetupAnalytics");
+            const [setupResult, analyticsResult] =
+                await Promise.allSettled([
+                    setupPromise,
+                    analyticsPromise
+                ]);
+
+            if (setupResult.status === "rejected") {
+                throw setupResult.reason;
+            }
+
+            const data = setupResult.value;
+
+            const analyticsContainer =
+                $("freeSetupAnalytics");
 
             if (analyticsContainer) {
-                analyticsContainer.innerHTML =
-                    analyticsMarkup(analyticsResult.analytics);
+                if (analyticsResult.status === "fulfilled") {
+                    analyticsContainer.innerHTML =
+                        analyticsMarkup(
+                            analyticsResult.value.analytics
+                        );
+                } else {
+                    analyticsContainer.textContent =
+                        "Research analytics are temporarily unavailable.";
+                }
             }
 
             state.setups = Array.isArray(data.setups)
                 ? data.setups
                 : [];
-
-            if (summary) {
-                summary.innerHTML = summaryMarkup(state.setups);
-            }
-
-            if (!list) return;
-
-            list.innerHTML = state.setups.length
-                ? state.setups.map(setupCard).join("")
-                : `
-                    <div class="kitt-free-setup-empty">
-                        No matching setup records were found.
-                        Generate research setups after valid candle
-                        data has been imported.
-                    </div>
-                `;
-
-            showMessage("");
-
-        } catch (error) {
-            if (list) {
-                list.textContent = error.message;
-            }
-
-            showMessage(error.message);
-
-        } finally {
-            state.loading = false;
         }
-    }
+       }
 
         async function openDetail(id) {
         const detail = $("freeSetupDetail");
