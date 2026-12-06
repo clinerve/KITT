@@ -368,6 +368,32 @@
       '</ul></details>';
   }
 
+  function renderRegimeTransitions(analysis) {
+    if (!analysis) return '<p class="kr-note">Market-condition transition analysis unavailable.</p>';
+    const rows = Object.entries(analysis.transition_matrix || {}).map(([from, row]) =>
+      '<tr><td>' + escapeHTML(from) + '</td>' +
+      ['trending', 'ranging', 'transitional'].map(to => {
+        const item = row.transitions?.[to] || {};
+        return '<td>' + escapeHTML(item.count ?? 0) + ' · ' + escapeHTML(item.frequency_percent == null ? '—' : item.frequency_percent + '%') + '</td>';
+      }).join('') + '<td>' + escapeHTML(row.sample_status || 'unavailable') + '</td></tr>'
+    ).join('');
+    const durations = Object.entries(analysis.duration_by_regime || {}).map(([name, item]) =>
+      '<li>' + escapeHTML(name) + ': median ' + escapeHTML(item.median_bars ?? '—') +
+      ' bars · mean ' + escapeHTML(item.mean_bars ?? '—') + ' · completed runs ' +
+      escapeHTML(item.completed_runs ?? 0) + '</li>'
+    ).join('');
+    return '<details class="kr-setup"><summary>Market-condition transitions · ' +
+      escapeHTML(analysis.status) + ' · ' + escapeHTML(analysis.valid_adjacent_pairs ?? 0) +
+      ' adjacent pairs</summary><p class="kr-note">Rows are the prior regime; columns are the next regime. Values show count · historical frequency.</p>' +
+      '<div class="kr-table-wrap"><table class="kr-table"><thead><tr><th>From / to</th><th>Trending</th><th>Ranging</th><th>Transitional</th><th>Sample</th></tr></thead><tbody>' +
+      (rows || '<tr><td colspan="5">No transition observations.</td></tr>') +
+      '</tbody></table></div><h4>Regime duration</h4><ul>' + durations + '</ul>' +
+      '<p class="kr-note">Classified candles: ' + escapeHTML(analysis.classified_candles ?? 0) +
+      ' · Unclassified: ' + escapeHTML(analysis.unclassified_candles ?? 0) +
+      ' · Lookback: ' + escapeHTML(analysis.lookback_candles ?? '—') + '</p>' +
+      '<p class="kr-note">' + escapeHTML(analysis.disclaimer || '') + '</p></details>';
+  }
+
   async function evaluateReplay(root) {
     const target = root.querySelector("#krReplayEvaluation");
     const source = root.querySelector("#krReplaySource").value.trim();
@@ -395,7 +421,7 @@
           ' · Max drawdown: ' + escapeHTML(metrics.max_drawdown ?? "—") +
           '</span><span>Profit factor: ' + escapeHTML(metrics.profit_factor ?? "—") +
           ' · Forced end exits: ' + escapeHTML(part.forced_end_exits ?? 0) +
-          '</span>' + renderStatisticalAssessment(part.statistical_assessment, part.chronological_stability) + renderCostStress(part.robustness_assessment) + renderRegimeAttribution(part.regime_attribution) + renderRegimeRobustness(part.regime_robustness) + '</article>';
+          '</span>' + renderStatisticalAssessment(part.statistical_assessment, part.chronological_stability) + renderCostStress(part.robustness_assessment) + renderRegimeAttribution(part.regime_attribution) + renderRegimeRobustness(part.regime_robustness) + renderRegimeTransitions(part.regime_transitions) + '</article>';
       }).join("");
       target.innerHTML = '<p><strong>Evaluation:</strong> ' + escapeHTML(report.status) +
         ' · Experiment: <code>' + escapeHTML(report.experiment_id || 'not saved') + '</code>' +

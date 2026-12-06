@@ -97,6 +97,9 @@ from app.services.research_experiments import (
 from app.services.research_regime_comparison import (
     compare_regime_conditioned_experiments,
 )
+from app.services.research_regime_transitions import attach_regime_transitions
+
+#
 
 from app.services.research_experiment_comparison import (
     compare_research_experiments,
@@ -924,6 +927,7 @@ def historical_replay_evaluate_endpoint(
             limit=limit,
             parameters=parameters,
         )
+        report = attach_regime_transitions(report, symbol, timeframe, source, limit)
         return persist_research_experiment(report)
     except ValueError as error:
         raise HTTPException(status_code=400, detail=str(error))
