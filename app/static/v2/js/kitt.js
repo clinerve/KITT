@@ -273,117 +273,25 @@
     </div>`;
   }
 
-  function renderTrading() {
-    let body = "";
-
-    if (state.tradingTab === "account") {
-      body = `
-        <div class="grid grid-2">
-          <div class="card">
-            <div class="card-header"><h3>Virtual account parameters</h3><span class="pill blue">Demo only</span></div>
-            <div class="form-grid">
-              <div class="form-field">
-                <label for="virtualCapital">Starting virtual capital</label>
-                <input class="field-input" id="virtualCapital" type="number" min="0" step="100" placeholder="Enter amount" value="${escapeHtml(state.virtualCapital)}">
-                <div class="form-help">The initial virtual balance for the simulated ledger.</div>
-              </div>
-              <div class="form-field">
-                <label for="allocatedCapital">Maximum capital allocated to KITT</label>
-                <input class="field-input" id="allocatedCapital" type="number" min="0" step="100" placeholder="Enter amount" value="${escapeHtml(state.allocatedCapital)}">
-                <div class="form-help">A virtual allocation ceiling, not a real deposit.</div>
-              </div>
-              <div class="form-field">
-                <label for="accountCurrency">Account currency</label>
-                <select class="select" id="accountCurrency">
-                  ${["USD","EUR","GBP","NGN"].map(c => `<option ${state.currency === c ? "selected" : ""}>${c}</option>`).join("")}
-                </select>
-              </div>
-              <div class="form-field">
-                <label for="leverageCeiling">Maximum simulated account leverage</label>
-                <select class="select" id="leverageCeiling">
-                  ${["1","2","5","10","20","30","50","100"].map(v => `<option value="${v}" ${state.leverageCeiling === v ? "selected" : ""}>1:${v}</option>`).join("")}
-                </select>
-                <div class="form-help">This is a simulation ceiling, not a real-account recommendation.</div>
-              </div>
-            </div>
-            <div class="notice" style="margin-top:17px">KITT's future demo risk engine may select a lower simulated per-position leverage or reject a simulated position. It must evaluate stop distance, position size, equity, available margin, volatility and existing exposure.</div>
-            <button class="btn btn-primary" id="saveDemoSettings" style="margin-top:16px">Apply settings in this session</button>
-            <div class="form-help" id="settingsFeedback">Settings are currently held in this browser session only. Backend persistence is not connected.</div>
-          </div>
-
-          <div class="card">
-            <div class="card-header"><h3>Demo account status</h3><span class="pill amber">Not initialized</span></div>
-            <div class="grid grid-2">
-              <div><div class="metric-label">Balance</div><div class="metric-value">—</div><div class="metric-note">No ledger yet</div></div>
-              <div><div class="metric-label">Equity</div><div class="metric-value">—</div><div class="metric-note">No ledger yet</div></div>
-              <div><div class="metric-label">Used margin</div><div class="metric-value">—</div><div class="metric-note">No positions</div></div>
-              <div><div class="metric-label">Free margin</div><div class="metric-value">—</div><div class="metric-note">No positions</div></div>
-            </div>
-            <div class="notice warning" style="margin-top:17px">The account ledger has not been connected. Entered settings are not yet an active or persistent trading account.</div>
-          </div>
-        </div>`;
-    }
-
-    if (state.tradingTab === "configuration") {
-      body = `
-        <div class="grid grid-2">
-          <div class="card">
-            <h3>Trading permission</h3>
-            <div class="toggle-row">
-              <div class="toggle-copy"><strong>Monitor Only</strong><small>KITT can analyse the market and generate research setups, but cannot open simulated positions.</small></div>
-              <label class="toggle"><input type="radio" name="permission" value="monitor" ${state.permission === "monitor" ? "checked" : ""}><span class="toggle-track"></span></label>
-            </div>
-            <div class="toggle-row">
-              <div class="toggle-copy"><strong>Autonomous Demo Trading</strong><small>Future demo-only permission for the simulated execution engine, after backend risk validation is implemented.</small></div>
-              <label class="toggle"><input type="radio" name="permission" value="autonomous" ${state.permission === "autonomous" ? "checked" : ""}><span class="toggle-track"></span></label>
-            </div>
-            <div class="notice warning" style="margin-top:15px">This control is a frontend preference only. Autonomous demo execution is not active until the simulation engine, ledger and risk checks are implemented and tested.</div>
-          </div>
-          <div class="card">
-            <h3>Simulated execution policy</h3>
-            <div class="toggle-row"><div class="toggle-copy"><strong>Risk validation before entry</strong><small>Required before any future simulated position.</small></div><span class="pill blue">Required</span></div>
-            <div class="toggle-row"><div class="toggle-copy"><strong>Spread and slippage model</strong><small>Must be recorded in each simulated fill.</small></div><span class="pill blue">Required</span></div>
-            <div class="toggle-row"><div class="toggle-copy"><strong>Strategy version tracking</strong><small>Every decision must record the rule version used.</small></div><span class="pill blue">Required</span></div>
-          </div>
-        </div>`;
-    }
-
-    if (state.tradingTab === "positions") {
-      body = `<div class="card"><div class="card-header"><h3>Open simulated positions</h3><span class="pill">No ledger connected</span></div>${emptyState("No position records","Open simulated positions will appear here after the demo ledger and simulation engine are integrated.","⇄")}</div>`;
-    }
-
-    if (state.tradingTab === "pending") {
-      body = `<div class="card"><div class="card-header"><h3>Pending simulated orders</h3><span class="pill">No ledger connected</span></div>${emptyState("No pending orders","Pending simulated orders will be listed here with their trigger conditions, expiry and status.","⌁")}</div>`;
-    }
-
-    if (state.tradingTab === "history") {
-      body = `<div class="card"><div class="card-header"><h3>Account history</h3><span class="pill">No ledger connected</span></div>${emptyState("No account history","Completed simulated trades, balance changes, costs and realised results will be recorded here.","◷")}</div>`;
-    }
-
-    if (state.tradingTab === "risk") {
-      body = `
-        <div class="grid grid-2">
-          <div class="card">
-            <h3>Risk control framework</h3>
-            <p class="card-subtitle">The backend risk engine must approve each simulated position before execution.</p>
-            <div class="toggle-row"><div class="toggle-copy"><strong>Maximum daily loss</strong><small>Daily loss threshold in the virtual account.</small></div><span class="pill blue">Backend required</span></div>
-            <div class="toggle-row"><div class="toggle-copy"><strong>Maximum drawdown</strong><small>Account-level equity drawdown threshold.</small></div><span class="pill blue">Backend required</span></div>
-            <div class="toggle-row"><div class="toggle-copy"><strong>Maximum open risk</strong><small>Aggregate risk across active simulated positions.</small></div><span class="pill blue">Backend required</span></div>
-            <div class="toggle-row"><div class="toggle-copy"><strong>Exposure and margin checks</strong><small>Reject simulated entries that breach account constraints.</small></div><span class="pill blue">Backend required</span></div>
-          </div>
-          <div class="card">
-            <h3>Risk decision log</h3>
-            ${emptyState("No risk decisions recorded","Every approval, rejection and risk-limit event should be traceable by timestamp and reason.","◇")}
-          </div>
-        </div>`;
-    }
-
+  
+function renderTrading() {
     content.innerHTML = `
-      ${intro("SIMULATION ENVIRONMENT", "Trading Zone",
-        "Configure a virtual account and inspect simulated activity. No broker connection or real order execution is available.")}
-      ${tradingSubnav()}
-      ${body}`;
-  }
+      ${intro(
+        "SIMULATION CONTROL CENTRE",
+        "Trading Zone",
+        "Manage the persistent virtual account, simulation permissions and account records. No broker connection or real order execution."
+      )}
+
+      <section id="kitt-trading-zone-mount">
+        <div class="card">
+          <h3>Loading Trading Zone</h3>
+          <p class="card-subtitle">
+            Connecting to KITT's local demo-account services.
+          </p>
+        </div>
+      </section>
+    `;
+}
 
   
   function renderLearning() {

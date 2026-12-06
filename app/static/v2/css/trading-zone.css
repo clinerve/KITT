@@ -343,3 +343,86 @@
         padding: 12px;
     }
 }
+
+
+/* Batch 18: integrated account and ledger presentation */
+
+.kitt-account-summary {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 14px;
+    margin-bottom: 18px;
+}
+
+.kitt-account-summary > div {
+    min-width: 0;
+    padding: 17px;
+    border: 1px solid var(--border, #e5e7eb);
+    border-radius: 12px;
+    background: var(--surface, #ffffff);
+}
+
+.kitt-account-summary span {
+    display: block;
+    margin-bottom: 8px;
+    color: var(--muted, #6b7280);
+    font-size: 12px;
+}
+
+.kitt-account-summary strong {
+    display: block;
+    overflow-wrap: anywhere;
+    font-size: 19px;
+    font-weight: 700;
+}
+
+.kitt-table-wrap {
+    width: 100%;
+    overflow-x: auto;
+    -webkit-overflow-scrolling: touch;
+}
+
+.kitt-zone-table {
+    width: 100%;
+    min-width: 850px;
+    border-collapse: collapse;
+}
+
+.kitt-zone-table th,
+.kitt-zone-table td {
+    padding: 12px 14px;
+    border-bottom: 1px solid var(--border, #e5e7eb);
+    text-align: left;
+    white-space: nowrap;
+}
+
+.kitt-zone-table th {
+    color: var(--muted, #6b7280);
+    font-size: 11px;
+    font-weight: 700;
+    text-transform: uppercase;
+}
+
+.kitt-zone-table td {
+    font-size: 13px;
+}
+
+#kitt-trading-zone-mount {
+    min-width: 0;
+}
+
+@media (max-width: 760px) {
+    .kitt-account-summary {
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+    }
+
+    .kitt-account-summary strong {
+        font-size: 16px;
+    }
+}
+
+@media (max-width: 420px) {
+    .kitt-account-summary {
+        grid-template-columns: 1fr;
+    }
+}

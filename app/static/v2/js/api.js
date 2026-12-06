@@ -27,8 +27,10 @@
             options.method || "GET"
         ).toUpperCase();
 
-        const rootApiPattern =
-            /^\/(?:feed-api|setup-api|research-api|orchestrator-api|runtime-api|activity-api|control-api)(?:\/|$)/;
+       
+const rootApiPattern =
+    /^\/(?:feed-api|demo-api|setup-api|research-api|orchestrator-api|runtime-api|activity-api|control-api)(?:\/|$)/;
+
 
         const url = rootApiPattern.test(endpoint)
             ? endpoint

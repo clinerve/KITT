@@ -26,26 +26,14 @@
             })[char]
         );
     }
-
-    async function api(url, options = {}) {
-        const response = await fetch(url, {
-            headers: {
-                "Accept": "application/json",
-                "Content-Type": "application/json"
-            },
-            ...options
-        });
-
-        const data = await response.json();
-
-        if (!response.ok) {
-            throw new Error(
-                data.detail || "KITT request failed."
-            );
-        }
-
-        return data;
+    
+async function api(url, options = {}) {
+    if (!window.KITTApi?.request) {
+        throw new Error("KITT API client is unavailable.");
     }
+
+    return window.KITTApi.request(url, options);
+}
 
     function createWorkspace() {
         const root = document.createElement("section");
@@ -166,29 +154,30 @@
         }
     }
 
-    async function loadAccount() {
-        try {
-            const result = await api(
-                "/demo-api/accounts/current"
-            );
+   
+async function loadAccount() {
+    try {
+        const result = await window.KITTApi.getCurrentDemoAccount({
+            noCache: true
+        });
 
-            if (result.account) {
-                state.account = result.account;
-                state.metrics = result.metrics;
-            } else {
-                state.account = null;
-                state.metrics = null;
-            }
+        state.account = result.account || null;
+        state.metrics = result.metrics || null;
 
-            const control = await api("/control-api/mode");
-            state.control = control.control;
+        const result = await window.KITTApi.updateControlMode(
+    mode,
+    "Changed from Trading Zone"
+);
 
-            renderTab();
+        state.control = control.control || null;
 
-        } catch (error) {
-            showMessage(error.message, true);
-        }
+        await renderTab();
+
+    } catch (error) {
+        showMessage(error.message, true);
     }
+}
+
 
     function accountSetupView() {
         if (!state.account) {
@@ -262,49 +251,38 @@
         );
 
         return `
-            <div class="kitt-account-summary">
-                <div>
-                    <span>Virtual balance</span>
-                    <strong>${currency} ${Number(metrics.balance || 0).toFixed(2)}</strong>
-                </div>
+           
+<div class="kitt-account-summary">
+    <div>
+        <span>Virtual balance</span>
+        <strong>${currency} ${Number(metrics.balance || 0).toFixed(2)}</strong>
+    </div>
 
-                <div>
-                    <span>Equity</span>
-                    <strong>${currency} ${Number(metrics.equity || 0).toFixed(2)}</strong>
-                </div>
+    <div>
+        <span>Equity</span>
+        <strong>${currency} ${Number(metrics.equity || 0).toFixed(2)}</strong>
+    </div>
 
-                <div>
-                    <span>Free margin</span>
-                    <strong>${currency} ${Number(metrics.free_margin || 0).toFixed(2)}</strong>
-                </div>
+    <div>
+        <span>Used margin</span>
+        <strong>${currency} ${Number(metrics.used_margin || 0).toFixed(2)}</strong>
+    </div>
 
-                <div>
-                    <span>Unrealised P&L</span>
-                    <strong>${currency} ${Number(metrics.unrealised_pnl || 0).toFixed(2)}</strong>
-                </div>
-            </div>
+    <div>
+        <span>Free margin</span>
+        <strong>${currency} ${Number(metrics.free_margin || 0).toFixed(2)}</strong>
+    </div>
 
-            <div class="kitt-zone-card">
-                <h3>${escapeHTML(state.account.name)}</h3>
-                <p>
-                    Account ID:
-                    <code>${escapeHTML(state.account.id)}</code>
-                </p>
+    <div>
+        <span>Unrealised P&L</span>
+        <strong>${currency} ${Number(metrics.unrealised_pnl || 0).toFixed(2)}</strong>
+    </div>
 
-                <p>
-                    Currency: ${currency}
-                    · Simulated leverage ceiling:
-                    1:${Number(state.account.leverage_ceiling)}
-                </p>
-
-                <p>
-                    This account is isolated from external broker accounts.
-                </p>
-
-                <button id="kittReloadAccount" type="button">
-                    Refresh account
-                </button>
-            </div>
+    <div>
+        <span>Open positions</span>
+        <strong>${Number(metrics.open_positions || 0)}</strong>
+    </div>
+</div>
         `;
     }
 
@@ -356,150 +334,182 @@
         `;
     }
 
-    async function positionsView() {
-        if (!state.account) {
-            return "<p>Create a virtual demo account first.</p>";
-        }
+    
+async function positionsView() {
+    if (!state.account) {
+        return "<p>Create a virtual demo account first.</p>";
+    }
 
-        const result = await api(
-            `/demo-api/accounts/${encodeURIComponent(state.account.id)}/positions`
-        );
+    const result = await window.KITTApi.getDemoPositions(
+        state.account.id,
+        "OPEN",
+        { noCache: true }
+    );
 
-        const positions = result.positions || [];
+    const positions = result.positions || [];
+    const currency = escapeHTML(state.account.currency || "USD");
 
-        if (!positions.length) {
-            return `
-                <div class="kitt-zone-card">
-                    <h3>No open virtual positions</h3>
-                    <p>
-                        Positions will appear here when a valid
-                        demo simulation request is accepted.
-                    </p>
-                </div>
-            `;
-        }
-
+    if (!positions.length) {
         return `
             <div class="kitt-zone-card">
-                <h3>Open virtual positions</h3>
+                <h3>No open virtual positions</h3>
+                <p>
+                    The account ledger currently has no open
+                    simulated positions.
+                </p>
+            </div>
+        `;
+    }
 
+    return `
+        <div class="kitt-zone-card">
+            <h3>Open simulated positions</h3>
+            <p>${positions.length} open position(s)</p>
+
+            <div class="kitt-table-wrap">
+                <table class="kitt-zone-table">
+                    <thead>
+                        <tr>
+                            <th>Instrument</th>
+                            <th>Direction</th>
+                            <th>Quantity</th>
+                            <th>Entry</th>
+                            <th>Current</th>
+                            <th>Stop</th>
+                            <th>Target</th>
+                            <th>Virtual P&L</th>
+                            <th>Margin</th>
+                            <th>Leverage</th>
+                        </tr>
+                    </thead>
+
+                    <tbody>
+                        ${positions.map(position => `
+                            <tr>
+                                <td>${escapeHTML(position.symbol)}</td>
+                                <td>${escapeHTML(position.direction)}</td>
+                                <td>${Number(position.quantity).toFixed(4)}</td>
+                                <td>${Number(position.entry_price).toFixed(5)}</td>
+                                <td>${Number(position.current_price).toFixed(5)}</td>
+                                <td>${position.stop_loss == null ? "—" : Number(position.stop_loss).toFixed(5)}</td>
+                                <td>${position.target_price == null ? "—" : Number(position.target_price).toFixed(5)}</td>
+                                <td>${currency} ${Number(position.unrealised_pnl || 0).toFixed(2)}</td>
+                                <td>${currency} ${Number(position.margin_used || 0).toFixed(2)}</td>
+                                <td>1:${Number(position.leverage)}</td>
+                            </tr>
+                        `).join("")}
+                    </tbody>
+                </table>
+            </div>
+        </div>
+    `;
+}
+
+
+async function queueView() {
+    if (!state.account) {
+        return "<p>Create a virtual demo account first.</p>";
+    }
+
+    const result = await window.KITTApi.getDemoQueue(
+        state.account.id,
+        100,
+        { noCache: true }
+    );
+
+    const queue = result.queue || [];
+
+    return `
+        <div class="kitt-zone-card">
+            <h3>Simulation request history</h3>
+
+            ${queue.length ? `
                 <div class="kitt-table-wrap">
                     <table class="kitt-zone-table">
                         <thead>
                             <tr>
-                                <th>Symbol</th>
+                                <th>Instrument</th>
                                 <th>Direction</th>
-                                <th>Entry</th>
-                                <th>Current</th>
-                                <th>Virtual P&L</th>
-                                <th>Leverage</th>
+                                <th>Quantity</th>
+                                <th>Status</th>
+                                <th>Reason</th>
+                                <th>Created</th>
                             </tr>
                         </thead>
 
                         <tbody>
-                            ${positions.map(position => `
+                            ${queue.map(item => `
                                 <tr>
-                                    <td>${escapeHTML(position.symbol)}</td>
-                                    <td>${escapeHTML(position.direction)}</td>
-                                    <td>${Number(position.entry_price).toFixed(5)}</td>
-                                    <td>${Number(position.current_price).toFixed(5)}</td>
-                                    <td>${Number(position.unrealised_pnl).toFixed(2)}</td>
-                                    <td>1:${Number(position.leverage)}</td>
+                                    <td>${escapeHTML(item.symbol)}</td>
+                                    <td>${escapeHTML(item.direction)}</td>
+                                    <td>${Number(item.quantity).toFixed(4)}</td>
+                                    <td>${escapeHTML(item.status)}</td>
+                                    <td>${escapeHTML(item.rejection_reason || "—")}</td>
+                                    <td>${escapeHTML(item.created_at)}</td>
                                 </tr>
                             `).join("")}
                         </tbody>
                     </table>
                 </div>
-            </div>
-        `;
+            ` : "<p>No simulation requests recorded.</p>"}
+        </div>
+    `;
+}
+
+    
+    
+async function historyView() {
+    if (!state.account) {
+        return "<p>Create a virtual demo account first.</p>";
     }
 
-    async function queueView() {
-        if (!state.account) {
-            return "<p>Create a virtual demo account first.</p>";
-        }
+    const result = await window.KITTApi.getDemoHistory(
+        state.account.id,
+        200,
+        { noCache: true }
+    );
 
-        const result = await api(
-            `/control-api/demo-queue?account_id=${encodeURIComponent(state.account.id)}`
-        );
+    const history = result.history || [];
+    const currency = escapeHTML(state.account.currency || "USD");
 
-        const queue = result.queue || [];
+    return `
+        <div class="kitt-zone-card">
+            <h3>Persistent account ledger</h3>
+            <p>${history.length} ledger record(s)</p>
 
-        return `
-            <div class="kitt-zone-card">
-                <h3>Demo request queue</h3>
+            ${history.length ? `
+                <div class="kitt-table-wrap">
+                    <table class="kitt-zone-table">
+                        <thead>
+                            <tr>
+                                <th>Event</th>
+                                <th>Amount</th>
+                                <th>Balance after</th>
+                                <th>Description</th>
+                                <th>Reference</th>
+                                <th>Timestamp</th>
+                            </tr>
+                        </thead>
 
-                ${queue.length ? `
-                    <div class="kitt-table-wrap">
-                        <table class="kitt-zone-table">
-                            <thead>
+                        <tbody>
+                            ${history.map(item => `
                                 <tr>
-                                    <th>Instrument</th>
-                                    <th>Direction</th>
-                                    <th>Status</th>
-                                    <th>Created</th>
+                                    <td>${escapeHTML(item.event_type)}</td>
+                                    <td>${currency} ${Number(item.amount).toFixed(2)}</td>
+                                    <td>${currency} ${Number(item.balance_after).toFixed(2)}</td>
+                                    <td>${escapeHTML(item.description)}</td>
+                                    <td>${escapeHTML(item.reference_id || "—")}</td>
+                                    <td>${escapeHTML(item.created_at)}</td>
                                 </tr>
-                            </thead>
-                            <tbody>
-                                ${queue.map(item => `
-                                    <tr>
-                                        <td>${escapeHTML(item.symbol)}</td>
-                                        <td>${escapeHTML(item.direction)}</td>
-                                        <td>${escapeHTML(item.status)}</td>
-                                        <td>${escapeHTML(item.created_at)}</td>
-                                    </tr>
-                                `).join("")}
-                            </tbody>
-                        </table>
-                    </div>
-                ` : "<p>No requests in the queue.</p>"}
-            </div>
-        `;
-    }
+                            `).join("")}
+                        </tbody>
+                    </table>
+                </div>
+            ` : "<p>No ledger entries found.</p>"}
+        </div>
+    `;
+}
 
-    async function historyView() {
-        if (!state.account) {
-            return "<p>Create a virtual demo account first.</p>";
-        }
-
-        const result = await api(
-            `/demo-api/accounts/${encodeURIComponent(state.account.id)}/history`
-        );
-
-        const history = result.history || [];
-
-        return `
-            <div class="kitt-zone-card">
-                <h3>Account ledger</h3>
-
-                ${history.length ? `
-                    <div class="kitt-table-wrap">
-                        <table class="kitt-zone-table">
-                            <thead>
-                                <tr>
-                                    <th>Event</th>
-                                    <th>Amount</th>
-                                    <th>Balance after</th>
-                                    <th>Time</th>
-                                </tr>
-                            </thead>
-
-                            <tbody>
-                                ${history.map(item => `
-                                    <tr>
-                                        <td>${escapeHTML(item.event_type)}</td>
-                                        <td>${Number(item.amount).toFixed(2)}</td>
-                                        <td>${Number(item.balance_after).toFixed(2)}</td>
-                                        <td>${escapeHTML(item.created_at)}</td>
-                                    </tr>
-                                `).join("")}
-                            </tbody>
-                        </table>
-                    </div>
-                ` : "<p>No ledger entries found.</p>"}
-            </div>
-        `;
-    }
 
     function riskView() {
         if (!state.account) {
