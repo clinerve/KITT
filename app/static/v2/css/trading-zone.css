@@ -426,3 +426,79 @@
         grid-template-columns: 1fr;
     }
 }
+
+/* Batch 19: Trading Zone integration and responsive refinements */
+
+.kitt-trading-zone {
+    min-width: 0;
+    max-width: 100%;
+}
+
+.kitt-zone-content {
+    min-width: 0;
+}
+
+.kitt-zone-content > p {
+    color: #748095;
+    font-size: 13px;
+    line-height: 1.6;
+}
+
+.kitt-zone-tabs {
+    scrollbar-width: thin;
+    -webkit-overflow-scrolling: touch;
+}
+
+.kitt-zone-tabs button:focus-visible,
+.kitt-zone-card button:focus-visible,
+.kitt-zone-card input:focus-visible,
+.kitt-zone-card select:focus-visible {
+    outline: 3px solid rgba(48, 105, 190, 0.22);
+    outline-offset: 2px;
+}
+
+.kitt-zone-table td {
+    vertical-align: middle;
+}
+
+.kitt-zone-table tbody tr:hover {
+    background: #f8fafc;
+}
+
+.kitt-zone-message {
+    overflow-wrap: anywhere;
+    line-height: 1.55;
+}
+
+.kitt-zone-card form button {
+    min-width: 150px;
+}
+
+@media (max-width: 760px) {
+    .kitt-zone-header {
+        flex-direction: column;
+    }
+
+    .kitt-zone-tabs {
+        margin-right: -4px;
+        padding-bottom: 10px;
+    }
+
+    .kitt-zone-card {
+        overflow: hidden;
+    }
+
+    .kitt-zone-table {
+        min-width: 850px;
+    }
+}
+
+@media (prefers-reduced-motion: reduce) {
+    .kitt-trading-zone *,
+    .kitt-trading-zone *::before,
+    .kitt-trading-zone *::after {
+        scroll-behavior: auto !important;
+        transition-duration: 0.01ms !important;
+        animation-duration: 0.01ms !important;
+    }
+}

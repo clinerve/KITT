@@ -27,13 +27,17 @@
         );
     }
     
-async function api(url, options = {}) {
-    if (!window.KITTApi?.request) {
-        throw new Error("KITT API client is unavailable.");
-    }
+    async function api(url, options = {}) {
+        const client = window.KITTApi;
 
-    return window.KITTApi.request(url, options);
-}
+        if (!client || typeof client.request !== "function") {
+            throw new Error(
+                "KITT API client is unavailable. Reload the dashboard."
+            );
+        }
+
+        return client.request(url, options);
+    }
 
     function createWorkspace() {
         const root = document.createElement("section");
@@ -93,23 +97,25 @@ async function api(url, options = {}) {
         return root;
     }
 
-    function isTradingPage() {
-        const page = $("pageContent");
+        function isTradingPage() {
+        const mount = $("kitt-trading-zone-mount");
+        const heading = $("pageHeading");
 
         return Boolean(
-            page &&
-            /trading zone/i.test(page.innerText || "")
+            mount &&
+            /trading zone/i.test(heading?.textContent || "")
         );
     }
 
-    function inject() {
-        const page = $("pageContent");
+       function inject() {
+        const mount = $("kitt-trading-zone-mount");
 
-        if (!page || !isTradingPage()) return;
+        if (!mount || !isTradingPage()) return;
+        if ($(ROOT_ID)) return;
 
-        if ($ (ROOT_ID)) return;
+        mount.innerHTML = "";
+        mount.appendChild(createWorkspace());
 
-        page.appendChild(createWorkspace());
         attachTabs();
         loadAccount();
     }
@@ -154,30 +160,33 @@ async function api(url, options = {}) {
         }
     }
 
-   
-async function loadAccount() {
-    try {
-        const result = await window.KITTApi.getCurrentDemoAccount({
-            noCache: true
-        });
+    async function loadAccount() {
+        if (state.loading) return;
 
-        state.account = result.account || null;
-        state.metrics = result.metrics || null;
+        state.loading = true;
+        hideMessage();
 
-        const result = await window.KITTApi.updateControlMode(
-    mode,
-    "Changed from Trading Zone"
-);
+        try {
+            const [accountResult, controlResult] = await Promise.all([
+                window.KITTApi.getCurrentDemoAccount({ noCache: true }),
+                window.KITTApi.getControlMode({ noCache: true })
+            ]);
 
-        state.control = control.control || null;
+            state.account = accountResult.account || null;
+            state.metrics = accountResult.metrics || null;
+            state.control = controlResult.control || null;
 
-        await renderTab();
+            await renderTab();
 
-    } catch (error) {
-        showMessage(error.message, true);
+        } catch (error) {
+            showMessage(
+                error.message || "Unable to load the virtual account.",
+                true
+            );
+        } finally {
+            state.loading = false;
+        }
     }
-}
-
 
     function accountSetupView() {
         if (!state.account) {
@@ -677,19 +686,27 @@ async function historyView() {
         }
     }
 
-    function observeNavigation() {
+        function observeNavigation() {
         const page = $("pageContent");
 
         if (!page) return;
 
-        const observer = new MutationObserver(() => {
-            if (isTradingPage()) {
-                inject();
-            } else {
-                const root = $(ROOT_ID);
+        let scheduled = false;
 
-                if (root) root.remove();
-            }
+        const observer = new MutationObserver(() => {
+            if (scheduled) return;
+            scheduled = true;
+
+            queueMicrotask(() => {
+                scheduled = false;
+
+                if (isTradingPage()) {
+                    inject();
+                } else {
+                    const root = $(ROOT_ID);
+                    if (root) root.remove();
+                }
+            });
         });
 
         observer.observe(page, {

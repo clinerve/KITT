@@ -329,6 +329,58 @@ getMarketSnapshot(
             });
         },
 
+                request,
+
+        getCurrentDemoAccount(options = {}) {
+            return request("/demo-api/accounts/current", options);
+        },
+
+        getDemoPositions(accountId, status = "OPEN", options = {}) {
+            const params = new URLSearchParams({
+                status: String(status || "OPEN").toUpperCase()
+            });
+
+            return request(
+                `/demo-api/accounts/${encodeURIComponent(accountId)}/positions?${params}`,
+                options
+            );
+        },
+
+        getDemoQueue(accountId, limit = 100, options = {}) {
+            const params = new URLSearchParams({
+                limit: String(Math.max(1, Math.min(Number(limit) || 100, 500)))
+            });
+
+            if (accountId) {
+                params.set("account_id", String(accountId));
+            }
+
+            return request(`/control-api/demo-queue?${params}`, options);
+        },
+
+        getDemoHistory(accountId, limit = 100, options = {}) {
+            const safeLimit = Math.max(
+                1,
+                Math.min(Number(limit) || 100, 500)
+            );
+
+            return request(
+                `/demo-api/accounts/${encodeURIComponent(accountId)}/history?limit=${safeLimit}`,
+                options
+            );
+        },
+
+        getControlMode(options = {}) {
+            return request("/control-api/mode", options);
+        },
+
+        updateControlMode(mode, reason = "Updated from Trading Zone") {
+            return request("/control-api/mode", {
+                method: "PUT",
+                body: JSON.stringify({ mode, reason })
+            });
+        },
+
         clearCache() {
             cache.clear();
         },
