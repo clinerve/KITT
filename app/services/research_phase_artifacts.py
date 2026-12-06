@@ -148,6 +148,26 @@ def save_research_phase_artifact(
         ):
             raise ValueError("Research job lease is no longer valid.")
         attempt = int(job["attempts"])
+        for dependency in PHASE_DEPENDENCIES[phase]:
+            dependency_row = connection.execute(
+                """SELECT * FROM research_job_phase_artifacts
+                   WHERE job_id = ? AND phase = ?
+                   ORDER BY attempt_number DESC, artifact_id DESC LIMIT 1""",
+                (job_id, dependency),
+            ).fetchone()
+            if dependency_row is None:
+                raise ValueError(f"Required dependency artifact is missing: {dependency}.")
+            dependency_valid, dependency_reason, dependency_artifact = _verified_row(
+                dependency_row, dict(job)
+            )
+            if not dependency_valid or dependency_artifact is None:
+                raise ValueError(
+                    f"Required dependency artifact is not verified: {dependency} ({dependency_reason})."
+                )
+            if not hmac.compare_digest(
+                dependency_hashes[dependency], dependency_artifact["payload_hash"]
+            ):
+                raise ValueError(f"Dependency hash mismatch for phase: {dependency}.")
         existing = connection.execute(
             """SELECT artifact_id FROM research_job_phase_artifacts
                WHERE job_id = ? AND phase = ? AND attempt_number = ?""",

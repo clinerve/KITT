@@ -143,3 +143,32 @@ def test_non_json_values_are_rejected(isolated_db):
             job["job_id"], claim["lease_token"], "market_data",
             {"invalid": float("nan")}, worker_id="worker-a",
         )
+
+
+
+def test_dependent_artifact_requires_verified_upstream_hash(isolated_db):
+    job, claim = _claim()
+    upstream = artifacts.save_research_phase_artifact(
+        job["job_id"], claim["lease_token"], "market_data", {"candles": 300},
+        worker_id="worker-a",
+    )
+    with pytest.raises(ValueError, match="dependency hash mismatch"):
+        artifacts.save_research_phase_artifact(
+            job["job_id"], claim["lease_token"], "data_quality", {"valid": True},
+            dependency_hashes={"market_data": "0" * 64}, worker_id="worker-a",
+        )
+    saved = artifacts.save_research_phase_artifact(
+        job["job_id"], claim["lease_token"], "data_quality", {"valid": True},
+        dependency_hashes={"market_data": upstream["payload_hash"]},
+        worker_id="worker-a",
+    )
+    assert saved["stored"] is True
+
+
+def test_dependent_artifact_rejects_missing_upstream(isolated_db):
+    job, claim = _claim()
+    with pytest.raises(ValueError, match="dependency artifact is missing"):
+        artifacts.save_research_phase_artifact(
+            job["job_id"], claim["lease_token"], "data_quality", {"valid": True},
+            dependency_hashes={"market_data": "a" * 64}, worker_id="worker-a",
+        )
