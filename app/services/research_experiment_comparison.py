@@ -19,7 +19,7 @@ METRICS = ("net_pnl", "win_rate", "profit_factor", "max_drawdown")
 
 
 def _canonical(value: Any) -> str:
-    return json.dumps(value, sort_keys=True, separators=(",", ":"), default=str)
+    return json.dumps(value, sort_keys=True, separators=(",", ":"), allow_nan=False, default=str)
 
 
 def initialize_experiment_comparison_schema() -> None:
@@ -31,9 +31,13 @@ def initialize_experiment_comparison_schema() -> None:
                 candidate_experiment_id TEXT NOT NULL,
                 compatible INTEGER NOT NULL,
                 result_json TEXT NOT NULL,
-                created_at TEXT NOT NULL
+                created_at TEXT NOT NULL,
+                result_sha256 TEXT
             )
         """)
+        columns = {row["name"] for row in connection.execute("PRAGMA table_info(research_experiment_comparisons)").fetchall()}
+        if "result_sha256" not in columns:
+            connection.execute("ALTER TABLE research_experiment_comparisons ADD COLUMN result_sha256 TEXT")
         connection.execute("""
             CREATE INDEX IF NOT EXISTS idx_experiment_comparisons_created
             ON research_experiment_comparisons(created_at DESC)
@@ -96,6 +100,7 @@ def compare_research_experiments(
     comparison_id = sha256(_canonical({
         "experiments": ordered_ids,
         "compatibility_fields": COMPATIBILITY_FIELDS,
+        "lineage": validate_comparison_lineage(baseline, candidate),
     }).encode("utf-8")).hexdigest()
     result = {
         "comparison_id": comparison_id,
@@ -114,23 +119,34 @@ def compare_research_experiments(
     }
     initialize_experiment_comparison_schema()
     now = datetime.now(timezone.utc).isoformat()
+    result_json = _canonical(result)
+    result_hash = sha256(result_json.encode("utf-8")).hexdigest()
     with get_connection() as connection:
-        connection.execute("""
+        cursor = connection.execute("""
             INSERT OR IGNORE INTO research_experiment_comparisons
             (comparison_id, baseline_experiment_id, candidate_experiment_id,
-             compatible, result_json, created_at)
-            VALUES (?, ?, ?, ?, ?, ?)
+             compatible, result_json, created_at, result_sha256)
+            VALUES (?, ?, ?, ?, ?, ?, ?)
         """, (
             comparison_id, baseline_experiment_id, candidate_experiment_id,
-            int(compatible), _canonical(result), now,
+            int(compatible), result_json, now, result_hash,
         ))
         row = connection.execute(
-            "SELECT result_json FROM research_experiment_comparisons WHERE comparison_id = ?",
+            "SELECT result_json, result_sha256 FROM research_experiment_comparisons WHERE comparison_id = ?",
             (comparison_id,),
         ).fetchone()
     if row is None:
         raise sqlite3.DatabaseError("Experiment comparison persistence failed.")
-    return json.loads(row["result_json"])
+    actual_hash = sha256(row["result_json"].encode("utf-8")).hexdigest()
+    if row["result_sha256"] and actual_hash != row["result_sha256"]:
+        raise sqlite3.DatabaseError("Stored experiment comparison integrity verification failed.")
+    saved = json.loads(row["result_json"])
+    saved["integrity"] = {
+        "status": "verified" if row["result_sha256"] else "legacy_unverified",
+        "result_sha256": row["result_sha256"],
+        "deduplicated": cursor.rowcount == 0,
+    }
+    return saved
 
 
 def list_research_experiment_comparisons(limit: int = 50) -> dict:

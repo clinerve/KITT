@@ -76,3 +76,27 @@ def test_comparison_is_idempotent_and_rejects_same_id(tmp_path, monkeypatch):
         assert "different" in str(exc)
     else:
         raise AssertionError("Same experiment was accepted.")
+
+
+
+def test_tampered_saved_comparison_is_detected(tmp_path, monkeypatch):
+    setup_db(tmp_path, monkeypatch)
+    a = research_experiments.persist_research_experiment(report())
+    b = research_experiments.persist_research_experiment(report(fast=21))
+    result = research_experiment_comparison.compare_research_experiments(
+        a["experiment_id"], b["experiment_id"]
+    )
+    from app.db.database import get_connection
+    with get_connection() as connection:
+        connection.execute(
+            "UPDATE research_experiment_comparisons SET result_json = ? WHERE comparison_id = ?",
+            ('{"compatible":false}', result["comparison_id"]),
+        )
+    try:
+        research_experiment_comparison.compare_research_experiments(
+            a["experiment_id"], b["experiment_id"]
+        )
+    except Exception as exc:
+        assert "integrity" in str(exc).lower()
+    else:
+        raise AssertionError("Tampered comparison was accepted.")

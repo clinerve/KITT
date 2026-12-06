@@ -86,3 +86,20 @@ def test_experiment_rejects_malformed_provenance_fingerprint():
         assert "provenance fingerprint" in str(exc)
     else:
         raise AssertionError("Malformed provenance fingerprint was accepted.")
+
+
+
+def test_experiment_detail_detects_report_tampering(tmp_path, monkeypatch):
+    setup_db(tmp_path, monkeypatch)
+    saved = research_experiments.persist_research_experiment(report())
+    with database.get_connection() as connection:
+        connection.execute(
+            "UPDATE research_experiments SET report_json = ? WHERE experiment_id = ?",
+            ('{"dataset_fingerprint":"' + "b" * 64 + '"}', saved["experiment_id"]),
+        )
+    try:
+        research_experiments.get_research_experiment(saved["experiment_id"])
+    except Exception as exc:
+        assert "integrity" in str(exc).lower()
+    else:
+        raise AssertionError("Tampered experiment report was accepted.")

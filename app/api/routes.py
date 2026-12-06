@@ -90,6 +90,7 @@ from app.services.historical_replay import (
     evaluate_historical_partitions,
 )
 from app.services.dataset_versions import list_dataset_versions, get_dataset_version
+from app.services.research_audit import list_research_audit_events, verify_research_audit_chain
 from app.services.research_experiments import (
     persist_research_experiment,
     list_research_experiments,
@@ -1257,3 +1258,24 @@ def backtest_validation_history_endpoint(
         "count": len(reports),
         "reports": reports,
     }
+
+
+
+@router.get("/research/experiments/{experiment_id}/audit")
+def research_experiment_audit_endpoint(
+    experiment_id: str,
+    limit: int = Query(default=100, ge=1, le=500),
+):
+    try:
+        if not get_research_experiment(experiment_id):
+            raise HTTPException(status_code=404, detail="Research experiment not found.")
+        return {
+            **list_research_audit_events("research_experiment", experiment_id, limit),
+            "chain": verify_research_audit_chain(),
+        }
+    except HTTPException:
+        raise
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc))
+    except Exception:
+        raise HTTPException(status_code=409, detail="Research audit integrity verification failed.")

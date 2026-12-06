@@ -86,3 +86,15 @@ def test_tampered_provenance_is_rejected(tmp_path, monkeypatch):
         )
     with pytest.raises(Exception, match="lineage integrity"):
         dataset_versions.get_dataset_version(saved["dataset_version_id"])
+
+
+
+def test_dataset_version_rejects_provenance_from_another_snapshot(tmp_path, monkeypatch):
+    setup_db(tmp_path, monkeypatch)
+    rows = candles()
+    changed = candles()
+    changed[0]["close"] = 1.19
+    with pytest.raises(ValueError, match="does not match"):
+        dataset_versions.persist_dataset_version(
+            changed, "EURUSD", "M1", "fixture", provenance(rows)
+        )

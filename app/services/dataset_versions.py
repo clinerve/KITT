@@ -55,17 +55,25 @@ def persist_dataset_version(
         raise ValueError("A non-empty candle snapshot is required.")
     if not isinstance(provenance, dict):
         raise ValueError("Dataset provenance must be an object.")
-    provenance_fingerprint = provenance.get("provenance_fingerprint")
-    dataset_fingerprint = provenance.get("dataset_fingerprint")
-    if not isinstance(provenance_fingerprint, str) or len(provenance_fingerprint) != 64:
-        raise ValueError("A valid provenance fingerprint is required.")
-    if not isinstance(dataset_fingerprint, str) or len(dataset_fingerprint) != 64:
-        raise ValueError("A valid dataset fingerprint is required.")
+    symbol = str(symbol).upper().strip()
+    timeframe = str(timeframe).upper().strip()
+    source = str(source).strip()
+    if symbol not in {"EURUSD", "XAUUSD"}:
+        raise ValueError("Unsupported dataset instrument.")
+    if timeframe not in {"M1", "M5", "M15", "M30", "H1", "H4", "D1", "W1"} or not source:
+        raise ValueError("A supported timeframe and non-empty source are required.")
     normalized = []
     for index, row in enumerate(candles):
         if not isinstance(row, dict):
             raise ValueError(f"Snapshot row {index} must be an object.")
         normalized.append(dict(row))
+    dataset_fingerprint = _fingerprint(normalized, symbol, timeframe, source)
+    expected_provenance = build_dataset_provenance(
+        normalized, symbol, timeframe, source, dataset_fingerprint
+    )
+    if provenance != expected_provenance:
+        raise ValueError("Dataset provenance does not match the normalized snapshot.")
+    provenance_fingerprint = expected_provenance["provenance_fingerprint"]
     snapshot_json = _canonical(normalized)
     snapshot_fingerprint = _snapshot_fingerprint(normalized)
     identity = {
@@ -78,7 +86,7 @@ def persist_dataset_version(
     now = datetime.now(timezone.utc).isoformat()
     initialize_dataset_version_schema()
     with get_connection() as connection:
-        connection.execute("""
+        cursor = connection.execute("""
             INSERT OR IGNORE INTO research_dataset_versions (
                 dataset_version_id, symbol, timeframe, source_label,
                 dataset_fingerprint, provenance_fingerprint, snapshot_fingerprint,
@@ -90,7 +98,7 @@ def persist_dataset_version(
             provenance_fingerprint, snapshot_fingerprint, len(normalized),
             str(normalized[0].get("timestamp", "")),
             str(normalized[-1].get("timestamp", "")),
-            _canonical(provenance), snapshot_json, now,
+            _canonical(expected_provenance), snapshot_json, now,
         ))
         row = connection.execute(
             "SELECT created_at FROM research_dataset_versions WHERE dataset_version_id = ?",
@@ -103,7 +111,7 @@ def persist_dataset_version(
         "dataset_version_id": version_id,
         "row_count": len(normalized),
         "created_at": row["created_at"],
-        "deduplicated": row["created_at"] != now,
+        "deduplicated": cursor.rowcount == 0,
         "immutable": True,
     }
 

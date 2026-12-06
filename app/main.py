@@ -26,6 +26,7 @@ from app.intelligence.backtest_validation_schema import (
 )
 from app.services.research_experiments import initialize_research_experiment_schema
 from app.services.dataset_versions import initialize_dataset_version_schema
+from app.services.research_audit import initialize_research_audit_schema
 
 from app.services.learning import initialize_learning_schema
 from app.services.feedback import initialize_feedback_schema
@@ -73,6 +74,7 @@ def startup_event():
     initialize_backtest_validation_schema()
     initialize_research_experiment_schema()
     initialize_dataset_version_schema()
+    initialize_research_audit_schema()
 
     initialise_setup_lifecycle()
     initialise_activity_schema()
