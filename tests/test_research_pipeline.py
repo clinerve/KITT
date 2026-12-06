@@ -34,6 +34,11 @@ def test_research_cycle_returns_structured_report(monkeypatch):
         "record_activity",
         lambda **kwargs: 42,
     )
+    monkeypatch.setattr(
+        research_pipeline,
+        "persist_research_cycle",
+        lambda report: {"persisted": True, "cycle_id": report["cycle_id"]},
+    )
 
     result = research_pipeline.run_research_cycle(
         symbol="EURUSD",
@@ -51,6 +56,7 @@ def test_research_cycle_returns_structured_report(monkeypatch):
     assert result["audit"]["event_id"] == 42
     assert result["interpretation"]["setup_created"] is False
     assert result["interpretation"]["automatic_execution"] is False
+    assert result["persistence"]["persisted"] is True
 
 
 def test_research_cycle_handles_missing_market_data(monkeypatch):
@@ -82,6 +88,11 @@ def test_research_cycle_handles_missing_market_data(monkeypatch):
         research_pipeline,
         "record_activity",
         lambda **kwargs: 43,
+    )
+    monkeypatch.setattr(
+        research_pipeline,
+        "persist_research_cycle",
+        lambda report: {"persisted": True, "cycle_id": report["cycle_id"]},
     )
 
     result = research_pipeline.run_research_cycle(
@@ -127,6 +138,11 @@ def test_research_cycle_keeps_report_when_audit_fails(monkeypatch):
         "record_activity",
         fail_audit,
     )
+    monkeypatch.setattr(
+        research_pipeline,
+        "persist_research_cycle",
+        lambda report: {"persisted": True, "cycle_id": report["cycle_id"]},
+    )
 
     result = research_pipeline.run_research_cycle(
         symbol="EURUSD",
@@ -161,3 +177,47 @@ def test_research_cycle_rejects_too_many_timeframes():
         assert "at most five" in str(exc)
     else:
         raise AssertionError("Too many timeframes were accepted.")
+
+
+def test_research_cycle_survives_history_persistence_failure(monkeypatch):
+    monkeypatch.setattr(
+        research_pipeline,
+        "build_market_snapshot",
+        lambda **kwargs: {
+            "snapshot_status": "unavailable",
+            "quality": {"status": "warning", "errors": [], "warnings": []},
+        },
+    )
+    monkeypatch.setattr(
+        research_pipeline,
+        "get_multi_timeframe_analysis",
+        lambda **kwargs: {
+            "status": "insufficient_data",
+            "agreement": "unknown",
+            "timeframes_available": 0,
+            "results": {},
+        },
+    )
+    monkeypatch.setattr(
+        research_pipeline,
+        "record_activity",
+        lambda **kwargs: 44,
+    )
+
+    def fail_persistence(report):
+        raise RuntimeError("History database unavailable")
+
+    monkeypatch.setattr(
+        research_pipeline,
+        "persist_research_cycle",
+        fail_persistence,
+    )
+
+    result = research_pipeline.run_research_cycle(
+        symbol="EURUSD",
+        timeframe="H1",
+    )
+
+    assert result["status"] == "no_market_data"
+    assert result["persistence"]["persisted"] is False
+    assert "History database unavailable" in result["persistence"]["error"]

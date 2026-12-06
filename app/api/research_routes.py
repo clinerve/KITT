@@ -24,7 +24,6 @@ from app.services.setup_lifecycle import (
     setup_events,
 )
 from app.services.research_pipeline import run_research_cycle
-from app.services.research_history import list_research_cycles, get_research_cycle
 
 router = APIRouter(prefix="/research-api", tags=["Research Intelligence"])
 
@@ -99,29 +98,6 @@ def research_cycle(
             detail="The research cycle could not be completed.",
         )
     
-@router.get("/cycles")
-def research_cycle_history(
-    symbol: str | None = None,
-    timeframe: str | None = None,
-    limit: int = Query(default=50, ge=1, le=200),
-):
-    if symbol and symbol.strip().upper() not in {"EURUSD", "XAUUSD"}:
-        raise HTTPException(status_code=400, detail="Unsupported research instrument.")
-    allowed = {"M1", "M5", "M15", "M30", "H1", "H4", "D1", "W1"}
-    if timeframe and timeframe.strip().upper() not in allowed:
-        raise HTTPException(status_code=400, detail="Unsupported research timeframe.")
-    items = list_research_cycles(symbol, timeframe, limit)
-    return {"items": items, "count": len(items)}
-
-
-@router.get("/cycles/{cycle_id}")
-def research_cycle_detail(cycle_id: str):
-    result = get_research_cycle(cycle_id)
-    if not result:
-        raise HTTPException(status_code=404, detail="Research cycle not found.")
-    return result
-
-
 @router.get("/multi-timeframe/{symbol}")
 def multi_timeframe(
     symbol: str,
