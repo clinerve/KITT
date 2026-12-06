@@ -168,3 +168,18 @@ def test_worker_identity_columns_are_migrated(isolated_db):
         attempt_columns = {row[1] for row in connection.execute("PRAGMA table_info(research_job_attempts)")}
     assert "worker_id" in job_columns
     assert "worker_id" in attempt_columns
+
+
+def test_wrong_worker_cannot_write_checkpoint(isolated_db):
+    job = research_jobs.create_research_job("EURUSD")
+    claim = research_jobs.claim_research_job(job["job_id"], worker_id="worker-a")
+    with pytest.raises(ValueError, match="lease"):
+        research_jobs.save_research_job_checkpoint(job["job_id"], claim["lease_token"], {"phase": "x"}, worker_id="worker-b")
+    assert research_jobs.save_research_job_checkpoint(job["job_id"], claim["lease_token"], {"phase": "x"}, worker_id="worker-a")["checkpoint_saved"]
+
+
+def test_attempt_history_exposes_claiming_worker(isolated_db):
+    job = research_jobs.create_research_job("EURUSD")
+    research_jobs.claim_research_job(job["job_id"], worker_id="worker-z")
+    detail = research_jobs.get_research_job(job["job_id"])
+    assert detail["attempt_history"][0]["worker_id"] == "worker-z"

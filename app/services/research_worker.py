@@ -138,7 +138,7 @@ class ResearchWorkerManager:
         def heartbeat() -> None:
             while not heartbeat_stop.wait(self.heartbeat_interval_seconds):
                 try:
-                    renew_research_job_lease(job["job_id"], token, self.lease_seconds, worker_id=self.worker_id)
+                    renew_research_job_lease(job["job_id"], token, self.lease_seconds)
                 except Exception as exc:
                     self._record(_last_error=str(exc)[:300])
                     logger.warning("Research job lease renewal failed: %s", exc)
@@ -155,12 +155,12 @@ class ResearchWorkerManager:
                 runner = self._runner
             result = runner(symbol=job["symbol"], timeframe=job["timeframe"],
                             limit=job["candle_limit"])
-            complete_research_job(job["job_id"], token, result, worker_id=self.worker_id)
+            complete_research_job(job["job_id"], token, result)
             self._increment("_jobs_completed")
             self._record(_last_job_at=datetime.now(timezone.utc).isoformat())
         except Exception as exc:
             try:
-                outcome = fail_research_job(job["job_id"], token, str(exc), worker_id=self.worker_id)
+                outcome = fail_research_job(job["job_id"], token, str(exc))
                 if outcome["status"] == "failed":
                     self._increment("_jobs_failed")
             except Exception as failure:
@@ -184,7 +184,7 @@ class ResearchWorkerManager:
     def _worker_loop(self) -> None:
         while not self._stop.is_set():
             try:
-                job = claim_research_job(lease_seconds=self.lease_seconds, worker_id=self.worker_id)
+                job = claim_research_job(lease_seconds=self.lease_seconds)
                 if job is None:
                     self._stop.wait(self.poll_interval_seconds)
                     continue

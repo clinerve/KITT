@@ -156,7 +156,7 @@ def get_research_job(job_id: str) -> dict | None:
     with get_connection() as connection:
         row = connection.execute("SELECT * FROM research_jobs WHERE job_id = ?", (job_id,)).fetchone()
         attempts = connection.execute("""
-            SELECT attempt_number, status, started_at, finished_at, error, checkpoint_json
+            SELECT attempt_number, status, worker_id, started_at, finished_at, error, checkpoint_json
             FROM research_job_attempts WHERE job_id = ? ORDER BY attempt_number
         """, (job_id,)).fetchall()
     result = _row(row)
@@ -228,7 +228,7 @@ def claim_research_job(job_id: str | None = None, lease_seconds: int = 900, work
     return {**_row(claimed), "lease_token": token}
 
 
-def save_research_job_checkpoint(job_id: str, lease_token: str, checkpoint: dict) -> dict:
+def save_research_job_checkpoint(job_id: str, lease_token: str, checkpoint: dict, worker_id: str | None = None) -> dict:
     if not isinstance(checkpoint, dict):
         raise ValueError("checkpoint must be an object.")
     initialize_research_jobs_schema()
@@ -237,7 +237,8 @@ def save_research_job_checkpoint(job_id: str, lease_token: str, checkpoint: dict
         cursor = connection.execute("""
             UPDATE research_jobs SET checkpoint_json = ?, updated_at = ?
             WHERE job_id = ? AND status = 'running' AND lease_token = ? AND lease_expires_at > ?
-        """, (_json(checkpoint), now, job_id, lease_token, now))
+                AND (? IS NULL OR worker_id = ?)
+        """, (_json(checkpoint), now, job_id, lease_token, now, worker_id, worker_id))
         if cursor.rowcount != 1:
             raise ValueError("Research job lease is no longer valid.")
         connection.execute("""
