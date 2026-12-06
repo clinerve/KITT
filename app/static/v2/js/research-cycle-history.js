@@ -368,6 +368,34 @@
       '</ul></details>';
   }
 
+  function renderBreakoutOutcomes(analysis) {
+    if (!analysis) return '<p class="kr-note">Breakout outcome analysis unavailable.</p>';
+    const labels = {
+      failed_reentry: 'Failed · close re-entered prior range',
+      held_through_horizon: 'Held beyond level through full horizon',
+      pending_insufficient_horizon: 'Pending · incomplete observation window'
+    };
+    const counts = Object.entries(analysis.outcome_counts || {}).map(([key, value]) =>
+      '<li>' + escapeHTML(labels[key] || key) + ': ' + escapeHTML(value) + '</li>'
+    ).join('');
+    const rows = (analysis.outcomes || []).slice(-20).reverse().map(item =>
+      '<tr><td>' + escapeHTML(item.event_timestamp || item.event_index) + '</td><td>' +
+      escapeHTML(item.direction) + '</td><td>' + escapeHTML(item.broken_level) + '</td><td>' +
+      escapeHTML(labels[item.outcome] || item.outcome) + '</td><td>' +
+      escapeHTML(item.bars_observed) + ' / ' + escapeHTML(item.horizon_bars) + '</td></tr>'
+    ).join('');
+    return '<details class="kr-setup"><summary>Breakout failure and follow-through · ' +
+      escapeHTML(analysis.status) + ' · ' + escapeHTML(analysis.event_count ?? 0) +
+      ' events</summary><p class="kr-note">Fixed observation horizon: ' +
+      escapeHTML(analysis.horizon_bars ?? '—') + ' subsequent candles. A failure requires a later candle close back through the broken level. Incomplete windows are not counted as successes or failures.</p><ul>' +
+      counts + '</ul><p class="kr-note">Failure rate among completed outcomes: ' +
+      escapeHTML(analysis.failure_rate_percent == null ? 'Not available' : analysis.failure_rate_percent + '%') +
+      ' · Completed: ' + escapeHTML(analysis.completed_outcomes ?? 0) + '</p><div class="kr-table-wrap"><table class="kr-table"><thead><tr><th>Break time</th><th>Direction</th><th>Level</th><th>Outcome</th><th>Observed</th></tr></thead><tbody>' +
+      (rows || '<tr><td colspan="5">No break events to evaluate.</td></tr>') +
+      '</tbody></table></div><p class="kr-note">Showing at most the latest 20 events. ' +
+      escapeHTML(analysis.disclaimer || '') + '</p></details>';
+  }
+
   function renderStructuralBreaks(analysis) {
     if (!analysis) return '<p class="kr-note">Structural-break analysis unavailable.</p>';
     const labels = {
@@ -495,7 +523,7 @@
           ' · Max drawdown: ' + escapeHTML(metrics.max_drawdown ?? "—") +
           '</span><span>Profit factor: ' + escapeHTML(metrics.profit_factor ?? "—") +
           ' · Forced end exits: ' + escapeHTML(part.forced_end_exits ?? 0) +
-          '</span>' + renderStatisticalAssessment(part.statistical_assessment, part.chronological_stability) + renderCostStress(part.robustness_assessment) + renderRegimeAttribution(part.regime_attribution) + renderRegimeRobustness(part.regime_robustness) + renderRegimeTransitions(part.regime_transitions) + renderStructureTransitions(part.structure_transitions) + renderStructuralBreaks(part.structural_breaks) + '</article>';
+          '</span>' + renderStatisticalAssessment(part.statistical_assessment, part.chronological_stability) + renderCostStress(part.robustness_assessment) + renderRegimeAttribution(part.regime_attribution) + renderRegimeRobustness(part.regime_robustness) + renderRegimeTransitions(part.regime_transitions) + renderStructureTransitions(part.structure_transitions) + renderStructuralBreaks(part.structural_breaks) + renderBreakoutOutcomes(part.breakout_outcomes) + '</article>';
       }).join("");
       target.innerHTML = '<p><strong>Evaluation:</strong> ' + escapeHTML(report.status) +
         ' · Experiment: <code>' + escapeHTML(report.experiment_id || 'not saved') + '</code>' +
