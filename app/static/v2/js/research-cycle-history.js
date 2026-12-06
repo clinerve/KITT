@@ -81,7 +81,7 @@
 
     const root = document.getElementById(ROOT);
     root.addEventListener("click", async event => {
-      const button = event.target.closest("[data-action], [data-cycle-id], [data-replay-partition], [data-replay-next]");
+      const button = event.target.closest("[data-action], [data-cycle-id], [data-replay-partition], [data-replay-next], [data-govern-experiment-id]");
       if (!button) return;
       if (button.dataset.action === "run") await runCycle(root);
       if (button.dataset.action === "refresh") await loadHistory(root);
