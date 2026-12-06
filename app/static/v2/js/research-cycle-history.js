@@ -273,6 +273,26 @@
   }
 
 
+  function renderRegimeAttribution(attribution) {
+    if (!attribution) return '<p class="kr-note">Regime attribution unavailable.</p>';
+    const groups = attribution.by_regime_and_volatility || {};
+    const rows = Object.entries(groups).map(([name, metrics]) =>
+      '<tr><td>' + escapeHTML(name) + '</td><td>' + escapeHTML(metrics.trade_count) +
+      '</td><td>' + escapeHTML(metrics.win_rate == null ? "—" : metrics.win_rate + "%") +
+      '</td><td>' + escapeHTML(metrics.net_pnl) + '</td><td>' +
+      escapeHTML(metrics.sample_status) + '</td></tr>'
+    ).join("");
+    return '<details class="kr-setup"><summary>Market regime attribution · ' +
+      escapeHTML(attribution.classified_trades || 0) + ' classified trades</summary>' +
+      '<p class="kr-note">Regime is measured at signal-candle close using only prior candles. ' +
+      escapeHTML(attribution.unclassified_trades || 0) + ' trades could not be classified.</p>' +
+      '<div class="kr-table-wrap"><table class="kr-table"><thead><tr><th>Regime / volatility</th>' +
+      '<th>Trades</th><th>Win rate</th><th>Net P/L</th><th>Sample</th></tr></thead><tbody>' +
+      (rows || '<tr><td colspan="5">No classified trades in this partition.</td></tr>') +
+      '</tbody></table></div><p class="kr-note">' + escapeHTML(attribution.disclaimer || "") +
+      '</p></details>';
+  }
+
   async function evaluateReplay(root) {
     const target = root.querySelector("#krReplayEvaluation");
     const source = root.querySelector("#krReplaySource").value.trim();
@@ -300,7 +320,7 @@
           ' · Max drawdown: ' + escapeHTML(metrics.max_drawdown ?? "—") +
           '</span><span>Profit factor: ' + escapeHTML(metrics.profit_factor ?? "—") +
           ' · Forced end exits: ' + escapeHTML(part.forced_end_exits ?? 0) +
-          '</span></article>';
+          '</span>' + renderRegimeAttribution(part.regime_attribution) + '</article>';
       }).join("");
       target.innerHTML = '<p><strong>Evaluation:</strong> ' + escapeHTML(report.status) +
         ' · Experiment: <code>' + escapeHTML(report.experiment_id || 'not saved') + '</code>' +

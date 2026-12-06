@@ -63,6 +63,7 @@ def evaluate_historical_partitions(
     )
     from app.intelligence.research_strategy import RESEARCH_STRATEGY_VERSION
     from app.intelligence.historical_replay import build_replay_manifest
+    from app.services.research_regime_attribution import attribute_trade_regimes
 
     symbol = str(symbol).upper().strip()
     timeframe = str(timeframe).upper().strip()
@@ -100,6 +101,7 @@ def evaluate_historical_partitions(
             evaluation_start_index=start,
         )
         trades = result["trades"]
+        regime_attribution = attribute_trade_regimes(candles, trades)
         partitions[name] = {
             "status": "completed",
             "period_start": section["period_start"],
@@ -108,6 +110,7 @@ def evaluate_historical_partitions(
             "warmup_candles": section["warmup_candles"],
             "metrics": result["metrics"],
             "trade_count": len(trades),
+            "regime_attribution": regime_attribution,
             "forced_end_exits": sum(
                 trade["exit_reason"] == "end_of_dataset" for trade in trades
             ),
@@ -118,7 +121,7 @@ def evaluate_historical_partitions(
         "status": "completed" if all(
             item["status"] == "completed" for item in partitions.values()
         ) else "partial",
-        "evaluation_engine_version": "1.0.0",
+        "evaluation_engine_version": "1.1.0",
         "backtest_engine_version": result["engine_version"] if "result" in locals() else "1.0.0",
         "strategy": "KITT Parameterized Research Strategy",
         "strategy_version": RESEARCH_STRATEGY_VERSION,
