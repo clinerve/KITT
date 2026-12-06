@@ -168,7 +168,7 @@ def run_research_cycle(
             raise ResearchJobCancelled(f"Research cycle cancelled before {name}.")
         if progress_callback is not None:
             progress_callback({"phase": name, "completed_phases": completed_phases[:],
-                                "recovery_policy": "replay_from_start"})
+                                "recovery_policy": "verified_phase_reuse_with_replay_fallback"})
 
     def _load_phase_artifact(name: str) -> dict | None:
         if artifact_loader is None:
@@ -224,7 +224,7 @@ def run_research_cycle(
                                "completed_phases": completed_phases[:],
                                "artifact_saved": name in phase_artifact_hashes,
                                "artifact_reused": name in reused_phases,
-                               "recovery_policy": "replay_from_start"})
+                               "recovery_policy": "verified_phase_reuse_with_replay_fallback"})
 
     # 1. Retrieve the requested candle dataset.
     _phase("market_data")
@@ -402,10 +402,14 @@ def run_research_cycle(
     })
     report["recovery"] = {
         "checkpointing": "phase_artifacts",
-        "policy": "replay_from_start",
-        "resumable": False,
-        "reason": "phase_consumers_not_integrated",
-        "artifacts_saved": len(phase_artifact_hashes),
+        "policy": "verified_phase_reuse_with_replay_fallback",
+        "resumable": bool(reused_phases),
+        "reason": (
+            "verified_prior_phase_artifacts_reused"
+            if reused_phases else "no_compatible_prior_artifacts"
+        ),
+        "artifacts_saved": len(phase_artifact_hashes) - len(reused_phases),
+        "artifacts_reused": sorted(reused_phases),
         "artifact_phases": sorted(phase_artifact_hashes),
         "artifact_warnings": artifact_warnings,
     }

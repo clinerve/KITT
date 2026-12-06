@@ -239,7 +239,7 @@ def test_shutdown_status_resets_when_worker_manager_restarts(monkeypatch):
     manager.stop(timeout_seconds=1)
 
 
-def test_worker_emits_replay_warning_for_verified_prior_checkpoint(monkeypatch):
+def test_worker_starts_artifact_validation_for_verified_prior_checkpoint(monkeypatch):
     events = []
     monkeypatch.setattr(research_worker, "complete_research_job", lambda *args, **kwargs: {"status": "completed"})
     monkeypatch.setattr(research_worker, "record_research_worker_event",
@@ -250,9 +250,9 @@ def test_worker_emits_replay_warning_for_verified_prior_checkpoint(monkeypatch):
         "timeframe": "H1", "candle_limit": 300, "checkpoint_status": "verified",
         "checkpoint_sequence": 4, "checkpoint": {"phase": "market_analysis"},
     })
-    replay = next(event for event in events if event[0] == "job_recovery_replay_required")
+    replay = next(event for event in events if event[0] == "job_recovery_artifact_validation_started")
     assert replay[1]["checkpoint_sequence"] == 4
-    assert replay[2] == "warning"
+    assert replay[2] == "info"
 
 
 

@@ -193,5 +193,6 @@ def test_orchestrator_reuses_verified_market_data_and_quality_artifacts(monkeypa
     assert calls["market_data"] == 0
     assert calls["quality"] == 0
     assert ("data_quality", {"market_data": market_data_hash}) in calls["loaded"]
-    assert result["recovery"]["resumable"] is False
-    assert result["recovery"]["artifacts_saved"] == 8
+    assert result["recovery"]["resumable"] is True
+    assert result["recovery"]["artifacts_reused"] == ["data_quality", "market_data"]
+    assert result["recovery"]["artifacts_saved"] == 6

@@ -118,7 +118,7 @@ def test_artifact_fingerprint_detects_job_parameter_change(isolated_db):
     assert listing["items"][0]["verification_reason"] == "job_parameters_mismatch"
 
 
-def test_recovery_plan_never_claims_unintegrated_artifacts_are_reusable(isolated_db):
+def test_recovery_plan_requires_active_lease_for_reuse(isolated_db):
     job, claim = _claim()
     artifacts.save_research_phase_artifact(
         job["job_id"], claim["lease_token"], "market_data", {},
@@ -128,7 +128,7 @@ def test_recovery_plan_never_claims_unintegrated_artifacts_are_reusable(isolated
     assert plan["resume_enabled"] is False
     assert plan["phases"]["market_data"]["artifact_available"] is True
     assert plan["phases"]["market_data"]["reusable"] is False
-    assert plan["phases"]["market_data"]["reason"] == "phase_consumer_not_integrated"
+    assert plan["phases"]["market_data"]["reason"] == "requires_active_lease_and_dependency_match"
 
 
 def test_missing_job_returns_none(isolated_db):

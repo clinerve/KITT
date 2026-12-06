@@ -343,7 +343,7 @@ def get_research_phase_recovery_plan(job_id: str) -> dict | None:
             "missing_dependencies": missing,
             "reusable": False,
             "reason": (
-                "phase_consumer_not_integrated" if artifact and not missing
+                "requires_active_lease_and_dependency_match" if artifact and not missing
                 else "artifact_missing" if not artifact
                 else "dependency_artifact_missing"
             ),
@@ -354,8 +354,8 @@ def get_research_phase_recovery_plan(job_id: str) -> dict | None:
         "artifact_count": listing["total"],
         "phases": phases,
         "resume_enabled": False,
-        "policy": "replay_from_start",
-        "reason": "phase_consumers_not_integrated",
+        "policy": "verified_phase_reuse_with_replay_fallback",
+        "reason": "requires_active_worker_lease_and_dependency_match",
         "research_only": True,
         "broker_orders_enabled": False,
     }
