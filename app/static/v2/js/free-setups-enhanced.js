@@ -655,10 +655,29 @@
             state.setups = Array.isArray(data.setups)
                 ? data.setups
                 : [];
-        }
-       }
 
-        async function openDetail(id) {
+            if (summary) {
+                summary.innerHTML = summaryMarkup(state.setups);
+            }
+
+            if (list) {
+                list.innerHTML = state.setups.length
+                    ? state.setups.map(setupCard).join("")
+                    : '<div class="kitt-free-setup-empty">No research setups match these filters.</div>';
+            }
+
+            showMessage("");
+        } catch (error) {
+            if (list) {
+                list.textContent = "Unable to load research setups.";
+            }
+            showMessage(error.message || "Research setup loading failed.");
+        } finally {
+            state.loading = false;
+        }
+    }
+
+    async function openDetail(id) {
         const detail = $("freeSetupDetail");
 
         if (!detail || !id) return;
