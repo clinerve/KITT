@@ -46,19 +46,22 @@ def test_checkpoint_requires_current_lease(isolated_db):
 def test_failure_uses_bounded_retry_then_terminal_failure(isolated_db):
     job = research_jobs.create_research_job("EURUSD", max_attempts=2)
     first = research_jobs.claim_research_job(job["job_id"])
-    retry = research_jobs.fail_research_job(job["job_id"], first["lease_token"], "temporary", True, 1)
+    retry = research_jobs.fail_research_job(
+        job["job_id"], first["lease_token"], "temporary", True, 1
+    )
     assert retry["status"] == "retry_wait"
-    with research_jobs.get_connection() if False else _immediate_context():
-        pass
-
-
-class _immediate_context:
-    def __enter__(self):
-        from app.db.database import get_connection
-        self.context = get_connection()
-        return self.context.__enter__()
-    def __exit__(self, *args):
-        return self.context.__exit__(*args)
+    with database.get_connection() as connection:
+        connection.execute(
+            "UPDATE research_jobs SET available_at = '2000-01-01T00:00:00+00:00' WHERE job_id = ?",
+            (job["job_id"],),
+        )
+    second = research_jobs.claim_research_job(job["job_id"])
+    assert second["attempts"] == 2
+    terminal = research_jobs.fail_research_job(
+        job["job_id"], second["lease_token"], "persistent", True, 1
+    )
+    assert terminal["status"] == "failed"
+    assert len(research_jobs.get_research_job(job["job_id"])["attempt_history"]) == 2
 
 
 def test_cancel_queued_and_running_jobs(isolated_db):
@@ -76,9 +79,8 @@ def test_cancel_queued_and_running_jobs(isolated_db):
 
 def test_expired_worker_lease_is_recovered(isolated_db):
     job = research_jobs.create_research_job("EURUSD", max_attempts=2)
-    claim = research_jobs.claim_research_job(job["job_id"], lease_seconds=30)
-    from app.db.database import get_connection
-    with get_connection() as connection:
+    research_jobs.claim_research_job(job["job_id"], lease_seconds=30)
+    with database.get_connection() as connection:
         connection.execute(
             "UPDATE research_jobs SET lease_expires_at = '2000-01-01T00:00:00+00:00' WHERE job_id = ?",
             (job["job_id"],),
