@@ -368,6 +368,33 @@
       '</ul></details>';
   }
 
+  function renderStructureTransitions(analysis) {
+    if (!analysis) return '<p class="kr-note">Market-structure transition analysis unavailable.</p>';
+    const states = ['higher_high_higher_low', 'lower_high_lower_low', 'mixed_structure'];
+    const labels = {higher_high_higher_low: 'Higher highs + higher lows', lower_high_lower_low: 'Lower highs + lower lows', mixed_structure: 'Mixed structure'};
+    const rows = Object.entries(analysis.transition_matrix || {}).map(([from, row]) =>
+      '<tr><td>' + escapeHTML(labels[from] || from) + '</td>' +
+      states.map(to => {
+        const item = row.transitions?.[to] || {};
+        return '<td>' + escapeHTML(item.count ?? 0) + ' · ' + escapeHTML(item.frequency_percent == null ? '—' : item.frequency_percent + '%') + '</td>';
+      }).join('') + '<td>' + escapeHTML(row.sample_status || 'unavailable') + '</td></tr>'
+    ).join('');
+    const durations = Object.entries(analysis.duration_by_structure || {}).map(([name, item]) =>
+      '<li>' + escapeHTML(labels[name] || name) + ': median ' + escapeHTML(item.median_bars ?? '—') +
+      ' bars · mean ' + escapeHTML(item.mean_bars ?? '—') + ' · runs ' + escapeHTML(item.completed_runs ?? 0) + '</li>'
+    ).join('');
+    return '<details class="kr-setup"><summary>Market-structure transitions · ' + escapeHTML(analysis.status) +
+      ' · ' + escapeHTML(analysis.valid_adjacent_pairs ?? 0) + ' adjacent pairs</summary>' +
+      '<p class="kr-note">Only confirmed swing structure available at each candle close is included. Rows are prior states; columns are next states.</p>' +
+      '<div class="kr-table-wrap"><table class="kr-table"><thead><tr><th>From / to</th><th>HH + HL</th><th>LH + LL</th><th>Mixed</th><th>Sample</th></tr></thead><tbody>' +
+      (rows || '<tr><td colspan="5">No confirmed structure transitions.</td></tr>') +
+      '</tbody></table></div><h4>Structure duration</h4><ul>' + durations + '</ul>' +
+      '<p class="kr-note">Classified: ' + escapeHTML(analysis.classified_candles ?? 0) +
+      ' · Unclassified: ' + escapeHTML(analysis.unclassified_candles ?? 0) +
+      ' · Swing confirmation window: ' + escapeHTML(analysis.swing_confirmation_window ?? '—') +
+      '</p><p class="kr-note">' + escapeHTML(analysis.disclaimer || '') + '</p></details>';
+  }
+
   function renderRegimeTransitions(analysis) {
     if (!analysis) return '<p class="kr-note">Market-condition transition analysis unavailable.</p>';
     const rows = Object.entries(analysis.transition_matrix || {}).map(([from, row]) =>
@@ -439,7 +466,7 @@
           ' · Max drawdown: ' + escapeHTML(metrics.max_drawdown ?? "—") +
           '</span><span>Profit factor: ' + escapeHTML(metrics.profit_factor ?? "—") +
           ' · Forced end exits: ' + escapeHTML(part.forced_end_exits ?? 0) +
-          '</span>' + renderStatisticalAssessment(part.statistical_assessment, part.chronological_stability) + renderCostStress(part.robustness_assessment) + renderRegimeAttribution(part.regime_attribution) + renderRegimeRobustness(part.regime_robustness) + renderRegimeTransitions(part.regime_transitions) + '</article>';
+          '</span>' + renderStatisticalAssessment(part.statistical_assessment, part.chronological_stability) + renderCostStress(part.robustness_assessment) + renderRegimeAttribution(part.regime_attribution) + renderRegimeRobustness(part.regime_robustness) + renderRegimeTransitions(part.regime_transitions) + renderStructureTransitions(part.structure_transitions) + '</article>';
       }).join("");
       target.innerHTML = '<p><strong>Evaluation:</strong> ' + escapeHTML(report.status) +
         ' · Experiment: <code>' + escapeHTML(report.experiment_id || 'not saved') + '</code>' +
