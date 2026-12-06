@@ -72,6 +72,7 @@ def test_worker_passes_its_identity_to_claim_and_job_lifecycle(monkeypatch):
                         lambda *args, **kwargs: calls.setdefault("renew", kwargs))
     monkeypatch.setattr(research_worker, "complete_research_job",
                         lambda *args, **kwargs: calls.setdefault("complete", kwargs) or {"status": "completed"})
+    monkeypatch.setattr(research_worker, "record_research_worker_event", lambda *args, **kwargs: {})
     manager = research_worker.ResearchWorkerManager(runner=lambda **kwargs: {"ok": True})
     job = {"job_id": "job-x", "lease_token": "token", "symbol": "EURUSD",
            "timeframe": "H1", "candle_limit": 300}

@@ -131,6 +131,12 @@ class ResearchWorkerManager:
         with self._lock:
             setattr(self, key, getattr(self, key) + 1)
 
+    def _event(self, event_type: str, details: dict, severity: str = "info") -> None:
+        try:
+            record_research_worker_event(self.worker_id, event_type, details, severity)
+        except Exception as exc:
+            logger.warning("Could not persist worker event %s: %s", event_type, exc)
+
     def _run_job(self, job: dict) -> None:
         heartbeat_stop = threading.Event()
         token = job["lease_token"]
@@ -156,11 +162,14 @@ class ResearchWorkerManager:
             result = runner(symbol=job["symbol"], timeframe=job["timeframe"],
                             limit=job["candle_limit"])
             complete_research_job(job["job_id"], token, result, worker_id=self.worker_id)
+            self._event("job_completed", {"job_id": job["job_id"]})
             self._increment("_jobs_completed")
             self._record(_last_job_at=datetime.now(timezone.utc).isoformat())
         except Exception as exc:
             try:
                 outcome = fail_research_job(job["job_id"], token, str(exc), worker_id=self.worker_id)
+                self._event("job_failed", {"job_id": job["job_id"], "status": outcome["status"],
+                                           "error": str(exc)[:200]}, "warning")
                 if outcome["status"] == "failed":
                     self._increment("_jobs_failed")
             except Exception as failure:
@@ -194,6 +203,7 @@ class ResearchWorkerManager:
                     self._stop.wait(self.poll_interval_seconds)
                     continue
                 self._increment("_jobs_claimed")
+                self._event("job_claimed", {"job_id": job["job_id"]})
                 self._run_job(job)
             except Exception as exc:
                 self._record(_last_error=str(exc)[:300])

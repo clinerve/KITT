@@ -178,6 +178,8 @@ def list_research_worker_events(worker_id: str | None = None, limit: int = 100) 
 
 
 def reconcile_research_workers(stale_after_seconds: int = 180) -> dict:
+    from app.services.research_jobs import initialize_research_jobs_schema
+    initialize_research_jobs_schema()
     report = list_research_workers(stale_after_seconds)
     now = _now()
     with get_connection() as connection:

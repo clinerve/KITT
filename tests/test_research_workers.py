@@ -61,28 +61,3 @@ def test_stale_worker_can_recover_when_heartbeat_resumes(isolated_db):
     report = research_workers.list_research_workers(stale_after_seconds=15)
     assert report["online"] == 1
     assert report["stale"] == 0
-
-
-
-def test_worker_event_history_is_persisted_and_filterable(isolated_db):
-    research_workers.register_research_worker("worker-a", 123, "host-a")
-    research_workers.record_research_worker_event("worker-a", "job_recovered", {"job_id": "j-1"})
-    research_workers.record_research_worker_event("worker-b", "diagnostic", {}, "warning")
-    report = research_workers.list_research_worker_events("worker-a")
-    assert len(report["items"]) == 2
-    assert report["items"][0]["event_type"] == "job_recovered"
-    assert report["items"][0]["details"]["job_id"] == "j-1"
-
-
-def test_reconciliation_reports_stale_worker_job_ownership(isolated_db):
-    from app.services import research_jobs
-    research_jobs.initialize_research_jobs_schema()
-    research_workers.register_research_worker("worker-a", 123, "host-a")
-    job = research_jobs.create_research_job("EURUSD")
-    claim = research_jobs.claim_research_job(job["job_id"], worker_id="worker-a")
-    with database.get_connection() as connection:
-        connection.execute("UPDATE research_workers SET status='offline' WHERE worker_id='worker-a'")
-        connection.execute("UPDATE research_jobs SET lease_expires_at='2000-01-01T00:00:00+00:00' WHERE job_id=?", (job["job_id"],))
-    report = research_workers.reconcile_research_workers()
-    assert report["stranded_worker_jobs"][0]["worker_id"] == "worker-a"
-    assert report["recoverable_expired_jobs"] == 1

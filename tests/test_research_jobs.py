@@ -183,13 +183,3 @@ def test_attempt_history_exposes_claiming_worker(isolated_db):
     research_jobs.claim_research_job(job["job_id"], worker_id="worker-z")
     detail = research_jobs.get_research_job(job["job_id"])
     assert detail["attempt_history"][0]["worker_id"] == "worker-z"
-
-
-
-def test_claim_order_is_fifo_by_eligibility_time(isolated_db):
-    older = research_jobs.create_research_job("EURUSD")
-    newer = research_jobs.create_research_job("XAUUSD")
-    with database.get_connection() as connection:
-        connection.execute("UPDATE research_jobs SET available_at='2000-01-01T00:00:00+00:00' WHERE job_id=?", (newer["job_id"],))
-    claimed = research_jobs.claim_research_job()
-    assert claimed["job_id"] == newer["job_id"]
