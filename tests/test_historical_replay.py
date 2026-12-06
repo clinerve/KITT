@@ -31,6 +31,15 @@ def test_manifest_has_disjoint_chronological_partitions():
     assert result["leakage_controls"]["random_shuffling"] is False
 
 
+def test_manifest_includes_reproducible_dataset_provenance():
+    result = manifest()
+    provenance = result["provenance"]
+    assert provenance["dataset_fingerprint"] == result["dataset_fingerprint"]
+    assert provenance["row_count"] == 200
+    assert len(provenance["provenance_fingerprint"]) == 64
+    assert provenance["ordering"] == "ascending_timestamp"
+
+
 def test_manifest_fingerprint_is_deterministic():
     rows = candles()
     first = manifest(rows)

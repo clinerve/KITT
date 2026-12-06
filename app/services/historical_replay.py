@@ -294,6 +294,7 @@ def evaluate_historical_partitions(
         "timeframe": timeframe,
         "source": resolved_source,
         "dataset_fingerprint": manifest["dataset_fingerprint"],
+        "dataset_provenance": manifest["provenance"],
         "dataset_quality": dataset_quality,
         "dataset": manifest["dataset"],
         "split": manifest["split"],
