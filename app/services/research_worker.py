@@ -180,6 +180,13 @@ class ResearchWorkerManager:
         heartbeat_stop = threading.Event()
         lease_lost = threading.Event()
         token = job["lease_token"]
+        if job.get("checkpoint") and job.get("checkpoint_status") == "verified":
+            self._event("job_recovery_replay_required", {
+                "job_id": job["job_id"],
+                "checkpoint_sequence": job.get("checkpoint_sequence"),
+                "checkpoint_phase": job["checkpoint"].get("phase"),
+                "reason": "phase_outputs_not_persisted",
+            }, "warning")
 
         def heartbeat() -> None:
             while not heartbeat_stop.wait(self.heartbeat_interval_seconds):

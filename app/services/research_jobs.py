@@ -385,6 +385,12 @@ def claim_research_job(job_id: str | None = None, lease_seconds: int = 900, work
                                (row["job_id"],))
             row = connection.execute("SELECT * FROM research_jobs WHERE job_id = ?", (row["job_id"],)).fetchone()
         attempt = row["attempts"] + 1
+        if checkpoint_valid and checkpoint:
+            connection.execute("""
+                INSERT INTO research_job_checkpoint_events
+                (job_id, attempt_number, worker_id, event_type, reason, checkpoint_sequence, created_at)
+                VALUES (?, ?, ?, 'checkpoint_replay_required', 'phase_outputs_not_persisted', ?, ?)
+            """, (row["job_id"], attempt, worker_id, checkpoint.get("sequence"), now.isoformat()))
         expires = (now + timedelta(seconds=lease_seconds)).isoformat()
         connection.execute("""
             UPDATE research_jobs SET status = 'running', attempts = ?, lease_token = ?,
@@ -530,7 +536,7 @@ def cancel_research_job(job_id: str) -> dict:
     now = _iso()
     with get_connection() as connection:
         connection.execute("BEGIN IMMEDIATE")
-        row = connection.execute("SELECT status FROM research_jobs WHERE job_id = ?", (job_id,)).fetchone()
+        row = connection.execute("SELECT status, attempts, cancel_requested FROM research_jobs WHERE job_id = ?", (job_id,)).fetchone()
         if row is None:
             return None
         if row["status"] in {"queued", "retry_wait"}:
@@ -546,6 +552,12 @@ def cancel_research_job(job_id: str) -> dict:
                     cancel_requested_at = COALESCE(cancel_requested_at, ?), updated_at = ?
                 WHERE job_id = ?
             """, (now, now, job_id))
+            if not row["cancel_requested"]:
+                connection.execute("""
+                    INSERT INTO research_job_checkpoint_events
+                    (job_id, attempt_number, event_type, reason, created_at)
+                    VALUES (?, ?, 'cancel_requested', 'cooperative_cancellation_requested', ?)
+                """, (job_id, row["attempts"], now))
         else:
             status = row["status"]
     return {"job_id": job_id, "status": status, "cancel_requested": status == "running"}

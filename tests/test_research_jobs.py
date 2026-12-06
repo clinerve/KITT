@@ -537,3 +537,37 @@ def test_checkpoint_saves_are_audited_and_counted(isolated_db):
     events = research_jobs.list_research_job_checkpoint_events(job["job_id"])
     assert events["items"][0]["event_type"] == "checkpoint_saved"
     assert research_jobs.get_research_job_metrics()["checkpoint_events"]["checkpoint_saved"] == 1
+
+
+def test_retry_records_replay_required_event(isolated_db):
+    job = research_jobs.create_research_job("EURUSD", max_attempts=2)
+    first = research_jobs.claim_research_job(job["job_id"])
+    research_jobs.save_research_job_checkpoint(
+        job["job_id"], first["lease_token"],
+        {"phase": "market_analysis", "completed_phases": ["market_data", "data_quality"]},
+    )
+    research_jobs.fail_research_job(job["job_id"], first["lease_token"], "temporary provider timeout")
+    with database.get_connection() as connection:
+        connection.execute("UPDATE research_jobs SET available_at = '2000-01-01T00:00:00+00:00' WHERE job_id = ?",
+                           (job["job_id"],))
+    retry = research_jobs.claim_research_job(job["job_id"])
+    assert retry["attempts"] == 2
+    events = research_jobs.list_research_job_checkpoint_events(job["job_id"])
+    assert any(event["event_type"] == "checkpoint_replay_required" for event in events["items"])
+
+
+def test_cancel_request_is_audited_once(isolated_db):
+    job = research_jobs.create_research_job("EURUSD")
+    research_jobs.claim_research_job(job["job_id"])
+    research_jobs.cancel_research_job(job["job_id"])
+    research_jobs.cancel_research_job(job["job_id"])
+    events = research_jobs.list_research_job_checkpoint_events(job["job_id"])
+    assert sum(event["event_type"] == "cancel_requested" for event in events["items"]) == 1
+
+
+def test_queued_cancellation_does_not_create_worker_cancel_request(isolated_db):
+    job = research_jobs.create_research_job("EURUSD")
+    result = research_jobs.cancel_research_job(job["job_id"])
+    assert result["status"] == "cancelled"
+    assert result["cancel_requested"] is False
+    assert research_jobs.list_research_job_checkpoint_events(job["job_id"])["total"] == 0
