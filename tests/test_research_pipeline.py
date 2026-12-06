@@ -24,8 +24,13 @@ def test_research_cycle_returns_structured_report(monkeypatch):
         lambda **kwargs: {
             "status": "available",
             "agreement": "bullish",
-            "timeframes_available": 3,
-            "results": {},
+            "timeframes_available": 4,
+            "results": {
+                "M15": {"status": "available", "direction": "bullish", "momentum": "positive"},
+                "H1": {"status": "available", "direction": "bullish"},
+                "H4": {"status": "available", "direction": "bullish"},
+                "D1": {"status": "available", "direction": "bullish"},
+            },
         },
     )
 
@@ -52,6 +57,11 @@ def test_research_cycle_returns_structured_report(monkeypatch):
     assert result["snapshot"]["snapshot_status"] == "available"
     assert result["multi_timeframe"]["agreement"] == "bullish"
     assert result["evidence"]["score"] is not None
+    assert result["evidence_inputs"]["primary_trend"] == "bullish"
+    assert result["evidence_inputs"]["primary_momentum"] == "bullish"
+    assert result["evidence_inputs"]["context_timeframe_agreement"] == "bullish"
+    assert result["evidence"]["components"]["structure"]["available"] is False
+    assert result["evidence"]["components"]["volatility"]["available"] is False
     assert result["audit"]["recorded"] is True
     assert result["audit"]["event_id"] == 42
     assert result["interpretation"]["setup_created"] is False
@@ -221,3 +231,27 @@ def test_research_cycle_survives_history_persistence_failure(monkeypatch):
     assert result["status"] == "no_market_data"
     assert result["persistence"]["persisted"] is False
     assert "History database unavailable" in result["persistence"]["error"]
+
+
+def test_context_agreement_excludes_primary_timeframe():
+    result = {"results": {
+        "M15": {"status": "available", "direction": "bullish"},
+        "H1": {"status": "available", "direction": "bearish"},
+        "H4": {"status": "available", "direction": "bearish"},
+    }}
+    assert research_pipeline._context_agreement(result, "M15") == "bearish"
+
+
+def test_context_agreement_is_unknown_without_context_data():
+    result = {"results": {
+        "M15": {"status": "available", "direction": "bullish"},
+        "H1": {"status": "insufficient_data", "direction": "unavailable"},
+    }}
+    assert research_pipeline._context_agreement(result, "M15") == "unknown"
+
+
+def test_momentum_is_normalised_to_directional_evidence():
+    assert research_pipeline._momentum_direction("positive") == "bullish"
+    assert research_pipeline._momentum_direction("negative") == "bearish"
+    assert research_pipeline._momentum_direction("flat") == "neutral"
+    assert research_pipeline._momentum_direction("missing") == "unknown"

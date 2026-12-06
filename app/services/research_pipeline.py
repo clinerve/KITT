@@ -51,6 +51,35 @@ def _normalise_timeframes(
     return result
 
 
+
+def _momentum_direction(value: str | None) -> str:
+    normalised = str(value or "").strip().lower()
+    return {
+        "positive": "bullish", "negative": "bearish", "flat": "neutral",
+        "bullish": "bullish", "bearish": "bearish", "neutral": "neutral",
+    }.get(normalised, "unknown")
+
+
+def _context_agreement(multi_timeframe: dict, primary_timeframe: str) -> str:
+    results = multi_timeframe.get("results") or {}
+    directions = [
+        str(result.get("direction", "unknown")).lower()
+        for name, result in results.items()
+        if str(name).upper() != primary_timeframe.upper()
+        and result.get("status") == "available"
+        and result.get("direction") in {"bullish", "bearish", "neutral"}
+    ]
+    if not directions:
+        return "unknown"
+    if all(value == "bullish" for value in directions):
+        return "bullish"
+    if all(value == "bearish" for value in directions):
+        return "bearish"
+    if all(value == "neutral" for value in directions):
+        return "neutral"
+    return "mixed"
+
+
 def run_research_cycle(
     symbol: str,
     timeframe: str,
@@ -117,12 +146,26 @@ def run_research_cycle(
     else:
         data_quality = "unknown"
 
+    timeframe_results = multi_timeframe.get("results") or {}
+    primary_result = timeframe_results.get(timeframe, {})
+    primary_trend = (
+        primary_result.get("direction", "unknown")
+        if primary_result.get("status") == "available"
+        else "unknown"
+    )
+    primary_momentum = (
+        _momentum_direction(primary_result.get("momentum"))
+        if primary_result.get("status") == "available"
+        else "unknown"
+    )
+    context_agreement = _context_agreement(multi_timeframe, timeframe)
+
     evidence = calculate_evidence_score(
-        trend=agreement,
+        trend=primary_trend,
         structure="unknown",
-        momentum="unknown",
+        momentum=primary_momentum,
         volatility="unknown",
-        timeframe_agreement=agreement,
+        timeframe_agreement=context_agreement,
         data_quality=data_quality,
     )
 
@@ -187,6 +230,13 @@ def run_research_cycle(
         "snapshot": snapshot,
         "multi_timeframe": multi_timeframe,
         "evidence": evidence,
+        "evidence_inputs": {
+            "primary_trend": primary_trend,
+            "primary_momentum": primary_momentum,
+            "context_timeframe_agreement": context_agreement,
+            "data_quality": data_quality,
+            "unmeasured_components": ["structure", "volatility"],
+        },
         "audit": audit,
         "interpretation": {
             "setup_created": False,
