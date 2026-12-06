@@ -137,3 +137,31 @@ def test_shutdown_timeout_is_visible():
     assert status["shutdown_timed_out"] is True
     blocker.set()
     thread.join(timeout=1)
+
+
+
+def test_completion_rejected_for_expired_lease_is_counted_as_lease_loss(monkeypatch):
+    calls = {"failed": 0, "events": []}
+    monkeypatch.setattr(research_worker, "complete_research_job",
+                        lambda *args, **kwargs: (_ for _ in ()).throw(ValueError("Research job lease is no longer valid.")))
+    monkeypatch.setattr(research_worker, "fail_research_job",
+                        lambda *args, **kwargs: calls.update(failed=calls["failed"] + 1))
+    monkeypatch.setattr(research_worker, "record_research_worker_event",
+                        lambda worker_id, event_type, details=None, severity="info":
+                        calls["events"].append(event_type))
+    manager = research_worker.ResearchWorkerManager(runner=lambda **kwargs: {"ok": True})
+    manager._run_job({"job_id": "late-expiry", "lease_token": "token", "symbol": "EURUSD",
+                      "timeframe": "H1", "candle_limit": 300})
+    assert manager.status()["jobs_lease_lost"] == 1
+    assert calls["failed"] == 0
+    assert "job_lease_lost" in calls["events"]
+
+
+def test_worker_start_aborts_when_registry_registration_fails(monkeypatch):
+    monkeypatch.setattr(research_worker, "register_research_worker",
+                        lambda *args, **kwargs: (_ for _ in ()).throw(RuntimeError("registry unavailable")))
+    manager = research_worker.ResearchWorkerManager()
+    status = manager.start()
+    assert status["active_threads"] == 0
+    assert status["registry_healthy"] is False
+    assert manager.stop(timeout_seconds=1)["running"] is False

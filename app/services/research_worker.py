@@ -88,6 +88,9 @@ class ResearchWorkerManager:
             except Exception as exc:
                 self._last_error = str(exc)[:300]
                 logger.exception("Stale research-job recovery failed")
+            if not self._registry_healthy.is_set():
+                self._event("worker_start_aborted", {"reason": "registry registration unavailable"}, "error")
+                return self.status()
             for index in range(self.worker_count):
                 thread = threading.Thread(target=self._worker_loop,
                     name=f"kitt-research-worker-{index + 1}", daemon=True)
@@ -108,6 +111,7 @@ class ResearchWorkerManager:
             self._event("shutdown_timeout", {"active_threads": sum(t.is_alive() for t in self._threads),
                                                "timeout_seconds": float(timeout_seconds)}, "warning")
         if not alive:
+            self._registry_healthy.clear()
             if self._registry_heartbeat_thread is not None:
                 self._registry_heartbeat_thread.join(timeout=1)
             try:
@@ -152,6 +156,11 @@ class ResearchWorkerManager:
         except Exception as exc:
             logger.warning("Could not persist worker event %s: %s", event_type, exc)
 
+    def _record_lease_lost(self, job_id: str, reason: str) -> None:
+        self._increment("_jobs_lease_lost")
+        self._record(_last_error=str(reason)[:300])
+        self._event("job_lease_lost", {"job_id": job_id, "reason": str(reason)[:200]}, "error")
+
     def _run_job(self, job: dict) -> None:
         heartbeat_stop = threading.Event()
         lease_lost = threading.Event()
@@ -164,8 +173,8 @@ class ResearchWorkerManager:
                 except Exception as exc:
                     lease_lost.set()
                     self._record(_last_error=str(exc)[:300])
-                    self._event("job_lease_lost", {"job_id": job["job_id"],
-                                                   "reason": str(exc)[:200]}, "error")
+                    self._event("job_lease_renewal_failed", {"job_id": job["job_id"],
+                                                              "reason": str(exc)[:200]}, "warning")
                     logger.warning("Research job lease lost: %s", exc)
                     return
 
@@ -183,18 +192,24 @@ class ResearchWorkerManager:
             heartbeat_stop.set()
             heartbeat_thread.join(timeout=1)
             if lease_lost.is_set():
-                self._increment("_jobs_lease_lost")
+                self._record_lease_lost(job["job_id"], "Heartbeat could not renew the lease.")
                 self._record(_last_job_at=datetime.now(timezone.utc).isoformat())
                 return
-            complete_research_job(job["job_id"], token, result, worker_id=self.worker_id)
+            try:
+                complete_research_job(job["job_id"], token, result, worker_id=self.worker_id)
+            except ValueError as exc:
+                if "lease" in str(exc).lower():
+                    self._record_lease_lost(job["job_id"], str(exc))
+                    return
+                raise
             self._event("job_completed", {"job_id": job["job_id"]})
             self._increment("_jobs_completed")
             self._record(_last_job_at=datetime.now(timezone.utc).isoformat())
         except Exception as exc:
             heartbeat_stop.set()
             heartbeat_thread.join(timeout=1)
-            if lease_lost.is_set():
-                self._increment("_jobs_lease_lost")
+            if lease_lost.is_set() or (isinstance(exc, ValueError) and "lease" in str(exc).lower()):
+                self._record_lease_lost(job["job_id"], str(exc))
                 self._record(_last_error=str(exc)[:300])
                 return
             try:
@@ -204,8 +219,11 @@ class ResearchWorkerManager:
                 if outcome["status"] == "failed":
                     self._increment("_jobs_failed")
             except Exception as failure:
-                self._record(_last_error=str(failure)[:300])
-                logger.exception("Could not persist research job failure")
+                if isinstance(failure, ValueError) and "lease" in str(failure).lower():
+                    self._record_lease_lost(job["job_id"], str(failure))
+                else:
+                    self._record(_last_error=str(failure)[:300])
+                    logger.exception("Could not persist research job failure")
             self._record(_last_error=str(exc)[:300])
             logger.exception("Research job %s failed", job["job_id"])
         finally:
