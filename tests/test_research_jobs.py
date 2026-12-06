@@ -268,3 +268,28 @@ def test_simultaneous_recovery_is_idempotent(isolated_db):
 
     assert sum(result["recovered_for_retry"] for result in results) == 1
     assert research_jobs.list_research_job_recoveries(job["job_id"])["total"] == 1
+
+
+
+def test_cancel_request_is_visible_only_to_current_live_lease(isolated_db):
+    job = research_jobs.create_research_job("EURUSD")
+    claim = research_jobs.claim_research_job(job["job_id"], worker_id="worker-a")
+    assert research_jobs.is_research_job_cancel_requested(job["job_id"], claim["lease_token"], "worker-a") is False
+    research_jobs.cancel_research_job(job["job_id"])
+    assert research_jobs.is_research_job_cancel_requested(job["job_id"], claim["lease_token"], "worker-a") is True
+    with pytest.raises(ValueError, match="lease"):
+        research_jobs.is_research_job_cancel_requested(job["job_id"], claim["lease_token"], "worker-b")
+
+
+def test_retry_attempt_inherits_last_durable_checkpoint(isolated_db):
+    job = research_jobs.create_research_job("EURUSD", max_attempts=2)
+    first = research_jobs.claim_research_job(job["job_id"], worker_id="worker-a")
+    research_jobs.save_research_job_checkpoint(job["job_id"], first["lease_token"],
+        {"phase": "market_analysis", "completed_phases": ["market_data"]}, worker_id="worker-a")
+    research_jobs.fail_research_job(job["job_id"], first["lease_token"], "temporary provider timeout", worker_id="worker-a")
+    with database.get_connection() as connection:
+        connection.execute("UPDATE research_jobs SET available_at = '2000-01-01T00:00:00+00:00' WHERE job_id = ?", (job["job_id"],))
+    second = research_jobs.claim_research_job(job["job_id"], worker_id="worker-b")
+    detail = research_jobs.get_research_job(job["job_id"])
+    assert second["checkpoint"]["phase"] == "market_analysis"
+    assert detail["attempt_history"][1]["checkpoint"]["phase"] == "market_analysis"

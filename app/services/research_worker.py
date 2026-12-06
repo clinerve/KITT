@@ -16,6 +16,8 @@ from app.services.research_workers import (
 from app.services.research_jobs import (
     claim_research_job, complete_research_job, fail_research_job,
     recover_stale_research_jobs, renew_research_job_lease,
+    save_research_job_checkpoint, is_research_job_cancel_requested,
+    ResearchJobCancelled,
 )
 
 logger = logging.getLogger(__name__)
@@ -187,8 +189,15 @@ class ResearchWorkerManager:
                 runner = run_research_cycle
             else:
                 runner = self._runner
+            def cancel_check() -> bool:
+                return is_research_job_cancel_requested(job["job_id"], token, worker_id=self.worker_id)
+
+            def progress_callback(checkpoint: dict) -> None:
+                save_research_job_checkpoint(job["job_id"], token, checkpoint, worker_id=self.worker_id)
+
             result = runner(symbol=job["symbol"], timeframe=job["timeframe"],
-                            limit=job["candle_limit"])
+                            limit=job["candle_limit"], cancel_check=cancel_check,
+                            progress_callback=progress_callback)
             heartbeat_stop.set()
             heartbeat_thread.join(timeout=1)
             if lease_lost.is_set():
@@ -205,6 +214,22 @@ class ResearchWorkerManager:
             self._event("job_completed", {"job_id": job["job_id"]})
             self._increment("_jobs_completed")
             self._record(_last_job_at=datetime.now(timezone.utc).isoformat())
+        except ResearchJobCancelled as exc:
+            heartbeat_stop.set()
+            heartbeat_thread.join(timeout=1)
+            try:
+                outcome = complete_research_job(
+                    job["job_id"], token,
+                    {"status": "cancelled", "reason": str(exc), "checkpoint": job.get("checkpoint", {})},
+                    worker_id=self.worker_id,
+                )
+                self._event("job_cancelled", {"job_id": job["job_id"], "status": outcome["status"]})
+            except ValueError as failure:
+                if "lease" in str(failure).lower():
+                    self._record_lease_lost(job["job_id"], str(failure))
+                else:
+                    self._record(_last_error=str(failure)[:300])
+            return
         except Exception as exc:
             heartbeat_stop.set()
             heartbeat_thread.join(timeout=1)

@@ -9,6 +9,11 @@ from typing import Any
 from app.db.database import get_connection
 
 JOB_STATUSES = {"queued", "running", "retry_wait", "completed", "failed", "cancelled"}
+
+
+class ResearchJobCancelled(Exception):
+    """Raised at safe research phase boundaries after cancellation."""
+
 SUPPORTED_SYMBOLS = {"EURUSD", "XAUUSD"}
 SUPPORTED_TIMEFRAMES = {"M1", "M5", "M15", "M30", "H1", "H4", "D1", "W1"}
 
@@ -250,11 +255,25 @@ def claim_research_job(job_id: str | None = None, lease_seconds: int = 900, work
         """, (attempt, token, expires, worker_id, now.isoformat(), now.isoformat(), row["job_id"]))
         connection.execute("""
             INSERT INTO research_job_attempts
-            (job_id, attempt_number, status, lease_token, worker_id, started_at)
-            VALUES (?, ?, 'running', ?, ?, ?)
-        """, (row["job_id"], attempt, token, worker_id, now.isoformat()))
+            (job_id, attempt_number, status, lease_token, worker_id, started_at, checkpoint_json)
+            VALUES (?, ?, 'running', ?, ?, ?, ?)
+        """, (row["job_id"], attempt, token, worker_id, now.isoformat(), row["checkpoint_json"] or "{}"))
         claimed = connection.execute("SELECT * FROM research_jobs WHERE job_id = ?", (row["job_id"],)).fetchone()
     return {**_row(claimed), "lease_token": token}
+
+
+def is_research_job_cancel_requested(job_id: str, lease_token: str, worker_id: str | None = None) -> bool:
+    initialize_research_jobs_schema()
+    now = _iso()
+    with get_connection() as connection:
+        row = connection.execute("""
+            SELECT cancel_requested FROM research_jobs
+            WHERE job_id = ? AND status = 'running' AND lease_token = ?
+                AND lease_expires_at > ? AND (? IS NULL OR worker_id = ?)
+        """, (job_id, lease_token, now, worker_id, worker_id)).fetchone()
+    if row is None:
+        raise ValueError("Research job lease is no longer valid.")
+    return bool(row["cancel_requested"])
 
 
 def save_research_job_checkpoint(job_id: str, lease_token: str, checkpoint: dict, worker_id: str | None = None) -> dict:

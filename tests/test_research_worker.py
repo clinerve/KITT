@@ -165,3 +165,33 @@ def test_worker_start_aborts_when_registry_registration_fails(monkeypatch):
     assert status["active_threads"] == 0
     assert status["registry_healthy"] is False
     assert manager.stop(timeout_seconds=1)["running"] is False
+
+
+
+def test_worker_passes_cooperative_cancel_and_checkpoint_callbacks(monkeypatch):
+    captured = {}
+    monkeypatch.setattr(research_worker, "is_research_job_cancel_requested", lambda *args, **kwargs: False)
+    monkeypatch.setattr(research_worker, "save_research_job_checkpoint",
+                        lambda *args, **kwargs: captured.update(checkpoint=args[2]) or {"checkpoint_saved": True})
+    monkeypatch.setattr(research_worker, "complete_research_job", lambda *args, **kwargs: {"status": "completed"})
+    monkeypatch.setattr(research_worker, "record_research_worker_event", lambda *args, **kwargs: {})
+    def runner(**kwargs):
+        assert kwargs["cancel_check"]() is False
+        kwargs["progress_callback"]({"phase": "market_data", "completed": True})
+        return {"ok": True}
+    manager = research_worker.ResearchWorkerManager(runner=runner)
+    manager._run_job({"job_id": "checkpoint-job", "lease_token": "token", "symbol": "EURUSD", "timeframe": "H1", "candle_limit": 300})
+    assert captured["checkpoint"]["phase"] == "market_data"
+
+
+def test_worker_acknowledges_cooperative_cancellation(monkeypatch):
+    events = []
+    monkeypatch.setattr(research_worker, "is_research_job_cancel_requested", lambda *args, **kwargs: True)
+    monkeypatch.setattr(research_worker, "complete_research_job", lambda *args, **kwargs: {"status": "cancelled"})
+    monkeypatch.setattr(research_worker, "record_research_worker_event",
+                        lambda worker_id, event_type, details=None, severity="info": events.append(event_type))
+    manager = research_worker.ResearchWorkerManager(
+        runner=lambda **kwargs: (_ for _ in ()).throw(research_worker.ResearchJobCancelled("cancelled at phase boundary"))
+    )
+    manager._run_job({"job_id": "cancel-job", "lease_token": "token", "symbol": "EURUSD", "timeframe": "H1", "candle_limit": 300})
+    assert "job_cancelled" in events
