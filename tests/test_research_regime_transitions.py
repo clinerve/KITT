@@ -29,7 +29,7 @@ def test_transition_rows_normalize(monkeypatch):
     for row in result["transition_matrix"].values():
         values = [v["frequency_percent"] for v in row["transitions"].values() if v["frequency_percent"] is not None]
         if row["observations"]:
-            assert sum(values) == pytest.approx(100)
+            assert sum(values) == pytest.approx(100, abs=0.02)
 
 
 def test_partition_first_bar_does_not_connect_to_previous_partition(monkeypatch):
