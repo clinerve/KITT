@@ -502,3 +502,138 @@
         animation-duration: 0.01ms !important;
     }
 }
+/* Batch 20: Learning Centre performance metrics */
+
+.kitt-learning-centre {
+    min-width: 0;
+    max-width: 100%;
+}
+
+.kitt-learning-metrics,
+.kitt-learning-summary {
+    display: grid;
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+    gap: 12px;
+    margin: 16px 0;
+}
+
+.kitt-learning-metric {
+    min-width: 0;
+    padding: 17px;
+    background: #ffffff;
+    border: 1px solid #e7ecf2;
+    border-radius: 11px;
+}
+
+.kitt-learning-metric span {
+    display: block;
+    margin-bottom: 8px;
+    color: #778397;
+    font-size: 11px;
+}
+
+.kitt-learning-metric strong {
+    display: block;
+    overflow-wrap: anywhere;
+    color: #263751;
+    font-size: 19px;
+    font-weight: 750;
+}
+
+.kitt-learning-metric small {
+    display: block;
+    margin-top: 7px;
+    color: #8994a4;
+    font-size: 10px;
+    line-height: 1.5;
+}
+
+.kitt-learning-panel {
+    min-width: 0;
+    margin: 16px 0;
+    padding: 20px;
+    background: #ffffff;
+    border: 1px solid #e7ecf2;
+    border-radius: 13px;
+}
+
+.kitt-learning-table-wrap {
+    width: 100%;
+    overflow-x: auto;
+    -webkit-overflow-scrolling: touch;
+}
+
+.kitt-learning-table {
+    width: 100%;
+    min-width: 650px;
+    border-collapse: collapse;
+}
+
+.kitt-learning-table th,
+.kitt-learning-table td {
+    padding: 12px;
+    border-bottom: 1px solid #edf0f4;
+    text-align: left;
+    white-space: nowrap;
+    font-size: 12px;
+}
+
+.kitt-learning-table th {
+    color: #788599;
+    background: #f8fafc;
+    font-weight: 750;
+}
+
+.kitt-learning-table td {
+    color: #35445a;
+}
+
+.kitt-learning-definitions p {
+    margin: 12px 0;
+    color: #6e7b90;
+    font-size: 12px;
+    line-height: 1.7;
+}
+
+.kitt-learning-definitions strong {
+    color: #293b56;
+}
+
+.kitt-learning-disclaimer {
+    color: #8994a4;
+    font-size: 11px;
+    line-height: 1.6;
+}
+
+@media (max-width: 900px) {
+    .kitt-learning-metrics,
+    .kitt-learning-summary {
+        grid-template-columns: repeat(3, minmax(0, 1fr));
+    }
+}
+
+@media (max-width: 600px) {
+    .kitt-learning-metrics,
+    .kitt-learning-summary {
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+    }
+
+    .kitt-learning-panel {
+        padding: 14px;
+    }
+
+    .kitt-learning-metric {
+        padding: 13px;
+    }
+
+    .kitt-learning-metric strong {
+        font-size: 16px;
+    }
+}
+
+@media (max-width: 350px) {
+    .kitt-learning-metrics,
+    .kitt-learning-summary {
+        grid-template-columns: 1fr;
+    }
+}

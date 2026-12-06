@@ -381,6 +381,44 @@ getMarketSnapshot(
             });
         },
 
+        getDemoPerformance(accountId, options = {}) {
+            if (!accountId) {
+                throw new Error("A demo account is required.");
+            }
+
+            return request(
+                `/control-api/performance/${encodeURIComponent(accountId)}`,
+                options
+            );
+        },
+
+        getActivity(filters = {}, options = {}) {
+            const params = new URLSearchParams();
+
+            if (filters.category) {
+                params.set("category", filters.category);
+            }
+
+            if (filters.severity) {
+                params.set("severity", filters.severity);
+            }
+
+            params.set(
+                "limit",
+                String(
+                    Math.max(
+                        1,
+                        Math.min(Number(filters.limit) || 100, 500)
+                    )
+                )
+            );
+
+            return request(
+                `/control-api/activity?${params.toString()}`,
+                options
+            );
+        },
+
         clearCache() {
             cache.clear();
         },

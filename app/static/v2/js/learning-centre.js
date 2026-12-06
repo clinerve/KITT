@@ -47,49 +47,16 @@
         }).format(date);
     }
 
-    async function api(url) {
-        const controller = new AbortController();
-        const timeout = setTimeout(
-            () => controller.abort(),
-            15000
-        );
+        async function api(url, options = {}) {
+        const client = window.KITTApi;
 
-        try {
-            const response = await fetch(url, {
-                headers: {
-                    Accept: "application/json"
-                },
-                signal: controller.signal,
-                cache: "no-store"
-            });
-
-            const contentType =
-                response.headers.get("content-type") || "";
-
-            if (!contentType.includes("application/json")) {
-                throw new Error(
-                    "The server returned an unexpected response."
-                );
-            }
-
-            const result = await response.json();
-
-            if (!response.ok) {
-                throw new Error(
-                    result.detail || "The request failed."
-                );
-            }
-
-            return result;
-        } catch (error) {
-            if (error.name === "AbortError") {
-                throw new Error("Request timed out.");
-            }
-
-            throw error;
-        } finally {
-            clearTimeout(timeout);
+        if (!client || typeof client.request !== "function") {
+            throw new Error(
+                "KITT API client is unavailable. Reload the dashboard."
+            );
         }
+
+        return client.request(url, options);
     }
 
     function isLearningPage() {
@@ -250,16 +217,19 @@
         });
     }
 
-    async function loadAccount() {
+        async function loadAccount() {
         try {
-            const result = await api(
-                "/demo-api/accounts/current"
-            );
+            const result = await window.KITTApi.getCurrentDemoAccount({
+                noCache: true
+            });
 
             state.accountId = result.account?.id || null;
             await render();
+
         } catch (error) {
-            showMessage(error.message);
+            showMessage(
+                error.message || "Unable to load demo account details."
+            );
         }
     }
 
@@ -284,7 +254,7 @@
         `;
     }
 
-    async function performanceView() {
+        async function performanceView() {
         if (!state.accountId) {
             return `
                 <section class="kitt-learning-panel">
@@ -300,19 +270,16 @@
             `;
         }
 
-        const result = await api(
-            `/control-api/performance/${
-                encodeURIComponent(state.accountId)
-            }`
+        const result = await window.KITTApi.getDemoPerformance(
+            state.accountId,
+            { noCache: true }
         );
 
         const report = result.report || {};
         const metrics = report.metrics || {};
 
-        const profitFactor =
-            metrics.profit_factor == null
-                ? "—"
-                : number(metrics.profit_factor, 3);
+        const displayRatio = value =>
+            value == null ? "—" : number(value, 3);
 
         const cards = [
             metricCard(
@@ -323,7 +290,7 @@
             metricCard(
                 "Win rate",
                 `${number(metrics.win_rate_percent)}%`,
-                "Winning positions / closed positions"
+                "Winning positions / all closed positions"
             ),
             metricCard(
                 "Net simulated P&L",
@@ -332,105 +299,151 @@
             ),
             metricCard(
                 "Profit factor",
-                profitFactor,
+                displayRatio(metrics.profit_factor),
                 "Gross profit / gross loss"
             ),
             metricCard(
-                "Average result",
-                number(metrics.average_trade),
-                "Average realised result per closed position"
+                "Expectancy",
+                number(metrics.expectancy),
+                "Average realised result per position"
             ),
             metricCard(
-                "Closed-trade drawdown",
+                "Average winning result",
+                number(metrics.average_win),
+                "Mean result of winning positions"
+            ),
+            metricCard(
+                "Average losing result",
+                number(metrics.average_loss),
+                "Mean result of losing positions"
+            ),
+            metricCard(
+                "Payoff ratio",
+                displayRatio(metrics.payoff_ratio),
+                "Average win / absolute average loss"
+            ),
+            metricCard(
+                "Maximum drawdown",
                 number(metrics.maximum_closed_trade_drawdown),
-                "Peak-to-trough cumulative realised P&L"
+                "Closed-trade cumulative P&L drawdown"
+            ),
+            metricCard(
+                "Longest winning streak",
+                String(metrics.longest_winning_streak ?? 0),
+                "Consecutive profitable closes"
+            ),
+            metricCard(
+                "Longest losing streak",
+                String(metrics.longest_losing_streak ?? 0),
+                "Consecutive unprofitable closes"
+            ),
+            metricCard(
+                "Breakeven positions",
+                String(metrics.breakeven_trades ?? 0),
+                "Closed positions with zero realised result"
             )
         ].join("");
 
-        const symbols = Object.entries(
-            report.by_symbol || {}
-        );
+        const symbols = Object.entries(report.by_symbol || {});
+        const directions = Object.entries(report.by_direction || {});
+
+        const renderBreakdown = (title, rows, firstColumn) => `
+            <section class="kitt-learning-panel">
+                <div class="kitt-learning-panel-heading">
+                    <div>
+                        <h3>${title}</h3>
+                        <p>Historical results from closed virtual positions.</p>
+                    </div>
+                    <span class="kitt-learning-tag">DEMO DATA</span>
+                </div>
+
+                ${rows.length ? `
+                    <div class="kitt-learning-table-wrap">
+                        <table class="kitt-learning-table">
+                            <thead>
+                                <tr>
+                                    <th>${firstColumn}</th>
+                                    <th>Trades</th>
+                                    <th>Wins</th>
+                                    <th>Losses</th>
+                                    <th>Win rate</th>
+                                    <th>Net P&amp;L</th>
+                                    <th>Average</th>
+                                </tr>
+                            </thead>
+                            <tbody>
+                                ${rows.map(([key, item]) => `
+                                    <tr>
+                                        <td>${escapeHTML(key)}</td>
+                                        <td>${Number(item.trades || 0)}</td>
+                                        <td>${Number(item.wins || 0)}</td>
+                                        <td>${Number(item.losses || 0)}</td>
+                                        <td>${number(item.win_rate_percent)}%</td>
+                                        <td>${number(item.net_pnl)}</td>
+                                        <td>${number(item.average_trade)}</td>
+                                    </tr>
+                                `).join("")}
+                            </tbody>
+                        </table>
+                    </div>
+                ` : `
+                    <div class="kitt-learning-empty">
+                        No closed positions are available for this breakdown.
+                    </div>
+                `}
+            </section>
+        `;
 
         return `
             <div class="kitt-learning-metrics">
                 ${cards}
             </div>
 
-            <section class="kitt-learning-panel">
-                <div class="kitt-learning-panel-heading">
-                    <div>
-                        <h3>Performance by instrument</h3>
-                        <p>
-                            Results calculated from closed virtual positions.
-                        </p>
-                    </div>
-                    <span class="kitt-learning-tag">
-                        DEMO DATA
-                    </span>
-                </div>
+            ${renderBreakdown(
+                "Performance by instrument",
+                symbols,
+                "Instrument"
+            )}
 
-                ${
-                    symbols.length
-                    ? `
-                        <div class="kitt-learning-table-wrap">
-                            <table class="kitt-learning-table">
-                                <thead>
-                                    <tr>
-                                        <th>Instrument</th>
-                                        <th>Positions</th>
-                                        <th>Wins</th>
-                                        <th>Losses</th>
-                                        <th>Net P&amp;L</th>
-                                    </tr>
-                                </thead>
-                                <tbody>
-                                    ${symbols.map(([symbol, item]) => `
-                                        <tr>
-                                            <td>${escapeHTML(symbol)}</td>
-                                            <td>${Number(item.trades || 0)}</td>
-                                            <td>${Number(item.wins || 0)}</td>
-                                            <td>${Number(item.losses || 0)}</td>
-                                            <td>${number(item.net_pnl)}</td>
-                                        </tr>
-                                    `).join("")}
-                                </tbody>
-                            </table>
-                        </div>
-                    `
-                    : `
-                        <div class="kitt-learning-empty">
-                            No completed virtual positions have
-                            been recorded yet.
-                        </div>
-                    `
-                }
-            </section>
+            ${renderBreakdown(
+                "Performance by direction",
+                directions,
+                "Direction"
+            )}
 
             <section class="kitt-learning-panel">
-                <h3>Metric definitions</h3>
+                <h3>Metric methodology</h3>
+
                 <div class="kitt-learning-definitions">
                     <p>
-                        <strong>Win rate:</strong>
-                        winning closed positions divided by
-                        all closed positions.
+                        <strong>Expectancy:</strong>
+                        average realised result per closed position.
                     </p>
                     <p>
                         <strong>Profit factor:</strong>
-                        gross realised gains divided by
-                        absolute gross realised losses.
+                        gross realised gains divided by absolute gross losses.
+                        It is unavailable when there are no losing positions.
                     </p>
                     <p>
-                        <strong>Closed-trade drawdown:</strong>
-                        peak-to-trough decline in cumulative
-                        realised P&amp;L, not intratrade equity drawdown.
+                        <strong>Payoff ratio:</strong>
+                        average winning result divided by the absolute
+                        average losing result.
+                    </p>
+                    <p>
+                        <strong>Maximum drawdown:</strong>
+                        peak-to-trough decline in cumulative closed-trade
+                        realised P&amp;L. It is not intratrade equity drawdown.
                     </p>
                 </div>
             </section>
 
             <p class="kitt-learning-disclaimer">
-                These statistics describe recorded virtual outcomes.
-                They are historical measurements, not forecasts
-                or guarantees of future performance.
+                ${escapeHTML(
+                    report.methodology?.costs_included === false
+                        ? "Reported results do not include separately modelled costs."
+                        : "Reported results use the available virtual account records."
+                )}
+                These are historical simulated measurements, not forecasts.
             </p>
         `;
     }
@@ -540,22 +553,18 @@
         `;
     }
 
-    async function loadEvents(categoryOverride = null) {
-        const params = new URLSearchParams();
-
+       async function loadEvents(categoryOverride = null) {
         const category = categoryOverride !== null
             ? categoryOverride
             : state.category;
 
-        if (category) params.set("category", category);
-        if (state.severity) {
-            params.set("severity", state.severity);
-        }
-
-        params.set("limit", String(state.limit));
-
-        return api(
-            `/control-api/activity?${params.toString()}`
+        return window.KITTApi.getActivity(
+            {
+                category,
+                severity: state.severity,
+                limit: state.limit
+            },
+            { noCache: true }
         );
     }
 
