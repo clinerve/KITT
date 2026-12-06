@@ -107,6 +107,56 @@ def _save_run(
 
 
 
+
+def _valid_phase_artifact_payload(phase: str, payload: dict) -> bool:
+    """Reject structurally incomplete cached phase outputs before reuse."""
+    if not isinstance(payload, dict):
+        return False
+    if phase == "market_data":
+        return (
+            isinstance(payload.get("candles"), list)
+            and isinstance(payload.get("symbol"), str)
+            and isinstance(payload.get("timeframe"), str)
+            and ("source" in payload)
+        )
+    if phase == "data_quality":
+        return payload.get("status") in {
+            "healthy", "warning", "failed", "invalid_timeframe",
+        }
+    if phase == "market_analysis":
+        return (
+            payload.get("status") == "failed" and isinstance(payload.get("message"), str)
+        ) or (
+            payload.get("status") == "available" and isinstance(payload.get("result"), dict)
+        )
+    if phase == "multi_timeframe":
+        return (
+            isinstance(payload.get("agreement"), str)
+            or (payload.get("status") == "failed" and isinstance(payload.get("message"), str))
+        )
+    if phase == "feed_status":
+        return (
+            payload.get("status") in {"available", "unavailable"}
+            and isinstance(payload.get("records"), list)
+        ) or (
+            payload.get("status") == "failed" and isinstance(payload.get("message"), str)
+        )
+    if phase == "dataset_summary":
+        return (
+            payload.get("status") == "available" and isinstance(payload.get("result"), dict)
+        ) or (
+            payload.get("status") == "failed" and isinstance(payload.get("message"), str)
+        )
+    if phase == "evidence_assessment":
+        return (
+            payload.get("score_type") == "research_evidence_score"
+            and isinstance(payload.get("components"), dict)
+        ) or (
+            payload.get("status") == "failed" and isinstance(payload.get("message"), str)
+        )
+    return False
+
+
 def run_research_cycle(
     symbol: str,
     timeframe: str = "H1",
@@ -198,6 +248,9 @@ def run_research_cycle(
         payload_hash = loaded.get("payload_hash")
         if not isinstance(payload_hash, str) or re.fullmatch(r"[0-9a-f]{64}", payload_hash) is None:
             artifact_warnings.append(f"{name}: loader returned an invalid artifact hash")
+            return None
+        if not _valid_phase_artifact_payload(name, loaded["payload"]):
+            artifact_warnings.append(f"{name}: cached artifact payload failed phase validation")
             return None
         phase_artifact_hashes[name] = payload_hash
         reused_phases.add(name)

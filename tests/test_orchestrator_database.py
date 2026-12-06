@@ -247,3 +247,77 @@ def test_orchestrator_rejects_non_hex_artifact_hashes(monkeypatch):
     )
     assert result["recovery"]["artifacts_saved"] == 0
     assert any("valid hash" in warning for warning in result["recovery"]["artifact_warnings"])
+
+
+
+def test_orchestrator_recomputes_only_malformed_downstream_artifact(monkeypatch):
+    calls = {"market_data": 0, "quality": 0, "analysis": 0, "mtf": 0}
+    monkeypatch.setattr(
+        orchestrator, "get_market_data",
+        lambda **kwargs: calls.update(market_data=calls["market_data"] + 1) or [],
+    )
+    monkeypatch.setattr(
+        orchestrator, "inspect_candles",
+        lambda *args: calls.update(quality=calls["quality"] + 1) or {"status": "warning"},
+    )
+    monkeypatch.setattr(
+        orchestrator, "run_market_analysis",
+        lambda **kwargs: calls.update(analysis=calls["analysis"] + 1) or {"bias": "neutral"},
+    )
+    monkeypatch.setattr(
+        orchestrator, "get_multi_timeframe_analysis",
+        lambda **kwargs: calls.update(mtf=calls["mtf"] + 1) or {"agreement": "mixed"},
+    )
+    monkeypatch.setattr(orchestrator, "get_latest_feed_status", lambda **kwargs: [])
+    monkeypatch.setattr(orchestrator, "get_market_data_summary", lambda: {})
+    monkeypatch.setattr(orchestrator, "_save_run", lambda **kwargs: None)
+
+    hashes = {
+        "market_data": "1" * 64,
+        "data_quality": "2" * 64,
+        "market_analysis": "3" * 64,
+        "multi_timeframe": "4" * 64,
+    }
+    loaded_phases = []
+
+    def load(phase, dependencies):
+        loaded_phases.append(phase)
+        payloads = {
+            "market_data": {
+                "candles": [{"close": 1.2}], "symbol": "EURUSD",
+                "timeframe": "H1", "source": None,
+            },
+            "data_quality": {"status": "healthy"},
+            # Cryptographically verified, but structurally incomplete.
+            "market_analysis": {"status": "available"},
+            "multi_timeframe": {"agreement": "mixed"},
+        }
+        if phase not in payloads:
+            return None
+        return {
+            "payload_hash": hashes[phase],
+            "verified": True,
+            "reusable": True,
+            "payload": payloads[phase],
+        }
+
+    result = orchestrator.run_research_cycle(
+        "EURUSD", "H1", 100,
+        artifact_loader=load,
+        artifact_callback=lambda *args: {"payload_hash": "5" * 64},
+    )
+
+    assert calls == {"market_data": 0, "quality": 0, "analysis": 1, "mtf": 0}
+    assert loaded_phases[:4] == [
+        "market_data", "data_quality", "market_analysis", "multi_timeframe",
+    ]
+    assert result["recovery"]["artifacts_reused"] == [
+        "data_quality", "market_data", "multi_timeframe",
+    ]
+    assert result["modules"]["market_analysis"] == {
+        "status": "available", "result": {"bias": "neutral"},
+    }
+    assert any(
+        "market_analysis: cached artifact payload failed phase validation" in warning
+        for warning in result["recovery"]["artifact_warnings"]
+    )
