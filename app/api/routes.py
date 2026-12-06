@@ -87,6 +87,7 @@ from app.services.backtest_validation import (
 from app.services.historical_replay import (
     get_historical_replay_manifest,
     get_historical_replay_step,
+    evaluate_historical_partitions,
 )
 
 router = APIRouter()
@@ -881,6 +882,28 @@ def historical_replay_step_endpoint(
     try:
         return get_historical_replay_step(
             symbol, timeframe, source, partition, cursor, limit, lookback,
+        )
+    except ValueError as error:
+        raise HTTPException(status_code=400, detail=str(error))
+
+
+
+
+@router.post("/research/replay/evaluate")
+def historical_replay_evaluate_endpoint(
+    symbol: str = Query(...),
+    timeframe: str = Query(...),
+    source: str = Query(...),
+    limit: int = Query(default=5000, ge=101, le=10000),
+    parameters: dict | None = Body(default=None),
+):
+    try:
+        return evaluate_historical_partitions(
+            symbol=symbol,
+            timeframe=timeframe,
+            source=source,
+            limit=limit,
+            parameters=parameters,
         )
     except ValueError as error:
         raise HTTPException(status_code=400, detail=str(error))

@@ -231,6 +231,7 @@ def run_historical_backtest(
     parameters: dict | None = None,
     spread: float | None = None,
     slippage: float | None = None,
+    evaluation_start_index: int = 0,
 ) -> dict:
     symbol = str(symbol).upper().strip()
 
@@ -273,10 +274,18 @@ def run_historical_backtest(
     if spread < 0 or slippage < 0:
         raise ValueError("Spread and slippage cannot be negative.")
 
+    if isinstance(evaluation_start_index, bool) or not isinstance(evaluation_start_index, int):
+        raise ValueError("evaluation_start_index must be an integer.")
+    if not 0 <= evaluation_start_index < len(candles):
+        raise ValueError("evaluation_start_index is outside the dataset.")
+
     trades = []
     index = config["minimum_candles"] - 1
 
     while index < len(candles) - 1:
+        if index < evaluation_start_index:
+            index += 1
+            continue
         history = candles[:index + 1]
 
         analysis = evaluate_research_strategy(
@@ -418,6 +427,8 @@ def run_historical_backtest(
             "candles": len(candles),
             "period_start": str(candles[0]["timestamp"]),
             "period_end": str(candles[-1]["timestamp"]),
+            "evaluation_start_index": evaluation_start_index,
+            "evaluation_start_timestamp": str(candles[evaluation_start_index]["timestamp"]),
         },
         "metrics": {
             "trade_count": count,

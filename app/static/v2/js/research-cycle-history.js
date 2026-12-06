@@ -69,8 +69,10 @@
               <label>Data source <input id="krReplaySource" type="text" maxlength="100" placeholder="Exact imported source name"></label>
               <label>Dataset candles <select id="krReplayLimit"><option value="1000">1,000</option><option value="3000">3,000</option><option value="5000" selected>5,000</option><option value="10000">10,000</option></select></label>
               <button type="button" data-action="replay-manifest">Build replay manifest</button>
+              <button type="button" data-action="replay-evaluate">Evaluate all partitions</button>
             </div>
             <div id="krReplayManifest" class="kr-message">Choose the exact imported data source to prepare a replay.</div>
+            <div id="krReplayEvaluation" class="kr-message">Partition evaluation has not been run.</div>
             <div id="krReplayStep"></div>
           </div>
         </div>
@@ -83,6 +85,7 @@
       if (button.dataset.action === "run") await runCycle(root);
       if (button.dataset.action === "refresh") await loadHistory(root);
       if (button.dataset.action === "replay-manifest") await loadReplayManifest(root);
+      if (button.dataset.action === "replay-evaluate") await evaluateReplay(root);
       if (button.dataset.replayPartition) await startReplay(root, button.dataset.replayPartition, Number(button.dataset.cursor));
       if (button.dataset.replayNext) await advanceReplay(root);
       if (button.dataset.cycleId) await loadDetail(root, button.dataset.cycleId);
@@ -257,6 +260,50 @@
         (step.has_next ? '<button type="button" data-replay-next="1">Advance one candle</button>' :
           '<p><strong>Partition complete.</strong> No further candles remain in this segment.</p>') +
         '</section>';
+    } catch (error) {
+      target.textContent = error.message;
+      target.classList.add("kr-error");
+    }
+  }
+
+
+  async function evaluateReplay(root) {
+    const target = root.querySelector("#krReplayEvaluation");
+    const source = root.querySelector("#krReplaySource").value.trim();
+    const symbol = root.querySelector("#krCycleSymbol").value;
+    const timeframe = root.querySelector("#krCycleFrame").value;
+    const limit = root.querySelector("#krReplayLimit").value;
+    if (!source) {
+      target.textContent = "Enter the exact source label and build a valid replay manifest first.";
+      target.classList.add("kr-error");
+      return;
+    }
+    target.textContent = "Running isolated training, validation and final holdout evaluations...";
+    try {
+      const params = new URLSearchParams({symbol, timeframe, source, limit});
+      const report = await api("/research/replay/evaluate?" + params.toString(), {method: "POST"});
+      const order = ["training", "validation", "test"];
+      const cards = order.map(name => {
+        const part = report.partitions[name] || {};
+        const metrics = part.metrics || {};
+        return '<article class="kr-stat"><small>' + escapeHTML(name.toUpperCase()) +
+          '</small><strong>' + escapeHTML(part.status || "unavailable") +
+          '</strong><span>Trades: ' + escapeHTML(part.trade_count ?? 0) +
+          ' · Win rate: ' + escapeHTML(metrics.win_rate == null ? "—" : Number(metrics.win_rate).toFixed(1) + "%") +
+          '</span><span>Net P/L: ' + escapeHTML(metrics.net_pnl ?? "—") +
+          ' · Max drawdown: ' + escapeHTML(metrics.max_drawdown ?? "—") +
+          '</span><span>Profit factor: ' + escapeHTML(metrics.profit_factor ?? "—") +
+          ' · Forced end exits: ' + escapeHTML(part.forced_end_exits ?? 0) +
+          '</span></article>';
+      }).join("");
+      target.innerHTML = '<p><strong>Evaluation:</strong> ' + escapeHTML(report.status) +
+        ' · Strategy v' + escapeHTML(report.strategy_version) +
+        '</p><p><strong>Dataset fingerprint:</strong> <code>' +
+        escapeHTML(report.dataset_fingerprint) + '</code></p><div class="kr-grid">' + cards +
+        '</div><p class="kr-note">' + escapeHTML(report.disclaimer) +
+        '</p><details class="kr-setup"><summary>Evaluation controls and parameters</summary><pre>' +
+        escapeHTML(JSON.stringify({controls: report.controls, parameters: report.parameters}, null, 2)) +
+        '</pre></details>';
     } catch (error) {
       target.textContent = error.message;
       target.classList.add("kr-error");

@@ -1,0 +1,95 @@
+from datetime import datetime, timedelta, timezone
+
+import pytest
+
+from app.intelligence.backtest import run_historical_backtest
+from app.services.historical_replay import evaluate_historical_partitions
+
+
+def make_candles(count=900):
+    start = datetime(2024, 1, 1, tzinfo=timezone.utc)
+    rows = []
+    price = 1.1
+    for index in range(count):
+        drift = 0.00003 if (index // 90) % 2 == 0 else -0.000025
+        opening = price
+        close = price + drift
+        rows.append({
+            "timestamp": (start + timedelta(minutes=index)).isoformat(),
+            "open": opening,
+            "high": max(opening, close) + 0.00008,
+            "low": min(opening, close) - 0.00008,
+            "close": close,
+            "volume": 100,
+            "source": "fixture",
+        })
+        price = close
+    return rows
+
+
+def test_backtest_scoring_starts_at_requested_partition_boundary():
+    rows = make_candles()
+    full = run_historical_backtest(
+        rows[:700], "EURUSD", "M1", "fixture",
+        evaluation_start_index=500,
+    )
+    assert all(
+        rows.index(next(row for row in rows if row["timestamp"] == trade["signal_timestamp"])) >= 500
+        for trade in full["trades"]
+    )
+    assert full["dataset"]["evaluation_start_index"] == 500
+
+
+def test_backtest_rejects_invalid_evaluation_boundary():
+    rows = make_candles()
+    with pytest.raises(ValueError, match="evaluation_start_index"):
+        run_historical_backtest(
+            rows, "EURUSD", "M1", "fixture",
+            evaluation_start_index=True,
+        )
+
+
+def test_partition_evaluator_returns_fingerprint_and_isolation_controls(monkeypatch):
+    rows = make_candles()
+    monkeypatch.setattr(
+        "app.services.historical_replay._load",
+        lambda *args: ("EURUSD", "M1", "fixture", rows),
+    )
+    report = evaluate_historical_partitions(
+        "EURUSD", "M1", "fixture", limit=900
+    )
+    assert len(report["dataset_fingerprint"]) == 64
+    assert report["controls"]["signals_scored_only_inside_own_partition"] is True
+    assert report["controls"]["positions_closed_within_own_partition"] is True
+    assert report["controls"]["test_partition_used_for_parameter_tuning"] is False
+    assert set(report["partitions"]) == {"training", "validation", "test"}
+    for part in report["partitions"].values():
+        for trade in part.get("trades", []):
+            assert trade["exit_reason"] in {"stop_loss", "take_profit", "end_of_dataset"}
+
+
+def test_partition_evaluation_does_not_score_warmup_signals(monkeypatch):
+    rows = make_candles()
+    monkeypatch.setattr(
+        "app.services.historical_replay._load",
+        lambda *args: ("EURUSD", "M1", "fixture", rows),
+    )
+    report = evaluate_historical_partitions(
+        "EURUSD", "M1", "fixture", limit=900
+    )
+    for name, part in report["partitions"].items():
+        if part["status"] != "completed":
+            continue
+        start = report["split"]["partitions"][name]["start_index"]
+        for trade in part["trades"]:
+            signal_index = next(
+                i for i, row in enumerate(rows)
+                if row["timestamp"] == trade["signal_timestamp"]
+            )
+            exit_index = next(
+                i for i, row in enumerate(rows)
+                if row["timestamp"] == trade["exit_timestamp"]
+            )
+            end = report["split"]["partitions"][name]["end_index_exclusive"]
+            assert signal_index >= start
+            assert exit_index < end
