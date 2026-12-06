@@ -207,7 +207,7 @@ def claim_research_job(job_id: str | None = None, lease_seconds: int = 900, work
         if job_id:
             query += " AND job_id = ?"
             values.append(job_id)
-        query += " ORDER BY created_at, job_id LIMIT 1"
+        query += " ORDER BY available_at, created_at, job_id LIMIT 1"
         row = connection.execute(query, values).fetchone()
         if row is None:
             return None

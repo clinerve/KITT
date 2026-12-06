@@ -15,7 +15,9 @@ from app.services.research_jobs import (
     get_research_job_metrics,
 )
 
-from app.services.research_workers import list_research_workers
+from app.services.research_workers import (
+    list_research_workers, reconcile_research_workers, list_research_worker_events,
+)
 
 router = APIRouter(prefix="/research-jobs", tags=["Research Jobs"])
 
@@ -42,6 +44,22 @@ def submit_research_job(request: ResearchJobRequest):
 @router.get("/workers")
 def research_worker_status():
     return research_worker_manager.status()
+
+
+@router.get("/workers/reconciliation")
+def research_worker_reconciliation(stale_after_seconds: int = 180):
+    try:
+        return reconcile_research_workers(stale_after_seconds)
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc))
+
+
+@router.get("/workers/events")
+def research_worker_events(worker_id: str | None = None, limit: int = 100):
+    try:
+        return list_research_worker_events(worker_id, limit)
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc))
 
 
 @router.get("/workers/registry")
