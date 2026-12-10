@@ -114,6 +114,6 @@ The first integration slice now exists in the repository:
 - app/static/v2/js/trading-zone.js adds an Auto Bot tab to the existing Trading Zone.
 - tests/test_auto_bot.py covers safe defaults, invalid section/mode rejection, session lifecycle, and disabled-cycle behavior.
 
-**Current runtime limitation:** the worker currently runs the existing research orchestrator against candles already stored in KITT. It does not yet fetch fresh provider data itself, create simulated entries, manage session profit/loss objectives, or aggregate positions. The dashboard states this explicitly. Configuration defaults to disabled and MONITOR_ONLY; no broker orders are possible through this feature.
+**Current runtime limitation:** the worker now calls the configured HTTPS market-data provider for each selected symbol, ingests and validates the returned candles, and only runs the research orchestrator when feed quality is healthy. It does not yet create simulated entries, manage session profit/loss objectives, or aggregate exposure across sections. The dashboard states this explicitly. Configuration defaults to disabled and MONITOR_ONLY; no broker orders are possible through this feature.
 
 Before enabling a hosted worker, configure and verify a market-data provider, persistent storage, process supervision, and a single-worker deployment. Run the full test suite and JavaScript syntax checks in the Codespace before deploying.
