@@ -350,3 +350,59 @@ def evaluate_stalled_trade(
         },
         "execution_authorized": False,
     }
+
+
+def dispatch_auto_bot_setup(setup: dict[str, Any], session: dict[str, Any]) -> dict[str, Any]:
+    """Route one setup through the active session gate and concurrency limit."""
+    from app.services.demo_account import list_demo_positions
+    from app.services.demo_pending_queue import submit_demo_setup
+
+    if not should_open_new_position(session):
+        return {"status": "entry_blocked", "reason": "AUTO_BOT_SESSION_NOT_ACCEPTING_ENTRIES", "session_state": session.get("state"), "broker_orders_enabled": False}
+    if setup.get("symbol") != session.get("symbol"):
+        return {"status": "symbol_mismatch", "broker_orders_enabled": False}
+    if setup.get("timeframe") and str(setup["timeframe"]).upper() != session.get("timeframe"):
+        return {"status": "timeframe_mismatch", "broker_orders_enabled": False}
+
+    config = session.get("config") or {}
+    open_positions = list_demo_positions(session["account_id"], "OPEN")
+    same_symbol = [p for p in open_positions if p.get("symbol") == session["symbol"]]
+    maximum = int(config.get("max_open_positions", 1))
+    if len(same_symbol) >= maximum:
+        return {"status": "position_limit_reached", "open_positions": len(same_symbol), "max_open_positions": maximum, "broker_orders_enabled": False}
+
+    sizing = config.get("sizing_profile") or {}
+    try:
+        result = submit_demo_setup(
+            setup_id=setup["id"],
+            quantity=float(sizing["quantity"]),
+            leverage=int(sizing["leverage"]),
+            account_id=session["account_id"],
+        )
+    except (KeyError, TypeError, ValueError) as error:
+        return {"status": "not_dispatched", "reason": str(error)[:250], "broker_orders_enabled": False}
+    return {
+        "status": "dispatched" if result.get("status") in {"PROCESSED", "RECEIVED"} else "rejected",
+        "setup_id": setup["id"],
+        "session_id": session["id"],
+        "account_id": session["account_id"],
+        "result": result,
+        "execution_mode": "VIRTUAL_DEMO_ONLY",
+        "broker_orders_enabled": False,
+    }
+
+
+def evaluate_auto_bot_account_session(account_id: str) -> dict[str, Any] | None:
+    """Re-evaluate session P&L after fresh position marks and exits."""
+    from app.services.demo_account import account_metrics, list_demo_positions
+
+    session = get_active_auto_bot_session(account_id)
+    if not session:
+        return None
+    metrics = account_metrics(account_id)
+    positions = list_demo_positions(account_id, "OPEN")
+    return evaluate_session_state(
+        session["id"],
+        current_equity=float(metrics["equity"]),
+        open_positions=len(positions),
+    )

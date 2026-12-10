@@ -328,6 +328,14 @@ def dispatch_research_setup_to_demo_if_enabled(setup: dict[str, Any] | None) -> 
     """Dispatch one new setup only under explicit autonomous DEMO controls."""
     if not isinstance(setup, dict) or not setup.get("id") or setup.get("status") != "PENDING":
         return {"status": "skipped", "reason": "Only a persisted PENDING setup is eligible."}
+    from app.services.demo_account import get_account
+    from app.services.auto_bot import get_active_auto_bot_session, dispatch_auto_bot_setup
+    active_account = get_account()
+    if active_account and active_account.get("enabled"):
+        active_session = get_active_auto_bot_session(active_account["id"])
+        if active_session:
+            return dispatch_auto_bot_setup(setup, active_session)
+
     if not autonomous_demo_allowed():
         return {"status": "permission_disabled", "broker_orders_enabled": False}
 

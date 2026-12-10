@@ -139,3 +139,40 @@ def test_invalid_session_inputs_are_rejected(isolated_db):
         auto_bot.evaluate_session_state(
             "session-1", current_equity=1000, open_positions=-1
         )
+
+
+
+def test_auto_bot_dispatch_rejects_manage_only_session():
+    result = auto_bot.dispatch_auto_bot_setup(
+        {"id": "setup-1", "symbol": "EURUSD"},
+        {"id": "session-1", "account_id": "demo-1", "environment": "DEMO",
+         "state": "MANAGE_ONLY", "can_open_new_positions": False},
+    )
+    assert result["status"] == "entry_blocked"
+    assert result["broker_orders_enabled"] is False
+
+
+def test_auto_bot_dispatch_enforces_symbol_and_timeframe(monkeypatch):
+    result = auto_bot.dispatch_auto_bot_setup(
+        {"id": "setup-1", "symbol": "XAUUSD", "timeframe": "M1"},
+        {"id": "session-1", "account_id": "demo-1", "environment": "DEMO",
+         "state": "RUNNING", "can_open_new_positions": True, "symbol": "EURUSD",
+         "timeframe": "M1", "config": {}},
+    )
+    assert result["status"] == "symbol_mismatch"
+
+
+def test_auto_bot_dispatch_enforces_concurrency_limit(monkeypatch):
+    from app.services import demo_account
+
+    monkeypatch.setattr(
+        demo_account, "list_demo_positions",
+        lambda account_id, status: [{"symbol": "EURUSD", "id": "position-1"}],
+    )
+    result = auto_bot.dispatch_auto_bot_setup(
+        {"id": "setup-1", "symbol": "EURUSD", "timeframe": "M1"},
+        {"id": "session-1", "account_id": "demo-1", "environment": "DEMO",
+         "state": "RUNNING", "can_open_new_positions": True, "symbol": "EURUSD",
+         "timeframe": "M1", "config": {"max_open_positions": 1}},
+    )
+    assert result["status"] == "position_limit_reached"

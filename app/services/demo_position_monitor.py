@@ -179,6 +179,11 @@ def monitor_current_demo_account_positions(source: str | None = None):
         }
 
     result = monitor_account_positions(account["id"], prices)
+    try:
+        from app.services.auto_bot import evaluate_auto_bot_account_session
+        result["auto_bot_session"] = evaluate_auto_bot_account_session(account["id"])
+    except (ValueError, KeyError) as error:
+        result["auto_bot_session_error"] = str(error)[:200]
     result["status"] = (
         "monitored" if len(prices) == len(feeds) and prices
         else "partially_monitored" if prices
