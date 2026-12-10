@@ -27,8 +27,10 @@ TIMEFRAME_MINUTES = {
     "W1": 10080,
 }
 
-SETUP_VERSION = "1.0.0"
+SETUP_VERSION = "1.1.0"
 STRATEGY_NAME = "KITT EMA Momentum Research"
+MIN_SETUP_SCORE = 75
+DAILY_SETUP_TARGET = 3
 
 
 def utc_now() -> datetime:
@@ -384,11 +386,31 @@ def build_setup(
         previous["low"],
     )
 
+    breakout_confirmed = (
+        direction == "BUY" and close > previous["high"]
+    ) or (
+        direction == "SELL" and close < previous["low"]
+    )
     status = (
         "PENDING"
-        if direction in {"BUY", "SELL"} and score >= 60
+        if (
+            direction in {"BUY", "SELL"}
+            and breakout_confirmed
+            and score >= MIN_SETUP_SCORE
+        )
         else "WAIT"
     )
+
+    if direction in {"BUY", "SELL"} and not breakout_confirmed:
+        reasoning.append(
+            "Setup withheld: the latest close has not confirmed a breakout "
+            "beyond the previous candle."
+        )
+    elif direction in {"BUY", "SELL"} and score < MIN_SETUP_SCORE:
+        reasoning.append(
+            f"Setup withheld: rule score {score} is below the "
+            f"minimum quality threshold of {MIN_SETUP_SCORE}."
+        )
 
     entry = stop = target_1 = target_2 = target_3 = None
     rr_1 = rr_2 = rr_3 = None
@@ -577,21 +599,6 @@ def update_setup_lifecycle() -> int:
     return expire_generated_setups(iso_now())
 
 
-    with database_connection() as connection:
-        cursor = connection.execute(
-            """
-            UPDATE kitt_research_setups
-            SET status = 'EXPIRED', updated_at = ?
-            WHERE status IN ('PENDING', 'WAIT', 'ACTIVE')
-              AND expires_at <= ?
-            """,
-            (now, now),
-        )
-
-        connection.commit()
-
-        return cursor.rowcount
-
 
 def generate_setup(
     symbol: str,
@@ -700,6 +707,8 @@ def setup_summary() -> dict[str, Any]:
     initialise_setup_schema()
     update_setup_lifecycle()
 
+    today = utc_now().date().isoformat()
+
     with database_connection() as connection:
         rows = connection.execute(
             """
@@ -708,11 +717,22 @@ def setup_summary() -> dict[str, Any]:
             GROUP BY status
             """
         ).fetchall()
+        daily_row = connection.execute(
+            """
+            SELECT COUNT(*) AS total
+            FROM kitt_research_setups
+            WHERE substr(created_at, 1, 10) = ?
+              AND direction IN ('BUY', 'SELL')
+              AND status != 'WAIT'
+            """,
+            (today,),
+        ).fetchone()
 
     counts = {
         row["status"]: row["total"]
         for row in rows
     }
+    today_qualified = int(daily_row["total"] if daily_row else 0)
 
     return {
         "total": sum(counts.values()),
@@ -722,6 +742,15 @@ def setup_summary() -> dict[str, Any]:
         "expired": counts.get("EXPIRED", 0),
         "invalidated": counts.get("INVALIDATED", 0),
         "completed": counts.get("COMPLETED", 0),
+        "daily_target": DAILY_SETUP_TARGET,
+        "today_qualified": today_qualified,
+        "remaining_to_target": max(0, DAILY_SETUP_TARGET - today_qualified),
+        "target_met": today_qualified >= DAILY_SETUP_TARGET,
+        "daily_target_policy": (
+            "The daily target is aspirational. KITT never lowers its "
+            "quality threshold to produce more setups."
+        ),
+        "minimum_setup_score": MIN_SETUP_SCORE,
         "strategy": STRATEGY_NAME,
         "strategy_version": SETUP_VERSION,
     }

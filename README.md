@@ -49,6 +49,10 @@ Expected response shape:
 
 The values above illustrate the schema only; they are not market data. KITT validates and normalizes returned candles before importing them. A configured endpoint is not considered healthy until an ingestion succeeds. CSV import is also available through the API.
 
+## Research setup quality and daily target
+
+The daily target is three qualifying research setups, not a production quota. KITT only publishes a candidate when its rule score reaches 75/100 and the latest close confirms a break beyond the previous candle's high or low. If fewer than three candidates qualify, the dashboard reports the shortfall and KITT does not lower the threshold to fill it. The target is measured in UTC.
+
 ## Main workspaces
 
 - **Overview:** backend-reported readiness, provider configuration, virtual account state and operating permission.

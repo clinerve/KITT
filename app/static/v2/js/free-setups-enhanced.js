@@ -125,6 +125,11 @@
                     id="freeSetupSummary"
                     class="kitt-free-setup-summary"
                 ></div>
+                <div
+                    id="freeSetupDailyTarget"
+                    class="kitt-free-setup-message"
+                    role="status"
+                ></div>
 
                 <div
                     id="freeSetupAnalytics"
@@ -181,6 +186,17 @@
         params.set("limit", "200");
 
         return params.toString();
+    }
+
+    function dailyTargetMarkup(summary) {
+        if (!summary) return "Daily setup target status is unavailable."; 
+        const target = Number(summary.daily_target) || 3;
+        const qualified = Number(summary.today_qualified) || 0;
+        const remaining = Math.max(0, target - qualified);
+        const message = summary.target_met === true
+            ? "Daily target reached. KITT continues scanning without relaxing its standards."
+            : remaining + " more qualifying setup" + (remaining === 1 ? "" : "s") + " to reach the daily target. No weak setups will be added to fill the gap.";
+        return "<strong>Daily research target: " + qualified + "/" + target + "</strong><span>" + escapeHTML(message) + "</span><small>Minimum rule score: " + (Number(summary.minimum_setup_score) || 75) + "/100 · Target is not a quota.</small>";
     }
 
     function summaryMarkup(items) {
@@ -616,6 +632,9 @@
                     { noCache: true }
                 );
 
+            const dailySummaryPromise =
+                window.KITTApi.getSetupSummary({ noCache: true });
+
             const analyticsPromise =
                 window.KITTApi.getResearchSetupAnalytics(
                     {
@@ -625,10 +644,11 @@
                     { noCache: true }
                 );
 
-            const [setupResult, analyticsResult] =
+            const [setupResult, analyticsResult, dailySummaryResult] =
                 await Promise.allSettled([
                     setupPromise,
-                    analyticsPromise
+                    analyticsPromise,
+                    dailySummaryPromise
                 ]);
 
             if (setupResult.status === "rejected") {
@@ -636,6 +656,14 @@
             }
 
             const data = setupResult.value;
+
+            const dailyTargetContainer = $("freeSetupDailyTarget");
+            if (dailyTargetContainer) {
+                dailyTargetContainer.innerHTML =
+                    dailySummaryResult.status === "fulfilled"
+                    ? dailyTargetMarkup(dailySummaryResult.value.summary)
+                    : "Daily setup target status is temporarily unavailable.";
+            }
 
             const analyticsContainer =
                 $("freeSetupAnalytics");
