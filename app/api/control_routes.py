@@ -2,6 +2,13 @@
 from fastapi import APIRouter, HTTPException
 from pydantic import BaseModel, Field
 
+
+
+from app.services.demo_sizing_profile import (
+    get_profile as get_demo_sizing_profile,
+    save_profile as save_demo_sizing_profile,
+)
+
 from app.services.trading_control import (
     get_control,
     set_control,
@@ -62,6 +69,15 @@ class DemoBatchDispatchRequest(BaseModel):
     leverage: int = Field(ge=1, le=10)
     account_id: str | None = None
     limit: int = Field(default=20, ge=1, le=100)
+
+
+class DemoSizingProfileRequest(BaseModel):
+    account_id: str
+    quantity: float = Field(default=0.01, gt=0, le=1.0)
+    leverage: int = Field(default=1, ge=1, le=10)
+    max_concurrent_positions: int = Field(default=1, ge=1, le=5)
+    max_setups_per_cycle: int = Field(default=5, ge=1, le=20)
+    enabled: bool = False
 
 
 class PositionMonitorRequest(BaseModel):
@@ -246,3 +262,28 @@ def read_account_environments():
         "status": "success",
         **list_account_environments(),
     }
+
+
+@router.get("/demo-sizing-profile/{account_id}")
+def read_demo_sizing_profile(account_id: str):
+    try:
+        return {
+            "status": "success",
+            "profile": get_demo_sizing_profile(account_id),
+            "automatic_dispatch_enabled": False,
+        }
+    except ValueError as error:
+        raise HTTPException(status_code=400, detail=str(error))
+
+
+@router.put("/demo-sizing-profile")
+def update_demo_sizing_profile(payload: DemoSizingProfileRequest):
+    try:
+        profile = save_demo_sizing_profile(**payload.model_dump())
+        return {
+            "status": "success",
+            "profile": profile,
+            "automatic_dispatch_enabled": False,
+        }
+    except ValueError as error:
+        raise HTTPException(status_code=400, detail=str(error))

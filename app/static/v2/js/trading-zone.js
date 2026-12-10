@@ -69,6 +69,9 @@
                 <button data-tab="configuration">
                     Configuration
                 </button>
+                <button data-tab="sizing">
+                    Sizing Profile
+                </button>
                 <button data-tab="positions">
                     Open Positions
                 </button>
@@ -175,6 +178,9 @@
             state.account = accountResult.account || null;
             state.metrics = accountResult.metrics || null;
             state.control = controlResult.control || null;
+            state.sizingProfile = state.account
+                ? (await api(`/control-api/demo-sizing-profile/${encodeURIComponent(state.account.id)}`)).profile
+                : null;
 
             await renderTab();
 
@@ -520,6 +526,46 @@ async function historyView() {
 }
 
 
+
+    function sizingProfileView() {
+        if (!state.account) {
+            return "<p>Create a virtual demo account before configuring its sizing profile.</p>";
+        }
+        const profile = state.sizingProfile || {};
+        const leverageCeiling = Math.min(10, Number(state.account.leverage_ceiling || 1));
+        return `
+            <div class="kitt-zone-card">
+                <h3>Persistent DEMO sizing profile</h3>
+                <p>Store account-scoped defaults for controlled virtual research simulations. Saving this profile does not dispatch setups or open positions.</p>
+                <form id="kittSizingProfileForm">
+                    <label>Virtual quantity
+                        <input name="quantity" type="number" min="0.01" max="1" step="0.01" value="${Number(profile.quantity || 0.01)}" required>
+                    </label>
+                    <label>Simulated leverage
+                        <select name="leverage">
+                            ${Array.from({length: leverageCeiling}, (_, i) => i + 1).map(value => `<option value="${value}" ${Number(profile.leverage || 1) === value ? "selected" : ""}>1:${value}</option>`).join("")}
+                        </select>
+                    </label>
+                    <label>Maximum concurrent virtual positions
+                        <input name="max_concurrent_positions" type="number" min="1" max="5" step="1" value="${Number(profile.max_concurrent_positions || 1)}" required>
+                    </label>
+                    <label>Maximum setups considered per cycle
+                        <input name="max_setups_per_cycle" type="number" min="1" max="20" step="1" value="${Number(profile.max_setups_per_cycle || 5)}" required>
+                    </label>
+                    <label class="kitt-checkbox-label">
+                        <input name="enabled" type="checkbox" ${profile.enabled ? "checked" : ""}>
+                        Enable this profile as the account's saved sizing preset
+                    </label>
+                    <button type="submit">Save sizing profile</button>
+                </form>
+                <div class="kitt-small-note">
+                    <strong>Unattended dispatch: disabled.</strong>
+                    This profile is configuration only. Every simulated request still requires the existing permission and risk-validation path.
+                </div>
+            </div>
+        `;
+    }
+
     function riskView() {
         if (!state.account) {
             return "<p>Create a virtual demo account first.</p>";
@@ -583,6 +629,10 @@ async function historyView() {
                     html = configurationView();
                     break;
 
+                case "sizing":
+                    html = sizingProfileView();
+                    break;
+
                 case "positions":
                     html = await positionsView();
                     break;
@@ -641,6 +691,34 @@ async function historyView() {
                     await loadAccount();
                     showMessage("Virtual demo account created.");
 
+                } catch (error) {
+                    showMessage(error.message, true);
+                }
+            });
+        }
+
+
+        const sizingForm = $("kittSizingProfileForm");
+        if (sizingForm) {
+            sizingForm.addEventListener("submit", async event => {
+                event.preventDefault();
+                const form = new FormData(sizingForm);
+                const payload = {
+                    account_id: state.account.id,
+                    quantity: Number(form.get("quantity")),
+                    leverage: Number(form.get("leverage")),
+                    max_concurrent_positions: Number(form.get("max_concurrent_positions")),
+                    max_setups_per_cycle: Number(form.get("max_setups_per_cycle")),
+                    enabled: form.get("enabled") === "on"
+                };
+                try {
+                    const result = await api("/control-api/demo-sizing-profile", {
+                        method: "PUT",
+                        body: JSON.stringify(payload)
+                    });
+                    state.sizingProfile = result.profile;
+                    showMessage("DEMO sizing profile saved. Automatic dispatch remains disabled.");
+                    renderTab();
                 } catch (error) {
                     showMessage(error.message, true);
                 }
