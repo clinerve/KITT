@@ -18,6 +18,7 @@ def scan_live_market(
     symbol: str,
     timeframe: str,
     limit: int = 500,
+    source: str | None = None,
 ) -> dict[str, Any]:
     """Run a freshness-gated, research-only scan against the latest provider feed."""
     symbol = str(symbol or "").strip().upper()
@@ -28,7 +29,10 @@ def scan_live_market(
         raise ValueError("Unsupported timeframe.")
     limit = max(100, min(int(limit), 2000))
 
-    snapshot = build_market_snapshot(symbol, timeframe, limit, closed_only=True)
+    if source is not None and (not source.strip() or len(source) > 200):
+        raise ValueError("Selected market-data source is invalid.")
+    source = source.strip() if source else None
+    snapshot = build_market_snapshot(symbol, timeframe, limit, closed_only=True, source=source)
     quality = snapshot.get("quality") or {}
     blockers = []
 
@@ -79,16 +83,19 @@ def scan_live_market(
         timeframe=timeframe,
         limit=limit,
         closed_only=True,
+        source=source,
     )
     setup = generate_setup(
         symbol=symbol,
         timeframe=timeframe,
         limit=limit,
         closed_only=True,
+        source=source,
     )
     candles = get_market_data(
         symbol=symbol, timeframe=timeframe, limit=limit,
         closed_only=True,
+        source=source,
     )
     try:
         price_action = analyse_live_price_action(candles, latest_bar_closed_verified=True)
@@ -113,6 +120,7 @@ def scan_live_market(
         "status": "completed_with_warnings" if warnings else "completed",
         "symbol": symbol,
         "timeframe": timeframe,
+        "source": snapshot.get("data_source"),
         "snapshot": snapshot,
         "research": research,
         "price_action": price_action,
