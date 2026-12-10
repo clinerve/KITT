@@ -1,6 +1,7 @@
 import pytest
 
 from app.services import research_scheduler
+from app.services.research_schedule_worker import ResearchScheduleWorker
 
 
 def setup_db(tmp_path, monkeypatch):
@@ -25,8 +26,13 @@ def test_due_schedule_is_claimed_before_research(tmp_path, monkeypatch):
         research_scheduler, "run_research_cycle",
         lambda **kwargs: calls.append(kwargs) or {"status": "completed"},
     )
+    monkeypatch.setattr(
+        "app.services.setup_engine.monitor_and_refresh_setups",
+        lambda *args, **kwargs: {"status": "completed", "invalidated": []},
+    )
     result = research_scheduler.run_scheduled_research("eurusd", "h1", 300)
     assert result["status"] == "completed"
+    assert result["setup_monitor"]["status"] == "completed"
     assert len(calls) == 1
     with pytest.raises(ValueError, match="interval has not elapsed"):
         research_scheduler.run_scheduled_research("EURUSD", "H1", 300)
@@ -43,3 +49,30 @@ def test_failed_schedule_run_releases_interval_claim(tmp_path, monkeypatch):
     with pytest.raises(RuntimeError, match="temporary"):
         research_scheduler.run_scheduled_research("EURUSD", "H1", 300)
     assert research_scheduler.get_schedules()[0]["last_run_at"] is None
+
+
+def test_schedule_worker_polls_enabled_schedules(monkeypatch):
+    calls = []
+    monkeypatch.setattr(
+        "app.services.research_schedule_worker.get_schedules",
+        lambda: [
+            {"symbol": "EURUSD", "timeframe": "H1", "enabled": 1},
+            {"symbol": "XAUUSD", "timeframe": "M15", "enabled": 0},
+        ],
+    )
+    monkeypatch.setattr(
+        "app.services.research_schedule_worker.run_scheduled_research",
+        lambda symbol, timeframe, limit: calls.append((symbol, timeframe, limit))
+        or {"status": "completed"},
+    )
+    worker = ResearchScheduleWorker()
+    result = worker.poll_once()
+    assert result["checked"] == 2
+    assert len(calls) == 1
+    assert calls[0][:2] == ("EURUSD", "H1")
+    assert worker.status()["cycles_started"] == 1
+
+
+def test_schedule_worker_rejects_unsafe_configuration():
+    with pytest.raises(ValueError):
+        ResearchScheduleWorker(poll_interval_seconds=1)

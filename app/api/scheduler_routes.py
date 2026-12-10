@@ -2,6 +2,7 @@
 from fastapi import APIRouter, HTTPException
 from pydantic import BaseModel, Field
 
+from app.services.research_schedule_worker import research_schedule_worker
 from app.services.research_scheduler import (
     configure_schedule,
     get_schedules,
@@ -58,3 +59,9 @@ def run_schedule(request: ScheduleRunRequest):
         )
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc))
+
+
+
+@router.get("/worker")
+def schedule_worker_status():
+    return research_schedule_worker.status()
