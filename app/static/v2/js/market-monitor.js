@@ -14,7 +14,11 @@
         loading: false,
         detailsOpen: false,
         lastRequest: 0,
-        observer: null
+        observer: null,
+        liveTimer: null,
+        liveActive: false,
+        scanning: false,
+        lastScannedCandle: null
     };
 
     const $ = id => document.getElementById(id);
@@ -161,6 +165,39 @@
                     <button id="kittMarketRefresh" type="button">
                         Refresh
                     </button>
+                    <button id="kittMarketLiveStart" type="button">
+                        Start Live Monitor
+                    </button>
+                    <button id="kittMarketLiveStop" type="button" disabled>
+                        Stop
+                    </button>
+                    <button id="kittMarketScan" type="button">
+                        Scan Setups
+                    </button>
+                </div>
+
+                <div class="kitt-market-notice" id="kittMarketLiveStatus">
+                    Live polling is stopped. Configure a trusted HTTPS market-data provider to begin.
+                </div>
+
+                <div class="kitt-market-chart-card" id="kittMarketResearchPanel">
+                    <div class="kitt-market-chart-heading">
+                        <div>
+                            <h3>Market Intelligence Scan</h3>
+                            <span id="kittMarketResearchSummary">No research scan has been run.</span>
+                        </div>
+                        <span id="kittMarketResearchState">Not scanned</span>
+                    </div>
+                    <div class="kitt-market-source-grid">
+                        <article><span>Research cycle</span><strong id="kittMarketCycle">—</strong></article>
+                        <article><span>Context agreement</span><strong id="kittMarketAgreement">—</strong></article>
+                        <article><span>Evidence score</span><strong id="kittMarketEvidence">—</strong></article>
+                        <article><span>Setup candidate</span><strong id="kittMarketSetup">—</strong></article>
+                    </div>
+                    <p class="kitt-market-detail-note" id="kittMarketResearchNote">
+                        KITT will only scan when the provider check and latest candle are fresh and valid.
+                        Results are research candidates, not trade instructions.
+                    </p>
                 </div>
 
                 <div class="kitt-market-notice" id="kittMarketNotice">
@@ -589,7 +626,36 @@
         });
     }
 
-    async function loadMarket() {
+    function renderResearchScan(result) {
+        if (!result) return;
+        const stateLabel = result.status || "unknown";
+        setText("kittMarketResearchState", stateLabel);
+        if (result.status === "blocked") {
+            setText("kittMarketResearchSummary", "Scan blocked by feed or integrity checks.");
+            setText("kittMarketCycle", "Not run");
+            setText("kittMarketAgreement", "Unavailable");
+            setText("kittMarketEvidence", "Unavailable");
+            setText("kittMarketSetup", "Not generated");
+            setText("kittMarketResearchNote", (result.blockers || []).join(" "));
+            return;
+        }
+        const research = result.research || {};
+        const evidence = research.evidence || {};
+        const agreement = research.evidence_inputs?.context_timeframe_agreement || "unknown";
+        const setup = result.setup || {};
+        setText("kittMarketResearchSummary", `${result.symbol} · ${result.timeframe} · ${result.status}`);
+        setText("kittMarketCycle", research.cycle_id || "Recorded");
+        setText("kittMarketAgreement", agreement);
+        setText("kittMarketEvidence", evidence.score == null ? "Unavailable" : `${evidence.score}/100`);
+        setText("kittMarketSetup", setup.id ? `${setup.direction} · ${setup.status} · ${setup.score}/100` : "No candidate");
+        const reasons = Array.isArray(setup.reasoning) ? setup.reasoning.join(" ") : "";
+        const warnings = (result.warnings || []).join(" ");
+        setText("kittMarketResearchNote",
+            [reasons, warnings, "Research only. No broker orders or positions are created."].filter(Boolean).join(" ")
+        );
+    }
+
+    async function loadMarket(options = {}) {
         if (state.loading || !window.KITTApi) return;
 
         const requestId = ++state.lastRequest;
@@ -606,6 +672,15 @@
         }
 
         try {
+            if (options.ingest) {
+                setText("kittMarketLiveStatus", "Contacting configured market-data provider...");
+                await window.KITTApi.ingestMarketData(
+                    state.symbol,
+                    state.timeframe,
+                    Math.max(100, state.limit)
+                );
+            }
+
             const results = await Promise.allSettled([
                 window.KITTApi.getMarket(
                     state.symbol,
@@ -669,6 +744,36 @@
             renderSnapshot();
             drawChart();
 
+            const latestTimestamp = state.candles.at(-1)?.timestamp || null;
+            if (
+                (options.forceScan || options.scanIfNew) &&
+                latestTimestamp &&
+                (options.forceScan || latestTimestamp !== state.lastScannedCandle)
+            ) {
+                state.scanning = true;
+                setText("kittMarketResearchState", "Scanning");
+                try {
+                    const scan = await window.KITTApi.scanLiveMarket(
+                        state.symbol,
+                        state.timeframe,
+                        Math.max(100, state.limit)
+                    );
+                    renderResearchScan(scan);
+                    state.lastScannedCandle = latestTimestamp;
+                } catch (scanError) {
+                    setText("kittMarketResearchState", "Scan failed");
+                    setText("kittMarketResearchNote", scanError.message || "Research scan failed.");
+                } finally {
+                    state.scanning = false;
+                }
+            }
+
+            if (options.ingest) {
+                setText("kittMarketLiveStatus",
+                    `Live polling active · Last provider refresh ${new Date().toLocaleTimeString()}`
+                );
+            }
+
             if (!state.candles.length) {
                 setBadge("No valid candle data", "warning");
             }
@@ -678,6 +783,11 @@
 
             state.candles = [];
             state.snapshot = null;
+            if (options.ingest) {
+                setText("kittMarketLiveStatus",
+                    `Provider refresh failed: ${error.message || "connection error"}`
+                );
+            }
 
             renderMetrics();
             drawChart();
@@ -702,6 +812,9 @@
         const limit = $("kittMarketLimit");
         const refresh = $("kittMarketRefresh");
         const detailsButton = $("kittMarketDetailsButton");
+        const liveStart = $("kittMarketLiveStart");
+        const liveStop = $("kittMarketLiveStop");
+        const scanButton = $("kittMarketScan");
 
         if (!symbol || !timeframe || !limit || !refresh) return;
 
@@ -711,20 +824,51 @@
 
         symbol.addEventListener("change", () => {
             state.symbol = symbol.value;
-            loadMarket();
+            state.lastScannedCandle = null;
+            loadMarket({ ingest: state.liveActive, scanIfNew: state.liveActive });
         });
 
         timeframe.addEventListener("change", () => {
             state.timeframe = timeframe.value;
-            loadMarket();
+            state.lastScannedCandle = null;
+            loadMarket({ ingest: state.liveActive, scanIfNew: state.liveActive });
         });
 
         limit.addEventListener("change", () => {
             state.limit = Number(limit.value);
-            loadMarket();
+            loadMarket({ ingest: state.liveActive, scanIfNew: state.liveActive });
         });
 
-        refresh.addEventListener("click", loadMarket);
+        refresh.addEventListener("click", () =>
+            loadMarket({ ingest: state.liveActive, scanIfNew: state.liveActive })
+        );
+
+        liveStart?.addEventListener("click", () => {
+            if (state.liveActive) return;
+            state.liveActive = true;
+            liveStart.disabled = true;
+            if (liveStop) liveStop.disabled = false;
+            setText("kittMarketLiveStatus", "Starting provider-backed live monitoring...");
+            loadMarket({ ingest: true, scanIfNew: true });
+            state.liveTimer = window.setInterval(() => {
+                if (!document.hidden) {
+                    loadMarket({ ingest: true, scanIfNew: true });
+                }
+            }, 60000);
+        });
+
+        liveStop?.addEventListener("click", () => {
+            state.liveActive = false;
+            if (state.liveTimer) window.clearInterval(state.liveTimer);
+            state.liveTimer = null;
+            if (liveStart) liveStart.disabled = false;
+            liveStop.disabled = true;
+            setText("kittMarketLiveStatus", "Live monitoring stopped.");
+        });
+
+        scanButton?.addEventListener("click", () =>
+            loadMarket({ ingest: true, forceScan: true })
+        );
 
         detailsButton?.addEventListener("click", () => {
             state.detailsOpen = !state.detailsOpen;
