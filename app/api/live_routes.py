@@ -15,6 +15,7 @@ router = APIRouter(prefix="/live-api", tags=["KITT LIVE Integration"])
 class BrokerBindingRequest(BaseModel):
     broker: str
     account_id: str = Field(min_length=1, max_length=120)
+    server_name: str | None = Field(default=None, max_length=120)
     replace_existing: bool = False
 
 class InstrumentSnapshot(BaseModel):
@@ -135,9 +136,10 @@ def select_profile_broker(profile_id: str, payload: BrokerBindingRequest):
         return {"status": "success",
                 "binding": bind_profile_broker(profile_id=profile_id, broker=payload.broker,
                                                account_id=payload.account_id,
-                                               replace_existing=payload.replace_existing),
+                                               replace_existing=payload.replace_existing,
+                                               server_name=payload.server_name),
                 "connected": False, "order_submission_enabled": False,
-                "message": "Broker account selected for this profile; adapter connection is not yet implemented."}
+                "message": "Broker account and MT5 server selected for this profile; authenticate inside the local MT5 terminal, then pair the bridge."}
     except ValueError as error:
         raise HTTPException(status_code=409, detail=str(error))
 

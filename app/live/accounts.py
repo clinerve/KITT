@@ -27,6 +27,7 @@ def initialise_broker_profile_schema() -> None:
                 profile_id TEXT PRIMARY KEY,
                 broker TEXT NOT NULL CHECK (broker IN ('EXNESS', 'HEADWAY')),
                 account_id TEXT NOT NULL,
+                server_name TEXT,
                 connection_status TEXT NOT NULL DEFAULT 'NOT_CONNECTED'
                     CHECK (connection_status IN ('NOT_CONNECTED', 'CONNECTED', 'ERROR')),
                 created_at TEXT NOT NULL,
@@ -34,6 +35,9 @@ def initialise_broker_profile_schema() -> None:
             )
             """
         )
+        columns = {row["name"] for row in db.execute("PRAGMA table_info(live_broker_profiles)").fetchall()}
+        if "server_name" not in columns:
+            db.execute("ALTER TABLE live_broker_profiles ADD COLUMN server_name TEXT")
 
 
 def list_broker_options() -> dict:
@@ -63,7 +67,7 @@ def get_profile_broker(profile_id: str = DEFAULT_PROFILE_ID) -> dict:
     initialise_broker_profile_schema()
     with get_connection() as db:
         row = db.execute(
-            "SELECT profile_id, broker, account_id, connection_status, created_at, updated_at "
+            "SELECT profile_id, broker, account_id, server_name, connection_status, created_at, updated_at "
             "FROM live_broker_profiles WHERE profile_id = ?",
             (profile_id,),
         ).fetchone()
@@ -88,10 +92,14 @@ def bind_profile_broker(
     broker: str,
     account_id: str,
     replace_existing: bool = False,
+    server_name: str | None = None,
 ) -> dict:
     profile_id = profile_id.strip()
     broker = broker.strip().upper()
     account_id = account_id.strip()
+    server_name = str(server_name or "").strip() or None
+    if server_name is not None and len(server_name) > 120:
+        raise ValueError("Broker server name must be 120 characters or fewer.")
     if not profile_id or len(profile_id) > 80:
         raise ValueError("Profile ID must contain 1 to 80 characters.")
     if broker not in SUPPORTED_BROKERS:
@@ -103,12 +111,13 @@ def bind_profile_broker(
     now = _now()
     with get_connection() as db:
         current = db.execute(
-            "SELECT broker, account_id FROM live_broker_profiles WHERE profile_id = ?",
+            "SELECT broker, account_id, server_name FROM live_broker_profiles WHERE profile_id = ?",
             (profile_id,),
         ).fetchone()
         if current is not None:
             same_binding = (
                 current["broker"] == broker and current["account_id"] == account_id
+                and current["server_name"] == server_name
             )
             if not same_binding and not replace_existing:
                 raise ValueError(
@@ -123,16 +132,16 @@ def bind_profile_broker(
             else:
                 db.execute(
                     """UPDATE live_broker_profiles
-                       SET broker = ?, account_id = ?, connection_status = 'NOT_CONNECTED', updated_at = ?
+                       SET broker = ?, account_id = ?, server_name = ?, connection_status = 'NOT_CONNECTED', updated_at = ?
                        WHERE profile_id = ?""",
-                    (broker, account_id, now, profile_id),
+                    (broker, account_id, server_name, now, profile_id),
                 )
         else:
             db.execute(
                 """INSERT INTO live_broker_profiles
-                   (profile_id, broker, account_id, connection_status, created_at, updated_at)
-                   VALUES (?, ?, ?, 'NOT_CONNECTED', ?, ?)""",
-                (profile_id, broker, account_id, now, now),
+                   (profile_id, broker, account_id, server_name, connection_status, created_at, updated_at)
+                   VALUES (?, ?, ?, ?, 'NOT_CONNECTED', ?, ?)""",
+                (profile_id, broker, account_id, server_name, now, now),
             )
     return get_profile_broker(profile_id)
 

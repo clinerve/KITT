@@ -80,6 +80,9 @@ def record_bridge_heartbeat(profile_id: str, payload: Any) -> dict[str, Any]:
         raise ValueError("Select one broker account for this profile before pairing a bridge.")
     if payload.broker != binding["broker"] or payload.account_id != binding["account_id"]:
         raise ValueError("Bridge broker/account identity does not match this profile's selected account.")
+    expected_server = (binding.get("server_name") or "").strip()
+    if expected_server and (payload.server or "").strip().casefold() != expected_server.casefold():
+        raise ValueError("Bridge MT5 server does not match this profile's selected server.")
     if payload.broker not in {"EXNESS", "HEADWAY"}:
         raise ValueError("Bridge broker must be EXNESS or HEADWAY.")
     for field in ("balance", "equity"):
