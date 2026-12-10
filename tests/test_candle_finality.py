@@ -13,7 +13,7 @@ def test_provider_candle_finality_is_preserved_and_not_inferred():
         {"timestamp": "2026-01-01T00:00:00Z", "open": 1, "high": 2, "low": 0.5, "close": 1.5, "is_closed": True},
         {"timestamp": "2026-01-01T02:00:00Z", "open": 1, "high": 2, "low": 0.5, "close": 1.5},
     ])
-    assert [row["is_closed"] for row in rows] == [True, False, None]
+    assert [row["is_closed"] for row in rows] == [False, True, None]
 
 
 @pytest.mark.parametrize("value,expected", [
