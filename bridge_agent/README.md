@@ -1,5 +1,30 @@
 # KITT MT5 Bridge Agent (telemetry-only)
 
+## MT5 broker-server timestamp offset
+
+MT5 chart and history timestamps use broker-server time. KITT's freshness checks
+and candle database use UTC. If the broker's server is UTC+2, configure the
+bridge with `KITT_MT5_SERVER_UTC_OFFSET_HOURS=2`; the bridge subtracts two hours
+from both tick timestamps and historical candle timestamps before sending them.
+The bridge heartbeat signature timestamp remains the PC's UTC epoch and is not
+modified.
+
+For the currently connected Headway-Demo account, the observed tick timestamps
+are two hours ahead of UTC, and Headway's published winter schedule identifies
+GMT+2 terminal time. Set the offset explicitly in the PowerShell session before
+starting the bridge:
+
+```powershell
+$env:KITT_MT5_SERVER_UTC_OFFSET_HOURS = "2"
+```
+
+The default is `0` (no conversion), so an unset value never silently guesses a
+broker timezone. This setting is a fixed offset, not an automatic daylight-saving
+rule. Reconfirm the Headway server offset when its seasonal clock changes; use
+`3` if the server is confirmed to be UTC+3. Do not change the Windows timezone
+to compensate for broker-server timestamps.
+
+
 This agent runs beside a **Windows MetaTrader 5 desktop terminal** and reports
 account identity and terminal health to KITT. It does not place, modify, or close
 orders. KITT's LIVE order endpoint remains blocked.
