@@ -19,10 +19,19 @@ def import_market_csv(
 
     inserted = 0
     duplicates = 0
+    revised = 0
 
     with get_connection() as connection:
 
         for candle in report["valid_candles"]:
+            existing = connection.execute(
+                """
+                SELECT 1 FROM market_candles
+                WHERE symbol = ? AND timeframe = ? AND timestamp = ? AND source = ?
+                """,
+                (candle["symbol"], candle["timeframe"], candle["timestamp"], candle["source"]),
+            ).fetchone()
+            incoming_closed = None if candle.get("is_closed") is None else int(bool(candle["is_closed"]))
 
             cursor = connection.execute(
                 """
@@ -36,15 +45,29 @@ def import_market_csv(
                     close,
                     volume,
                     source,
-                    created_at
+                    created_at,
+                    is_closed
                 )
-                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                 ON CONFLICT(
                     symbol,
                     timeframe,
                     timestamp,
                     source
-                ) DO NOTHING
+                ) DO UPDATE SET
+                    open = excluded.open,
+                    high = excluded.high,
+                    low = excluded.low,
+                    close = excluded.close,
+                    volume = excluded.volume,
+                    is_closed = excluded.is_closed
+                WHERE
+                    market_candles.open IS NOT excluded.open OR
+                    market_candles.high IS NOT excluded.high OR
+                    market_candles.low IS NOT excluded.low OR
+                    market_candles.close IS NOT excluded.close OR
+                    market_candles.volume IS NOT excluded.volume OR
+                    market_candles.is_closed IS NOT excluded.is_closed
                 """,
                 (
                     candle["symbol"],
@@ -56,12 +79,16 @@ def import_market_csv(
                     candle["close"],
                     candle["volume"],
                     candle["source"],
-                    datetime.now(timezone.utc).isoformat()
+                    datetime.now(timezone.utc).isoformat(),
+                    incoming_closed
                 )
             )
 
             if cursor.rowcount:
-                inserted += 1
+                if existing:
+                    revised += 1
+                else:
+                    inserted += 1
             else:
                 duplicates += 1
 
@@ -71,6 +98,7 @@ def import_market_csv(
         "source": source,
         "total_rows": report["total_rows"],
         "inserted": inserted,
+        "revised": revised,
         "duplicates": duplicates,
         "rejected": len(report["rejected_rows"]),
         "rejected_details": report["rejected_rows"][:50]

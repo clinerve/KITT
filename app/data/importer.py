@@ -32,7 +32,7 @@ def read_csv_candles(
     timeframe,
     source
 ):
-    text = content.decode("utf-8-sig")
+    text = content.decode("utf-8-sig") if isinstance(content, (bytes, bytearray)) else str(content).lstrip(chr(65279))
 
     sample = text[:4096]
 

@@ -40,6 +40,23 @@ def _normalise_timestamp(value: Any) -> str:
     return parsed.astimezone(timezone.utc).isoformat()
 
 
+def _normalise_closed_state(value: Any) -> bool | None:
+    """Preserve explicit provider finality; never infer it from timestamps."""
+    if value is None or value == "":
+        return None
+    if isinstance(value, bool):
+        return value
+    if isinstance(value, (int, float)) and value in (0, 1):
+        return bool(value)
+    if isinstance(value, str):
+        normalized = value.strip().lower()
+        if normalized in {"true", "1", "yes", "closed", "final"}:
+            return True
+        if normalized in {"false", "0", "no", "open", "forming"}:
+            return False
+    raise ValueError(f"Invalid candle is_closed value: {value!r}")
+
+
 def _normalise_candles(candles: list[dict]) -> list[dict]:
     result = []
 
@@ -52,6 +69,7 @@ def _normalise_candles(candles: list[dict]) -> list[dict]:
                 "low": float(row["low"]),
                 "close": float(row["close"]),
                 "volume": float(row.get("volume") or 0),
+                "is_closed": _normalise_closed_state(row.get("is_closed")),
             }
         except (KeyError, TypeError, ValueError) as exc:
             raise ValueError(
@@ -88,7 +106,7 @@ def _to_csv(candles: list[dict]) -> str:
     writer = csv.DictWriter(
         output,
         fieldnames=[
-            "timestamp", "open", "high", "low", "close", "volume"
+            "timestamp", "open", "high", "low", "close", "volume", "is_closed"
         ],
     )
     writer.writeheader()

@@ -33,6 +33,18 @@ def test_provider_builds_encoded_query_parameters(monkeypatch):
     assert "limit=250" in url
 
 
+def test_provider_preserves_candle_finality_metadata(monkeypatch):
+    monkeypatch.setenv("KITT_MARKET_DATA_URL", "https://data.example.test/candles")
+    provider = HTTPJSONMarketDataProvider()
+    rows = provider._extract_candles({
+        "candles": [
+            {"timestamp": "2026-01-01T00:00:00Z", "open": 1, "high": 2, "low": 0.5, "close": 1.5, "is_closed": True},
+            {"timestamp": "2026-01-01T01:00:00Z", "open": 1, "high": 2, "low": 0.5, "close": 1.5, "is_closed": False},
+        ]
+    })
+    assert [row.get("is_closed") for row in rows] == [True, False]
+
+
 def test_provider_maps_configured_candle_fields(monkeypatch):
     monkeypatch.setenv("KITT_MARKET_DATA_URL", "https://data.example.test/candles")
     monkeypatch.setenv("KITT_FIELD_TIMESTAMP", "time")
@@ -67,4 +79,5 @@ def test_provider_maps_configured_candle_fields(monkeypatch):
         "low": 0.9,
         "close": 1.1,
         "volume": 42,
+        "is_closed": None,
     }]

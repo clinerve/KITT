@@ -113,6 +113,14 @@ def initialize_database():
         ON system_events(created_at);
         """)
 
+        # Additive migration: NULL means the provider did not declare finality.
+        candle_columns = {
+            row["name"]
+            for row in connection.execute("PRAGMA table_info(market_candles)").fetchall()
+        }
+        if "is_closed" not in candle_columns:
+            connection.execute("ALTER TABLE market_candles ADD COLUMN is_closed INTEGER")
+
     return True
 
 

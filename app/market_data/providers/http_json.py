@@ -39,6 +39,7 @@ class HTTPJSONMarketDataProvider(MarketDataProvider):
             "low": os.getenv("KITT_FIELD_LOW", "low"),
             "close": os.getenv("KITT_FIELD_CLOSE", "close"),
             "volume": os.getenv("KITT_FIELD_VOLUME", "volume"),
+            "is_closed": os.getenv("KITT_FIELD_IS_CLOSED", "is_closed"),
         }
 
     def _configured(self) -> bool:
