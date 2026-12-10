@@ -435,6 +435,25 @@ def process_demo_request(request_id: str) -> dict[str, Any]:
             position_id,
         )
 
+        if request.get("setup_id"):
+            try:
+                from app.services.setup_lifecycle import transition_setup
+
+                transition_setup(
+                    request["setup_id"],
+                    "ACTIVE",
+                    "A virtual demo position was opened for this research setup.",
+                )
+            except Exception as lifecycle_error:
+                record_activity(
+                    category="SYSTEM",
+                    event="DEMO_SETUP_LIFECYCLE_SYNC_FAILED",
+                    severity="WARNING",
+                    message="The simulated position opened, but setup lifecycle synchronisation failed.",
+                    reference_id=request["setup_id"],
+                    details={"error": str(lifecycle_error)[:160]},
+                )
+
         record_activity(
             category="DEMO",
             event="SIMULATED_POSITION_OPENED",

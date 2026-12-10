@@ -143,3 +143,34 @@ def test_batch_dispatch_requires_autonomous_demo_permission(monkeypatch):
     monkeypatch.setattr(queue, "autonomous_demo_allowed", lambda: False)
     with pytest.raises(ValueError, match="permission is disabled"):
         queue.dispatch_pending_setups(quantity=0.01, leverage=1)
+
+
+
+def test_successful_demo_dispatch_activates_setup_lifecycle(queue_database, monkeypatch):
+    monkeypatch.setattr(queue, "autonomous_demo_allowed", lambda: True)
+    monkeypatch.setattr(queue, "assess_demo_position", lambda **_kwargs: {
+        "approved": True, "reason": "All demo risk checks passed."
+    })
+    monkeypatch.setattr(queue, "open_simulated_position", lambda **_kwargs: {
+        "position_id": "virtual-position-1"
+    })
+    monkeypatch.setattr(queue, "record_activity", lambda **_kwargs: None)
+    transitions = []
+    from app.services import setup_lifecycle
+    monkeypatch.setattr(
+        setup_lifecycle, "transition_setup",
+        lambda *args: transitions.append(args) or {"status": "ACTIVE"},
+    )
+
+    result = queue.submit_demo_request(
+        account_id="demo-1", symbol="EURUSD", direction="BUY",
+        quantity=1, entry_price=1.1, stop_loss=1.09, leverage=1,
+        target_price=1.12, setup_id="setup-lifecycle-1",
+    )
+
+    assert result["status"] == "PROCESSED"
+    assert transitions == [(
+        "setup-lifecycle-1",
+        "ACTIVE",
+        "A virtual demo position was opened for this research setup.",
+    )]
