@@ -33,7 +33,8 @@ def connect():
     )
 
     connection.row_factory = sqlite3.Row
-    connection.execute("PRAGMA journal_mode=WAL")
+    # Journal mode is configured once by the central database initializer.
+    # Changing it on every service connection can contend with concurrent writers.
 
     return connection
 
