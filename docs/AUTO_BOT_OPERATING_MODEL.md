@@ -119,6 +119,11 @@ The first integration slice now exists in the repository:
 Before enabling a hosted worker, configure and verify a market-data provider, persistent storage, process supervision, and a single-worker deployment. Run the full test suite and JavaScript syntax checks in the Codespace before deploying.
 
 
+## Implementation progress — strategy evaluation integration
+
+The Auto Bot monitoring cycle now invokes the repository's existing `get_strategy_analysis` service after a healthy provider ingestion and a completed research-orchestration attempt. The cycle report records the strategy status, strategy name/version, signal classification, indicator timestamp, metrics, and reasons. This is an audit/research result only. The risk gate is not represented as passed, and no paper position or broker order is created. A future paper-execution milestone must first provide complete account/session risk inputs, validate a stop reference and position sizing, enforce idempotency and position caps, and add position lifecycle tests before any simulated entry path is enabled.
+
+
 ## Market-data provider configuration
 
 For local development, copy .env.example to .env and set KITT_MARKET_DATA_URL to the HTTPS endpoint supplied by the selected market-data provider. Add its token to KITT_MARKET_DATA_TOKEN if required, and adjust KITT_MARKET_DATA_CANDLES_PATH or the KITT_FIELD_* mappings to match the provider's documented JSON response. Keep .env out of Git. The Auto Bot will refuse to run research for a symbol when ingestion fails or feed quality is not healthy.
