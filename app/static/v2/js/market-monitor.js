@@ -200,6 +200,7 @@
                         <article><span>Nearest resistance</span><strong id="kittMarketResistance">—</strong></article>
                         <article><span>Recent sweep patterns</span><strong id="kittMarketSweeps">—</strong></article>
                         <article><span>Setup candidate</span><strong id="kittMarketSetup">—</strong></article>
+                        <article><span>Context qualification</span><strong id="kittMarketQualification">—</strong></article>
                     </div>
                     <p class="kitt-market-detail-note" id="kittMarketResearchNote">
                         KITT will only scan when the provider check and latest candle are fresh and valid.
@@ -650,6 +651,7 @@
             setText("kittMarketResistance", "Unavailable");
             setText("kittMarketSweeps", "Unavailable");
             setText("kittMarketSetup", "Not generated");
+            setText("kittMarketQualification", "Blocked");
             setText("kittMarketResearchNote", (result.blockers || []).join(" "));
             return;
         }
@@ -683,13 +685,16 @@
         setText("kittMarketSetup", setup.id
             ? `${setup.direction} · ${setup.status} · ${setup.score}/100 · PROVISIONAL`
             : "No candidate");
+        const setupContext = result.setup_context || {};
+        setText("kittMarketQualification", setupContext.status || "Unavailable");
         const reasons = Array.isArray(setup.reasoning) ? setup.reasoning.join(" ") : "";
         const warnings = (result.warnings || []).join(" ");
         const priceActionNote = priceAction.latest_bar_policy || "";
         const setupNote = result.setup_assessment?.reason || "";
+        const qualificationReasons = (setupContext.reasons || []).join(" ");
         const sweepNote = priceAction.sweep_context?.interpretation || "";
         setText("kittMarketResearchNote",
-            [reasons, warnings, priceActionNote, sweepNote, setupNote,
+            [reasons, warnings, priceActionNote, sweepNote, setupNote, qualificationReasons,
                 "Research only. No broker orders or positions are created."].filter(Boolean).join(" ")
         );
     }
