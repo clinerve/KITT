@@ -10,6 +10,7 @@ from pathlib import Path
 from typing import Any
 
 from app.services.orchestrator import run_research_cycle
+from app.services.demo_account import get_account, account_metrics, list_demo_positions
 
 ROOT = Path(__file__).resolve().parents[2]
 DB_PATH = ROOT / "storage" / "kitt.db"
@@ -253,6 +254,25 @@ def run_auto_bot_cycle() -> dict:
         section = config["section"]
         if not config["enabled"]:
             status = "disabled"
+        elif section == "PORTFOLIO":
+            account = get_account()
+            if account:
+                metrics = account_metrics(account["id"])
+                positions = list_demo_positions(account["id"])
+                reports.append({
+                    "portfolio_status": "available",
+                    "account_id": account["id"],
+                    "metrics": metrics,
+                    "open_positions": positions,
+                    "new_orders_created": 0,
+                    "execution_policy": "MONITOR_ONLY",
+                })
+            else:
+                status = "partial"
+                reports.append({
+                    "portfolio_status": "unavailable",
+                    "reason": "No active virtual demo account is configured.",
+                })
         else:
             timeframe = (
                 config["quick_timeframe"]
