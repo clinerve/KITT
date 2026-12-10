@@ -4,6 +4,8 @@ from __future__ import annotations
 from fastapi import APIRouter, HTTPException, Query
 from pydantic import BaseModel, Field
 
+from app.services.research_audit import list_research_audit_events, verify_research_audit_chain
+
 from app.services.orchestrator import (
     run_research_cycle,
     get_research_run,
@@ -61,3 +63,16 @@ def research_run_detail(run_id: str):
         )
 
     return result
+
+
+@router.get("/runs/{run_id}/audit")
+def research_run_audit(run_id: str):
+    if not get_research_run(run_id):
+        raise HTTPException(status_code=404, detail="Research run not found.")
+    try:
+        return {
+            **list_research_audit_events("research_run", run_id),
+            "chain": verify_research_audit_chain(),
+        }
+    except Exception:
+        raise HTTPException(status_code=409, detail="Research audit integrity verification failed.")
