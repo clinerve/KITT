@@ -145,9 +145,8 @@ def get_latest_feed_status(
         params.append(provider.strip()[:100])
 
     if source:
-        escaped_source = source.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_")
-        conditions.append("details_json LIKE ? ESCAPE '\\\\'")
-        params.append(f'%"source": "{escaped_source}"%')
+        conditions.append("instr(details_json, ?) > 0")
+        params.append(f'"source": "{source}"')
 
     where = (
         "WHERE " + " AND ".join(conditions)
