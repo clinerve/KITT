@@ -13,6 +13,7 @@ from app.services.market_data import import_market_csv
 from app.services.feed_monitor import record_feed_result
 from app.services.market_data import get_market_data
 from app.services.live_market_monitor import scan_live_market
+from app.services.demo_pending_queue import dispatch_research_setup_to_demo_if_enabled
 
 SUPPORTED_TIMEFRAMES = {
     "M1", "M5", "M15", "M30", "H1", "H4", "D1", "W1"
@@ -114,6 +115,10 @@ def sync_mt5_candle_batches(
                         limit=500,
                         source=source,
                     )
+                    if research_scan.get("status") in {"completed", "completed_with_warnings"}:
+                        research_scan["demo_dispatch"] = dispatch_research_setup_to_demo_if_enabled(
+                            research_scan.get("setup")
+                        )
                     if research_scan.get("status") == "already_processed":
                         previous = research_scan.pop("original_result", None) or {}
                         research_scan = {

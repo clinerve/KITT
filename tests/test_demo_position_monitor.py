@@ -21,9 +21,12 @@ def test_current_account_monitor_uses_only_fresh_m1_closes(monkeypatch):
         {"id": "p1", "symbol": "EURUSD"},
         {"id": "p2", "symbol": "XAUUSD"},
     ])
-    monkeypatch.setattr(market_data, "get_market_data", lambda symbol, timeframe, limit: [
-        {"timestamp": "2026-12-10T10:00:00+00:00", "close": 1.105 if symbol == "EURUSD" else 2650.5}
-    ])
+    observed_sources = []
+    monkeypatch.setattr(market_data, "get_market_data", lambda symbol, timeframe, limit, source=None: (
+        observed_sources.append(source) or [
+            {"timestamp": "2026-12-10T10:00:00+00:00", "close": 1.105 if symbol == "EURUSD" else 2650.5}
+        ]
+    ))
     monkeypatch.setattr(setup_engine, "market_data_freshness", lambda timestamp, timeframe: {
         "status": "fresh" if timestamp.startswith("2026-12-10T10:00") else "stale_feed"
     })
@@ -33,7 +36,8 @@ def test_current_account_monitor_uses_only_fresh_m1_closes(monkeypatch):
             "account_id": account_id, "positions_checked": 2, "results": []
         })
 
-    result = monitor.monitor_current_demo_account_positions()
+    result = monitor.monitor_current_demo_account_positions(source="mt5_bridge:headway:123")
+    assert observed_sources == ["mt5_bridge:headway:123", "mt5_bridge:headway:123"]
     assert captured["account_id"] == "demo-1"
     assert captured["prices"] == {"EURUSD": 1.105, "XAUUSD": 2650.5}
     assert result["status"] == "monitored"
@@ -50,7 +54,7 @@ def test_current_account_monitor_blocks_stale_feed(monkeypatch):
     monkeypatch.setattr(monitor, "list_demo_positions", lambda *_args: [
         {"id": "p3", "symbol": "EURUSD"},
     ])
-    monkeypatch.setattr(market_data, "get_market_data", lambda *_args: [
+    monkeypatch.setattr(market_data, "get_market_data", lambda *_args, **_kwargs: [
         {"timestamp": "2026-12-01T00:00:00+00:00", "close": 1.1}
     ])
     monkeypatch.setattr(setup_engine, "market_data_freshness", lambda *_args: {

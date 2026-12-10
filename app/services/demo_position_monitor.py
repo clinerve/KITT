@@ -118,8 +118,8 @@ def monitor_account_positions(
 
 
 
-def monitor_current_demo_account_positions():
-    """Mark/close virtual positions only from fresh, stored M1 candle closes."""
+def monitor_current_demo_account_positions(source: str | None = None):
+    """Mark/close virtual positions only from fresh, source-pinned M1 candle closes."""
     import math
 
     from app.services.demo_account import get_account
@@ -148,7 +148,7 @@ def monitor_current_demo_account_positions():
     prices = {}
     feeds = {}
     for symbol in sorted({position["symbol"] for position in positions}):
-        candles = get_market_data(symbol, "M1", 1)
+        candles = get_market_data(symbol, "M1", 1, source=source)
         if not candles:
             feeds[symbol] = {"status": "feed_unavailable"}
             continue
@@ -186,5 +186,6 @@ def monitor_current_demo_account_positions():
     )
     result["feeds"] = feeds
     result["price_basis"] = "FRESH_STORED_M1_CANDLE_CLOSE"
+    result["market_data_source"] = source or "UNSPECIFIED"
     result["broker_orders_enabled"] = False
     return result
