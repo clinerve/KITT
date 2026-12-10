@@ -124,6 +124,7 @@ def record_feed_result(
 def get_latest_feed_status(
     symbol: str | None = None,
     timeframe: str | None = None,
+    provider: str | None = None,
 ):
     initialise_feed_monitor()
 
@@ -137,6 +138,10 @@ def get_latest_feed_status(
     if timeframe:
         conditions.append("timeframe = ?")
         params.append(timeframe.upper())
+
+    if provider:
+        conditions.append("provider = ?")
+        params.append(provider.strip()[:100])
 
     where = (
         "WHERE " + " AND ".join(conditions)
