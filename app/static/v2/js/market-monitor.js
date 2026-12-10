@@ -177,7 +177,7 @@
                 </div>
 
                 <div class="kitt-market-notice" id="kittMarketLiveStatus">
-                    Live polling is stopped. Configure a trusted HTTPS market-data provider to begin.
+                    Live polling is stopped. Connect the authenticated KITT MT5 bridge to receive verified market candles.
                 </div>
 
                 <div class="kitt-market-chart-card" id="kittMarketResearchPanel">
