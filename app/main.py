@@ -4,6 +4,7 @@ from pathlib import Path
 
 from fastapi import FastAPI
 from fastapi.responses import FileResponse
+from fastapi.staticfiles import StaticFiles
 
 from app.core.config import settings
 
@@ -104,6 +105,14 @@ app = FastAPI(
         "market monitoring and paper-trading research system."
     ),
     lifespan=lifespan,
+)
+
+
+STATIC_DIR = Path(__file__).parent / "static"
+app.mount(
+    "/static",
+    StaticFiles(directory=STATIC_DIR),
+    name="static",
 )
 
 
