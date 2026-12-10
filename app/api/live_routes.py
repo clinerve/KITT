@@ -1,5 +1,6 @@
 from fastapi import APIRouter, HTTPException, Request
 from pydantic import BaseModel, Field
+from typing import Literal
 from app.core.config import settings
 from app.live.broker import get_live_integration_status
 from app.live.bridge import (BridgeAuthenticationError, consume_bridge_nonce, get_bridge_status,
@@ -15,7 +16,7 @@ class BrokerBindingRequest(BaseModel):
     replace_existing: bool = False
 
 class BridgeHeartbeatRequest(BaseModel):
-    broker: str
+    broker: Literal["EXNESS", "HEADWAY"]
     account_id: str = Field(min_length=1, max_length=120)
     terminal_connected: bool
     authenticated: bool
@@ -24,7 +25,7 @@ class BridgeHeartbeatRequest(BaseModel):
     balance: float | None = None
     equity: float | None = None
     server: str | None = Field(default=None, max_length=120)
-    platform: str = Field(default="MT5", max_length=20)
+    platform: Literal["MT5"] = "MT5"
 
 @router.get("/status")
 def live_integration_status():
@@ -70,7 +71,7 @@ async def bridge_heartbeat(profile_id: str, payload: BridgeHeartbeatRequest, req
     signature = request.headers.get("X-KITT-Signature", "")
     raw_body = await request.body()
     try:
-        verify_bridge_signature(settings.LIVE_BRIDGE_SHARED_SECRET, timestamp, nonce, raw_body, signature)
+        verify_bridge_signature(settings.LIVE_BRIDGE_SHARED_SECRET, timestamp, nonce, request.method, request.url.path, raw_body, signature)
         consume_bridge_nonce(nonce)
     except BridgeAuthenticationError as error:
         raise HTTPException(status_code=401, detail=str(error))
