@@ -104,6 +104,7 @@ def run_research_cycle(
     limit: int = 300,
     timeframes: list[str] | tuple[str, ...] | None = None,
     closed_only: bool = False,
+    source: str | None = None,
 ) -> dict:
     symbol = str(symbol).strip().upper()
     timeframe = str(timeframe).strip().upper()
@@ -120,10 +121,12 @@ def run_research_cycle(
     snapshot = build_market_snapshot(
         symbol=symbol, timeframe=timeframe, limit=limit,
         closed_only=closed_only,
+        source=source,
     )
     multi_timeframe = get_multi_timeframe_analysis(
         symbol=symbol, timeframes=selected_timeframes, limit=limit,
         closed_only=closed_only,
+        source=source,
     )
     quality = snapshot.get("quality") or {}
     snapshot_status = snapshot.get("snapshot_status", "unknown")
@@ -157,6 +160,7 @@ def run_research_cycle(
         primary_candles = get_market_data(
             symbol=symbol, timeframe=timeframe, limit=limit,
             closed_only=closed_only,
+            source=source,
         )
         structure = _market_structure(primary_candles)
         regime = _safe_market_regime(primary_candles)
@@ -219,6 +223,7 @@ def run_research_cycle(
         "symbol": symbol,
         "timeframe": timeframe,
         "requested_limit": limit,
+        "source": source,
         "timeframes": list(selected_timeframes),
         "generated_at": generated_at,
         "snapshot": snapshot,
