@@ -10,7 +10,7 @@ logger = logging.getLogger(__name__)
 
 
 class ResearchScheduleWorker:
-    """Persistent in-process poller for enabled research schedules only."""
+    """Persistent in-process poller for research and virtual position monitoring."""
 
     def __init__(self, poll_interval_seconds: float = 15.0, candle_limit: int = 500):
         if not 5 <= float(poll_interval_seconds) <= 300:
@@ -27,6 +27,10 @@ class ResearchScheduleWorker:
         self._last_error: str | None = None
         self._cycles_started = 0
         self._cycles_failed = 0
+        self._position_monitor_cycles = 0
+        self._position_monitor_failures = 0
+        self._last_position_monitor_at: str | None = None
+        self._last_position_monitor_result: dict | None = None
 
     def start(self) -> dict:
         with self._lock:
@@ -59,6 +63,10 @@ class ResearchScheduleWorker:
             "last_error": self._last_error,
             "cycles_started": self._cycles_started,
             "cycles_failed": self._cycles_failed,
+            "position_monitor_cycles": self._position_monitor_cycles,
+            "position_monitor_failures": self._position_monitor_failures,
+            "last_position_monitor_at": self._last_position_monitor_at,
+            "last_position_monitor_result": self._last_position_monitor_result,
             "research_only": True,
             "broker_orders_enabled": False,
         }
@@ -104,8 +112,21 @@ class ResearchScheduleWorker:
                     "status": "failed",
                     "reason": str(exc)[:200],
                 })
+
+        position_monitor_failed = False
+        try:
+            from app.services.demo_position_monitor import monitor_current_demo_account_positions
+            self._last_position_monitor_result = monitor_current_demo_account_positions()
+            self._position_monitor_cycles += 1
+            self._last_position_monitor_at = datetime.now(timezone.utc).isoformat()
+        except Exception as exc:
+            position_monitor_failed = True
+            self._position_monitor_failures += 1
+            self._last_error = str(exc)[:300]
+            logger.exception("Scheduled virtual position monitoring failed")
+
         self._last_poll_at = datetime.now(timezone.utc).isoformat()
-        if not any(item.get("status") == "failed" for item in due_attempts):
+        if not any(item.get("status") == "failed" for item in due_attempts) and not position_monitor_failed:
             self._last_successful_poll_at = self._last_poll_at
             self._last_error = None
         return {"checked": len(schedules), "attempts": due_attempts}

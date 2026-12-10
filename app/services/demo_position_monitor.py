@@ -115,3 +115,76 @@ def monitor_account_positions(
         "positions_checked": len(positions),
         "results": results,
     }
+
+
+
+def monitor_current_demo_account_positions():
+    """Mark/close virtual positions only from fresh, stored M1 candle closes."""
+    import math
+
+    from app.services.demo_account import get_account
+    from app.services.market_data import get_market_data
+    from app.services.setup_engine import market_data_freshness
+
+    account = get_account()
+    if not account or not account.get("enabled"):
+        return {
+            "status": "no_active_demo_account",
+            "positions_checked": 0,
+            "results": [],
+            "broker_orders_enabled": False,
+        }
+
+    positions = list_demo_positions(account["id"], "OPEN")
+    if not positions:
+        return {
+            "status": "no_open_positions",
+            "account_id": account["id"],
+            "positions_checked": 0,
+            "results": [],
+            "broker_orders_enabled": False,
+        }
+
+    prices = {}
+    feeds = {}
+    for symbol in sorted({position["symbol"] for position in positions}):
+        candles = get_market_data(symbol, "M1", 1)
+        if not candles:
+            feeds[symbol] = {"status": "feed_unavailable"}
+            continue
+
+        latest = candles[-1]
+        freshness = market_data_freshness(latest.get("timestamp"), "M1")
+        close = latest.get("close")
+        try:
+            close = float(close)
+        except (TypeError, ValueError):
+            close = None
+
+        if freshness.get("status") != "fresh":
+            feeds[symbol] = {
+                "status": freshness.get("status", "stale_feed"),
+                "age_seconds": freshness.get("age_seconds"),
+            }
+            continue
+        if close is None or not math.isfinite(close) or close <= 0:
+            feeds[symbol] = {"status": "invalid_price"}
+            continue
+
+        prices[symbol] = close
+        feeds[symbol] = {
+            "status": "fresh",
+            "candle_timestamp": latest.get("timestamp"),
+            "price_basis": "M1_CANDLE_CLOSE",
+        }
+
+    result = monitor_account_positions(account["id"], prices)
+    result["status"] = (
+        "monitored" if len(prices) == len(feeds) and prices
+        else "partially_monitored" if prices
+        else "blocked_by_market_data"
+    )
+    result["feeds"] = feeds
+    result["price_basis"] = "FRESH_STORED_M1_CANDLE_CLOSE"
+    result["broker_orders_enabled"] = False
+    return result

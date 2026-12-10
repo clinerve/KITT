@@ -91,3 +91,27 @@ def test_worker_exposes_successful_poll_health(monkeypatch):
     assert status["last_poll_at"] is not None
     assert status["last_successful_poll_at"] is not None
     assert status["last_error"] is None
+
+
+
+def test_worker_runs_demo_position_monitor_even_without_research_schedules(monkeypatch):
+    calls = []
+    monkeypatch.setattr(
+        "app.services.research_schedule_worker.get_schedules",
+        lambda: [],
+    )
+    monkeypatch.setattr(
+        "app.services.demo_position_monitor.monitor_current_demo_account_positions",
+        lambda: calls.append(True) or {
+            "status": "no_open_positions", "positions_checked": 0,
+            "broker_orders_enabled": False,
+        },
+    )
+    worker = ResearchScheduleWorker()
+    result = worker.poll_once()
+    status = worker.status()
+    assert result["checked"] == 0
+    assert calls == [True]
+    assert status["position_monitor_cycles"] == 1
+    assert status["position_monitor_failures"] == 0
+    assert status["last_position_monitor_result"]["status"] == "no_open_positions"
