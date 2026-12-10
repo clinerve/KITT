@@ -10,7 +10,7 @@ This is an implementation audit, not a claim that the product has passed runtime
 ## Validation and branch baseline — 2026-12-10
 
 - Active integration line: `batch-11-integration`. Keep advancing the existing KITT workspace and runtime on this branch; do not replace it with the smaller parallel `main` implementation.
-- Latest completed full GitHub Actions run: commit `48d2c7c73d3bdbbc257a1dc35d4e9f0ec54ca473`; **546 passed**, 4 existing FastAPI lifecycle deprecation warnings. Python compilation, every dashboard JavaScript syntax check and `git diff --check` all passed. Run: https://github.com/clinerve/KITT/actions/runs/48556247510. The workflow job completed successfully.
+- Latest completed full GitHub Actions run on this branch: commit `1131d63d97ef6c1674dd907c97643c54282bfd71`; **548 passed** in 78.76 seconds. Python compilation, all dashboard JavaScript syntax checks and `git diff --check` passed. Workflow run: https://github.com/clinerve/KITT/actions/runs/48558491140 (run 90); job completed successfully. The prior FastAPI lifecycle deprecation warnings are no longer present in the test output.
 - The prior `527 passed, 1 failed` report was an intermediate run, not the latest clean baseline. A later clean run reached 528 passed; the current integration fix brings the branch to 529 passed.
 - The current verified integration-branch baseline is 546 passing tests on `48d2c7c`; do not mix this count with other branches or earlier runs.
 - A separate `main`-branch CI run reported 111 passed. Those 111 are not 111 new tests to add arithmetically: 17 of its 18 test-module paths already exist on this integration branch. Its only test module absent here is `tests/test_auto_bot.py` (8 test functions), which belongs to a parallel Auto Bot implementation. Do not copy that separate worker/service into KITT; extend the existing KITT Autonomous Runtime, scheduler, research workers and Trading Zone instead.
@@ -26,6 +26,40 @@ This is an implementation audit, not a claim that the product has passed runtime
 - The ingestion normaliser and CSV bridge currently retain OHLCV but discard any closure metadata. The SQLite `market_candles` schema has no closure-state column, so the monitor cannot distinguish a provider-confirmed closed candle from an unknown/forming candle after persistence.
 - The market-data import currently uses `ON CONFLICT ... DO NOTHING`. A provider that revises its current candle under the same timestamp/source will not update that stored candle. This is a data-integrity issue for a live visual monitor and must be addressed with a tested, conservative upsert policy.
 - These are confirmed code-path gaps from inspection, not assumed provider failures. The next implementation must carry nullable closure state end-to-end, keep unknown distinct from false, preserve CSV compatibility, update revised candles without changing source identity, and prove old SQLite databases migrate safely. Until then, newest-bar analysis remains conservative and provisional.
+
+## Confirmed architecture audit and target workflow — 2026-12-10
+
+### Current implementation facts
+
+- The active branch is `batch-11-integration`; keep all work here and leave divergent `main` untouched.
+- The provider layer currently contains one generic `http_json` adapter. It reads a configured HTTPS JSON candle endpoint; no endpoint is configured by default.
+- The live feed service validates and persists EURUSD/XAUUSD candles. The Market Monitor polls at 60-second intervals while open; this is not a tick stream or a guaranteed always-on service.
+- Provider normalization currently drops candle-closure metadata. The SQLite candle table has no closure-state field. Re-importing a candle with the same source and timestamp currently does nothing rather than updating a revised candle.
+- DEMO has a separate virtual account, positions and ledger. It supports virtual balance/equity, margin, simulated positions, closing and realized P&L. Demo performance reporting reads closed virtual positions.
+- The current learning observation service reads the separate historical execution tables (`execution_trades`), not the `kitt_demo_positions` ledger. Therefore demo outcomes are not yet proven to feed the same learning pipeline. This is a material end-to-end gap.
+- Trading control currently permits only `MONITOR_ONLY` and `AUTONOMOUS_DEMO`. The LIVE environment is explicitly `NOT_CONNECTED`; no broker adapter, live order submission, fill reconciliation or LIVE risk gate exists in the current branch.
+- The existing environment response already expresses the intended shared-intelligence / isolated-account contract. Extend that contract; do not create a second dashboard or duplicate intelligence engine.
+
+### Required target workflow
+
+1. **One market-data layer:** ingest verified EURUSD and XAUUSD data, preserve source/timeframe/timestamp and candle-finalization metadata, update revised forming candles safely, detect gaps/staleness and expose provider health.
+2. **One shared research pipeline:** run the existing analysis, multi-timeframe context, research evidence and setup lifecycle against the selected validated market snapshot.
+3. **DEMO environment:** route approved candidates only through the virtual account queue; update the virtual ledger and positions; record every completed demo outcome into learning observations.
+4. **LIVE environment:** add a broker adapter boundary and a distinct LIVE account namespace. Reuse shared market intelligence, but require separate account state, credentials, risk checks, order idempotency, order/fill/position reconciliation, audit history and a deliberate LIVE permission gate.
+5. **Mode bridge:** expose DEMO/LIVE selection in the existing Trading Zone. Switching must not transfer balances, positions, credentials or histories. LIVE must fail closed when disconnected, stale, unauthenticated, or unreconciled.
+6. **Learning and governance:** DEMO outcomes become observations; strategy changes remain proposals requiring validation and explicit promotion. LIVE outcomes, if ever enabled, must be separately labelled and never silently mixed with DEMO statistics.
+
+### Execution order (one integrated sequence, no architecture duplication)
+
+A. Close market-data integrity: nullable candle-finalization metadata end-to-end, safe SQLite migration, revision-aware upsert, timestamp/gap/staleness validation and regression tests.
+
+B. Close DEMO-to-learning integration: derive immutable learning observations from closed virtual positions, preserve source/setup/strategy context, make ingestion idempotent, and test the full DEMO lifecycle from candidate to outcome to learning record.
+
+C. Complete environment contract and bridge scaffolding in existing Trading Zone/control APIs: explicit DEMO/LIVE states, isolated account records, capability reporting, audit events and fail-closed switching.
+
+D. Implement a broker-specific adapter only after the target broker/API contract is selected. The generic interface can be prepared first, but a real connection cannot be truthfully marked complete without broker sandbox validation, authentication, account reconciliation, order lifecycle tests and user-supplied credentials kept out of source control.
+
+E. Run full CI and end-to-end acceptance on this branch. Never enable unattended LIVE operation merely because unit tests pass.
 
 ## Executive assessment
 
@@ -135,7 +169,7 @@ Acceptance:
 - API schema: `/docs`.
 - Runtime diagnostics: `/runtime-api/health`.
 - Activity records: `/activity-api/events`.
-- Broker execution: not implemented and disabled. This is not a remaining milestone to activate.
+- Broker execution: not implemented; LIVE remains a required future integration milestone under the target architecture above.
 
 ## Definition of complete
 

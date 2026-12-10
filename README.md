@@ -5,7 +5,7 @@
 
 KITT is an independent market-intelligence, historical-research and virtual paper-simulation workspace built with FastAPI, SQLite and a responsive browser dashboard.
 
-**Current operating boundary:** shared market research and virtual demo simulation only. KITT defines DEMO and LIVE as parallel account environments behind the same workspace contract, but LIVE is a disconnected placeholder. Broker order execution is not implemented and remains disabled. Account data and histories are designed to remain isolated.
+**Target operating architecture:** KITT has two isolated environments: DEMO (an internal virtual account) and LIVE (a separately connected broker account). Both are intended to consume the shared market-intelligence pipeline, while account balances, positions, orders, fills, histories, risk state and permissions remain strictly isolated. DEMO simulation is implemented. The market-data adapter and 60-second monitor polling are implemented but require a configured endpoint and end-to-end provider validation. LIVE is currently a `NOT_CONNECTED` placeholder: a broker adapter, live order lifecycle, reconciliation and LIVE-mode controls are not yet implemented. Do not represent the target architecture as already operational.
 
 ## Quick start
 
@@ -68,7 +68,7 @@ When **Autonomous Demo** permission is enabled, the control API can dispatch a b
 - Scheduled research cycles re-check active/pending setup validity only against fresh, timestamp-validated candles. A setup whose stop reference is crossed is terminally invalidated and recorded in lifecycle history; the cycle then searches for a fresh qualifying setup. Stale, malformed, future-dated or missing data never invalidates a setup or creates a replacement. During the standard New York FX weekend closure, stale data is reported as `market_closed` rather than treated as a feed failure.
 - A persistent in-process schedule worker starts with the API, polls enabled schedules every 15 seconds, and exposes health at `GET /scheduler-api/worker`. The Market Analysis workspace includes controls for enabling/disabling per-symbol/timeframe schedules and inspecting worker health. It runs scheduled research/setup monitoring and checks open virtual demo positions against fresh stored M1 candle closes. It does not use stale/closed-market data, and it cannot submit broker orders. The host still needs a process supervisor/restart policy for genuine 24/7 availability. A persistent, account-scoped demo sizing profile is available in Trading Zone. When enabled, it supplies quantity and leverage to setup dispatch, caps setups considered per cycle, and enforces a concurrent virtual-position ceiling. Direct queue requests that conflict with the enabled profile are rejected. The concurrent-position ceiling is rechecked inside a serialized SQLite write transaction, preventing simultaneous requests from exceeding the configured cap. The central demo risk gate still applies; the profile does not enable unattended dispatch. Unattended demo dispatch remains disabled until its complete lifecycle and recovery tests are accepted.
 
-All dispatch remains virtual. No broker adapter or live order route is enabled. `GET /control-api/environments` describes the DEMO and LIVE environment contract; LIVE reports `NOT_CONNECTED` and must never be represented as an active account.
+DEMO dispatch remains virtual and uses the internal demo ledger. `GET /control-api/environments` describes the current environment contract; LIVE reports `NOT_CONNECTED` until a broker adapter, account reconciliation, order lifecycle, risk controls and explicit LIVE permission are implemented and tested. The intended future LIVE bridge must reuse the market-intelligence pipeline without sharing DEMO account state or routing DEMO orders to a broker.
 
 ## Always-on deployment
 
@@ -98,7 +98,7 @@ git diff --check
 ## Safety and data integrity
 
 - Demo balances, fills, positions, leverage and P&L are virtual simulation values only.
-- Real mode is a non-functional placeholder; there is no broker execution adapter.
+- LIVE is currently a disconnected placeholder; there is no broker execution adapter or live order route.
 - Market feed health must be established by actual ingestion, not merely by endpoint configuration.
 - Missing data is represented as unavailable; KITT must not invent candles, prices, volume, spread or account values.
 - Backtest and strategy results are research observations, not promises of future performance.
