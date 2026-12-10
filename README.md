@@ -2,7 +2,7 @@
 
 KITT is an independent market-intelligence, historical-research and virtual paper-simulation workspace built with FastAPI, SQLite and a responsive browser dashboard.
 
-**Current operating boundary:** market research and paper/demo simulation only. Broker order execution is not implemented and remains disabled.
+**Current operating boundary:** shared market research and virtual demo simulation only. KITT defines DEMO and LIVE as parallel account environments behind the same workspace contract, but LIVE is a disconnected placeholder. Broker order execution is not implemented and remains disabled. Account data and histories are designed to remain isolated.
 
 ## Quick start
 
@@ -65,7 +65,7 @@ When **Autonomous Demo** permission is enabled, the control API can dispatch a b
 - Scheduled research cycles now re-check active/pending setup validity against the latest verified candle close. A setup whose stop reference is crossed is terminally invalidated and recorded in lifecycle history; the cycle then searches for a fresh qualifying setup. If the feed is unavailable or invalid, KITT preserves state and reports the monitoring failure.
 - A persistent in-process schedule worker starts with the API, polls enabled schedules every 15 seconds, and exposes health at `GET /scheduler-api/worker`. It only runs research cycles and setup monitoring; it cannot submit broker orders. The host still needs a process supervisor/restart policy for genuine 24/7 availability. A persistent demo sizing profile and fully tested unattended demo dispatch remain separate release tasks.
 
-All dispatch remains virtual. No broker adapter or live order route is enabled.
+All dispatch remains virtual. No broker adapter or live order route is enabled. `GET /control-api/environments` describes the DEMO and LIVE environment contract; LIVE reports `NOT_CONNECTED` and must never be represented as an active account.
 
 ## Main workspaces
 

@@ -117,3 +117,45 @@ def autonomous_demo_allowed():
         control["enabled"] == 1
         and control["mode"] == "AUTONOMOUS_DEMO"
     )
+
+
+
+def list_account_environments():
+    """Describe the shared account interface without implying a live connection."""
+    return {
+        "selected_environment": "DEMO",
+        "environments": [
+            {
+                "id": "DEMO",
+                "label": "Demo",
+                "available": True,
+                "account_type": "VIRTUAL",
+                "capabilities": [
+                    "account_overview",
+                    "positions",
+                    "history",
+                    "risk_controls",
+                    "performance",
+                ],
+                "broker_orders_enabled": False,
+            },
+            {
+                "id": "LIVE",
+                "label": "Live",
+                "available": False,
+                "connection_status": "NOT_CONNECTED",
+                "account_type": "REAL_ACCOUNT_PLACEHOLDER",
+                "capabilities": [
+                    "account_overview_placeholder",
+                    "positions_placeholder",
+                    "history_placeholder",
+                    "risk_controls_placeholder",
+                    "performance_placeholder",
+                ],
+                "broker_orders_enabled": False,
+                "reason": "Live account integration is not connected or implemented.",
+            },
+        ],
+        "shared_intelligence": True,
+        "account_data_isolated": True,
+    }

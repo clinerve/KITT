@@ -223,3 +223,18 @@ def test_retry_without_previous_attempt_is_rejected(queue_database):
             quantity=1, entry_price=1.1, stop_loss=1.09, leverage=1,
             setup_id="setup-no-retry", retry_rejected=True,
         )
+
+
+
+def test_account_environments_share_intelligence_but_keep_live_disconnected():
+    from app.services.trading_control import list_account_environments
+
+    result = list_account_environments()
+    environments = {item["id"]: item for item in result["environments"]}
+
+    assert result["shared_intelligence"] is True
+    assert result["account_data_isolated"] is True
+    assert environments["DEMO"]["available"] is True
+    assert environments["LIVE"]["available"] is False
+    assert environments["LIVE"]["connection_status"] == "NOT_CONNECTED"
+    assert environments["LIVE"]["broker_orders_enabled"] is False

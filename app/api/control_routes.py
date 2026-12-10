@@ -5,6 +5,7 @@ from pydantic import BaseModel, Field
 from app.services.trading_control import (
     get_control,
     set_control,
+    list_account_environments,
 )
 
 from app.services.activity_log import (
@@ -236,3 +237,12 @@ def read_performance(account_id: str):
             status_code=500,
             detail=f"Performance report failed: {str(error)}",
         )
+
+
+
+@router.get("/environments")
+def read_account_environments():
+    return {
+        "status": "success",
+        **list_account_environments(),
+    }

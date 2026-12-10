@@ -189,7 +189,7 @@ def submit_demo_request(
                 (setup_id,),
             ).fetchone()
             if retry_rejected and row is None:
-                raise ValueError("A retry requires a previous REJECTED attempt.")
+                raise ValueError("This setup was not already submitted; a retry requires a previous REJECTED attempt.")
             if row:
                 if row["status"] != "REJECTED" or not retry_rejected:
                     return {
