@@ -6,7 +6,7 @@ from app.services.setup_engine import build_setup
 def candles_with_rising_trend(*, breakout: bool):
     candles = []
     for index in range(100):
-        close = 1.0 + index * 0.001
+        close = 1.0 + index * 0.0001
         if index == 99 and breakout:
             close += 0.01
         candles.append({
