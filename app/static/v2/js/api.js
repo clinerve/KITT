@@ -212,6 +212,24 @@ getMarketSnapshot(
     );
 },
 
+        ingestMarketData(symbol, timeframe, limit = 300, provider = "http_json") {
+            symbol = validateSymbol(symbol);
+            timeframe = validateTimeframe(timeframe);
+            return request("/feed-api/ingest", {
+                method: "POST",
+                body: JSON.stringify({ symbol, timeframe, limit, provider })
+            });
+        },
+
+        scanLiveMarket(symbol, timeframe, limit = 500) {
+            symbol = validateSymbol(symbol);
+            timeframe = validateTimeframe(timeframe);
+            return request("/feed-api/scan", {
+                method: "POST",
+                body: JSON.stringify({ symbol, timeframe, limit })
+            });
+        },
+
         getAnalysis(symbol, timeframe, limit = 500, options = {}) {
             symbol = validateSymbol(symbol);
             timeframe = validateTimeframe(timeframe);
