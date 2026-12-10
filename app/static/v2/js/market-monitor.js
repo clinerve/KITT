@@ -196,6 +196,9 @@
                         <article><span>Market regime</span><strong id="kittMarketRegime">—</strong></article>
                         <article><span>RSI (14)</span><strong id="kittMarketRSI">—</strong></article>
                         <article><span>EMA trend</span><strong id="kittMarketEMA">—</strong></article>
+                        <article><span>Nearest support</span><strong id="kittMarketSupport">—</strong></article>
+                        <article><span>Nearest resistance</span><strong id="kittMarketResistance">—</strong></article>
+                        <article><span>Recent sweep patterns</span><strong id="kittMarketSweeps">—</strong></article>
                         <article><span>Setup candidate</span><strong id="kittMarketSetup">—</strong></article>
                     </div>
                     <p class="kitt-market-detail-note" id="kittMarketResearchNote">
@@ -643,6 +646,9 @@
             setText("kittMarketRegime", "Unavailable");
             setText("kittMarketRSI", "Unavailable");
             setText("kittMarketEMA", "Unavailable");
+            setText("kittMarketSupport", "Unavailable");
+            setText("kittMarketResistance", "Unavailable");
+            setText("kittMarketSweeps", "Unavailable");
             setText("kittMarketSetup", "Not generated");
             setText("kittMarketResearchNote", (result.blockers || []).join(" "));
             return;
@@ -663,11 +669,28 @@
             : setup.ema_fast > setup.ema_slow ? "Bullish alignment"
             : setup.ema_fast < setup.ema_slow ? "Bearish alignment" : "Neutral alignment";
         setText("kittMarketEMA", emaTrend);
-        setText("kittMarketSetup", setup.id ? `${setup.direction} · ${setup.status} · ${setup.score}/100` : "No candidate");
+        const priceAction = result.price_action || {};
+        const levels = priceAction.levels || {};
+        const nearestSupport = (levels.support || [])[0];
+        const nearestResistance = (levels.resistance || [])[0];
+        setText("kittMarketSupport", nearestSupport
+            ? `${Number(nearestSupport.price).toFixed(5)} · ${nearestSupport.touches} touches`
+            : "Not identified");
+        setText("kittMarketResistance", nearestResistance
+            ? `${Number(nearestResistance.price).toFixed(5)} · ${nearestResistance.touches} touches`
+            : "Not identified");
+        setText("kittMarketSweeps", priceAction.sweep_context?.events_in_window ?? "Unavailable");
+        setText("kittMarketSetup", setup.id
+            ? `${setup.direction} · ${setup.status} · ${setup.score}/100 · PROVISIONAL`
+            : "No candidate");
         const reasons = Array.isArray(setup.reasoning) ? setup.reasoning.join(" ") : "";
         const warnings = (result.warnings || []).join(" ");
+        const priceActionNote = priceAction.latest_bar_policy || "";
+        const setupNote = result.setup_assessment?.reason || "";
+        const sweepNote = priceAction.sweep_context?.interpretation || "";
         setText("kittMarketResearchNote",
-            [reasons, warnings, "Research only. No broker orders or positions are created."].filter(Boolean).join(" ")
+            [reasons, warnings, priceActionNote, sweepNote, setupNote,
+                "Research only. No broker orders or positions are created."].filter(Boolean).join(" ")
         );
     }
 
