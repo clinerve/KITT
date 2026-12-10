@@ -143,6 +143,7 @@ def start_session(section: str | None = None) -> dict:
     selected = (section or config["section"]).upper()
     if selected not in SECTIONS:
         raise ValueError("Unknown Auto Bot section.")
+    update_auto_bot_config({"enabled": True, "section": selected})
     session_id = str(uuid.uuid4())
     with _connect() as db:
         db.execute(
@@ -169,6 +170,7 @@ def stop_session(reason: str = "Operator stopped session") -> dict | None:
             "UPDATE kitt_auto_bot_sessions SET status = 'STOPPED', ended_at = ?, summary_json = ? WHERE session_id = ?",
             (_now(), json.dumps(summary, sort_keys=True), row["session_id"]),
         )
+    update_auto_bot_config({"enabled": False})
     return get_active_session()
 
 
