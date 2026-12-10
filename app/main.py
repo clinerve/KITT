@@ -1,4 +1,5 @@
 
+from contextlib import asynccontextmanager
 from pathlib import Path
 
 from fastapi import FastAPI
@@ -52,18 +53,10 @@ from app.api.activity_routes import router as activity_router
 from app.api.research_job_routes import router as research_job_router
 
 
-app = FastAPI(
-    title=settings.APP_NAME,
-    version=settings.VERSION,
-    description=(
-        "Independent algorithmic market research, "
-        "market monitoring and paper-trading research system."
-    ),
-)
+@asynccontextmanager
+async def lifespan(_app: FastAPI):
+    """Initialize persistent services once and always stop managed workers."""
 
-
-@app.on_event("startup")
-def startup_event():
     initialize_database()
     initialize_execution_schema()
 
@@ -90,12 +83,23 @@ def startup_event():
         research_worker_manager.poll_interval_seconds = settings.RESEARCH_WORKER_POLL_SECONDS
         research_worker_manager.start()
 
+    try:
+        yield
+    finally:
+        research_schedule_worker.stop()
+        if settings.RESEARCH_WORKERS_ENABLED:
+            research_worker_manager.stop(settings.RESEARCH_WORKER_SHUTDOWN_SECONDS)
 
-@app.on_event("shutdown")
-def shutdown_event():
-    research_schedule_worker.stop()
-    if settings.RESEARCH_WORKERS_ENABLED:
-        research_worker_manager.stop(settings.RESEARCH_WORKER_SHUTDOWN_SECONDS)
+
+app = FastAPI(
+    title=settings.APP_NAME,
+    version=settings.VERSION,
+    description=(
+        "Independent algorithmic market research, "
+        "market monitoring and paper-trading research system."
+    ),
+    lifespan=lifespan,
+)
 
 
 app.include_router(router)
