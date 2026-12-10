@@ -11,13 +11,13 @@ def test_bridge_signature_accepts_valid_fresh_request():
 
 def test_bridge_signature_rejects_tampered_body():
     timestamp, nonce = "1765380000", "nonce_for_test_0002"
-    signature = sign_bridge_message(SECRET, timestamp, nonce, BODY)
+    signature = sign_bridge_message(SECRET, timestamp, nonce, "POST", "/live-api/profiles/default/bridge/heartbeat", BODY)
     with pytest.raises(BridgeAuthenticationError, match="signature is invalid"):
         verify_bridge_signature(SECRET, timestamp, nonce, "POST", "/live-api/profiles/default/bridge/heartbeat", BODY + b" ", signature, now=1765380000)
 
 def test_bridge_signature_rejects_stale_request():
     timestamp, nonce = "1765380000", "nonce_for_test_0003"
-    signature = sign_bridge_message(SECRET, timestamp, nonce, BODY)
+    signature = sign_bridge_message(SECRET, timestamp, nonce, "POST", "/live-api/profiles/default/bridge/heartbeat", BODY)
     with pytest.raises(BridgeAuthenticationError, match="clock window"):
         verify_bridge_signature(SECRET, timestamp, nonce, "POST", "/live-api/profiles/default/bridge/heartbeat", BODY, signature, now=1765380100)
 
