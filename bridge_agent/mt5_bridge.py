@@ -19,6 +19,8 @@ from typing import Any
 
 import MetaTrader5 as mt5
 
+from time_utils import normalize_mt5_epoch
+
 
 def _required(name: str) -> str:
     value = os.getenv(name, "").strip()
@@ -48,7 +50,7 @@ def _validate_api_url(base_url: str) -> None:
         raise RuntimeError("KITT_API_URL must be an absolute HTTP(S) URL.")
 
 
-def _instrument_snapshot(canonical_symbol: str, broker_symbol: str) -> dict[str, Any] | None:
+def _instrument_snapshot(canonical_symbol: str, broker_symbol: str, server_utc_offset_hours: float = 0.0) -> dict[str, Any] | None:
     if not mt5.symbol_select(broker_symbol, True):
         return None
     info = mt5.symbol_info(broker_symbol)
@@ -68,7 +70,7 @@ def _instrument_snapshot(canonical_symbol: str, broker_symbol: str) -> dict[str,
         "broker_symbol": broker_symbol,
         "bid": float(tick.bid),
         "ask": float(tick.ask),
-        "tick_time_msc": int(tick.time_msc),
+        "tick_time_msc": normalize_mt5_epoch(int(tick.time_msc), server_utc_offset_hours, milliseconds=True),
         "digits": int(info.digits),
         "point": float(info.point),
         "trade_tick_size": float(info.trade_tick_size),
@@ -93,14 +95,14 @@ TIMEFRAME_MAP = {
 }
 
 
-def _candle_batch(canonical_symbol: str, broker_symbol: str, timeframe: str, limit: int) -> dict[str, Any] | None:
+def _candle_batch(canonical_symbol: str, broker_symbol: str, timeframe: str, limit: int, server_utc_offset_hours: float = 0.0) -> dict[str, Any] | None:
     rates = mt5.copy_rates_from_pos(broker_symbol, TIMEFRAME_MAP[timeframe], 1, limit)
     if rates is None or len(rates) < 30:
         return None
     candles = []
     for rate in rates:
         candles.append({
-            "timestamp": int(rate["time"]),
+            "timestamp": normalize_mt5_epoch(int(rate["time"]), server_utc_offset_hours),
             "open": float(rate["open"]),
             "high": float(rate["high"]),
             "low": float(rate["low"]),
@@ -110,7 +112,7 @@ def _candle_batch(canonical_symbol: str, broker_symbol: str, timeframe: str, lim
     return {"symbol": canonical_symbol, "timeframe": timeframe, "candles": candles}
 
 
-def _account_payload(expected_broker: str, expected_account: str, expected_server: str, *, include_candles: bool = False, candle_limit: int = 300) -> dict[str, Any]:
+def _account_payload(expected_broker: str, expected_account: str, expected_server: str, *, include_candles: bool = False, candle_limit: int = 300, server_utc_offset_hours: float = 0.0) -> dict[str, Any]:
     terminal = mt5.terminal_info()
     account = mt5.account_info()
     terminal_connected = bool(terminal and getattr(terminal, "connected", False))
@@ -135,7 +137,7 @@ def _account_payload(expected_broker: str, expected_account: str, expected_serve
             if not broker_symbol:
                 instrument_errors[canonical] = "No broker symbol mapping configured."
                 continue
-            snapshot = _instrument_snapshot(canonical, broker_symbol)
+            snapshot = _instrument_snapshot(canonical, broker_symbol, server_utc_offset_hours)
             if snapshot is None:
                 instrument_errors[canonical] = (
                     f"Symbol '{broker_symbol}' is unavailable or has incomplete quote/specification data."
@@ -145,7 +147,7 @@ def _account_payload(expected_broker: str, expected_account: str, expected_serve
             if include_candles and broker_symbol:
                 for timeframe in TIMEFRAME_MAP:
                     try:
-                        batch = _candle_batch(canonical, broker_symbol, timeframe, candle_limit)
+                        batch = _candle_batch(canonical, broker_symbol, timeframe, candle_limit, server_utc_offset_hours)
                         if batch is None:
                             candle_errors[f"{canonical}:{timeframe}"] = "MT5 returned fewer than 30 historical candles."
                         else:
@@ -211,6 +213,9 @@ def main() -> int:
     broker = _required("KITT_BROKER").upper()
     account_id = _required("KITT_ACCOUNT_ID")
     server = _required("KITT_SERVER_NAME")
+    server_utc_offset_hours = float(os.getenv("KITT_MT5_SERVER_UTC_OFFSET_HOURS", "0"))
+    # Validate the configured offset before connecting to MT5.
+    normalize_mt5_epoch(1, server_utc_offset_hours)
     candle_limit = max(30, min(int(os.getenv("KITT_CANDLE_HISTORY_BARS", "300")), 500))
     candle_sync_interval = max(30, min(int(os.getenv("KITT_CANDLE_SYNC_INTERVAL_SECONDS", "60")), 3600))
     last_candle_sync = 0.0
@@ -233,7 +238,7 @@ def main() -> int:
                 initialized = mt5.initialize(path=terminal_path) if terminal_path else mt5.initialize()
             now = time.monotonic()
             include_candles = now - last_candle_sync >= candle_sync_interval
-            payload = _account_payload(broker, account_id, server, include_candles=include_candles, candle_limit=candle_limit) if initialized else {
+            payload = _account_payload(broker, account_id, server, include_candles=include_candles, candle_limit=candle_limit, server_utc_offset_hours=server_utc_offset_hours) if initialized else {
                 "broker": broker,
                 "account_id": account_id,
                 "terminal_connected": False,
