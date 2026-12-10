@@ -207,8 +207,9 @@ def test_snapshot_closed_only_excludes_open_and_unknown_candles(monkeypatch):
     ]
     captured = {}
 
-    def get_data(symbol, timeframe, limit, closed_only=False, source=None):
+    def get_data(symbol, timeframe, limit, closed_only=False, source=None, through_timestamp=None):
         captured["closed_only"] = closed_only
+        captured["through_timestamp"] = through_timestamp
         return [c for c in candles if c["is_closed"] is True] if closed_only else candles
 
     monkeypatch.setattr(market_snapshot, "get_market_data", get_data)
