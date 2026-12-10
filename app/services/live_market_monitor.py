@@ -43,6 +43,7 @@ def _execute_research_scan(
     limit: int,
     source: str,
     snapshot: dict,
+    candle_timestamp: str,
 ) -> dict[str, Any]:
     research = run_research_cycle(
         symbol=symbol,
@@ -50,6 +51,7 @@ def _execute_research_scan(
         limit=limit,
         closed_only=True,
         source=source,
+        through_timestamp=candle_timestamp,
     )
     setup = generate_setup(
         symbol=symbol,
@@ -57,6 +59,7 @@ def _execute_research_scan(
         limit=limit,
         closed_only=True,
         source=source,
+        through_timestamp=candle_timestamp,
     )
     candles = get_market_data(
         symbol=symbol,
@@ -64,6 +67,7 @@ def _execute_research_scan(
         limit=limit,
         closed_only=True,
         source=source,
+        through_timestamp=candle_timestamp,
     )
     try:
         price_action = analyse_live_price_action(candles, latest_bar_closed_verified=True)
@@ -176,6 +180,7 @@ def scan_live_market(
 
     # Re-read the snapshot with the exact source so provider health cannot be
     # inherited from another feed when the caller did not specify a source.
+    initial_candle_timestamp = (snapshot.get("latest_candle") or {}).get("timestamp")
     if requested_source is None:
         snapshot = build_market_snapshot(
             symbol, timeframe, limit,
@@ -187,6 +192,11 @@ def scan_live_market(
             return _blocked(
                 symbol, timeframe, snapshot,
                 ["The selected data source changed during scan preparation; retry after feed synchronization."],
+            )
+        if (snapshot.get("latest_candle") or {}).get("timestamp") != initial_candle_timestamp:
+            return _blocked(
+                symbol, timeframe, snapshot,
+                ["A newer candle arrived while the scan was being prepared; retry against the new closed candle."],
             )
         if snapshot.get("snapshot_status") != "available":
             return _blocked(
