@@ -96,6 +96,7 @@ def test_mt5_candle_sync_rejects_bad_batch_without_stopping_other_batches(monkey
         return {"inserted": len(imported)}
 
     monkeypatch.setattr(mt5_candle_sync, "import_market_csv", fake_import)
+    monkeypatch.setattr(mt5_candle_sync, "get_market_data", lambda **kwargs: [])
     valid = MT5CandleBatch(symbol="EURUSD", timeframe="M1", candles=_rows())
     bad_rows = _rows(start=2_000_000_000)
     bad = MT5CandleBatch(symbol="XAUUSD", timeframe="M1", candles=bad_rows)
