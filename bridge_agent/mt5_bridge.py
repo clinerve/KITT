@@ -110,7 +110,7 @@ def _candle_batch(canonical_symbol: str, broker_symbol: str, timeframe: str, lim
     return {"symbol": canonical_symbol, "timeframe": timeframe, "candles": candles}
 
 
-def _account_payload(expected_broker: str, expected_account: str, expected_server: str, *, include_candles: bool = False) -> dict[str, Any]:
+def _account_payload(expected_broker: str, expected_account: str, expected_server: str, *, include_candles: bool = False, candle_limit: int = 300) -> dict[str, Any]:
     terminal = mt5.terminal_info()
     account = mt5.account_info()
     terminal_connected = bool(terminal and getattr(terminal, "connected", False))
@@ -233,7 +233,7 @@ def main() -> int:
                 initialized = mt5.initialize(path=terminal_path) if terminal_path else mt5.initialize()
             now = time.monotonic()
             include_candles = now - last_candle_sync >= candle_sync_interval
-            payload = _account_payload(broker, account_id, server, include_candles=include_candles) if initialized else {
+            payload = _account_payload(broker, account_id, server, include_candles=include_candles, candle_limit=candle_limit) if initialized else {
                 "broker": broker,
                 "account_id": account_id,
                 "terminal_connected": False,
