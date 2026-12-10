@@ -47,7 +47,7 @@ def test_current_account_monitor_blocks_stale_feed(monkeypatch):
     monkeypatch.setattr(demo_account, "get_account", lambda: {
         "id": "demo-2", "enabled": 1
     })
-    monkeypatch.setattr(monitor, "list_demo_positions", lambda _account: [
+    monkeypatch.setattr(monitor, "list_demo_positions", lambda *_args: [
         {"id": "p3", "symbol": "EURUSD"},
     ])
     monkeypatch.setattr(market_data, "get_market_data", lambda *_args: [
