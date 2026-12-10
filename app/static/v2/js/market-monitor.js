@@ -716,21 +716,8 @@
         }
 
         try {
-            let ingestError = null;
-            if (options.ingest) {
-                setText("kittMarketLiveStatus", "Contacting configured market-data provider...");
-                try {
-                    await window.KITTApi.ingestMarketData(
-                        state.symbol,
-                        state.timeframe,
-                        Math.max(100, state.limit)
-                    );
-                } catch (error) {
-                    ingestError = error;
-                    setText("kittMarketLiveStatus",
-                        `Provider refresh failed; displaying last stored candles: ${error.message || "connection error"}`
-                    );
-                }
+            if (options.monitor) {
+                setText("kittMarketLiveStatus", "Polling KITT's stored market feed and authenticated MT5 bridge...");
             }
 
             const results = await Promise.allSettled([
@@ -753,6 +740,11 @@
 
             const marketResult = results[0];
             const snapshotResult = results[1];
+            const bridgeResult = results[2];
+            const bridgeMarket = bridgeResult.status === "fulfilled"
+                ? (bridgeResult.value.market || {})
+                : null;
+            const bridgeConnected = bridgeMarket?.connected === true;
 
             if (marketResult.status === "rejected") {
                 throw marketResult.reason;
@@ -798,7 +790,6 @@
 
             const latestTimestamp = state.candles.at(-1)?.timestamp || null;
             if (
-                !ingestError &&
                 (options.forceScan || options.scanIfNew) &&
                 latestTimestamp &&
                 (options.forceScan || latestTimestamp !== state.lastScannedCandle)
@@ -821,10 +812,20 @@
                 }
             }
 
-            if (options.ingest && !ingestError) {
-                setText("kittMarketLiveStatus",
-                    `Live polling active · Last provider refresh ${new Date().toLocaleTimeString()}`
-                );
+            if (options.monitor) {
+                if (bridgeConnected) {
+                    const quote = (bridgeMarket.instruments || []).find(item => item.symbol === state.symbol);
+                    setText("kittMarketLiveStatus",
+                        `MT5 bridge connected · ${state.symbol} · ${quote?.quote_usable ? "live quote verified" : "waiting for fresh quote"} · refreshed ${new Date().toLocaleTimeString()}`
+                    );
+                } else {
+                    const reason = bridgeMarket?.instrument_errors?.[state.symbol]
+                        || bridgeMarket?.blocked_reason
+                        || "No authenticated MT5 bridge heartbeat has been received.";
+                    setText("kittMarketLiveStatus",
+                        `MT5 bridge not connected · ${reason} · Stored candles are shown when available.`
+                    );
+                }
             }
 
             if (!state.candles.length) {
@@ -878,22 +879,22 @@
         symbol.addEventListener("change", () => {
             state.symbol = symbol.value;
             state.lastScannedCandle = null;
-            loadMarket({ ingest: state.liveActive, scanIfNew: state.liveActive });
+            loadMarket({ monitor: state.liveActive, scanIfNew: state.liveActive });
         });
 
         timeframe.addEventListener("change", () => {
             state.timeframe = timeframe.value;
             state.lastScannedCandle = null;
-            loadMarket({ ingest: state.liveActive, scanIfNew: state.liveActive });
+            loadMarket({ monitor: state.liveActive, scanIfNew: state.liveActive });
         });
 
         limit.addEventListener("change", () => {
             state.limit = Number(limit.value);
-            loadMarket({ ingest: state.liveActive, scanIfNew: state.liveActive });
+            loadMarket({ monitor: state.liveActive, scanIfNew: state.liveActive });
         });
 
         refresh.addEventListener("click", () =>
-            loadMarket({ ingest: state.liveActive, scanIfNew: state.liveActive })
+            loadMarket({ monitor: state.liveActive, scanIfNew: state.liveActive })
         );
 
         liveStart?.addEventListener("click", () => {
@@ -901,11 +902,11 @@
             state.liveActive = true;
             liveStart.disabled = true;
             if (liveStop) liveStop.disabled = false;
-            setText("kittMarketLiveStatus", "Starting provider-backed live monitoring...");
-            loadMarket({ ingest: true, scanIfNew: true });
+            setText("kittMarketLiveStatus", "Starting MT5 bridge market monitoring...");
+            loadMarket({ monitor: true, scanIfNew: true });
             state.liveTimer = window.setInterval(() => {
                 if (!document.hidden) {
-                    loadMarket({ ingest: true, scanIfNew: true });
+                    loadMarket({ monitor: true, scanIfNew: true });
                 }
             }, 60000);
         });
@@ -920,7 +921,7 @@
         });
 
         scanButton?.addEventListener("click", () =>
-            loadMarket({ ingest: true, forceScan: true })
+            loadMarket({ monitor: true, forceScan: true })
         );
 
         detailsButton?.addEventListener("click", () => {
