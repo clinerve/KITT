@@ -14,6 +14,7 @@ from app.services.activity_log import (
 
 from app.services.demo_pending_queue import (
     submit_demo_request,
+    submit_demo_setup,
     list_queue,
 )
 
@@ -46,6 +47,12 @@ class DemoQueueRequest(BaseModel):
     stop_loss: float = Field(gt=0)
     leverage: int = Field(ge=1, le=100)
     target_price: float | None = Field(default=None, gt=0)
+
+
+class DemoSetupDispatchRequest(BaseModel):
+    quantity: float = Field(gt=0)
+    leverage: int = Field(ge=1, le=10)
+    account_id: str | None = None
 
 
 class PositionMonitorRequest(BaseModel):
@@ -116,6 +123,28 @@ def submit_queue_request(payload: DemoQueueRequest):
             status_code=400,
             detail=str(error),
         )
+
+
+@router.post("/demo-queue/from-setup/{setup_id}")
+def dispatch_research_setup_to_demo(
+    setup_id: str,
+    payload: DemoSetupDispatchRequest,
+):
+    try:
+        result = submit_demo_setup(
+            setup_id=setup_id,
+            quantity=payload.quantity,
+            leverage=payload.leverage,
+            account_id=payload.account_id,
+        )
+        return {
+            "status": "success",
+            "result": result,
+            "execution_mode": "VIRTUAL_DEMO_ONLY",
+            "broker_orders_enabled": False,
+        }
+    except ValueError as error:
+        raise HTTPException(status_code=400, detail=str(error))
 
 
 @router.get("/demo-queue")

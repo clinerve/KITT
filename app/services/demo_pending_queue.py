@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import json
+import math
 import sqlite3
 import uuid
 
@@ -67,6 +68,22 @@ def initialise_queue_schema() -> None:
             """
         )
 
+        columns = {
+            row["name"]
+            for row in db.execute("PRAGMA table_info(kitt_demo_queue)").fetchall()
+        }
+        if "setup_id" not in columns:
+            db.execute("ALTER TABLE kitt_demo_queue ADD COLUMN setup_id TEXT")
+
+        db.execute(
+            """
+            CREATE UNIQUE INDEX IF NOT EXISTS
+            idx_kitt_demo_queue_setup_unique
+            ON kitt_demo_queue(setup_id)
+            WHERE setup_id IS NOT NULL
+            """
+        )
+
         db.execute(
             """
             CREATE INDEX IF NOT EXISTS
@@ -92,6 +109,7 @@ def submit_demo_request(
     stop_loss: float,
     leverage: int,
     target_price: float | None = None,
+    setup_id: str | None = None,
 ) -> dict[str, Any]:
     initialise_queue_schema()
 
@@ -113,12 +131,28 @@ def submit_demo_request(
         "stop_loss": float(stop_loss),
         "leverage": int(leverage),
     }
+    if any(not math.isfinite(value) or value <= 0 for value in values.values()):
+        raise ValueError("Position values must be finite and positive.")
 
-    if any(value <= 0 for value in values.values()):
-        raise ValueError("Position values must be positive.")
+    target = float(target_price) if target_price is not None else None
+    if target is not None and (not math.isfinite(target) or target <= 0):
+        raise ValueError("Target price must be finite and positive.")
 
-    if target_price is not None and float(target_price) <= 0:
-        raise ValueError("Target price must be positive.")
+    if direction == "BUY":
+        if values["stop_loss"] >= values["entry_price"]:
+            raise ValueError("A BUY stop-loss must be below its entry price.")
+        if target is not None and target <= values["entry_price"]:
+            raise ValueError("A BUY target must be above its entry price.")
+    else:
+        if values["stop_loss"] <= values["entry_price"]:
+            raise ValueError("A SELL stop-loss must be above its entry price.")
+        if target is not None and target >= values["entry_price"]:
+            raise ValueError("A SELL target must be below its entry price.")
+
+    if setup_id is not None:
+        setup_id = str(setup_id).strip()
+        if not setup_id or len(setup_id) > 128:
+            raise ValueError("A valid setup ID is required.")
 
     request_id = str(uuid.uuid4())
     timestamp = now_iso()
@@ -127,11 +161,8 @@ def submit_demo_request(
         "symbol": symbol,
         "direction": direction,
         **values,
-        "target_price": (
-            float(target_price)
-            if target_price is not None
-            else None
-        ),
+        "target_price": target,
+        "setup_id": setup_id,
     }
 
     with connect() as db:
@@ -140,10 +171,10 @@ def submit_demo_request(
             INSERT INTO kitt_demo_queue (
                 id, account_id, symbol, direction,
                 quantity, entry_price, stop_loss,
-                target_price, leverage, status,
+                target_price, leverage, status, setup_id,
                 request_data, created_at, updated_at
             )
-            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 'RECEIVED', ?, ?, ?)
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 'RECEIVED', ?, ?, ?, ?)
             """,
             (
                 request_id,
@@ -155,11 +186,26 @@ def submit_demo_request(
                 values["stop_loss"],
                 payload["target_price"],
                 values["leverage"],
+                setup_id,
                 json.dumps(payload, sort_keys=True),
                 timestamp,
                 timestamp,
             ),
         )
+
+        if setup_id is not None:
+            row = db.execute(
+                "SELECT * FROM kitt_demo_queue WHERE setup_id = ?",
+                (setup_id,),
+            ).fetchone()
+            if row and row["id"] != request_id:
+                return {
+                    "id": row["id"],
+                    "status": row["status"],
+                    "position_id": row["position_id"],
+                    "duplicate": True,
+                    "reason": "This setup has already been submitted to the demo queue.",
+                }
 
     record_activity(
         category="DEMO",
@@ -171,6 +217,39 @@ def submit_demo_request(
     )
 
     return process_demo_request(request_id)
+
+
+def submit_demo_setup(
+    setup_id: str,
+    quantity: float,
+    leverage: int,
+    account_id: str | None = None,
+) -> dict[str, Any]:
+    """Convert one PENDING research setup into one idempotent virtual-demo request."""
+    from app.services.setup_engine import get_setup
+    from app.services.demo_account import get_account
+
+    setup = get_setup(setup_id)
+    if not setup:
+        raise ValueError("Research setup not found.")
+    if setup.get("status") != "PENDING":
+        raise ValueError("Only a PENDING research setup can enter demo simulation.")
+
+    account = get_account(account_id)
+    if not account or not account.get("enabled"):
+        raise ValueError("An active demo account is required.")
+
+    return submit_demo_request(
+        account_id=account["id"],
+        symbol=setup["symbol"],
+        direction=setup["direction"],
+        quantity=quantity,
+        entry_price=setup["entry_price"],
+        stop_loss=setup["stop_loss"],
+        leverage=leverage,
+        target_price=setup.get("target_1"),
+        setup_id=setup_id,
+    )
 
 
 def _claim_request(request_id: str) -> dict[str, Any] | None:
