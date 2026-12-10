@@ -122,11 +122,13 @@ def run_research_cycle(
         symbol=symbol, timeframe=timeframe, limit=limit,
         closed_only=closed_only,
         source=source,
+        through_timestamp=through_timestamp,
     )
     multi_timeframe = get_multi_timeframe_analysis(
         symbol=symbol, timeframes=selected_timeframes, limit=limit,
         closed_only=closed_only,
         source=source,
+        through_timestamp=through_timestamp,
     )
     quality = snapshot.get("quality") or {}
     snapshot_status = snapshot.get("snapshot_status", "unknown")
@@ -161,6 +163,7 @@ def run_research_cycle(
             symbol=symbol, timeframe=timeframe, limit=limit,
             closed_only=closed_only,
             source=source,
+            through_timestamp=through_timestamp,
         )
         structure = _market_structure(primary_candles)
         regime = _safe_market_regime(primary_candles)
