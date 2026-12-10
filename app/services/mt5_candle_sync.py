@@ -11,6 +11,8 @@ from app.services.data_quality import inspect_candles
 from app.services.live_market_feed import _normalise_candles
 from app.services.market_data import import_market_csv
 from app.services.feed_monitor import record_feed_result
+from app.services.market_data import get_market_data
+from app.services.live_market_monitor import scan_live_market
 
 SUPPORTED_TIMEFRAMES = {
     "M1", "M5", "M15", "M30", "H1", "H4", "D1", "W1"
@@ -91,10 +93,38 @@ def sync_mt5_candle_batches(
                 message="Closed MT5 candles synchronized into KITT market data.",
                 details={"source": source, "quality": quality},
             )
+            available_history = get_market_data(
+                symbol=symbol,
+                timeframe=timeframe,
+                limit=100,
+                closed_only=True,
+                source=source,
+            )
+            if len(available_history) < 100:
+                research_scan = {
+                    "status": "awaiting_history",
+                    "required_candles": 100,
+                    "available_candles": len(available_history),
+                }
+            else:
+                try:
+                    research_scan = scan_live_market(
+                        symbol=symbol,
+                        timeframe=timeframe,
+                        limit=500,
+                        source=source,
+                    )
+                except Exception as scan_error:
+                    research_scan = {
+                        "status": "error",
+                        "error": str(scan_error)[:300],
+                    }
+
             results.append({
                 "symbol": symbol,
                 "timeframe": timeframe,
                 "status": "warning" if quality["warnings"] else "healthy",
+                "research_scan": research_scan,
                 "received": len(candles),
                 "quality": quality,
                 "import": imported,
