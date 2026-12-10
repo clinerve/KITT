@@ -1,8 +1,8 @@
 # KITT completion roadmap
 
 **Branch reviewed:** `batch-11-integration`  
-**Baseline commit:** `4140bfeed9ca7fa2c44184fb4f20beaf10a24420`  
-**Review date:** 2026-12-06  
+**Baseline commit:** `460053b97b1817d24d0286c028ec7c8473cc5278`  
+**Review date:** 2026-12-10  
 **Purpose:** track the seven product milestones against repository evidence and prevent further expansion of low-priority infrastructure while the end-to-end product is being validated.
 
 This is an implementation audit, not a claim that the product has passed runtime acceptance. Source files and route registrations were inspected. The full Codespaces test suite and real-provider ingestion were not executable from this repository review.
@@ -20,10 +20,10 @@ The principal remaining risk is **integration and operational proof**, not a sho
 | 1 | Stabilise the foundation | FastAPI application, SQLite initialization, API routers, health/runtime checks, research workers, broad pytest suite, research artifact persistence/recovery | **Implemented; release verification outstanding** |
 | 2 | Complete market intelligence | HTTPS JSON provider adapter, CSV import, candle validation, market snapshot, trend/structure/indicators/regime/multi-timeframe analysis, setup generation and lifecycle | **Substantial implementation; provider configuration and end-to-end data validation outstanding** |
 | 3 | Complete historical research | Backtest, validation, historical replay, partitioned evaluation, walk-forward windows, comparison, cost-stress and dataset provenance services | **Substantial implementation; full dataset and no-lookahead acceptance outstanding** |
-| 4 | Complete demo environment | Persistent virtual account, simulated position queue, risk checks, position marking/closing, ledger, performance and control modes | **Implemented in modules; end-to-end workflow and risk boundary verification outstanding** |
+| 4 | Complete demo environment | Persistent virtual account, account-scoped sizing profile, simulated position queue, risk checks, position marking/closing, ledger, performance and control modes | **Core modules implemented; sizing preset is stored but not yet consumed by dispatch; end-to-end workflow and risk boundary verification outstanding** |
 | 5 | Complete learning/evaluation | Learning, feedback, research experiments, evidence governance, strategy registry/versioning, regime attribution and performance statistics | **Substantial implementation; outcome coverage and calibration evidence outstanding** |
-| 6 | Complete dashboard | Overview, Market Monitor, Free Setups, Market Analysis, Trading Zone, Learning & Performance, diagnostics and activity panels | **Six workspaces implemented; backend integration and interaction audit outstanding** |
-| 7 | Integrate and release | FastAPI route registration, runtime health, audit trail, worker monitoring and repository tests | **Partial; repeatable CI, deployment procedure, end-to-end acceptance and operational configuration outstanding** |
+| 6 | Complete dashboard | Overview, Market Monitor, Free Setups, Market Analysis, Trading Zone (including sizing-profile tab), Learning & Performance, diagnostics and activity panels | **Six workspaces implemented; schedule and sizing controls added; full backend interaction audit outstanding** |
+| 7 | Integrate and release | FastAPI route registration, runtime health, audit trail, persistent schedule worker, CI and supervised deployment template | **CI and deployment guidance implemented; provider-backed end-to-end acceptance and production host configuration outstanding** |
 
 ### Milestone 1 — Stabilisation
 
@@ -59,7 +59,7 @@ Acceptance:
 - [ ] Exercise accepted and rejected simulated position requests through the central queue.
 - [ ] Verify virtual fills, price marks, close events, margin calculations and history.
 - [ ] Verify Monitor Only blocks simulated position creation and Autonomous Demo remains demo-only.
-- [ ] Verify risk limits at boundary values and after restart.
+- [ ] Verify risk limits at boundary values and after restart.\n- [ ] Verify the account-scoped sizing profile persists, respects account leverage ceilings and remains configuration-only until the controlled demo workflow explicitly consumes it.\n- [ ] Keep unattended dispatch disabled until the full setup lifecycle, account limits, recovery behavior and audit trail have end-to-end acceptance tests.
 
 ### Milestone 5 — Learning and evaluation
 
@@ -76,14 +76,14 @@ Acceptance:
 - [ ] Verify each of the six primary workspaces against its backend endpoints.
 - [ ] Verify mobile/tablet layout, loading, empty, stale, error and partial-data states.
 - [ ] Verify setup detail, event history, filters and lifecycle actions.
-- [ ] Verify Trading Zone values are sourced from the virtual account ledger.
+- [ ] Verify Trading Zone values are sourced from the virtual account ledger.\n- [ ] Verify sizing-profile load/save, validation errors, empty-account state and tablet layout.
 - [ ] Verify diagnostics and activity panels report backend state, not hard-coded health claims.
 
 ### Milestone 7 — Release and operations
 
 Acceptance:
 - [ ] CI passes on a clean checkout.
-- [ ] Document provider configuration, startup, database backup/restore and worker controls.
+- [ ] Document provider configuration, startup, database backup/restore and worker controls.\n- [ ] Validate the systemd deployment template on a persistent host; a development Codespace is not an always-on production host.
 - [ ] Run an end-to-end acceptance sequence using a deterministic fixture dataset.
 - [ ] Verify secrets are environment-only and never committed.
 - [ ] Confirm all external routes and dashboard labels clearly state research/demo-only operation.
