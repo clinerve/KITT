@@ -18,6 +18,7 @@ from app.services.feed_monitor import get_latest_feed_status
 from app.services.intelligence import run_market_analysis
 from app.intelligence.confidence import calculate_evidence_score
 from app.services.activity_log import record_activity
+from app.services.research_audit import append_research_audit_event
 from app.services.research_jobs import ResearchJobCancelled
 
 
@@ -479,6 +480,30 @@ def run_research_cycle(
         "broker_orders_enabled": False,
         "automatic_position_opening": False,
     }
+
+    # Bind the completed report to the append-only research audit chain.
+    # Hash the report before attaching its audit receipt to avoid recursion.
+    report_hash = hashlib.sha256(_safe_json(report).encode("utf-8")).hexdigest()
+    audit = {"recorded": False, "event_hash": None, "report_sha256": report_hash, "error": None}
+    try:
+        receipt = append_research_audit_event(
+            "research_run",
+            run_id,
+            "completed",
+            {
+                "report_sha256": report_hash,
+                "symbol": symbol,
+                "timeframe": timeframe,
+                "status": overall_status,
+                "module_count": len(report["modules"]),
+                "error_count": len(errors),
+                "duration_ms": duration_ms,
+            },
+        )
+        audit.update({"recorded": True, "event_hash": receipt.get("event_hash")})
+    except Exception as exc:
+        audit["error"] = str(exc)[:200]
+    report["audit"] = audit
 
     _save_run(
         run_id=run_id,
