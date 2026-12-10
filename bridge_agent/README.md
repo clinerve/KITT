@@ -165,3 +165,11 @@ A new closed candle creates a new scan identity. A different broker account is
 also a different identity, even when its candle timestamp matches. This is
 research deduplication only; it does not authorize, submit or simulate a broker
 order.
+
+
+The signed bridge heartbeat also triggers the research-only scan for each
+accepted candle batch once at least 100 closed candles exist for that exact
+source, instrument and timeframe. The scan result is included under
+`market_sync.results[].research_scan`. Until 100 candles are available, the
+batch reports `awaiting_history`. Scan failures are reported separately and
+do not undo a valid candle import or enable order execution.
