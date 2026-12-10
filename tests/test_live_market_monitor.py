@@ -262,3 +262,84 @@ def test_live_scan_blocks_mixed_sources_without_explicit_selection(monkeypatch):
 
     assert result["status"] == "blocked"
     assert any("Multiple market-data sources" in item for item in result["blockers"])
+
+
+
+def test_live_scan_pins_all_stages_to_selected_mt5_account(monkeypatch):
+    calls = []
+    source = "mt5_bridge:exness:123456"
+
+    monkeypatch.setattr(
+        live_market_monitor,
+        "build_market_snapshot",
+        lambda *args, **kwargs: {
+            "snapshot_status": "available",
+            "provider_status": "healthy",
+            "latest_candle_is_closed": True,
+            "quality": {"status": "healthy", "errors": [], "warnings": [], "source_count": 1},
+            "data_source": source,
+        },
+    )
+    monkeypatch.setattr(
+        live_market_monitor,
+        "run_research_cycle",
+        lambda **kwargs: calls.append(("research", kwargs)) or {"status": "completed"},
+    )
+    monkeypatch.setattr(
+        live_market_monitor,
+        "generate_setup",
+        lambda *args, **kwargs: calls.append(("setup", kwargs)) or {"status": "WAIT"},
+    )
+    monkeypatch.setattr(
+        live_market_monitor,
+        "get_market_data",
+        lambda **kwargs: calls.append(("candles", kwargs)) or [
+            {"timestamp": "2026-01-01T00:00:00+00:00", "open": 1.1,
+             "high": 1.2, "low": 1.0, "close": 1.15, "is_closed": True}
+        ] * 120,
+    )
+    monkeypatch.setattr(
+        live_market_monitor,
+        "analyse_live_price_action",
+        lambda *args, **kwargs: {"status": "ready"},
+    )
+    monkeypatch.setattr(
+        live_market_monitor,
+        "assess_setup_context",
+        lambda *args, **kwargs: {"status": "no_candidate", "execution_enabled": False},
+    )
+
+    result = live_market_monitor.scan_live_market("EURUSD", "H1", source=source)
+
+    assert result["source"] == source
+    assert calls[0][1]["source"] == source
+    assert calls[1][1]["source"] == source
+    assert calls[2][1]["source"] == source
+
+
+def test_live_scan_blocks_mixed_sources_without_explicit_selection(monkeypatch):
+    monkeypatch.setattr(
+        live_market_monitor,
+        "build_market_snapshot",
+        lambda *args, **kwargs: {
+            "snapshot_status": "available",
+            "provider_status": "healthy",
+            "latest_candle_is_closed": True,
+            "quality": {
+                "status": "warning", "errors": [], "warnings": [],
+                "source_count": 2, "duplicate_count": 0,
+                "out_of_order": False, "possible_gap_count": 0,
+                "future_timestamp_count": 0, "stale": False,
+            },
+        },
+    )
+    monkeypatch.setattr(
+        live_market_monitor,
+        "run_research_cycle",
+        lambda **kwargs: (_ for _ in ()).throw(AssertionError("Mixed-source data must not be researched.")),
+    )
+
+    result = live_market_monitor.scan_live_market("EURUSD", "H1")
+
+    assert result["status"] == "blocked"
+    assert any("Multiple market-data sources" in item for item in result["blockers"])
