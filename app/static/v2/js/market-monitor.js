@@ -192,6 +192,10 @@
                         <article><span>Research cycle</span><strong id="kittMarketCycle">—</strong></article>
                         <article><span>Context agreement</span><strong id="kittMarketAgreement">—</strong></article>
                         <article><span>Evidence score</span><strong id="kittMarketEvidence">—</strong></article>
+                        <article><span>Market structure</span><strong id="kittMarketStructure">—</strong></article>
+                        <article><span>Market regime</span><strong id="kittMarketRegime">—</strong></article>
+                        <article><span>RSI (14)</span><strong id="kittMarketRSI">—</strong></article>
+                        <article><span>EMA trend</span><strong id="kittMarketEMA">—</strong></article>
                         <article><span>Setup candidate</span><strong id="kittMarketSetup">—</strong></article>
                     </div>
                     <p class="kitt-market-detail-note" id="kittMarketResearchNote">
@@ -635,6 +639,10 @@
             setText("kittMarketCycle", "Not run");
             setText("kittMarketAgreement", "Unavailable");
             setText("kittMarketEvidence", "Unavailable");
+            setText("kittMarketStructure", "Unavailable");
+            setText("kittMarketRegime", "Unavailable");
+            setText("kittMarketRSI", "Unavailable");
+            setText("kittMarketEMA", "Unavailable");
             setText("kittMarketSetup", "Not generated");
             setText("kittMarketResearchNote", (result.blockers || []).join(" "));
             return;
@@ -647,6 +655,14 @@
         setText("kittMarketCycle", research.cycle_id || "Recorded");
         setText("kittMarketAgreement", agreement);
         setText("kittMarketEvidence", evidence.score == null ? "Unavailable" : `${evidence.score}/100`);
+        setText("kittMarketStructure", research.structure?.classification || "unknown");
+        setText("kittMarketRegime", research.market_regime?.regime || "unknown");
+        setText("kittMarketRSI", setup.rsi == null ? "Unavailable" : Number(setup.rsi).toFixed(1));
+        const emaTrend = setup.ema_fast == null || setup.ema_slow == null
+            ? "Unavailable"
+            : setup.ema_fast > setup.ema_slow ? "Bullish alignment"
+            : setup.ema_fast < setup.ema_slow ? "Bearish alignment" : "Neutral alignment";
+        setText("kittMarketEMA", emaTrend);
         setText("kittMarketSetup", setup.id ? `${setup.direction} · ${setup.status} · ${setup.score}/100` : "No candidate");
         const reasons = Array.isArray(setup.reasoning) ? setup.reasoning.join(" ") : "";
         const warnings = (result.warnings || []).join(" ");
