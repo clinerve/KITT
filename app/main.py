@@ -12,6 +12,10 @@ from app.execution.schema import initialize_execution_schema
 from app.services.learning import initialize_learning_schema
 from app.services.feedback import initialize_feedback_schema
 from app.services.walk_forward import initialize_walk_forward_schema
+from app.services.auto_bot import (
+    initialise_auto_bot,
+    auto_bot_worker,
+)
 
 from app.intelligence.research_schema import initialize_research_schema
 from app.intelligence.backtest_schema import initialize_backtest_schema
@@ -33,7 +37,7 @@ from app.api.feed_routes import router as feed_router
 from app.api.orchestrator_routes import router as orchestrator_router
 from app.api.runtime_routes import router as runtime_router
 from app.api.scheduler_routes import router as scheduler_router
-
+from app.api.auto_bot_routes import router as auto_bot_router
 
 
 app = FastAPI(
@@ -58,6 +62,13 @@ def startup_event():
     initialize_research_backtest_schema()
     initialize_research_comparison_schema()
     initialize_backtest_validation_schema()
+    initialise_auto_bot()
+    auto_bot_worker.start()
+
+
+@app.on_event("shutdown")
+def shutdown_event():
+    auto_bot_worker.stop()
 
 
 app.include_router(router)
@@ -70,6 +81,7 @@ app.include_router(feed_router)
 app.include_router(orchestrator_router)
 app.include_router(runtime_router)
 app.include_router(scheduler_router)
+app.include_router(auto_bot_router)
 
 
 @app.get("/status")
@@ -86,6 +98,7 @@ def status():
 def dashboard():
     dashboard_file = Path(__file__).parent / "static" / "index.html"
     return FileResponse(dashboard_file)
+
 
 @app.get("/dashboard/v2")
 def dashboard_v2():
