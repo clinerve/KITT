@@ -258,10 +258,11 @@
       const running = worker.running === true;
       const failed = Number(worker.cycles_failed || 0);
       setText("overviewWorkerValue", running ? (failed ? "Running · warnings" : "Running") : "Stopped");
+      const positionMonitor = worker.last_position_monitor_result || {};
       setText("overviewWorkerNote",
         running
-          ? `Last poll: ${worker.last_poll_at || "not yet recorded"} · ${Number(worker.cycles_started || 0)} research cycle(s)`
-          : "Background research worker is not running.");
+          ? `Last poll: ${worker.last_poll_at || "not yet recorded"} · ${Number(worker.cycles_started || 0)} research cycle(s) · Position monitor: ${positionMonitor.status || "waiting"} · ${Number(positionMonitor.positions_checked || 0)} position(s) checked`
+          : "Background research and virtual-position monitoring worker is not running.");
     } else {
       setText("overviewWorkerValue", "Unavailable");
       setText("overviewWorkerNote", "Worker health endpoint could not be reached.");
