@@ -648,6 +648,14 @@ function renderTrading() {
       if (!response.ok) throw new Error("Environment status unavailable");
       const data = await response.json();
       const live = (data.environments || []).find(item => item.id === "LIVE");
+      if (data.selected_environment === "LIVE") {
+        state.mode = "real";
+        document.querySelectorAll(".mode-button").forEach(item => {
+          item.classList.toggle("selected", item.dataset.mode === "real");
+        });
+        realBanner.classList.remove("hidden");
+        if (state.page === "trading") renderTrading();
+      }
       const realButton = document.querySelector('.mode-button[data-mode="real"]');
       if (realButton) {
         realButton.title = live?.selectable
@@ -671,16 +679,42 @@ function renderTrading() {
   loadEnvironmentContract();
 
   document.querySelectorAll(".mode-button").forEach(button => {
-    button.addEventListener("click", () => {
-      state.mode = button.dataset.mode;
-      document.querySelectorAll(".mode-button").forEach(item => {
-        item.classList.toggle("selected", item.dataset.mode === state.mode);
-      });
-      realBanner.classList.toggle("hidden", state.mode !== "real");
-      if (state.mode === "real") {
-        state.page = "trading";
-        state.tradingTab = "account";
-        navigate("trading");
+    button.addEventListener("click", async () => {
+      const requestedMode = button.dataset.mode;
+      const environment = requestedMode === "real" ? "LIVE" : "DEMO";
+      button.disabled = true;
+      try {
+        const response = await fetch("/control-api/environments/select", {
+          method: "PUT",
+          headers: { "Content-Type": "application/json", "Accept": "application/json" },
+          body: JSON.stringify({
+            environment,
+            reason: `Operator selected ${environment} environment from the KITT workspace`
+          })
+        });
+        const result = await response.json();
+        if (!response.ok) throw new Error(result.detail || `HTTP ${response.status}`);
+        state.mode = requestedMode;
+        document.querySelectorAll(".mode-button").forEach(item => {
+          item.classList.toggle("selected", item.dataset.mode === state.mode);
+        });
+        realBanner.classList.toggle("hidden", state.mode !== "real");
+        if (state.mode === "real") {
+          state.page = "trading";
+          state.tradingTab = "account";
+          navigate("trading");
+        } else if (state.page === "trading") {
+          navigate("trading");
+        }
+      } catch (error) {
+        document.querySelectorAll(".mode-button").forEach(item => {
+          item.classList.toggle("selected", item.dataset.mode === state.mode);
+        });
+        realBanner.classList.toggle("hidden", state.mode !== "real");
+        realBanner.querySelector("strong").textContent = "ENVIRONMENT SWITCH FAILED.";
+        realBanner.querySelector("span").textContent = error.message;
+      } finally {
+        button.disabled = false;
       }
     });
   });
