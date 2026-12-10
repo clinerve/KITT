@@ -338,10 +338,16 @@ def dispatch_pending_setups(
     if isinstance(limit, bool) or not isinstance(limit, int) or not 1 <= limit <= 100:
         raise ValueError("Dispatch limit must be between 1 and 100.")
 
-    if account_id:
+    from app.services.demo_account import get_account
+    profile_account_id = account_id
+    if not profile_account_id:
+        current_account = get_account()
+        profile_account_id = current_account.get("id") if current_account else None
+
+    if profile_account_id:
         from app.services.demo_sizing_profile import get_profile
         try:
-            profile = get_profile(account_id)
+            profile = get_profile(profile_account_id)
         except ValueError:
             profile = None
         if profile and profile.get("enabled"):
