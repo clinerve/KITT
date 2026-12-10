@@ -609,6 +609,9 @@ def close_simulated_position(
     timestamp = now_iso()
 
     with connect() as db:
+        # Serialize close + ledger writes so concurrent monitor cycles cannot
+        # realise the same virtual position twice.
+        db.execute("BEGIN IMMEDIATE")
         position = db.execute(
             """
             SELECT * FROM kitt_demo_positions
@@ -662,6 +665,16 @@ def close_simulated_position(
             ),
         )
 
+        remaining_unrealised = db.execute(
+            """
+            SELECT COALESCE(SUM(unrealised_pnl), 0) AS total
+            FROM kitt_demo_positions
+            WHERE account_id = ? AND status = 'OPEN'
+            """,
+            (position["account_id"],),
+        ).fetchone()["total"]
+        new_equity = new_balance + float(remaining_unrealised or 0)
+
         db.execute(
             """
             UPDATE kitt_demo_accounts
@@ -672,7 +685,7 @@ def close_simulated_position(
             """,
             (
                 new_balance,
-                new_balance,
+                new_equity,
                 timestamp,
                 position["account_id"],
             ),
@@ -709,6 +722,7 @@ def close_simulated_position(
         "position_id": position_id,
         "realised_pnl": round(pnl, 2),
         "new_balance": round(new_balance, 2),
+        "new_equity": round(new_equity, 2),
         "closed_at": timestamp,
     }
 
