@@ -60,14 +60,14 @@ def import_market_csv(
                     low = excluded.low,
                     close = excluded.close,
                     volume = excluded.volume,
-                    is_closed = excluded.is_closed
+                    is_closed = COALESCE(excluded.is_closed, market_candles.is_closed)
                 WHERE
                     market_candles.open IS NOT excluded.open OR
                     market_candles.high IS NOT excluded.high OR
                     market_candles.low IS NOT excluded.low OR
                     market_candles.close IS NOT excluded.close OR
                     market_candles.volume IS NOT excluded.volume OR
-                    market_candles.is_closed IS NOT excluded.is_closed
+                    (excluded.is_closed IS NOT NULL AND market_candles.is_closed IS NOT excluded.is_closed)
                 """,
                 (
                     candle["symbol"],
