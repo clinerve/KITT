@@ -89,6 +89,9 @@
                 <button data-tab="risk">
                     Risk Controls
                 </button>
+                <button data-tab="auto-bot">
+                    Auto Bot
+                </button>
             </nav>
 
             <div class="kitt-zone-content" id="kittZoneContent">
@@ -544,6 +547,39 @@
         `;
     }
 
+    async function autoBotView() {
+        const result = await api("/auto-bot-api/status");
+        const config = result.config || {};
+        const session = result.active_session;
+        const cycles = result.recent_cycles || [];
+        const selectedSection = config.section || "QUICK_TRADING";
+        const cycleRows = cycles.length ? cycles.map(cycle =>
+            '<div class="kitt-risk-row"><span>' + escapeHTML(cycle.section) + ' · ' + escapeHTML(cycle.status) + '</span><strong>' + escapeHTML(cycle.completed_at || cycle.started_at) + '</strong></div>'
+        ).join("") : "<p>No monitoring cycles recorded yet.</p>";
+        return `
+            <div class="kitt-zone-card">
+                <h3>Auto Bot control centre</h3>
+                <p>One monitoring worker with three operating sections. This release evaluates stored market research only; it does not open or close simulated positions automatically.</p>
+                <div class="kitt-risk-row"><span>Worker configuration</span><strong>${config.enabled ? "Enabled" : "Disabled"}</strong></div>
+                <div class="kitt-risk-row"><span>Operating mode</span><strong>MONITOR ONLY</strong></div>
+                <div class="kitt-risk-row"><span>Active session</span><strong>${session ? escapeHTML(session.section) : "None"}</strong></div>
+                <label>Operating section<select id="kittAutoSection">
+                    <option value="QUICK_TRADING" ${selectedSection === "QUICK_TRADING" ? "selected" : ""}>Quick Trading</option>
+                    <option value="POSITION_TRADING" ${selectedSection === "POSITION_TRADING" ? "selected" : ""}>Position Trading</option>
+                    <option value="PORTFOLIO" ${selectedSection === "PORTFOLIO" ? "selected" : ""}>Portfolio Management</option>
+                </select></label>
+                <div class="kitt-zone-actions"><button type="button" id="kittAutoStart">Start monitoring session</button><button type="button" id="kittAutoStop">Stop monitoring</button><button type="button" id="kittAutoRunCycle">Run one research cycle</button></div>
+                <p class="kitt-small-note">Starting a session enables the background research worker. The worker evaluates stored candle data at the configured interval. A connected, healthy market-data provider is still required for fresh market monitoring.</p>
+            </div>
+            <div class="kitt-zone-card"><h3>Recent monitoring cycles</h3>${cycleRows}</div>
+            <div class="kitt-zone-card"><h3>Section responsibilities</h3>
+                <div class="kitt-risk-row"><span>Quick Trading</span><strong>Short-timeframe research</strong></div>
+                <div class="kitt-risk-row"><span>Position Trading</span><strong>Higher-timeframe research</strong></div>
+                <div class="kitt-risk-row"><span>Portfolio Management</span><strong>Supervisory layer planned</strong></div>
+                <p class="kitt-small-note">Automated entries, position exits, session profit/loss enforcement and portfolio aggregation are not yet connected. They must be implemented and tested before this control centre is described as autonomous trading.</p>
+            </div>`;
+    }
+
     async function renderTab() {
         const content = $("kittZoneContent");
 
@@ -580,6 +616,10 @@
                     html = riskView();
                     break;
 
+                case "auto-bot":
+                    html = await autoBotView();
+                    break;
+
                 default:
                     html = "<p>Workspace unavailable.</p>";
             }
@@ -594,6 +634,22 @@
     }
 
     function attachFormEvents() {
+        const autoStart = $("kittAutoStart");
+        if (autoStart) autoStart.addEventListener("click", async () => {
+            try { await api("/auto-bot-api/sessions/start", { method: "POST", body: JSON.stringify({ section: $("kittAutoSection").value }) }); showMessage("Auto Bot monitoring started in MONITOR_ONLY mode."); renderTab(); }
+            catch (error) { showMessage(error.message, true); }
+        });
+        const autoStop = $("kittAutoStop");
+        if (autoStop) autoStop.addEventListener("click", async () => {
+            try { await api("/auto-bot-api/sessions/stop", { method: "POST", body: JSON.stringify({ reason: "Stopped from Trading Zone" }) }); showMessage("Auto Bot monitoring stopped."); renderTab(); }
+            catch (error) { showMessage(error.message, true); }
+        });
+        const autoRun = $("kittAutoRunCycle");
+        if (autoRun) autoRun.addEventListener("click", async () => {
+            try { const result = await api("/auto-bot-api/cycles/run", { method: "POST" }); showMessage("Research cycle: " + result.cycle.status); renderTab(); }
+            catch (error) { showMessage(error.message, true); }
+        });
+
         const createForm = $("kittCreateAccount");
 
         if (createForm) {
