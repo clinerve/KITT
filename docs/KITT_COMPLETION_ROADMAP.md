@@ -60,7 +60,10 @@ Acceptance:
 - [ ] Verify virtual fills, price marks, close events, margin calculations and history.
 - [ ] Verify the persistent worker marks/closes open virtual positions only from fresh stored market candles, and reports stale/unavailable feeds without changing positions.
 - [ ] Verify Monitor Only blocks simulated position creation and Autonomous Demo remains demo-only.
-- [ ] Verify risk limits at boundary values and after restart.\n- [ ] Verify the account-scoped sizing profile persists, respects account leverage ceilings and remains configuration-only until the controlled demo workflow explicitly consumes it.\n- [ ] Keep unattended dispatch disabled until the full setup lifecycle, account limits, recovery behavior and audit trail have end-to-end acceptance tests.
+- [ ] Verify risk limits at boundary values and after restart.
+- [ ] Verify concurrent position limits under simultaneous queue requests; enforce the final count check and insert in one serialized database transaction.
+- [ ] Verify the account-scoped sizing profile persists, respects account leverage ceilings and remains configuration-only until the controlled demo workflow explicitly consumes it.
+- [ ] Keep unattended dispatch disabled until the full setup lifecycle, account limits, recovery behavior and audit trail have end-to-end acceptance tests.
 
 ### Milestone 5 — Learning and evaluation
 
@@ -77,14 +80,16 @@ Acceptance:
 - [ ] Verify each of the six primary workspaces against its backend endpoints.
 - [ ] Verify mobile/tablet layout, loading, empty, stale, error and partial-data states.
 - [ ] Verify setup detail, event history, filters and lifecycle actions.
-- [ ] Verify Trading Zone values are sourced from the virtual account ledger.\n- [ ] Verify sizing-profile load/save, validation errors, empty-account state and tablet layout.
+- [ ] Verify Trading Zone values are sourced from the virtual account ledger.
+- [ ] Verify sizing-profile load/save, validation errors, empty-account state and tablet layout.
 - [ ] Verify diagnostics and activity panels report backend state, not hard-coded health claims.
 
 ### Milestone 7 — Release and operations
 
 Acceptance:
 - [ ] CI passes on a clean checkout.
-- [ ] Document provider configuration, startup, database backup/restore and worker controls.\n- [ ] Validate the systemd deployment template on a persistent host; a development Codespace is not an always-on production host.
+- [ ] Document provider configuration, startup, database backup/restore and worker controls.
+- [ ] Validate the systemd deployment template on a persistent host; a development Codespace is not an always-on production host.
 - [ ] Run an end-to-end acceptance sequence using a deterministic fixture dataset.
 - [ ] Verify secrets are environment-only and never committed.
 - [ ] Confirm all external routes and dashboard labels clearly state research/demo-only operation.
