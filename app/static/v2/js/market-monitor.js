@@ -688,13 +688,21 @@
         }
 
         try {
+            let ingestError = null;
             if (options.ingest) {
                 setText("kittMarketLiveStatus", "Contacting configured market-data provider...");
-                await window.KITTApi.ingestMarketData(
-                    state.symbol,
-                    state.timeframe,
-                    Math.max(100, state.limit)
-                );
+                try {
+                    await window.KITTApi.ingestMarketData(
+                        state.symbol,
+                        state.timeframe,
+                        Math.max(100, state.limit)
+                    );
+                } catch (error) {
+                    ingestError = error;
+                    setText("kittMarketLiveStatus",
+                        `Provider refresh failed; displaying last stored candles: ${error.message || "connection error"}`
+                    );
+                }
             }
 
             const results = await Promise.allSettled([
@@ -762,6 +770,7 @@
 
             const latestTimestamp = state.candles.at(-1)?.timestamp || null;
             if (
+                !ingestError &&
                 (options.forceScan || options.scanIfNew) &&
                 latestTimestamp &&
                 (options.forceScan || latestTimestamp !== state.lastScannedCandle)
@@ -784,7 +793,7 @@
                 }
             }
 
-            if (options.ingest) {
+            if (options.ingest && !ingestError) {
                 setText("kittMarketLiveStatus",
                     `Live polling active · Last provider refresh ${new Date().toLocaleTimeString()}`
                 );
