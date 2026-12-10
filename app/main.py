@@ -50,6 +50,7 @@ from app.api.orchestrator_routes import router as orchestrator_router
 from app.api.runtime_routes import router as runtime_router
 from app.api.scheduler_routes import router as scheduler_router
 from app.api.activity_routes import router as activity_router
+from app.api.live_routes import router as live_router
 from app.api.research_job_routes import router as research_job_router
 
 
@@ -113,6 +114,7 @@ app.include_router(orchestrator_router)
 app.include_router(runtime_router)
 app.include_router(scheduler_router)
 app.include_router(activity_router)
+app.include_router(live_router)
 app.include_router(research_job_router)
 
 
