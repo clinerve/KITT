@@ -717,6 +717,19 @@ def close_simulated_position(
 
         db.commit()
 
+    # Learning ingestion happens after the position and ledger transaction commits.
+    # A learning-store outage must never roll back or misreport a completed DEMO close.
+    try:
+        from app.services.learning import record_demo_learning_observation
+
+        learning_sync = record_demo_learning_observation(position_id)
+    except Exception as exc:
+        learning_sync = {
+            "status": "pending_sync",
+            "error": str(exc)[:200],
+            "recovery": "Use the idempotent DEMO learning sync endpoint to retry.",
+        }
+
     return {
         "status": "closed",
         "position_id": position_id,
@@ -724,6 +737,7 @@ def close_simulated_position(
         "new_balance": round(new_balance, 2),
         "new_equity": round(new_equity, 2),
         "closed_at": timestamp,
+        "learning_sync": learning_sync,
     }
 
 

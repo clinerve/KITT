@@ -111,3 +111,62 @@ def test_risk_rejection_never_creates_a_virtual_position(tmp_path, monkeypatch):
     assert result["reason"] == "Integration-test risk rejection."
     assert demo_account.list_demo_positions(account["id"], "OPEN") == []
     assert demo_account.account_metrics(account["id"])["open_positions"] == 0
+
+
+
+def test_closed_demo_position_is_automatically_recorded_for_learning(
+    tmp_path, monkeypatch
+):
+    import sqlite3
+    from app.services import learning
+
+    account_db = tmp_path / "accounts.db"
+    queue_db = tmp_path / "queue.db"
+    monkeypatch.setattr(demo_account, "DATABASE_PATH", account_db)
+    monkeypatch.setattr(demo_pending_queue, "DATABASE_PATH", queue_db)
+    monkeypatch.setattr(demo_pending_queue, "autonomous_demo_allowed", lambda: True)
+    monkeypatch.setattr(
+        demo_pending_queue,
+        "assess_demo_position",
+        lambda **_kwargs: {"approved": True, "reason": "test approval"},
+    )
+    monkeypatch.setattr(
+        "app.services.demo_sizing_profile.get_profile",
+        lambda _account_id: (_ for _ in ()).throw(ValueError("No profile.")),
+    )
+    monkeypatch.setattr(demo_pending_queue, "record_activity", lambda **_kwargs: None)
+
+    def learning_connection():
+        connection = sqlite3.connect(account_db)
+        connection.row_factory = sqlite3.Row
+        return connection
+
+    monkeypatch.setattr(learning, "get_connection", learning_connection)
+
+    account = demo_account.create_demo_account(
+        name="Learning Integration",
+        starting_balance=10_000,
+        leverage_ceiling=5,
+    )
+    queued = demo_pending_queue.submit_demo_request(
+        account_id=account["id"],
+        symbol="EURUSD",
+        direction="BUY",
+        quantity=100,
+        entry_price=1.1,
+        stop_loss=1.09,
+        target_price=1.12,
+        leverage=1,
+    )
+    assert queued["status"] == "PROCESSED"
+    position_id = queued["position_id"]
+
+    closed = demo_account.close_simulated_position(
+        position_id, 1.12, "TARGET_REFERENCE_REACHED"
+    )
+
+    assert closed["status"] == "closed"
+    assert closed["learning_sync"]["status"] == "recorded"
+    summary = learning.get_learning_summary()
+    assert summary["demo_learning"]["observations"] == 1
+    assert summary["demo_learning"]["wins"] == 1
