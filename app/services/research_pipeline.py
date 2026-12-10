@@ -103,6 +103,7 @@ def run_research_cycle(
     timeframe: str,
     limit: int = 300,
     timeframes: list[str] | tuple[str, ...] | None = None,
+    closed_only: bool = False,
 ) -> dict:
     symbol = str(symbol).strip().upper()
     timeframe = str(timeframe).strip().upper()
@@ -116,9 +117,13 @@ def run_research_cycle(
     cycle_id = uuid4().hex
     generated_at = datetime.now(timezone.utc).isoformat()
 
-    snapshot = build_market_snapshot(symbol=symbol, timeframe=timeframe, limit=limit)
+    snapshot = build_market_snapshot(
+        symbol=symbol, timeframe=timeframe, limit=limit,
+        closed_only=closed_only,
+    )
     multi_timeframe = get_multi_timeframe_analysis(
-        symbol=symbol, timeframes=selected_timeframes, limit=limit
+        symbol=symbol, timeframes=selected_timeframes, limit=limit,
+        closed_only=closed_only,
     )
     quality = snapshot.get("quality") or {}
     snapshot_status = snapshot.get("snapshot_status", "unknown")
@@ -149,7 +154,10 @@ def run_research_cycle(
     structure = {"status": "unavailable", "classification": "unknown", "direction": "unknown"}
     regime = {"status": "unavailable", "regime": "unknown", "volatility": "unknown"}
     if snapshot_status == "available":
-        primary_candles = get_market_data(symbol=symbol, timeframe=timeframe, limit=limit)
+        primary_candles = get_market_data(
+            symbol=symbol, timeframe=timeframe, limit=limit,
+            closed_only=closed_only,
+        )
         structure = _market_structure(primary_candles)
         regime = _safe_market_regime(primary_candles)
 

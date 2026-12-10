@@ -5,9 +5,10 @@ def test_live_scan_blocks_stale_market_data(monkeypatch):
     monkeypatch.setattr(
         live_market_monitor,
         "build_market_snapshot",
-        lambda *args: {
+        lambda *args, **kwargs: {
             "snapshot_status": "stale",
             "provider_status": "healthy",
+            "latest_candle_is_closed": True,
             "quality": {"status": "healthy", "errors": [], "warnings": []},
         },
     )
@@ -34,9 +35,10 @@ def test_live_scan_blocks_unhealthy_provider(monkeypatch):
     monkeypatch.setattr(
         live_market_monitor,
         "build_market_snapshot",
-        lambda *args: {
+        lambda *args, **kwargs: {
             "snapshot_status": "available",
             "provider_status": "stale",
+            "latest_candle_is_closed": True,
             "quality": {"status": "healthy", "errors": [], "warnings": []},
         },
     )
@@ -52,9 +54,10 @@ def test_live_scan_runs_research_and_setup_on_verified_feed(monkeypatch):
     monkeypatch.setattr(
         live_market_monitor,
         "build_market_snapshot",
-        lambda *args: {
+        lambda *args, **kwargs: {
             "snapshot_status": "available",
             "provider_status": "healthy",
+            "latest_candle_is_closed": True,
             "quality": {"status": "healthy", "errors": [], "warnings": []},
         },
     )
@@ -71,7 +74,7 @@ def test_live_scan_runs_research_and_setup_on_verified_feed(monkeypatch):
     monkeypatch.setattr(
         live_market_monitor,
         "get_market_data",
-        lambda **kwargs: [{"timestamp": "2026-01-01T00:00:00+00:00", "open": 1.1, "high": 1.2, "low": 1.0, "close": 1.15}] * 120,
+        lambda **kwargs: [{"timestamp": "2026-01-01T00:00:00+00:00", "open": 1.1, "high": 1.2, "low": 1.0, "close": 1.15, "is_closed": True}] * 120,
     )
     monkeypatch.setattr(
         live_market_monitor,
@@ -85,8 +88,8 @@ def test_live_scan_runs_research_and_setup_on_verified_feed(monkeypatch):
     assert result["research"]["cycle_id"] == "cycle-1"
     assert result["setup"]["id"] == "setup-1"
     assert result["price_action"]["status"] == "ready"
-    assert result["setup_assessment"]["status"] == "provisional"
-    assert result["setup_assessment"]["latest_bar_closed_verified"] is False
+    assert result["setup_assessment"]["status"] == "confirmed_research_only"
+    assert result["setup_assessment"]["latest_bar_closed_verified"] is True
     assert result["setup_context"]["status"] == "no_candidate"
     assert result["setup_context"]["execution_enabled"] is False
     assert [item[0] for item in calls] == ["research", "setup"]
@@ -100,3 +103,24 @@ def test_live_scan_rejects_invalid_instrument_and_timeframe():
         live_market_monitor.scan_live_market("GBPUSD", "H1")
     with pytest.raises(ValueError):
         live_market_monitor.scan_live_market("EURUSD", "M2")
+
+
+def test_live_scan_blocks_when_no_explicitly_closed_candle_exists(monkeypatch):
+    monkeypatch.setattr(
+        live_market_monitor,
+        "build_market_snapshot",
+        lambda *args, **kwargs: {
+            "snapshot_status": "available",
+            "provider_status": "healthy",
+            "latest_candle_is_closed": None,
+            "quality": {"status": "healthy", "errors": [], "warnings": []},
+        },
+    )
+    monkeypatch.setattr(
+        live_market_monitor,
+        "run_research_cycle",
+        lambda **kwargs: (_ for _ in ()).throw(AssertionError("Must not research unverified candles.")),
+    )
+    result = live_market_monitor.scan_live_market("EURUSD", "H1")
+    assert result["status"] == "blocked"
+    assert any("explicitly confirmed closed candle" in item for item in result["blockers"])

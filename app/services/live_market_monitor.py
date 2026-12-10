@@ -28,7 +28,7 @@ def scan_live_market(
         raise ValueError("Unsupported timeframe.")
     limit = max(100, min(int(limit), 2000))
 
-    snapshot = build_market_snapshot(symbol, timeframe, limit)
+    snapshot = build_market_snapshot(symbol, timeframe, limit, closed_only=True)
     quality = snapshot.get("quality") or {}
     blockers = []
 
@@ -40,6 +40,8 @@ def scan_live_market(
         blockers.append(
             f"Provider status is {snapshot.get('provider_status', 'unknown')}; a healthy recent provider check is required."
         )
+    if snapshot.get("latest_candle_is_closed") is not True:
+        blockers.append("No explicitly confirmed closed candle is available for research.")
     if quality.get("status") == "failed" or quality.get("errors"):
         blockers.append("Candle integrity checks failed.")
 
@@ -63,15 +65,20 @@ def scan_live_market(
         symbol=symbol,
         timeframe=timeframe,
         limit=limit,
+        closed_only=True,
     )
     setup = generate_setup(
         symbol=symbol,
         timeframe=timeframe,
         limit=limit,
+        closed_only=True,
     )
-    candles = get_market_data(symbol=symbol, timeframe=timeframe, limit=limit)
+    candles = get_market_data(
+        symbol=symbol, timeframe=timeframe, limit=limit,
+        closed_only=True,
+    )
     try:
-        price_action = analyse_live_price_action(candles)
+        price_action = analyse_live_price_action(candles, latest_bar_closed_verified=True)
     except (TypeError, ValueError, KeyError) as exc:
         price_action = {
             "status": "invalid_data",
@@ -99,11 +106,11 @@ def scan_live_market(
         "setup": setup,
         "setup_context": setup_context,
         "setup_assessment": {
-            "status": "provisional",
-            "latest_bar_closed_verified": False,
+            "status": "confirmed_research_only",
+            "latest_bar_closed_verified": True,
             "reason": (
-                "The provider contract does not currently identify closed candles. "
-                "The setup is a research candidate until a closed-bar feed contract is available."
+                "Research, multi-timeframe context, setup calculations and price-action "
+                "analysis used only provider candles explicitly marked closed."
             ),
         },
         "warnings": warnings,

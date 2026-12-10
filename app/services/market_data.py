@@ -108,16 +108,18 @@ def import_market_csv(
 def get_market_data(
     symbol,
     timeframe,
-    limit=500
+    limit=500,
+    closed_only=False,
 ):
     with get_connection() as connection:
-
+        finality_filter = "AND is_closed = 1" if closed_only else ""
         rows = connection.execute(
-            """
+            f"""
             SELECT *
             FROM market_candles
             WHERE symbol = ?
             AND timeframe = ?
+            {finality_filter}
             ORDER BY timestamp DESC
             LIMIT ?
             """,

@@ -67,6 +67,7 @@ def build_market_snapshot(
     symbol: str,
     timeframe: str,
     limit: int = 300,
+    closed_only: bool = False,
 ) -> dict:
     symbol = symbol.upper().strip()
     timeframe = timeframe.upper().strip()
@@ -83,6 +84,7 @@ def build_market_snapshot(
         symbol,
         timeframe,
         limit,
+        closed_only=closed_only,
     )
 
     quality = inspect_candles(
@@ -164,6 +166,7 @@ def build_market_snapshot(
             "close": latest_candle.get("close"),
             "volume": latest_candle.get("volume"),
             "source": latest_candle.get("source"),
+            "is_closed": latest_candle.get("is_closed"),
             "classification": "candle_data",
         }
 
@@ -192,6 +195,9 @@ def build_market_snapshot(
         "data_source": _latest_source(candles),
         "candle_count": len(candles),
         "latest_candle": latest_values,
+        "latest_candle_is_closed": latest_candle.get("is_closed") if latest_candle else None,
+        "closed_candle_count": sum(c.get("is_closed") is True for c in candles),
+        "closed_only_filter_applied": bool(closed_only),
         "latest_candle_age_seconds": candle_age,
         "stale_threshold_seconds": candle_threshold,
 

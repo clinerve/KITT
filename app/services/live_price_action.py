@@ -68,8 +68,12 @@ def _levels(swings: dict[str, Any], close: float, atr: float | None) -> dict[str
     }
 
 
-def analyse_live_price_action(candles: list[dict[str, Any]], swing_window: int = 3) -> dict[str, Any]:
-    """Describe price action using only bars before the latest potentially forming candle."""
+def analyse_live_price_action(
+    candles: list[dict[str, Any]],
+    swing_window: int = 3,
+    latest_bar_closed_verified: bool = False,
+) -> dict[str, Any]:
+    """Describe price action using explicitly verified closed bars when available."""
     if not isinstance(candles, list):
         raise ValueError("candles must be a list.")
     if len(candles) < 8:
@@ -82,9 +86,20 @@ def analyse_live_price_action(candles: list[dict[str, Any]], swing_window: int =
             "latest_bar_policy": "Latest stored candle excluded because provider closure state is not supplied.",
         }
 
-    # The provider contract does not yet carry an explicit candle-closed flag.
-    # Exclude the latest bar from confirmed structure and sweep calculations.
-    confirmed = candles[:-1]
+    if latest_bar_closed_verified:
+        if candles[-1].get("is_closed") is not True:
+            return {
+                "status": "unverified_finality",
+                "structure": {"status": "unavailable", "classification": "unknown", "direction": "unknown"},
+                "regime": {"status": "unavailable", "regime": "unknown"},
+                "levels": {"support": [], "resistance": []},
+                "recent_sweeps": [],
+                "latest_bar_policy": "Latest candle is not explicitly marked closed.",
+                "controls": {"broker_execution": False},
+            }
+        confirmed = candles
+    else:
+        confirmed = candles[:-1]
     close = float(confirmed[-1]["close"])
     if not isfinite(close) or close <= 0:
         raise ValueError("Latest confirmed candle close must be finite and positive.")
@@ -120,11 +135,13 @@ def analyse_live_price_action(candles: list[dict[str, Any]], swing_window: int =
             "interpretation": "Historical OHLC wick-through/close-back patterns only; not evidence of actual resting liquidity.",
         },
         "latest_bar_policy": (
-            "The newest stored candle was excluded from structure, levels and sweep analysis "
-            "because the provider does not yet identify whether that candle is closed."
+            "All supplied candles were explicitly verified closed."
+            if latest_bar_closed_verified
+            else "Newest candle excluded because finality was not verified."
         ),
         "controls": {
-            "latest_potentially_forming_candle_excluded": True,
+            "latest_potentially_forming_candle_excluded": not latest_bar_closed_verified,
+            "latest_bar_closed_verified": latest_bar_closed_verified,
             "swing_points_confirmed_by_right_side_bars": True,
             "lookahead_bias_controls": True,
             "broker_execution": False,

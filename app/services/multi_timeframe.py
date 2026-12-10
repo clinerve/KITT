@@ -9,6 +9,7 @@ def get_multi_timeframe_analysis(
     symbol: str,
     timeframes: tuple[str, ...] = ("H1", "H4", "D1"),
     limit: int = 300,
+    closed_only: bool = False,
 ) -> dict:
     symbol = symbol.upper()
     allowed_symbols = {"EURUSD", "XAUUSD"}
@@ -32,6 +33,7 @@ def get_multi_timeframe_analysis(
             symbol=symbol,
             timeframe=timeframe,
             limit=limit,
+            closed_only=closed_only,
         )
 
     result = analyse_multi_timeframe(

@@ -83,6 +83,7 @@ def test_snapshot_reports_available_recent_candle(monkeypatch):
     assert result["snapshot_status"] == "available"
     assert result["latest_candle"]["close"] == 1.1020
     assert result["data_source"] == "test-import"
+    assert result["latest_candle_is_closed"] is None
 
 
 def test_snapshot_reports_stale_candle(monkeypatch):
@@ -196,3 +197,27 @@ def test_snapshot_preserves_recent_provider_warning(monkeypatch):
     assert result["provider_status"] == "warning"
     assert result["provider_recorded_status"] == "warning"
     assert result["provider_age_seconds"] is not None
+
+
+def test_snapshot_closed_only_excludes_open_and_unknown_candles(monkeypatch):
+    candles = [
+        {**sample_candles("2026-01-01T00:00:00Z")[0], "is_closed": True},
+        {**sample_candles("2026-01-01T01:00:00Z")[0], "is_closed": False},
+        {**sample_candles("2026-01-01T02:00:00Z")[0], "is_closed": None},
+    ]
+    captured = {}
+
+    def get_data(symbol, timeframe, limit, closed_only=False):
+        captured["closed_only"] = closed_only
+        return [c for c in candles if c["is_closed"] is True] if closed_only else candles
+
+    monkeypatch.setattr(market_snapshot, "get_market_data", get_data)
+    monkeypatch.setattr(market_snapshot, "get_latest_feed_status", lambda **kwargs: [])
+
+    result = market_snapshot.build_market_snapshot("EURUSD", "H1", closed_only=True)
+
+    assert captured["closed_only"] is True
+    assert result["candle_count"] == 1
+    assert result["latest_candle_is_closed"] is True
+    assert result["closed_candle_count"] == 1
+    assert result["closed_only_filter_applied"] is True
