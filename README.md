@@ -1,5 +1,8 @@
 # KITT
 
+> **Active development branch:** `batch-11-integration`. All ongoing KITT implementation, integration, fixes, and validation commits belong on this branch. Do not develop new KITT features on the divergent `main` line. The established repository architecture and completion roadmap in `docs/KITT_COMPLETION_ROADMAP.md` remain the source of truth.
+
+
 KITT is an independent market-intelligence, historical-research and virtual paper-simulation workspace built with FastAPI, SQLite and a responsive browser dashboard.
 
 **Current operating boundary:** shared market research and virtual demo simulation only. KITT defines DEMO and LIVE as parallel account environments behind the same workspace contract, but LIVE is a disconnected placeholder. Broker order execution is not implemented and remains disabled. Account data and histories are designed to remain isolated.
