@@ -125,6 +125,7 @@ def get_latest_feed_status(
     symbol: str | None = None,
     timeframe: str | None = None,
     provider: str | None = None,
+    source: str | None = None,
 ):
     initialise_feed_monitor()
 
@@ -142,6 +143,11 @@ def get_latest_feed_status(
     if provider:
         conditions.append("provider = ?")
         params.append(provider.strip()[:100])
+
+    if source:
+        escaped_source = source.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_")
+        conditions.append("details_json LIKE ? ESCAPE '\\\\'")
+        params.append(f'%"source": "{escaped_source}"%')
 
     where = (
         "WHERE " + " AND ".join(conditions)
