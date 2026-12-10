@@ -1,12 +1,14 @@
 from fastapi import APIRouter, HTTPException, Request
 from pydantic import BaseModel, Field, ConfigDict, model_validator
 from typing import Literal
+import math
 from app.core.config import settings
 from app.live.broker import get_live_integration_status
 from app.live.bridge import (BridgeAuthenticationError, consume_bridge_nonce, get_bridge_market_status,
                              get_bridge_status, record_bridge_heartbeat, verify_bridge_signature)
 from app.live.accounts import (DEFAULT_PROFILE_ID, bind_profile_broker, get_profile_broker,
                                list_broker_options, unbind_profile_broker)
+from app.services.mt5_candle_sync import sync_mt5_candle_batches
 
 router = APIRouter(prefix="/live-api", tags=["KITT LIVE Integration"])
 
@@ -45,6 +47,41 @@ class InstrumentSnapshot(BaseModel):
         return self
 
 
+class MT5Candle(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    timestamp: int = Field(gt=0)
+    open: float = Field(gt=0)
+    high: float = Field(gt=0)
+    low: float = Field(gt=0)
+    close: float = Field(gt=0)
+    volume: float = Field(ge=0)
+
+    @model_validator(mode="after")
+    def validate_candle_values(self):
+        values = (self.open, self.high, self.low, self.close, self.volume)
+        if not all(math.isfinite(value) for value in values):
+            raise ValueError("MT5 candle values must be finite.")
+        if self.high < max(self.open, self.close, self.low):
+            raise ValueError("MT5 candle high is inconsistent.")
+        if self.low > min(self.open, self.close, self.high):
+            raise ValueError("MT5 candle low is inconsistent.")
+        return self
+
+
+class MT5CandleBatch(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    symbol: Literal["EURUSD", "XAUUSD"]
+    timeframe: Literal["M1", "M5", "M15", "M30", "H1", "H4", "D1", "W1"]
+    candles: list[MT5Candle] = Field(min_length=30, max_length=500)
+
+    @model_validator(mode="after")
+    def validate_order(self):
+        timestamps = [item.timestamp for item in self.candles]
+        if any(right <= left for left, right in zip(timestamps, timestamps[1:])):
+            raise ValueError("MT5 candle timestamps must be strictly increasing.")
+        return self
+
+
 class BridgeHeartbeatRequest(BaseModel):
     broker: Literal["EXNESS", "HEADWAY"]
     account_id: str = Field(min_length=1, max_length=120)
@@ -58,6 +95,14 @@ class BridgeHeartbeatRequest(BaseModel):
     platform: Literal["MT5"] = "MT5"
     instruments: list[InstrumentSnapshot] = Field(default_factory=list, max_length=2)
     instrument_errors: dict[str, str] = Field(default_factory=dict)
+    candle_batches: list[MT5CandleBatch] = Field(default_factory=list, max_length=16)
+
+    @model_validator(mode="after")
+    def validate_candle_batch_keys(self):
+        keys = [(item.symbol, item.timeframe) for item in self.candle_batches]
+        if len(keys) != len(set(keys)):
+            raise ValueError("Heartbeat contains duplicate symbol/timeframe candle batches.")
+        return self
 
 @router.get("/status")
 def live_integration_status():
@@ -116,8 +161,13 @@ async def bridge_heartbeat(profile_id: str, payload: BridgeHeartbeatRequest, req
         bridge = record_bridge_heartbeat(profile_id, payload)
     except ValueError as error:
         raise HTTPException(status_code=409, detail=str(error))
-    return {"status": "accepted", "bridge": bridge, "order_submission_enabled": False,
-            "message": "Signed bridge telemetry accepted. This endpoint cannot submit or authorize LIVE orders."}
+    candle_sync = sync_mt5_candle_batches(payload.broker, payload.account_id, payload.candle_batches) if payload.candle_batches else {
+        "provider": "mt5_bridge", "batch_count": 0, "accepted_batches": 0,
+        "rejected_batches": 0, "results": [],
+    }
+    return {"status": "accepted", "bridge": bridge, "market_sync": candle_sync,
+            "order_submission_enabled": False,
+            "message": "Signed bridge telemetry accepted. Closed candles are imported for research; this endpoint cannot submit or authorize LIVE orders."}
 
 @router.post("/orders")
 def submit_live_order():

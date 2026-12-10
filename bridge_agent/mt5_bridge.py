@@ -81,7 +81,36 @@ def _instrument_snapshot(canonical_symbol: str, broker_symbol: str) -> dict[str,
     }
 
 
-def _account_payload(expected_broker: str, expected_account: str, expected_server: str) -> dict[str, Any]:
+TIMEFRAME_MAP = {
+    "M1": mt5.TIMEFRAME_M1,
+    "M5": mt5.TIMEFRAME_M5,
+    "M15": mt5.TIMEFRAME_M15,
+    "M30": mt5.TIMEFRAME_M30,
+    "H1": mt5.TIMEFRAME_H1,
+    "H4": mt5.TIMEFRAME_H4,
+    "D1": mt5.TIMEFRAME_D1,
+    "W1": mt5.TIMEFRAME_W1,
+}
+
+
+def _candle_batch(canonical_symbol: str, broker_symbol: str, timeframe: str, limit: int) -> dict[str, Any] | None:
+    rates = mt5.copy_rates_from_pos(broker_symbol, TIMEFRAME_MAP[timeframe], 1, limit)
+    if rates is None or len(rates) < 30:
+        return None
+    candles = []
+    for rate in rates:
+        candles.append({
+            "timestamp": int(rate["time"]),
+            "open": float(rate["open"]),
+            "high": float(rate["high"]),
+            "low": float(rate["low"]),
+            "close": float(rate["close"]),
+            "volume": float(rate["tick_volume"]),
+        })
+    return {"symbol": canonical_symbol, "timeframe": timeframe, "candles": candles}
+
+
+def _account_payload(expected_broker: str, expected_account: str, expected_server: str, *, include_candles: bool = False) -> dict[str, Any]:
     terminal = mt5.terminal_info()
     account = mt5.account_info()
     terminal_connected = bool(terminal and getattr(terminal, "connected", False))
@@ -95,6 +124,8 @@ def _account_payload(expected_broker: str, expected_account: str, expected_serve
     )
     instruments: list[dict[str, Any]] = []
     instrument_errors: dict[str, str] = {}
+    candle_batches: list[dict[str, Any]] = []
+    candle_errors: dict[str, str] = {}
     if identity_matches:
         symbol_map = {
             "EURUSD": os.getenv("KITT_SYMBOL_EURUSD", "EURUSD").strip(),
@@ -111,6 +142,16 @@ def _account_payload(expected_broker: str, expected_account: str, expected_serve
                 )
             else:
                 instruments.append(snapshot)
+            if include_candles and broker_symbol:
+                for timeframe in TIMEFRAME_MAP:
+                    try:
+                        batch = _candle_batch(canonical, broker_symbol, timeframe, candle_limit)
+                        if batch is None:
+                            candle_errors[f"{canonical}:{timeframe}"] = "MT5 returned fewer than 30 historical candles."
+                        else:
+                            candle_batches.append(batch)
+                    except Exception as error:
+                        candle_errors[f"{canonical}:{timeframe}"] = str(error)[:200]
     return {
         "broker": expected_broker,
         "account_id": expected_account,
@@ -128,6 +169,8 @@ def _account_payload(expected_broker: str, expected_account: str, expected_serve
         "platform": "MT5",
         "instruments": instruments,
         "instrument_errors": instrument_errors,
+        "candle_batches": candle_batches,
+        "candle_errors": candle_errors,
     }
 
 
@@ -168,6 +211,9 @@ def main() -> int:
     broker = _required("KITT_BROKER").upper()
     account_id = _required("KITT_ACCOUNT_ID")
     server = _required("KITT_SERVER_NAME")
+    candle_limit = max(30, min(int(os.getenv("KITT_CANDLE_HISTORY_BARS", "300")), 500))
+    candle_sync_interval = max(30, min(int(os.getenv("KITT_CANDLE_SYNC_INTERVAL_SECONDS", "60")), 3600))
+    last_candle_sync = 0.0
     terminal_path = os.getenv("MT5_TERMINAL_PATH", "").strip()
     if len(secret) < 32:
         raise RuntimeError("KITT_BRIDGE_SHARED_SECRET must contain at least 32 characters.")
@@ -185,7 +231,9 @@ def main() -> int:
         while True:
             if not initialized:
                 initialized = mt5.initialize(path=terminal_path) if terminal_path else mt5.initialize()
-            payload = _account_payload(broker, account_id, server) if initialized else {
+            now = time.monotonic()
+            include_candles = now - last_candle_sync >= candle_sync_interval
+            payload = _account_payload(broker, account_id, server, include_candles=include_candles) if initialized else {
                 "broker": broker,
                 "account_id": account_id,
                 "terminal_connected": False,
@@ -195,6 +243,8 @@ def main() -> int:
             }
             try:
                 result = send_heartbeat(api_url, profile_id, secret, payload)
+                if initialized and include_candles:
+                    last_candle_sync = now
                 bridge = result.get("bridge", {})
                 state = bridge.get("status", "UNKNOWN")
                 print(f"{datetime.now(timezone.utc).isoformat()} bridge={state} "

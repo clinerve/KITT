@@ -1,0 +1,106 @@
+"""Validate and import closed MT5 candles into KITT's shared market dataset."""
+from __future__ import annotations
+
+import csv
+import io
+import time
+from datetime import datetime, timezone
+from typing import Any
+
+from app.services.data_quality import inspect_candles
+from app.services.live_market_feed import _normalise_candles
+from app.services.market_data import import_market_csv
+
+SUPPORTED_TIMEFRAMES = {
+    "M1", "M5", "M15", "M30", "H1", "H4", "D1", "W1"
+}
+
+
+def _csv_content(candles: list[dict[str, Any]]) -> str:
+    output = io.StringIO()
+    writer = csv.DictWriter(
+        output,
+        fieldnames=("timestamp", "open", "high", "low", "close", "volume", "is_closed"),
+    )
+    writer.writeheader()
+    writer.writerows(candles)
+    return output.getvalue()
+
+
+def sync_mt5_candle_batches(
+    broker: str,
+    account_id: str,
+    batches: list[Any],
+) -> dict[str, Any]:
+    """Import closed candles only; invalid batches are isolated and never repaired."""
+    source = f"mt5_bridge:{broker.lower()}:{account_id}"
+    results: list[dict[str, Any]] = []
+
+    for batch in batches:
+        symbol = batch.symbol
+        timeframe = batch.timeframe
+        try:
+            if symbol not in {"EURUSD", "XAUUSD"}:
+                raise ValueError("Unsupported canonical instrument.")
+            if timeframe not in SUPPORTED_TIMEFRAMES:
+                raise ValueError("Unsupported timeframe.")
+            if len(batch.candles) < 30 or len(batch.candles) > 500:
+                raise ValueError("Each candle batch must contain 30 to 500 records.")
+
+            raw = [
+                {
+                    "timestamp": item.timestamp,
+                    "open": item.open,
+                    "high": item.high,
+                    "low": item.low,
+                    "close": item.close,
+                    "volume": item.volume,
+                    "is_closed": True,
+                }
+                for item in batch.candles
+            ]
+            candles = _normalise_candles(raw)
+            timestamps = [datetime.fromisoformat(item["timestamp"]) for item in candles]
+            if any(item.timestamp is None for item in batch.candles):
+                raise ValueError("Candle timestamp is missing.")
+            if any(right <= left for left, right in zip(timestamps, timestamps[1:])):
+                raise ValueError("MT5 candles must be strictly chronological with no duplicates.")
+            if any(item.timestamp() > time.time() + 60 for item in timestamps):
+                raise ValueError("MT5 candle timestamps cannot be in the future.")
+
+            quality = inspect_candles(candles, timeframe)
+            if quality["status"] == "failed":
+                raise ValueError("Candle integrity validation failed: " + "; ".join(quality["errors"][:5]))
+
+            imported = import_market_csv(
+                content=_csv_content(candles),
+                symbol=symbol,
+                timeframe=timeframe,
+                source=source,
+            )
+            results.append({
+                "symbol": symbol,
+                "timeframe": timeframe,
+                "status": "warning" if quality["warnings"] else "healthy",
+                "received": len(candles),
+                "quality": quality,
+                "import": imported,
+            })
+        except (KeyError, TypeError, ValueError, OverflowError) as error:
+            results.append({
+                "symbol": symbol,
+                "timeframe": timeframe,
+                "status": "rejected",
+                "received": len(getattr(batch, "candles", [])),
+                "error": str(error)[:300],
+            })
+
+    accepted = sum(item["status"] in {"healthy", "warning"} for item in results)
+    return {
+        "provider": "mt5_bridge",
+        "source": source,
+        "batch_count": len(results),
+        "accepted_batches": accepted,
+        "rejected_batches": len(results) - accepted,
+        "results": results,
+    }

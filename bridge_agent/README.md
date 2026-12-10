@@ -89,3 +89,30 @@ minimum/maximum/step volume, trade mode and Market Watch visibility. Quotes
 older than 30 seconds are marked unusable for time-sensitive preflight. These
 specifications are telemetry only: they do not approve an order or replace
 independent risk, margin, stop-distance and execution checks.
+
+
+## Historical candle synchronization
+
+The bridge now synchronizes closed MT5 candles for both canonical instruments
+across M1, M5, M15, M30, H1, H4, D1 and W1. It requests MT5 position 1 onward,
+so the currently forming candle (position 0) is excluded. The default history
+window is 300 bars per instrument/timeframe and syncs every 60 seconds.
+
+Optional Windows environment settings:
+
+```powershell
+$env:KITT_CANDLE_HISTORY_BARS = "300"
+$env:KITT_CANDLE_SYNC_INTERVAL_SECONDS = "60"
+```
+
+The heartbeat carries signed candle batches. KITT validates candle structure,
+chronological ordering, OHLC integrity and future timestamps before importing
+them into the existing `market_candles` dataset with source provenance
+`mt5_bridge:<broker>:<account>`. Duplicate imports are handled by the existing
+dataset upsert logic. Integrity warnings (for example, weekend gaps) remain
+visible rather than being silently repaired.
+
+This is historical closed-bar synchronization, not a tick stream. The existing
+market dataset and research pipeline can consume these records; a separate
+strategy/runtime wiring step is still required before any strategy can act on
+the broker feed. LIVE order submission remains disabled.

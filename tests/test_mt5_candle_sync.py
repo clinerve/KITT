@@ -1,0 +1,92 @@
+import pytest
+from pydantic import ValidationError
+
+from app.api.live_routes import MT5CandleBatch, MT5Candle
+from app.services import mt5_candle_sync
+
+
+def _rows(count=30, start=1765380000, step=60):
+    return [
+        {
+            "timestamp": start + index * step,
+            "open": 1.1 + index * 0.00001,
+            "high": 1.101 + index * 0.00001,
+            "low": 1.099 + index * 0.00001,
+            "close": 1.1005 + index * 0.00001,
+            "volume": 100 + index,
+        }
+        for index in range(count)
+    ]
+
+
+def test_mt5_candle_batch_requires_ascending_unique_timestamps():
+    with pytest.raises(ValidationError, match="strictly increasing"):
+        MT5CandleBatch(
+            symbol="EURUSD",
+            timeframe="M1",
+            candles=_rows(30)[:10] + _rows(30)[9:],
+        )
+
+
+def test_mt5_candle_rejects_non_finite_ohlc():
+    row = _rows(30)[0]
+    row["open"] = float("nan")
+    with pytest.raises(ValidationError, match="finite"):
+        MT5Candle(**row)
+
+
+def test_mt5_candle_sync_imports_closed_candles(monkeypatch):
+    captured = {}
+
+    def fake_import(**kwargs):
+        captured.update(kwargs)
+        return {"inserted": 30, "duplicates": 0, "revised": 0}
+
+    monkeypatch.setattr(mt5_candle_sync, "import_market_csv", fake_import)
+    batch = MT5CandleBatch(symbol="EURUSD", timeframe="M1", candles=_rows())
+    result = mt5_candle_sync.sync_mt5_candle_batches("HEADWAY", "123456", [batch])
+
+    assert result["accepted_batches"] == 1
+    assert result["rejected_batches"] == 0
+    assert captured["symbol"] == "EURUSD"
+    assert captured["timeframe"] == "M1"
+    assert captured["source"] == "mt5_bridge:headway:123456"
+    assert "is_closed" in captured["content"]
+    assert ",True" in captured["content"]
+
+
+def test_mt5_candle_sync_rejects_future_timestamps(monkeypatch):
+    called = False
+
+    def fake_import(**kwargs):
+        nonlocal called
+        called = True
+        return {}
+
+    monkeypatch.setattr(mt5_candle_sync, "import_market_csv", fake_import)
+    future = _rows(30, start=2_000_000_000)
+    batch = MT5CandleBatch(symbol="XAUUSD", timeframe="M5", candles=future)
+    result = mt5_candle_sync.sync_mt5_candle_batches("EXNESS", "987654", [batch])
+
+    assert result["rejected_batches"] == 1
+    assert result["results"][0]["status"] == "rejected"
+    assert called is False
+
+
+def test_mt5_candle_sync_rejects_bad_batch_without_stopping_other_batches(monkeypatch):
+    imported = []
+
+    def fake_import(**kwargs):
+        imported.append(kwargs["symbol"])
+        return {"inserted": len(imported)}
+
+    monkeypatch.setattr(mt5_candle_sync, "import_market_csv", fake_import)
+    valid = MT5CandleBatch(symbol="EURUSD", timeframe="M1", candles=_rows())
+    bad_rows = _rows()
+    bad_rows[5]["high"] = 0.5
+    bad = MT5CandleBatch(symbol="XAUUSD", timeframe="M1", candles=bad_rows)
+    result = mt5_candle_sync.sync_mt5_candle_batches("HEADWAY", "123456", [valid, bad])
+
+    assert result["accepted_batches"] == 1
+    assert result["rejected_batches"] == 1
+    assert imported == ["EURUSD"]
