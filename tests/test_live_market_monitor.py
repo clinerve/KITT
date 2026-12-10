@@ -87,6 +87,8 @@ def test_live_scan_runs_research_and_setup_on_verified_feed(monkeypatch):
     assert result["price_action"]["status"] == "ready"
     assert result["setup_assessment"]["status"] == "provisional"
     assert result["setup_assessment"]["latest_bar_closed_verified"] is False
+    assert result["setup_context"]["status"] == "no_candidate"
+    assert result["setup_context"]["execution_enabled"] is False
     assert [item[0] for item in calls] == ["research", "setup"]
     assert result["execution_policy"]["automatic_position_opening"] is False
 
