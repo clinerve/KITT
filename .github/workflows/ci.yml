@@ -25,7 +25,7 @@ jobs:
           pip install -r requirements.txt
 
       - name: Compile Python modules
-        run: python -m compileall -q app tests
+        run: python -m compileall -q app tests bridge_agent
 
       - name: Run test suite
         run: python -m pytest -q

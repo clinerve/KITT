@@ -130,6 +130,8 @@ def main() -> int:
 
     try:
         while True:
+            if not initialized:
+                initialized = mt5.initialize(path=terminal_path) if terminal_path else mt5.initialize()
             payload = _account_payload(broker, account_id, server) if initialized else {
                 "broker": broker,
                 "account_id": account_id,

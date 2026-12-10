@@ -31,3 +31,46 @@ def test_bridge_signature_is_bound_to_http_path():
     signature = sign_bridge_message(SECRET, timestamp, nonce, "POST", "/live-api/profiles/a/bridge/heartbeat", BODY)
     with pytest.raises(BridgeAuthenticationError, match="signature is invalid"):
         verify_bridge_signature(SECRET, timestamp, nonce, "POST", "/live-api/profiles/b/bridge/heartbeat", BODY, signature, now=1765380000)
+
+def test_bridge_nonce_cannot_be_consumed_twice():
+    import uuid
+    from app.live.bridge import consume_bridge_nonce
+    nonce = "nonce_" + uuid.uuid4().hex
+    consume_bridge_nonce(nonce)
+    with pytest.raises(BridgeAuthenticationError, match="already been used"):
+        consume_bridge_nonce(nonce)
+
+
+def test_bridge_status_fails_closed_after_profile_account_replacement():
+    import uuid
+    from app.api.live_routes import BridgeHeartbeatRequest
+    from app.db.database import get_connection
+    from app.live.accounts import bind_profile_broker, initialise_broker_profile_schema
+    from app.live.bridge import get_bridge_status, initialise_live_bridge_schema, record_bridge_heartbeat
+
+    profile_id = "bridge-test-" + uuid.uuid4().hex
+    initialise_broker_profile_schema()
+    initialise_live_bridge_schema()
+    try:
+        bind_profile_broker(profile_id, "HEADWAY", "headway-account-001")
+        payload = BridgeHeartbeatRequest(
+            broker="HEADWAY", account_id="headway-account-001",
+            terminal_connected=True, authenticated=True, trading_allowed=True,
+            account_currency="USD", balance=100.0, equity=100.0,
+            server="Headway-Real", platform="MT5",
+        )
+        first = record_bridge_heartbeat(profile_id, payload)
+        assert first["connected"] is True
+        assert first["order_submission_enabled"] is False
+
+        bind_profile_broker(profile_id, "EXNESS", "exness-account-002", replace_existing=True)
+        stale_identity = get_bridge_status(profile_id)
+        assert stale_identity["status"] == "PROFILE_BINDING_MISMATCH"
+        assert stale_identity["connected"] is False
+        assert stale_identity["authenticated"] is False
+        assert stale_identity["trading_allowed"] is False
+        assert stale_identity["order_submission_enabled"] is False
+    finally:
+        with get_connection() as db:
+            db.execute("DELETE FROM live_bridge_heartbeats WHERE profile_id = ?", (profile_id,))
+            db.execute("DELETE FROM live_broker_profiles WHERE profile_id = ?", (profile_id,))
