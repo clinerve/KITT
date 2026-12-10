@@ -78,6 +78,13 @@ def initialise_auto_bot():
             CREATE INDEX IF NOT EXISTS idx_auto_bot_cycles_started
             ON kitt_auto_bot_cycles(started_at)
         """)
+        db.execute("""
+            CREATE TABLE IF NOT EXISTS kitt_auto_bot_worker_lease (
+                id INTEGER PRIMARY KEY CHECK (id = 1),
+                lease_token TEXT NOT NULL,
+                expires_at TEXT NOT NULL
+            )
+        """)
         row = db.execute(
             "SELECT id FROM kitt_auto_bot_config WHERE id = 1"
         ).fetchone()
@@ -163,6 +170,7 @@ def stop_session(reason: str = "Operator stopped session") -> dict | None:
             "SELECT session_id, summary_json FROM kitt_auto_bot_sessions WHERE status = 'RUNNING' ORDER BY started_at DESC LIMIT 1"
         ).fetchone()
         if not row:
+            update_auto_bot_config({"enabled": False})
             return None
         summary = json.loads(row["summary_json"])
         summary["stop_reason"] = str(reason)[:250]
@@ -203,9 +211,37 @@ def list_auto_bot_cycles(limit: int = 25) -> list[dict]:
     return result
 
 
+def _acquire_worker_lease(token: str) -> bool:
+    now = _now()
+    expires = (datetime.now(timezone.utc).timestamp() + 3600)
+    expires_at = datetime.fromtimestamp(expires, timezone.utc).isoformat()
+    with _connect() as db:
+        db.execute("BEGIN IMMEDIATE")
+        row = db.execute("SELECT lease_token, expires_at FROM kitt_auto_bot_worker_lease WHERE id = 1").fetchone()
+        if row and row["expires_at"] > now:
+            return False
+        db.execute(
+            "INSERT INTO kitt_auto_bot_worker_lease (id, lease_token, expires_at) VALUES (1, ?, ?) ON CONFLICT(id) DO UPDATE SET lease_token = excluded.lease_token, expires_at = excluded.expires_at",
+            (token, expires_at),
+        )
+    return True
+
+
+def _release_worker_lease(token: str):
+    with _connect() as db:
+        db.execute(
+            "DELETE FROM kitt_auto_bot_worker_lease WHERE id = 1 AND lease_token = ?",
+            (token,),
+        )
+
+
 def run_auto_bot_cycle() -> dict:
     if not _cycle_lock.acquire(blocking=False):
         return {"status": "skipped", "reason": "A monitoring cycle is already running."}
+    lease_token = str(uuid.uuid4())
+    if not _acquire_worker_lease(lease_token):
+        _cycle_lock.release()
+        return {"status": "skipped", "reason": "Another KITT worker holds the monitoring lease."}
     cycle_id = str(uuid.uuid4())
     started_at = _now()
     config = get_auto_bot_config()
@@ -261,6 +297,7 @@ def run_auto_bot_cycle() -> dict:
                 "INSERT INTO kitt_auto_bot_cycles (cycle_id, section, status, started_at, completed_at, reports_json, error) VALUES (?, ?, ?, ?, ?, ?, ?)",
                 (cycle_id, section, status, started_at, completed_at, json.dumps(reports, sort_keys=True), error),
             )
+        _release_worker_lease(lease_token)
         _cycle_lock.release()
     return {
         "cycle_id": cycle_id,
