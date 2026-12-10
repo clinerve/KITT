@@ -1,5 +1,17 @@
 from app.services import live_market_monitor
 
+import pytest
+
+
+@pytest.fixture(autouse=True)
+def isolate_scan_database(monkeypatch, tmp_path):
+    """Keep persistent scan idempotency state out of the developer database."""
+    from app.db import database
+
+    monkeypatch.setattr(database, "STORAGE_DIR", tmp_path)
+    monkeypatch.setattr(database, "DATABASE_PATH", tmp_path / "kitt-tests.db")
+
+
 
 def test_live_scan_blocks_stale_market_data(monkeypatch):
     monkeypatch.setattr(
