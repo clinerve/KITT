@@ -733,7 +733,9 @@
                     state.timeframe,
                     state.limit,
                     { noCache: true }
-                )
+                ),
+
+                window.KITTApi.getBridgeMarketStatus("default", { noCache: true })
             ]);
 
             if (requestId !== state.lastRequest) return;
