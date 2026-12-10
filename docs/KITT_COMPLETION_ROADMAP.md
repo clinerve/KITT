@@ -10,9 +10,10 @@ This is an implementation audit, not a claim that the product has passed runtime
 ## Validation and branch baseline — 2026-12-10
 
 - Active integration line: `batch-11-integration`. Keep advancing the existing KITT workspace and runtime on this branch; do not replace it with the smaller parallel `main` implementation.
-- Latest clean GitHub Actions run: commit `7368e6277c21439115a00410109a22da42516288`; **529 passed**, 4 existing FastAPI lifecycle deprecation warnings. Python compilation, dashboard JavaScript syntax checks and `git diff --check` all passed.
+- Latest clean GitHub Actions run: commit `786a69e9c2207b02adacccc80474a1c34cae6059`; **532 passed**, 4 existing FastAPI lifecycle deprecation warnings. Python compilation, dashboard JavaScript syntax checks and `git diff --check` all passed. Run: https://github.com/clinerve/KITT/actions/runs/48553175097.
 - The prior `527 passed, 1 failed` report was an intermediate run, not the latest clean baseline. A later clean run reached 528 passed; the current integration fix brings the branch to 529 passed.
 - A separate `main`-branch CI run reported 111 passed. Those 111 are not 111 new tests to add arithmetically: 17 of its 18 test-module paths already exist on this integration branch. Its only test module absent here is `tests/test_auto_bot.py` (8 test functions), which belongs to a parallel Auto Bot implementation. Do not copy that separate worker/service into KITT; extend the existing KITT Autonomous Runtime, scheduler, research workers and Trading Zone instead.
+- The existing asynchronous orchestration path now fingerprints each finalized research report with SHA-256, appends a `research_run` event to the shared audit chain, and exposes per-run audit history at `GET /orchestrator-api/runs/{run_id}/audit`. Audit receipt, route, and missing-run behavior are covered by three new tests.
 - Test totals must always be reported from one clean run on one commit. Never sum counts from divergent branches or overlapping suites.
 
 ## Executive assessment
