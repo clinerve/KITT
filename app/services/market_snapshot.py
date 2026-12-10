@@ -69,6 +69,7 @@ def build_market_snapshot(
     limit: int = 300,
     closed_only: bool = False,
     source: str | None = None,
+    through_timestamp: str | None = None,
 ) -> dict:
     symbol = symbol.upper().strip()
     timeframe = timeframe.upper().strip()
@@ -87,6 +88,7 @@ def build_market_snapshot(
         limit,
         closed_only=closed_only,
         source=source,
+        through_timestamp=through_timestamp,
     )
 
     quality = inspect_candles(
@@ -207,6 +209,7 @@ def build_market_snapshot(
 
         "data_source": _latest_source(candles),
         "requested_source": source,
+        "through_timestamp": through_timestamp,
         "source_isolated": source is not None,
         "candle_count": len(candles),
         "latest_candle": latest_values,
