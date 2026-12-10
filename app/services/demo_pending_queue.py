@@ -234,6 +234,10 @@ def submit_demo_setup(
         raise ValueError("Research setup not found.")
     if setup.get("status") != "PENDING":
         raise ValueError("Only a PENDING research setup can enter demo simulation.")
+    if not autonomous_demo_allowed():
+        raise ValueError(
+            "Autonomous Demo permission is disabled; the setup was not queued."
+        )
 
     account = get_account(account_id)
     if not account or not account.get("enabled"):

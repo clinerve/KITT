@@ -78,6 +78,7 @@ def test_setup_dispatch_maps_only_approved_setup_fields(monkeypatch):
         "target_1": 1.12,
     }
     monkeypatch.setattr(setup_engine, "get_setup", lambda _id: setup)
+    monkeypatch.setattr(queue, "autonomous_demo_allowed", lambda: True)
     monkeypatch.setattr(demo_account, "get_account", lambda _id=None: {
         "id": "demo-account", "enabled": 1
     })
@@ -97,3 +98,16 @@ def test_setup_dispatch_maps_only_approved_setup_fields(monkeypatch):
     assert captured["stop_loss"] == 1.09
     assert captured["target_price"] == 1.12
     assert captured["setup_id"] == "setup-2"
+
+
+
+def test_setup_dispatch_does_not_consume_setup_when_demo_mode_is_disabled(monkeypatch):
+    from app.services import setup_engine
+
+    monkeypatch.setattr(setup_engine, "get_setup", lambda _id: {
+        "id": "setup-3", "status": "PENDING"
+    })
+    monkeypatch.setattr(queue, "autonomous_demo_allowed", lambda: False)
+
+    with pytest.raises(ValueError, match="permission is disabled"):
+        queue.submit_demo_setup("setup-3", quantity=0.01, leverage=1)
