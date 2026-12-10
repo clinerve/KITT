@@ -569,7 +569,7 @@
                     <option value="PORTFOLIO" ${selectedSection === "PORTFOLIO" ? "selected" : ""}>Portfolio Management</option>
                 </select></label>
                 <div class="kitt-zone-actions"><button type="button" id="kittAutoStart">Start monitoring session</button><button type="button" id="kittAutoStop">Stop monitoring</button><button type="button" id="kittAutoRunCycle">Run one research cycle</button></div>
-                <p class="kitt-small-note">Starting a session enables the background research worker. The worker evaluates stored candle data at the configured interval. A connected, healthy market-data provider is still required for fresh market monitoring.</p>
+                <p class="kitt-small-note">Starting a session enables the background research worker. The worker fetches fresh candles from the configured HTTPS market-data provider at the configured interval, validates feed quality, and only then runs research. Without a healthy provider connection, analysis is withheld.</p>
             </div>
             <div class="kitt-zone-card"><h3>Recent monitoring cycles</h3>${cycleRows}</div>
             <div class="kitt-zone-card"><h3>Section responsibilities</h3>
