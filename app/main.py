@@ -54,6 +54,8 @@ from app.api.live_routes import router as live_router
 from app.live.accounts import initialise_broker_profile_schema
 from app.live.bridge import initialise_live_bridge_schema
 from app.api.research_job_routes import router as research_job_router
+from app.api.auto_bot_routes import router as auto_bot_router
+from app.services.auto_bot import initialise_auto_bot_schema
 
 
 @asynccontextmanager
@@ -64,6 +66,7 @@ async def lifespan(_app: FastAPI):
     initialize_execution_schema()
     initialise_broker_profile_schema()
     initialise_live_bridge_schema()
+    initialise_auto_bot_schema()
 
     initialize_learning_schema()
     initialize_feedback_schema()
@@ -120,6 +123,7 @@ app.include_router(scheduler_router)
 app.include_router(activity_router)
 app.include_router(live_router)
 app.include_router(research_job_router)
+app.include_router(auto_bot_router)
 
 
 @app.get("/status")
