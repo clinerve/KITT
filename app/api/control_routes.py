@@ -13,6 +13,7 @@ from app.services.trading_control import (
     get_control,
     set_control,
     list_account_environments,
+    select_account_environment,
 )
 
 from app.services.activity_log import (
@@ -45,6 +46,11 @@ router = APIRouter(
 class ModeRequest(BaseModel):
     mode: str
     reason: str = "User changed operating mode"
+
+
+class EnvironmentSelectionRequest(BaseModel):
+    environment: str
+    reason: str = "User changed account environment"
 
 
 class DemoQueueRequest(BaseModel):
@@ -262,6 +268,20 @@ def read_account_environments():
         "status": "success",
         **list_account_environments(),
     }
+
+
+@router.put("/environments/select")
+def change_account_environment(payload: EnvironmentSelectionRequest):
+    try:
+        return {
+            "status": "success",
+            **select_account_environment(
+                payload.environment,
+                payload.reason,
+            ),
+        }
+    except ValueError as error:
+        raise HTTPException(status_code=409, detail=str(error))
 
 
 @router.get("/demo-sizing-profile/{account_id}")

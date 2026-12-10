@@ -120,15 +120,79 @@ def autonomous_demo_allowed():
 
 
 
+def initialise_environment_schema():
+    with connection() as db:
+        db.execute(
+            """
+            CREATE TABLE IF NOT EXISTS kitt_environment_control (
+                id INTEGER PRIMARY KEY CHECK (id = 1),
+                selected_environment TEXT NOT NULL,
+                reason TEXT NOT NULL,
+                updated_at TEXT NOT NULL
+            )
+            """
+        )
+        db.execute(
+            """
+            INSERT OR IGNORE INTO kitt_environment_control (
+                id, selected_environment, reason, updated_at
+            ) VALUES (1, 'DEMO', 'Safe default environment', ?)
+            """,
+            (now_iso(),),
+        )
+        db.commit()
+
+
+def select_account_environment(environment: str, reason: str = "User selection"):
+    """Persist an environment selection; fail closed while LIVE is unconnected."""
+    if not isinstance(environment, str):
+        raise ValueError("Environment must be DEMO or LIVE.")
+    environment = environment.strip().upper()
+    if environment == "LIVE":
+        raise ValueError(
+            "LIVE environment is not selectable: broker connection, "
+            "authentication, account reconciliation and live risk gates "
+            "are not implemented."
+        )
+    if environment != "DEMO":
+        raise ValueError("Environment must be DEMO or LIVE.")
+
+    initialise_environment_schema()
+    with connection() as db:
+        db.execute(
+            """
+            UPDATE kitt_environment_control
+            SET selected_environment = 'DEMO',
+                reason = ?,
+                updated_at = ?
+            WHERE id = 1
+            """,
+            (str(reason)[:250], now_iso()),
+        )
+        db.commit()
+    return list_account_environments()
+
+
 def list_account_environments():
     """Describe the shared account interface without implying a live connection."""
+    initialise_environment_schema()
+    with connection() as db:
+        row = db.execute(
+            "SELECT selected_environment FROM kitt_environment_control WHERE id = 1"
+        ).fetchone()
+    selected_environment = row["selected_environment"] if row else "DEMO"
+    if selected_environment != "DEMO":
+        selected_environment = "DEMO"
+
     return {
-        "selected_environment": "DEMO",
+        "selected_environment": selected_environment,
         "environments": [
             {
                 "id": "DEMO",
                 "label": "Demo",
                 "available": True,
+                "selectable": True,
+                "connection_status": "INTERNAL",
                 "account_type": "VIRTUAL",
                 "capabilities": [
                     "account_overview",
@@ -143,6 +207,7 @@ def list_account_environments():
                 "id": "LIVE",
                 "label": "Live",
                 "available": False,
+                "selectable": False,
                 "connection_status": "NOT_CONNECTED",
                 "account_type": "REAL_ACCOUNT_PLACEHOLDER",
                 "capabilities": [
