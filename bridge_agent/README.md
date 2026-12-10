@@ -116,3 +116,31 @@ This is historical closed-bar synchronization, not a tick stream. The existing
 market dataset and research pipeline can consume these records; a separate
 strategy/runtime wiring step is still required before any strategy can act on
 the broker feed. LIVE order submission remains disabled.
+
+
+## Source-isolated research scans
+
+After the bridge has synchronized candles, request a research-only scan while
+pinning it to the selected broker account's dataset:
+
+```http
+POST /feed-api/scan
+Content-Type: application/json
+
+{
+  "symbol": "EURUSD",
+  "timeframe": "H1",
+  "limit": 500,
+  "source": "mt5_bridge:exness:YOUR_ACCOUNT_ID"
+}
+```
+
+Use `mt5_bridge:headway:YOUR_ACCOUNT_ID` for a Headway account. The source
+string must match the KITT profile's selected broker and account. The scan
+passes that source through primary candles, multi-timeframe context, research
+cycles, price-action analysis and setup generation. Provider health is filtered
+to the same account source.
+
+If multiple data sources are present and no source is selected, KITT blocks
+the scan rather than combining candles from different feeds. A completed scan
+is research-only: it does not open, modify or close a broker position.
