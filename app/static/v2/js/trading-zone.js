@@ -9,6 +9,7 @@
         account: null,
         metrics: null,
         control: null,
+        autoBotSession: null,
         loading: false
     };
 
@@ -71,6 +72,9 @@
                 </button>
                 <button data-tab="sizing">
                     Sizing Profile
+                </button>
+                <button data-tab="auto-bot">
+                    Auto Bot
                 </button>
                 <button data-tab="positions">
                     Open Positions
@@ -180,6 +184,9 @@
             state.control = controlResult.control || null;
             state.sizingProfile = state.account
                 ? (await api(`/control-api/demo-sizing-profile/${encodeURIComponent(state.account.id)}`)).profile
+                : null;
+            state.autoBotSession = state.account
+                ? (await api(`/auto-bot-api/accounts/${encodeURIComponent(state.account.id)}/session`)).session
                 : null;
 
             await renderTab();
@@ -298,6 +305,76 @@
         <strong>${Number(metrics.open_positions || 0)}</strong>
     </div>
 </div>
+        `;
+    }
+
+    function autoBotView() {
+        if (!state.account) {
+            return "<div class=\"kitt-zone-card\"><h3>DEMO account required</h3><p>Create a virtual account before activating Auto Bot.</p></div>";
+        }
+        const session = state.autoBotSession;
+        if (session) {
+            const cfg = session.config || {};
+            return `
+                <div class="kitt-zone-card">
+                    <h3>Auto Bot session</h3>
+                    <p><strong>Status:</strong> ${escapeHTML(session.state)}</p>
+                    <p><strong>Mode:</strong> ${escapeHTML(session.mode)}</p>
+                    <p><strong>Instrument:</strong> ${escapeHTML(session.symbol)}</p>
+                    <p><strong>Timeframe:</strong> ${escapeHTML(session.timeframe)}</p>
+                    <p><strong>Session profit target:</strong> ${session.target_profit == null ? "Not configured" : escapeHTML(state.account.currency || "USD") + " " + Number(session.target_profit).toFixed(2)}</p>
+                    <p><strong>New entries:</strong> ${session.can_open_new_positions ? "Allowed while all risk gates pass" : "Blocked — existing positions remain under management"}</p>
+                    <p><strong>Concurrent position ceiling:</strong> ${Number(cfg.max_open_positions || 1)}</p>
+                    <button id="kittStopAutoBot" type="button" ${["RUNNING","MANAGE_ONLY","STOPPING"].includes(session.state) ? "" : "disabled"}>Stop Auto Bot</button>
+                    <p class="kitt-small-note">DEMO simulation only. LIVE broker execution is not enabled by this control.</p>
+                </div>
+            `;
+        }
+        const profileEnabled = Boolean(state.sizingProfile?.enabled);
+        return `
+            <div class="kitt-zone-card">
+                <h3>Activate KITT Auto Bot</h3>
+                <p>Choose the trading policy and configure the session before activation. Activation uses the selected internal DEMO account only.</p>
+                <p><strong>Account:</strong> ${escapeHTML(state.account.name || state.account.id)} · ${escapeHTML(state.account.currency || "USD")}</p>
+                <p><strong>Sizing profile:</strong> ${profileEnabled ? "Enabled" : "Disabled — enable it in Sizing Profile first"}</p>
+                <form id="kittAutoBotForm">
+                    <label>Trading style
+                        <select name="mode" id="kittAutoBotMode">
+                            <option value="QUICK">Quick Trading</option>
+                            <option value="POSITION">Long / Position Trading</option>
+                        </select>
+                    </label>
+                    <label>Instrument
+                        <select name="symbol">
+                            <option value="EURUSD">EURUSD</option>
+                            <option value="XAUUSD">XAUUSD</option>
+                        </select>
+                    </label>
+                    <label>Analysis timeframe
+                        <select name="timeframe">
+                            <option value="M1">M1</option>
+                            <option value="M5">M5</option>
+                            <option value="M15">M15</option>
+                            <option value="M30">M30</option>
+                            <option value="H1">H1</option>
+                            <option value="H4">H4</option>
+                            <option value="D1">D1</option>
+                        </select>
+                    </label>
+                    <label>Quick Trading session profit target (${escapeHTML(state.account.currency || "USD")})
+                        <input name="target_profit" type="number" min="0.01" step="0.01" placeholder="Required for Quick Trading">
+                    </label>
+                    <label>Maximum concurrent positions
+                        <input name="max_open_positions" type="number" min="1" max="5" step="1" value="1" required>
+                    </label>
+                    <label>Session loss limit (${escapeHTML(state.account.currency || "USD")})
+                        <input name="max_session_loss" type="number" min="0.01" step="0.01" placeholder="Optional additional stop">
+                    </label>
+                    <button type="submit" ${profileEnabled ? "" : "disabled"}>Activate Auto Bot</button>
+                </form>
+                <p class="kitt-small-note">Quick Trading locks into manage-only when its net session profit target is reached. It will not open another position until all existing positions are managed and the session completes.</p>
+                <p class="kitt-small-note">LIVE remains unavailable here. Selecting or activating this DEMO bot cannot place broker orders.</p>
+            </div>
         `;
     }
 
@@ -633,6 +710,10 @@ async function historyView() {
                     html = sizingProfileView();
                     break;
 
+                case "auto-bot":
+                    html = autoBotView();
+                    break;
+
                 case "positions":
                     html = await positionsView();
                     break;
@@ -697,6 +778,56 @@ async function historyView() {
             });
         }
 
+
+        const autoBotForm = $("kittAutoBotForm");
+        if (autoBotForm) {
+            autoBotForm.addEventListener("submit", async event => {
+                event.preventDefault();
+                const form = new FormData(autoBotForm);
+                const mode = String(form.get("mode"));
+                const targetRaw = form.get("target_profit");
+                const lossRaw = form.get("max_session_loss");
+                const payload = {
+                    account_id: state.account.id,
+                    environment: "DEMO",
+                    mode,
+                    symbol: form.get("symbol"),
+                    timeframe: form.get("timeframe"),
+                    target_profit: targetRaw ? Number(targetRaw) : null,
+                    max_open_positions: Number(form.get("max_open_positions")),
+                    max_session_loss: lossRaw ? Number(lossRaw) : null
+                };
+                try {
+                    await api("/auto-bot-api/activate", {
+                        method: "POST",
+                        body: JSON.stringify(payload)
+                    });
+                    state.autoBotSession = (await api(`/auto-bot-api/accounts/${encodeURIComponent(state.account.id)}/session`)).session;
+                    showMessage("Auto Bot session activated in DEMO mode.");
+                    renderTab();
+                } catch (error) {
+                    showMessage(error.message, true);
+                }
+            });
+        }
+
+        const stopAutoBot = $("kittStopAutoBot");
+        if (stopAutoBot) {
+            stopAutoBot.addEventListener("click", async () => {
+                if (!state.autoBotSession?.id) return;
+                try {
+                    const result = await api(`/auto-bot-api/sessions/${encodeURIComponent(state.autoBotSession.id)}/stop`, {
+                        method: "POST",
+                        body: JSON.stringify({reason: "USER_REQUESTED_STOP"})
+                    });
+                    state.autoBotSession = result.session;
+                    showMessage("Auto Bot is stopping new entries and managing remaining DEMO positions.");
+                    renderTab();
+                } catch (error) {
+                    showMessage(error.message, true);
+                }
+            });
+        }
 
         const sizingForm = $("kittSizingProfileForm");
         if (sizingForm) {
