@@ -81,7 +81,10 @@ def get_live_integration_status() -> dict[str, Any]:
     """Return truthful capability status without probing or fabricating a broker."""
     return {
         "environment": "LIVE",
-        "status": "NOT_CONFIGURED",
+        "status": "ENABLED_NOT_CONNECTED",
+        "live_capability_enabled": True,
+        "environment_selectable": True,
+        "execution_ready": False,
         "broker": None,
         "adapter_configured": False,
         "authenticated": False,
@@ -104,7 +107,8 @@ def get_live_integration_status() -> dict[str, Any]:
             "audit_log",
         ],
         "blocked_reasons": [
-            "No broker-specific adapter is implemented or configured.",
+            "LIVE mode is enabled, but no broker account is connected.",
+            "Exness and Headway execution adapters are not yet implemented.",
             "No authenticated broker account has been verified.",
             "Live risk, order lifecycle and reconciliation gates are not active.",
         ],

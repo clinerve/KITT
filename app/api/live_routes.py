@@ -111,7 +111,15 @@ def live_integration_status():
 @router.post("/preflight")
 def live_preflight():
     integration = get_live_integration_status()
-    return {"status": "blocked", "ready": False, "order_submission_enabled": False, "integration": integration}
+    return {
+        "status": "not_ready",
+        "capability_enabled": integration.get("live_capability_enabled", False),
+        "ready": False,
+        "execution_ready": False,
+        "order_submission_enabled": False,
+        "blocked_reasons": integration.get("blocked_reasons", []),
+        "integration": integration,
+    }
 
 @router.get("/brokers")
 def broker_options():

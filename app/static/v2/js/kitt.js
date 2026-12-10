@@ -394,12 +394,101 @@
   }
 
   
+
+  async function loadLiveTradingStatus() {
+    const getJson = async path => {
+      const response = await fetch(path, { headers: { "Accept": "application/json" }, cache: "no-store" });
+      if (!response.ok) throw new Error(`${path} returned HTTP ${response.status}`);
+      return response.json();
+    };
+    const setText = (id, value) => {
+      const node = document.getElementById(id);
+      if (node) node.textContent = String(value);
+    };
+    const feedback = document.getElementById("liveBrokerFeedback");
+    try {
+      const [options, bindingData, integration, bridgeData] = await Promise.all([
+        getJson("/live-api/brokers"),
+        getJson("/live-api/profiles/default/broker"),
+        getJson("/live-api/status"),
+        getJson("/live-api/profiles/default/bridge/status")
+      ]);
+      const binding = bindingData.binding || {};
+      const brokerSelect = document.getElementById("liveBrokerSelect");
+      const accountInput = document.getElementById("liveAccountId");
+      if (brokerSelect) {
+        brokerSelect.innerHTML = (options.brokers || []).map(item =>
+          `<option value="${escapeHtml(item.id)}">${escapeHtml(item.label)}</option>`
+        ).join("");
+        if (binding.broker) brokerSelect.value = binding.broker;
+      }
+      if (accountInput && binding.account_id) accountInput.value = binding.account_id;
+      setText("liveEnvironmentStatus", "LIVE mode enabled and selectable");
+      setText("liveAdapterStatus", binding.broker
+        ? `${binding.broker} selected; adapter not implemented`
+        : "No broker selected");
+      setText("liveBridgeStatus", bridgeData.bridge?.connected
+        ? "Bridge connected for telemetry; execution still unavailable"
+        : bridgeData.bridge?.blocked_reason || "No bridge paired");
+      setText("liveExecutionStatus", integration.integration?.execution_ready ? "Ready" : "Not ready");
+      setText("liveOrderStatus", integration.integration?.order_submission_enabled
+        ? "Execution gate reports enabled"
+        : "Blocked; no broker orders can be submitted");
+      if (feedback) {
+        feedback.textContent = binding.broker
+          ? `Selected ${binding.broker} account ${binding.account_id}. Connection: ${binding.connection_status || "NOT_CONNECTED"}.`
+          : "Choose Exness or Headway and save one account binding for this profile.";
+      }
+    } catch (error) {
+      if (feedback) feedback.textContent = `LIVE status could not be loaded: ${error.message}`;
+    }
+  }
+
 function renderTrading() {
+    if (state.mode === "real") {
+      content.innerHTML = `
+        ${intro(
+          "LIVE ACCOUNT ENVIRONMENT",
+          "LIVE Trading Zone",
+          "LIVE mode is enabled. Configure one Exness or Headway account for this profile. Account authentication and real order execution remain blocked until the broker adapter and safety checks are ready."
+        )}
+        <div class="grid grid-2">
+          <section class="card">
+            <div class="card-header"><h3>Broker account selection</h3><span class="pill amber">Not connected</span></div>
+            <label class="field-label" for="liveBrokerSelect">Broker</label>
+            <select class="select" id="liveBrokerSelect">
+              <option value="HEADWAY">Headway</option>
+              <option value="EXNESS">Exness</option>
+            </select>
+            <label class="field-label" for="liveAccountId" style="margin-top:14px">Broker account ID</label>
+            <input class="input" id="liveAccountId" type="text" maxlength="120" autocomplete="off" placeholder="Enter account ID (no password)">
+            <label class="toggle-row" style="margin-top:12px">
+              <span class="toggle-copy"><strong>Replace existing binding</strong><small>Required only when changing the currently selected broker account.</small></span>
+              <input id="liveReplaceBinding" type="checkbox">
+            </label>
+            <button class="btn btn-primary" id="saveLiveBroker" style="margin-top:14px">Save broker selection</button>
+            <p class="form-help">This stores broker and account identity only. Do not enter a trading password, investor password, API secret or 2FA code here.</p>
+            <div id="liveBrokerFeedback" class="notice" role="status" aria-live="polite">Loading broker options…</div>
+          </section>
+          <section class="card">
+            <div class="card-header"><h3>LIVE readiness</h3><span class="pill amber" id="liveExecutionStatus">Checking</span></div>
+            <div class="toggle-row"><div class="toggle-copy"><strong>Environment</strong><small id="liveEnvironmentStatus">LIVE selectable</small></div><span class="pill">Enabled</span></div>
+            <div class="toggle-row"><div class="toggle-copy"><strong>Broker adapter</strong><small id="liveAdapterStatus">Not implemented</small></div><span class="pill amber">Pending</span></div>
+            <div class="toggle-row"><div class="toggle-copy"><strong>Authenticated bridge</strong><small id="liveBridgeStatus">Not paired</small></div><span class="pill amber">Pending</span></div>
+            <div class="toggle-row"><div class="toggle-copy"><strong>Order execution</strong><small id="liveOrderStatus">Blocked until all preflight gates pass.</small></div><span class="pill amber">Blocked</span></div>
+            <div class="notice" style="margin-top:14px">Selecting LIVE does not connect a broker or authorize an order. KITT will reject every LIVE order until account identity, bridge health, broker-side protection, risk limits and reconciliation are verified.</div>
+          </section>
+        </div>
+      `;
+      loadLiveTradingStatus();
+      return;
+    }
+
     content.innerHTML = `
       ${intro(
-        "SIMULATION CONTROL CENTRE",
+        "DEMO SIMULATION CONTROL CENTRE",
         "Trading Zone",
-        "Manage the persistent virtual account, simulation permissions and account records. No broker connection or real order execution."
+        "Manage the persistent virtual account, simulation permissions and account records. DEMO balances and positions are isolated from LIVE."
       )}
 
       <section id="kitt-trading-zone-mount">
@@ -427,7 +516,37 @@ function renderTrading() {
   }
 
 
-  content.addEventListener("click", event => {
+  content.addEventListener("click", async event => {
+    const saveLiveBroker = event.target.closest("#saveLiveBroker");
+    if (saveLiveBroker) {
+      const broker = document.getElementById("liveBrokerSelect")?.value || "";
+      const accountId = document.getElementById("liveAccountId")?.value.trim() || "";
+      const replaceExisting = document.getElementById("liveReplaceBinding")?.checked === true;
+      const feedback = document.getElementById("liveBrokerFeedback");
+      if (!accountId) {
+        if (feedback) feedback.textContent = "Enter the broker account ID. Do not enter a password or secret.";
+        return;
+      }
+      saveLiveBroker.disabled = true;
+      if (feedback) feedback.textContent = "Saving broker selection…";
+      try {
+        const response = await fetch("/live-api/profiles/default/broker", {
+          method: "PUT",
+          headers: { "Content-Type": "application/json", "Accept": "application/json" },
+          body: JSON.stringify({ broker, account_id: accountId, replace_existing: replaceExisting })
+        });
+        const result = await response.json();
+        if (!response.ok) throw new Error(result.detail || `HTTP ${response.status}`);
+        if (feedback) feedback.textContent = result.message || "Broker selection saved. The account is not connected.";
+        await loadLiveTradingStatus();
+      } catch (error) {
+        if (feedback) feedback.textContent = `Broker selection failed: ${error.message}`;
+      } finally {
+        saveLiveBroker.disabled = false;
+      }
+      return;
+    }
+
     const go = event.target.closest("[data-go]");
     if (go) return navigate(go.dataset.go);
 
@@ -531,19 +650,21 @@ function renderTrading() {
       const live = (data.environments || []).find(item => item.id === "LIVE");
       const realButton = document.querySelector('.mode-button[data-mode="real"]');
       if (realButton) {
-        realButton.title = live?.available
-          ? "Live environment status"
-          : "LIVE is not connected or implemented";
-        realButton.setAttribute("aria-label", "LIVE account environment: not connected");
+        realButton.title = live?.selectable
+          ? "LIVE mode is enabled; broker connection is still required"
+          : "LIVE environment unavailable";
+        realButton.setAttribute("aria-label", live?.selectable
+          ? "LIVE account environment enabled; not connected"
+          : "LIVE account environment unavailable");
       }
       realBanner.querySelector("strong").textContent =
-        live?.available ? "LIVE environment available." : "LIVE — NOT CONNECTED / NOT IMPLEMENTED.";
+        live?.selectable ? "LIVE MODE ENABLED — ACCOUNT NOT CONNECTED." : "LIVE MODE UNAVAILABLE.";
       realBanner.querySelector("span").textContent =
-        live?.reason || "This selector is a placeholder. No real account data or broker execution is available.";
+        live?.reason || "LIVE mode cannot currently be selected. Real order execution remains blocked.";
     } catch (_) {
       realBanner.querySelector("strong").textContent = "LIVE — STATUS UNAVAILABLE.";
       realBanner.querySelector("span").textContent =
-        "KITT could not verify a live environment connection. Real account access remains disabled.";
+        "KITT could not verify LIVE readiness. The environment remains non-executable until broker and risk checks pass.";
     }
   }
 

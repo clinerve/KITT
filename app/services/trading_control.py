@@ -144,17 +144,11 @@ def initialise_environment_schema():
 
 
 def select_account_environment(environment: str, reason: str = "User selection"):
-    """Persist an environment selection; fail closed while LIVE is unconnected."""
+    """Persist DEMO or LIVE selection without treating selection as connection or permission."""
     if not isinstance(environment, str):
         raise ValueError("Environment must be DEMO or LIVE.")
     environment = environment.strip().upper()
-    if environment == "LIVE":
-        raise ValueError(
-            "LIVE environment is not selectable: broker connection, "
-            "authentication, account reconciliation and live risk gates "
-            "are not implemented."
-        )
-    if environment != "DEMO":
+    if environment not in {"DEMO", "LIVE"}:
         raise ValueError("Environment must be DEMO or LIVE.")
 
     initialise_environment_schema()
@@ -162,12 +156,12 @@ def select_account_environment(environment: str, reason: str = "User selection")
         db.execute(
             """
             UPDATE kitt_environment_control
-            SET selected_environment = 'DEMO',
+            SET selected_environment = ?,
                 reason = ?,
                 updated_at = ?
             WHERE id = 1
             """,
-            (str(reason)[:250], now_iso()),
+            (environment, str(reason)[:250], now_iso()),
         )
         db.commit()
     return list_account_environments()
@@ -181,7 +175,7 @@ def list_account_environments():
             "SELECT selected_environment FROM kitt_environment_control WHERE id = 1"
         ).fetchone()
     selected_environment = row["selected_environment"] if row else "DEMO"
-    if selected_environment != "DEMO":
+    if selected_environment not in {"DEMO", "LIVE"}:
         selected_environment = "DEMO"
 
     return {
@@ -206,19 +200,30 @@ def list_account_environments():
             {
                 "id": "LIVE",
                 "label": "Live",
-                "available": False,
-                "selectable": False,
+                "available": True,
+                "selectable": True,
                 "connection_status": "NOT_CONNECTED",
-                "account_type": "REAL_ACCOUNT_PLACEHOLDER",
+                "account_type": "REAL_BROKER_ACCOUNT",
+                "trading_capability_enabled": True,
+                "execution_ready": False,
                 "capabilities": [
-                    "account_overview_placeholder",
-                    "positions_placeholder",
-                    "history_placeholder",
-                    "risk_controls_placeholder",
-                    "performance_placeholder",
+                    "broker_selection",
+                    "bridge_pairing",
+                    "market_data",
+                    "live_preflight",
+                    "account_overview_pending_adapter",
+                    "positions_pending_adapter",
+                    "history_pending_adapter",
+                    "risk_controls_pending_adapter",
+                    "order_submission_pending_adapter",
                 ],
                 "broker_orders_enabled": False,
-                "reason": "Live account integration is not connected or implemented.",
+                "reason": (
+                    "LIVE mode is enabled and selectable. Select one Exness or Headway "
+                    "account to configure the profile. Real orders remain blocked until "
+                    "a broker execution adapter, authenticated account verification, "
+                    "live risk gates and reconciliation are implemented and validated."
+                ),
             },
         ],
         "shared_intelligence": True,

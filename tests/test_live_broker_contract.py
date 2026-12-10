@@ -12,7 +12,10 @@ from app.live.broker import (
 
 def test_live_status_is_truthfully_fail_closed():
     status = get_live_integration_status()
-    assert status["status"] == "NOT_CONFIGURED"
+    assert status["status"] == "ENABLED_NOT_CONNECTED"
+    assert status["live_capability_enabled"] is True
+    assert status["environment_selectable"] is True
+    assert status["execution_ready"] is False
     assert status["adapter_configured"] is False
     assert status["authenticated"] is False
     assert status["trading_enabled"] is False
