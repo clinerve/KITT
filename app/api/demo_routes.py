@@ -12,6 +12,7 @@ from app.services.demo_account import (
     account_history,
 )
 from app.services.demo_pending_queue import submit_demo_request
+from app.services.learning import record_unobserved_demo_positions
 
 
 router = APIRouter(
@@ -220,3 +221,15 @@ def account_history_route(
             limit,
         ),
     }
+
+
+@router.post("/learning/sync")
+def sync_demo_learning(limit: int = 500):
+    """Recover closed DEMO outcomes whose first learning-ingestion attempt failed."""
+    try:
+        return {
+            "status": "success",
+            "sync": record_unobserved_demo_positions(limit=limit),
+        }
+    except ValueError as error:
+        raise HTTPException(status_code=400, detail=str(error))

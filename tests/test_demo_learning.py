@@ -131,3 +131,16 @@ def test_learning_summary_reports_demo_observations_separately(demo_db):
     assert summary["demo_learning"]["losses"] == 1
     assert summary["demo_learning"]["total_net_pnl"] == -4.0
     assert summary["total_observations_all_sources"] == 1
+
+
+def test_demo_learning_reconciliation_retries_unobserved_closed_positions(demo_db):
+    insert_closed_position(demo_db, position_id="retry-me", pnl=3.25)
+
+    first = learning.record_unobserved_demo_positions(limit=10)
+    second = learning.record_unobserved_demo_positions(limit=10)
+
+    assert first["checked"] == 1
+    assert first["recorded"] == 1
+    assert first["errors"] == []
+    assert second["checked"] == 0
+    assert second["recorded"] == 0
