@@ -45,6 +45,19 @@ def scan_live_market(
     if quality.get("status") == "failed" or quality.get("errors"):
         blockers.append("Candle integrity checks failed.")
 
+    # Research must not proceed on structurally ambiguous or stale candles.
+    # Gaps, duplicates and ordering defects can distort indicators and replay.
+    if quality.get("stale") or snapshot.get("snapshot_status") == "stale":
+        blockers.append("Latest candle data is stale; refresh the provider feed before research.")
+    if quality.get("duplicate_count", 0):
+        blockers.append("Duplicate candle timestamps detected; repair the dataset before research.")
+    if quality.get("out_of_order"):
+        blockers.append("Candle timestamps are out of order; repair the dataset before research.")
+    if quality.get("possible_gap_count", 0):
+        blockers.append("Possible candle gaps detected; recover missing history before research.")
+    if quality.get("future_timestamp_count", 0):
+        blockers.append("Future-dated candles detected; reject the dataset before research.")
+
     if blockers:
         return {
             "status": "blocked",

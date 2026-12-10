@@ -124,3 +124,60 @@ def test_live_scan_blocks_when_no_explicitly_closed_candle_exists(monkeypatch):
     result = live_market_monitor.scan_live_market("EURUSD", "H1")
     assert result["status"] == "blocked"
     assert any("explicitly confirmed closed candle" in item for item in result["blockers"])
+
+
+def test_live_scan_blocks_duplicate_candle_timestamps(monkeypatch):
+    monkeypatch.setattr(
+        live_market_monitor,
+        "build_market_snapshot",
+        lambda *args, **kwargs: {
+            "snapshot_status": "available",
+            "provider_status": "healthy",
+            "latest_candle_is_closed": True,
+            "quality": {
+                "status": "warning", "errors": [], "warnings": [],
+                "duplicate_count": 1, "out_of_order": False,
+                "possible_gap_count": 0, "future_timestamp_count": 0,
+                "stale": False,
+            },
+        },
+    )
+    monkeypatch.setattr(
+        live_market_monitor,
+        "run_research_cycle",
+        lambda **kwargs: (_ for _ in ()).throw(AssertionError("Duplicate data must block research.")),
+    )
+
+    result = live_market_monitor.scan_live_market("EURUSD", "M5")
+
+    assert result["status"] == "blocked"
+    assert any("Duplicate candle timestamps" in item for item in result["blockers"])
+
+
+def test_live_scan_blocks_candle_gaps_and_future_timestamps(monkeypatch):
+    monkeypatch.setattr(
+        live_market_monitor,
+        "build_market_snapshot",
+        lambda *args, **kwargs: {
+            "snapshot_status": "available",
+            "provider_status": "healthy",
+            "latest_candle_is_closed": True,
+            "quality": {
+                "status": "warning", "errors": [], "warnings": [],
+                "duplicate_count": 0, "out_of_order": False,
+                "possible_gap_count": 2, "future_timestamp_count": 1,
+                "stale": False,
+            },
+        },
+    )
+    monkeypatch.setattr(
+        live_market_monitor,
+        "run_research_cycle",
+        lambda **kwargs: (_ for _ in ()).throw(AssertionError("Invalid time series must block research.")),
+    )
+
+    result = live_market_monitor.scan_live_market("XAUUSD", "M15")
+
+    assert result["status"] == "blocked"
+    assert any("candle gaps" in item for item in result["blockers"])
+    assert any("Future-dated" in item for item in result["blockers"])
