@@ -67,6 +67,10 @@ When **Autonomous Demo** permission is enabled, the control API can dispatch a b
 
 All dispatch remains virtual. No broker adapter or live order route is enabled. `GET /control-api/environments` describes the DEMO and LIVE environment contract; LIVE reports `NOT_CONNECTED` and must never be represented as an active account.
 
+## Always-on deployment
+
+See [the supervised deployment guide](docs/DEPLOYMENT.md) and the systemd service template at `deploy/kitt.service.example`. Use an always-on host with persistent storage and a process supervisor; development workspaces may sleep or stop.
+
 ## Main workspaces
 
 - **Overview:** backend-reported readiness, provider configuration, virtual account state and operating permission.
