@@ -480,7 +480,9 @@ def process_demo_request(request_id: str) -> dict[str, Any]:
         except ValueError:
             profile = None
 
+        max_open_positions = None
         if profile and profile.get("enabled"):
+            max_open_positions = int(profile["max_concurrent_positions"])
             if (
                 abs(float(request["quantity"]) - float(profile["quantity"])) > 1e-9
                 or int(request["leverage"]) != int(profile["leverage"])
@@ -538,6 +540,7 @@ def process_demo_request(request_id: str) -> dict[str, Any]:
             leverage=request["leverage"],
             stop_loss=request["stop_loss"],
             target_price=request["target_price"],
+            max_open_positions=max_open_positions,
         )
 
         position_id = result["position_id"]

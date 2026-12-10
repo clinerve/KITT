@@ -356,6 +356,7 @@ def open_simulated_position(
     leverage: int,
     stop_loss: float | None = None,
     target_price: float | None = None,
+    max_open_positions: int | None = None,
 ):
     initialise_demo_schema()
 
@@ -429,10 +430,31 @@ def open_simulated_position(
             "Simulation rejected: insufficient virtual free margin."
         )
 
+    if max_open_positions is not None:
+        if isinstance(max_open_positions, bool) or not isinstance(max_open_positions, int) or max_open_positions < 1:
+            raise ValueError("Maximum open positions must be a positive integer.")
+
     position_id = str(uuid.uuid4())
     timestamp = now_iso()
 
     with connect() as db:
+        # Serialize the cap check and insert so concurrent requests cannot
+        # both observe the same remaining slot.
+        db.execute("BEGIN IMMEDIATE")
+        if max_open_positions is not None:
+            open_count = db.execute(
+                """
+                SELECT COUNT(*) AS total
+                FROM kitt_demo_positions
+                WHERE account_id = ? AND status = 'OPEN'
+                """,
+                (account_id,),
+            ).fetchone()["total"]
+            if int(open_count) >= max_open_positions:
+                raise ValueError(
+                    "Simulation rejected: the account's concurrent-position limit has been reached."
+                )
+
         db.execute(
             """
             INSERT INTO kitt_demo_positions (

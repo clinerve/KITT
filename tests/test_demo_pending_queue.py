@@ -255,3 +255,41 @@ def test_enabled_profile_caps_setups_considered_per_cycle(monkeypatch):
     )
     assert observed["limit"] == 2
     assert result["considered"] == 0
+
+
+
+def test_process_request_passes_profile_position_cap_to_atomic_open(monkeypatch):
+    from app.services import demo_sizing_profile
+
+    monkeypatch.setattr(queue, "autonomous_demo_allowed", lambda: True)
+    monkeypatch.setattr(queue, "_claim_request", lambda _id: {
+        "id": "request-cap",
+        "status": "PROCESSING",
+        "account_id": "demo-cap",
+        "symbol": "EURUSD",
+        "direction": "BUY",
+        "quantity": 0.01,
+        "entry_price": 1.1,
+        "stop_loss": 1.09,
+        "target_price": 1.12,
+        "leverage": 1,
+        "setup_id": None,
+    })
+    monkeypatch.setattr(demo_sizing_profile, "get_profile", lambda _id: {
+        "enabled": True,
+        "quantity": 0.01,
+        "leverage": 1,
+        "max_concurrent_positions": 2,
+    })
+    monkeypatch.setattr(queue, "assess_demo_position", lambda **_kwargs: {
+        "approved": True, "reason": "ok",
+    })
+    captured = {}
+    monkeypatch.setattr(queue, "open_simulated_position", lambda **kwargs:
+        captured.update(kwargs) or {"position_id": "position-cap"})
+    monkeypatch.setattr(queue, "update_queue_status", lambda *_args, **_kwargs: None)
+    monkeypatch.setattr(queue, "record_activity", lambda **_kwargs: None)
+
+    result = queue.process_demo_request("request-cap")
+    assert result["status"] == "PROCESSED"
+    assert captured["max_open_positions"] == 2
