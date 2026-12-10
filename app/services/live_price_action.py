@@ -137,7 +137,7 @@ def analyse_live_price_action(
         "latest_bar_policy": (
             "All supplied candles were explicitly verified closed."
             if latest_bar_closed_verified
-            else "Newest candle excluded because finality was not verified."
+            else "The newest stored candle was excluded because finality was not verified."
         ),
         "controls": {
             "latest_potentially_forming_candle_excluded": not latest_bar_closed_verified,

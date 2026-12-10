@@ -55,3 +55,34 @@ def test_latest_potentially_forming_bar_cannot_change_confirmed_analysis():
     altered[-1]["close"] = 50.0
 
     assert analyse_live_price_action(original) == analyse_live_price_action(altered)
+
+
+def test_verified_closed_bar_is_included_in_confirmed_analysis():
+    data = candles()
+    for candle in data:
+        candle["is_closed"] = True
+
+    result = analyse_live_price_action(
+        data,
+        latest_bar_closed_verified=True,
+    )
+
+    assert result["status"] in {"ready", "partial"}
+    assert result["controls"]["latest_bar_closed_verified"] is True
+    assert result["controls"]["latest_potentially_forming_candle_excluded"] is False
+    assert "All supplied candles were explicitly verified closed" in result["latest_bar_policy"]
+
+
+def test_verified_closed_bar_mode_rejects_open_latest_candle():
+    data = candles()
+    for candle in data:
+        candle["is_closed"] = True
+    data[-1]["is_closed"] = False
+
+    result = analyse_live_price_action(
+        data,
+        latest_bar_closed_verified=True,
+    )
+
+    assert result["status"] == "unverified_finality"
+    assert result["controls"]["broker_execution"] is False
