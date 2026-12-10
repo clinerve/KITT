@@ -84,6 +84,17 @@ def read_csv_candles(
         "volume",
         "vol"
     )
+    closed_column = find_column("isclosed", "closed", "isfinal", "final")
+
+    def parse_closed(value):
+        if value is None or value.strip() == "":
+            return None
+        normalized = value.strip().lower()
+        if normalized in {"true", "1", "yes", "closed", "final"}:
+            return True
+        if normalized in {"false", "0", "no", "open", "forming"}:
+            return False
+        raise ValueError("Invalid is_closed value")
 
     required = [
         open_column,
@@ -155,7 +166,8 @@ def read_csv_candles(
                     parse_number(row[volume_column], optional=True)
                     if volume_column else None
                 ),
-                "source": source
+                "source": source,
+                "is_closed": parse_closed(row.get(closed_column)) if closed_column else None,
             }
 
             result = validate_candle(candle)
