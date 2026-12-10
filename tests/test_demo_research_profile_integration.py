@@ -29,7 +29,7 @@ def test_profiled_research_setup_keeps_account_and_limits_through_monitoring(
     )
     demo_sizing_profile.save_profile(
         account_id=account["id"],
-        quantity=0.01,
+        quantity=1.0,
         leverage=2,
         max_concurrent_positions=1,
         max_setups_per_cycle=3,
@@ -64,7 +64,7 @@ def test_profiled_research_setup_keeps_account_and_limits_through_monitoring(
     position = demo_account.list_demo_positions(account["id"], "OPEN")[0]
     assert position["id"] == dispatched["position_id"]
     assert position["account_id"] == account["id"]
-    assert position["quantity"] == 0.01
+    assert position["quantity"] == 1.0
     assert position["leverage"] == 2
     assert lifecycle_events[0][0] == setup["id"]
     assert lifecycle_events[0][1] == "ACTIVE"
@@ -75,7 +75,7 @@ def test_profiled_research_setup_keeps_account_and_limits_through_monitoring(
         "get_market_data",
         lambda _symbol, _timeframe, _limit: [{
             "timestamp": candle_timestamp,
-            "close": 1.1050,
+            "close": 1.1150,
         }],
     )
     monkeypatch.setattr(
@@ -97,7 +97,7 @@ def test_profiled_research_setup_keeps_account_and_limits_through_monitoring(
 
     marked = demo_account.list_demo_positions(account["id"], "OPEN")[0]
     assert marked["id"] == dispatched["position_id"]
-    assert marked["current_price"] == 1.1050
+    assert marked["current_price"] == 1.1150
     assert marked["unrealised_pnl"] > 0
 
     metrics = demo_account.account_metrics(account["id"])
