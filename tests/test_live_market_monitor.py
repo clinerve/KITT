@@ -79,7 +79,7 @@ def test_live_scan_runs_research_and_setup_on_verified_feed(monkeypatch):
     monkeypatch.setattr(
         live_market_monitor,
         "analyse_live_price_action",
-        lambda candles: {"status": "ready", "levels": {"support": [], "resistance": []}, "recent_sweeps": []},
+        lambda candles, latest_bar_closed_verified=False: {"status": "ready", "levels": {"support": [], "resistance": []}, "recent_sweeps": []},
     )
 
     result = live_market_monitor.scan_live_market("EURUSD", "M5", 300)
