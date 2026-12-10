@@ -15,6 +15,7 @@ from app.services.activity_log import (
 from app.services.demo_pending_queue import (
     submit_demo_request,
     submit_demo_setup,
+    dispatch_pending_setups,
     list_queue,
 )
 
@@ -53,6 +54,13 @@ class DemoSetupDispatchRequest(BaseModel):
     quantity: float = Field(gt=0)
     leverage: int = Field(ge=1, le=10)
     account_id: str | None = None
+
+
+class DemoBatchDispatchRequest(BaseModel):
+    quantity: float = Field(gt=0)
+    leverage: int = Field(ge=1, le=10)
+    account_id: str | None = None
+    limit: int = Field(default=20, ge=1, le=100)
 
 
 class PositionMonitorRequest(BaseModel):
@@ -143,6 +151,19 @@ def dispatch_research_setup_to_demo(
             "execution_mode": "VIRTUAL_DEMO_ONLY",
             "broker_orders_enabled": False,
         }
+    except ValueError as error:
+        raise HTTPException(status_code=400, detail=str(error))
+
+
+@router.post("/demo-queue/dispatch-pending")
+def dispatch_pending_research_setups(payload: DemoBatchDispatchRequest):
+    try:
+        return dispatch_pending_setups(
+            quantity=payload.quantity,
+            leverage=payload.leverage,
+            account_id=payload.account_id,
+            limit=payload.limit,
+        )
     except ValueError as error:
         raise HTTPException(status_code=400, detail=str(error))
 

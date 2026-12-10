@@ -256,6 +256,52 @@ def submit_demo_setup(
     )
 
 
+
+def dispatch_pending_setups(
+    quantity: float,
+    leverage: int,
+    account_id: str | None = None,
+    limit: int = 20,
+) -> dict[str, Any]:
+    """Dispatch each current PENDING setup once, with independent risk checks."""
+    from app.services.setup_engine import list_setups
+
+    if not autonomous_demo_allowed():
+        raise ValueError("Autonomous Demo permission is disabled.")
+    if isinstance(limit, bool) or not isinstance(limit, int) or not 1 <= limit <= 100:
+        raise ValueError("Dispatch limit must be between 1 and 100.")
+
+    setups = list_setups(status="PENDING", limit=limit)
+    results = []
+    for setup in setups:
+        try:
+            results.append(
+                submit_demo_setup(
+                    setup_id=setup["id"],
+                    quantity=quantity,
+                    leverage=leverage,
+                    account_id=account_id,
+                )
+            )
+        except ValueError as error:
+            results.append({
+                "setup_id": setup.get("id"),
+                "status": "NOT_DISPATCHED",
+                "reason": str(error),
+            })
+
+    return {
+        "status": "completed",
+        "considered": len(setups),
+        "processed": sum(item.get("status") == "PROCESSED" for item in results),
+        "rejected": sum(item.get("status") == "REJECTED" for item in results),
+        "duplicates": sum(item.get("duplicate") is True for item in results),
+        "results": results,
+        "execution_mode": "VIRTUAL_DEMO_ONLY",
+        "broker_orders_enabled": False,
+    }
+
+
 def _claim_request(request_id: str) -> dict[str, Any] | None:
     """
     Atomically claims a request. Only one worker can change

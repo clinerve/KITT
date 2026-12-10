@@ -111,3 +111,35 @@ def test_setup_dispatch_does_not_consume_setup_when_demo_mode_is_disabled(monkey
 
     with pytest.raises(ValueError, match="permission is disabled"):
         queue.submit_demo_setup("setup-3", quantity=0.01, leverage=1)
+
+
+
+def test_batch_dispatch_attempts_each_pending_setup_independently(monkeypatch):
+    monkeypatch.setattr(queue, "autonomous_demo_allowed", lambda: True)
+    from app.services import setup_engine
+    monkeypatch.setattr(setup_engine, "list_setups", lambda **_kwargs: [
+        {"id": "setup-a"}, {"id": "setup-b"}, {"id": "setup-c"}
+    ])
+    calls = []
+    def dispatch(**kwargs):
+        calls.append(kwargs["setup_id"])
+        if kwargs["setup_id"] == "setup-b":
+            return {"status": "REJECTED"}
+        return {"status": "PROCESSED"}
+    monkeypatch.setattr(queue, "submit_demo_setup", dispatch)
+
+    result = queue.dispatch_pending_setups(
+        quantity=0.01, leverage=1, limit=10
+    )
+
+    assert calls == ["setup-a", "setup-b", "setup-c"]
+    assert result["considered"] == 3
+    assert result["processed"] == 2
+    assert result["rejected"] == 1
+    assert result["broker_orders_enabled"] is False
+
+
+def test_batch_dispatch_requires_autonomous_demo_permission(monkeypatch):
+    monkeypatch.setattr(queue, "autonomous_demo_allowed", lambda: False)
+    with pytest.raises(ValueError, match="permission is disabled"):
+        queue.dispatch_pending_setups(quantity=0.01, leverage=1)
