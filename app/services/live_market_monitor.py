@@ -5,6 +5,7 @@ from typing import Any
 from app.services.market_snapshot import build_market_snapshot
 from app.services.live_price_action import analyse_live_price_action
 from app.services.market_data import get_market_data
+from app.services.setup_context_assessment import assess_setup_context
 from app.services.research_pipeline import run_research_cycle
 from app.services.setup_engine import generate_setup
 
@@ -77,6 +78,7 @@ def scan_live_market(
             "error": str(exc)[:200],
             "controls": {"broker_execution": False},
         }
+    setup_context = assess_setup_context(setup, research, price_action)
     warnings = list(quality.get("warnings") or [])
     if price_action.get("status") in {"partial", "invalid_data", "insufficient_data"}:
         warnings.append(f"Price-action analysis status: {price_action.get('status')}.")
@@ -95,6 +97,7 @@ def scan_live_market(
         "research": research,
         "price_action": price_action,
         "setup": setup,
+        "setup_context": setup_context,
         "setup_assessment": {
             "status": "provisional",
             "latest_bar_closed_verified": False,
