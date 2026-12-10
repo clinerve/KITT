@@ -14,6 +14,8 @@ from app.services.feed_monitor import record_feed_result
 from app.services.market_data import get_market_data
 from app.services.live_market_monitor import scan_live_market
 from app.services.demo_pending_queue import dispatch_research_setup_to_demo_if_enabled
+from app.services.demo_position_monitor import monitor_current_demo_account_positions
+from app.services.learning import record_unobserved_demo_positions
 
 SUPPORTED_TIMEFRAMES = {
     "M1", "M5", "M15", "M30", "H1", "H4", "D1", "W1"
@@ -136,11 +138,32 @@ def sync_mt5_candle_batches(
                     "error": str(scan_error)[:300],
                 }
 
+            demo_runtime = None
+            if timeframe == "M1":
+                try:
+                    demo_monitor = monitor_current_demo_account_positions(source=source)
+                    demo_learning = record_unobserved_demo_positions(limit=500)
+                    demo_runtime = {
+                        "monitor": demo_monitor,
+                        "learning": demo_learning,
+                        "source": source,
+                        "mode": "INTERNAL_DEMO_ONLY",
+                        "broker_orders_enabled": False,
+                    }
+                except Exception as demo_error:
+                    demo_runtime = {
+                        "status": "error",
+                        "error": str(demo_error)[:300],
+                        "source": source,
+                        "broker_orders_enabled": False,
+                    }
+
             results.append({
                 "symbol": symbol,
                 "timeframe": timeframe,
                 "status": "warning" if quality["warnings"] else "healthy",
                 "research_scan": research_scan,
+                "demo_runtime": demo_runtime,
                 "received": len(candles),
                 "quality": quality,
                 "import": imported,
