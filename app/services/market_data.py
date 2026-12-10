@@ -111,13 +111,19 @@ def get_market_data(
     limit=500,
     closed_only=False,
     source=None,
+    through_timestamp=None,
 ):
+    if through_timestamp is not None and (not isinstance(through_timestamp, str) or not through_timestamp.strip()):
+        raise ValueError("Candle cutoff timestamp must be a non-empty string.")
     with get_connection() as connection:
         finality_filter = "AND is_closed = 1" if closed_only else ""
         source_filter = "AND source = ?" if source is not None else ""
+        cutoff_filter = "AND timestamp <= ?" if through_timestamp is not None else ""
         parameters = [symbol, timeframe]
         if source is not None:
             parameters.append(source)
+        if through_timestamp is not None:
+            parameters.append(through_timestamp)
         parameters.append(limit)
         rows = connection.execute(
             f"""
@@ -126,6 +132,7 @@ def get_market_data(
             WHERE symbol = ?
             AND timeframe = ?
             {source_filter}
+            {cutoff_filter}
             {finality_filter}
             ORDER BY timestamp DESC
             LIMIT ?
