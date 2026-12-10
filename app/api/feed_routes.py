@@ -11,6 +11,7 @@ from app.services.feed_monitor import (
 )
 from app.services.live_market_feed import ingest_market_data
 from app.services.market_snapshot import build_market_snapshot
+from app.services.live_market_monitor import scan_live_market
 
 
 router = APIRouter(prefix="/feed-api", tags=["Market Data Feed"])
@@ -81,4 +82,22 @@ def market_snapshot(
         raise HTTPException(
             status_code=500,
             detail=f"Market snapshot failed: {str(exc)[:300]}",
+        )
+
+
+
+@router.post("/scan")
+def scan_market(request: FeedIngestionRequest):
+    try:
+        return scan_live_market(
+            symbol=request.symbol,
+            timeframe=request.timeframe,
+            limit=request.limit,
+        )
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc))
+    except Exception as exc:
+        raise HTTPException(
+            status_code=500,
+            detail=f"Live market scan failed: {str(exc)[:300]}",
         )
