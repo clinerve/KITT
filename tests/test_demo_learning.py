@@ -40,7 +40,12 @@ def make_database(path):
 def demo_db(tmp_path, monkeypatch):
     path = tmp_path / "kitt.db"
     connection = make_database(path)
-    monkeypatch.setattr(learning, "get_connection", lambda: sqlite3.connect(path))
+    def connect():
+        connection = sqlite3.connect(path)
+        connection.row_factory = sqlite3.Row
+        return connection
+
+    monkeypatch.setattr(learning, "get_connection", connect)
     yield connection
     connection.close()
 

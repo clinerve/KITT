@@ -38,6 +38,7 @@ from app.services.execution import (
 from app.execution.position_advancer import advance_open_positions
 from app.services.learning import (
     record_unobserved_trades,
+    record_unobserved_demo_positions,
     get_learning_summary,
 )
 
@@ -678,11 +679,13 @@ def advance_paper_positions(
         )
 
         learning = record_unobserved_trades(limit=500)
+        demo_learning = record_unobserved_demo_positions(limit=500)
 
         return {
             "status": "completed",
             "advancement": advancement,
             "learning": learning,
+            "demo_learning": demo_learning,
         }
 
     except ValueError as exc:
@@ -697,7 +700,16 @@ def advance_paper_positions(
 @router.post("/paper-execution/learning/sync")
 def sync_paper_learning(limit: int = Query(default=500, ge=1, le=2000)):
     try:
-        return record_unobserved_trades(limit=limit)
+        execution_learning = record_unobserved_trades(limit=limit)
+        demo_learning = record_unobserved_demo_positions(limit=limit)
+        return {
+            "status": "completed",
+            "execution_learning": execution_learning,
+            "demo_learning": demo_learning,
+            "total_recorded": (
+                execution_learning["recorded"] + demo_learning["recorded"]
+            ),
+        }
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc))
 
