@@ -1,4 +1,3 @@
-import math
 import pytest
 
 from app.live.broker import (
@@ -181,7 +180,7 @@ def test_market_preflight_rejects_volume_outside_limits_or_step():
     [
         ("BUY", 1.10100, 1.10200, "BUY stop loss"),
         ("BUY", 1.09900, 1.10000, "BUY take profit"),
-        ("SELL", 1.10100, 1.09900, "SELL stop loss"),
+        ("SELL", 1.09900, 1.09800, "SELL stop loss"),
         ("SELL", 1.09900, 1.09950, "SELL stop loss"),
     ],
 )
