@@ -81,3 +81,67 @@ def test_market_data_freshness_rejects_future_and_malformed_timestamps():
     now = datetime(2026, 12, 10, 12, 0, tzinfo=timezone.utc)
     assert market_data_freshness("not-a-time", "H1", now)["status"] == "invalid_timestamp"
     assert market_data_freshness("2026-12-10T13:00:00Z", "H1", now)["status"] == "future_timestamp"
+
+
+
+def test_monitor_preserves_setups_when_feed_is_stale(monkeypatch):
+    from datetime import datetime, timedelta, timezone
+    from app.services import setup_engine
+
+    stale = (datetime.now(timezone.utc) - timedelta(hours=3)).isoformat()
+    monkeypatch.setattr(
+        setup_engine, "get_market_data",
+        lambda *args, **kwargs: [{"timestamp": stale, "close": 1.08}],
+    )
+    transitions = []
+    monkeypatch.setattr(
+        "app.services.setup_lifecycle.list_setups",
+        lambda **kwargs: [{"setup_id": "old-1", "symbol": "EURUSD",
+                           "timeframe": "M5", "status": "ACTIVE",
+                           "setup": {"direction": "BUY", "stop_loss": 1.09}}],
+    )
+    monkeypatch.setattr(
+        "app.services.setup_lifecycle.transition_setup",
+        lambda *args, **kwargs: transitions.append(args),
+    )
+    result = setup_engine.monitor_and_refresh_setups("EURUSD", "M5")
+
+    assert result["status"] == "stale_feed"
+    assert result["invalidated"] == []
+    assert result["replacement"] is None
+    assert transitions == []
+
+
+def test_monitor_invalidates_breached_setup_and_searches_for_replacement(monkeypatch):
+    from datetime import datetime, timezone
+    from app.services import setup_engine
+
+    fresh = datetime.now(timezone.utc).isoformat()
+    transitions = []
+    monkeypatch.setattr(
+        setup_engine, "get_market_data",
+        lambda *args, **kwargs: [{"timestamp": fresh, "close": 1.08}],
+    )
+    monkeypatch.setattr(
+        "app.services.setup_lifecycle.list_setups",
+        lambda **kwargs: [{"setup_id": "old-1", "symbol": "EURUSD",
+                           "timeframe": "M5", "status": "ACTIVE",
+                           "setup": {"direction": "BUY", "stop_loss": 1.09}}],
+    )
+    monkeypatch.setattr(
+        "app.services.setup_lifecycle.transition_setup",
+        lambda *args, **kwargs: transitions.append(args),
+    )
+    monkeypatch.setattr(
+        setup_engine, "generate_setup",
+        lambda *args, **kwargs: {"id": "new-2", "status": "PENDING"},
+    )
+
+    result = setup_engine.monitor_and_refresh_setups("EURUSD", "M5")
+
+    assert result["status"] == "completed"
+    assert result["invalidated"] == ["old-1"]
+    assert result["replacement"]["id"] == "new-2"
+    assert result["replacement_is_new"] is True
+    assert transitions[0][0] == "old-1"
+    assert transitions[0][1] == "INVALIDATED"
