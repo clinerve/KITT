@@ -44,3 +44,14 @@ def test_live_price_action_rejects_invalid_latest_confirmed_close():
     import pytest
     with pytest.raises(ValueError):
         analyse_live_price_action(data)
+
+
+
+def test_latest_potentially_forming_bar_cannot_change_confirmed_analysis():
+    original = candles()
+    altered = [dict(item) for item in original]
+    altered[-1]["high"] = 99.0
+    altered[-1]["low"] = 0.01
+    altered[-1]["close"] = 50.0
+
+    assert analyse_live_price_action(original) == analyse_live_price_action(altered)
