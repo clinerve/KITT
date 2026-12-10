@@ -155,6 +155,29 @@ def dispatch_research_setup_to_demo(
         raise HTTPException(status_code=400, detail=str(error))
 
 
+@router.post("/demo-queue/from-setup/{setup_id}/retry")
+def retry_rejected_research_setup(
+    setup_id: str,
+    payload: DemoSetupDispatchRequest,
+):
+    try:
+        result = submit_demo_setup(
+            setup_id=setup_id,
+            quantity=payload.quantity,
+            leverage=payload.leverage,
+            account_id=payload.account_id,
+            retry_rejected=True,
+        )
+        return {
+            "status": "success",
+            "result": result,
+            "execution_mode": "VIRTUAL_DEMO_ONLY",
+            "broker_orders_enabled": False,
+        }
+    except ValueError as error:
+        raise HTTPException(status_code=400, detail=str(error))
+
+
 @router.post("/demo-queue/dispatch-pending")
 def dispatch_pending_research_setups(payload: DemoBatchDispatchRequest):
     try:

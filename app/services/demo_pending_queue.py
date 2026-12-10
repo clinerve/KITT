@@ -74,12 +74,19 @@ def initialise_queue_schema() -> None:
         }
         if "setup_id" not in columns:
             db.execute("ALTER TABLE kitt_demo_queue ADD COLUMN setup_id TEXT")
+        if "attempt" not in columns:
+            db.execute(
+                "ALTER TABLE kitt_demo_queue ADD COLUMN attempt INTEGER NOT NULL DEFAULT 1"
+            )
 
+        # Keep every rejected attempt for audit while allowing an explicit,
+        # separately identified retry. One setup may have only one row per attempt.
+        db.execute("DROP INDEX IF EXISTS idx_kitt_demo_queue_setup_unique")
         db.execute(
             """
             CREATE UNIQUE INDEX IF NOT EXISTS
-            idx_kitt_demo_queue_setup_unique
-            ON kitt_demo_queue(setup_id)
+            idx_kitt_demo_queue_setup_attempt
+            ON kitt_demo_queue(setup_id, attempt)
             WHERE setup_id IS NOT NULL
             """
         )
@@ -110,6 +117,7 @@ def submit_demo_request(
     leverage: int,
     target_price: float | None = None,
     setup_id: str | None = None,
+    retry_rejected: bool = False,
 ) -> dict[str, Any]:
     initialise_queue_schema()
 
@@ -154,8 +162,12 @@ def submit_demo_request(
         if not setup_id or len(setup_id) > 128:
             raise ValueError("A valid setup ID is required.")
 
+    if not isinstance(retry_rejected, bool):
+        raise ValueError("retry_rejected must be a boolean.")
+
     request_id = str(uuid.uuid4())
     timestamp = now_iso()
+    attempt = 1
 
     payload = {
         "symbol": symbol,
@@ -166,15 +178,38 @@ def submit_demo_request(
     }
 
     with connect() as db:
-        db.execute(
+        if setup_id is not None:
+            row = db.execute(
+                """
+                SELECT * FROM kitt_demo_queue
+                WHERE setup_id = ?
+                ORDER BY attempt DESC, created_at DESC
+                LIMIT 1
+                """,
+                (setup_id,),
+            ).fetchone()
+            if row:
+                if row["status"] != "REJECTED" or not retry_rejected:
+                    return {
+                        "id": row["id"],
+                        "status": row["status"],
+                        "position_id": row["position_id"],
+                        "attempt": row["attempt"],
+                        "duplicate": True,
+                        "reason": "This setup already has a non-retryable queue record. Use the explicit retry action only after a rejection.",
+                    }
+                attempt = int(row["attempt"]) + 1
+
+        payload["attempt"] = attempt
+        cursor = db.execute(
             """
             INSERT OR IGNORE INTO kitt_demo_queue (
                 id, account_id, symbol, direction,
                 quantity, entry_price, stop_loss,
-                target_price, leverage, status, setup_id,
+                target_price, leverage, status, setup_id, attempt,
                 request_data, created_at, updated_at
             )
-            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 'RECEIVED', ?, ?, ?, ?)
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 'RECEIVED', ?, ?, ?, ?, ?)
             """,
             (
                 request_id,
@@ -187,24 +222,29 @@ def submit_demo_request(
                 payload["target_price"],
                 values["leverage"],
                 setup_id,
+                attempt,
                 json.dumps(payload, sort_keys=True),
                 timestamp,
                 timestamp,
             ),
         )
 
-        if setup_id is not None:
+        if cursor.rowcount != 1:
             row = db.execute(
-                "SELECT * FROM kitt_demo_queue WHERE setup_id = ?",
-                (setup_id,),
+                """
+                SELECT * FROM kitt_demo_queue
+                WHERE setup_id = ? AND attempt = ?
+                """,
+                (setup_id, attempt),
             ).fetchone()
-            if row and row["id"] != request_id:
+            if row:
                 return {
                     "id": row["id"],
                     "status": row["status"],
                     "position_id": row["position_id"],
+                    "attempt": row["attempt"],
                     "duplicate": True,
-                    "reason": "This setup has already been submitted to the demo queue.",
+                    "reason": "This setup attempt was already submitted.",
                 }
 
     record_activity(
@@ -224,6 +264,7 @@ def submit_demo_setup(
     quantity: float,
     leverage: int,
     account_id: str | None = None,
+    retry_rejected: bool = False,
 ) -> dict[str, Any]:
     """Convert one PENDING research setup into one idempotent virtual-demo request."""
     from app.services.setup_engine import get_setup
@@ -238,6 +279,20 @@ def submit_demo_setup(
         raise ValueError(
             "Autonomous Demo permission is disabled; the setup was not queued."
         )
+    if retry_rejected:
+        initialise_queue_schema()
+        with connect() as db:
+            previous = db.execute(
+                """
+                SELECT status FROM kitt_demo_queue
+                WHERE setup_id = ?
+                ORDER BY attempt DESC, created_at DESC
+                LIMIT 1
+                """,
+                (setup_id,),
+            ).fetchone()
+        if not previous or previous["status"] != "REJECTED":
+            raise ValueError("Only a previously REJECTED demo attempt can be retried.")
 
     account = get_account(account_id)
     if not account or not account.get("enabled"):
@@ -253,6 +308,7 @@ def submit_demo_setup(
         leverage=leverage,
         target_price=setup.get("target_1"),
         setup_id=setup_id,
+        retry_rejected=retry_rejected,
     )
 
 

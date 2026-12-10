@@ -174,3 +174,42 @@ def test_successful_demo_dispatch_activates_setup_lifecycle(queue_database, monk
         "ACTIVE",
         "A virtual demo position was opened for this research setup.",
     )]
+
+
+
+def test_rejected_setup_attempt_can_be_retried_without_erasing_audit(queue_database, monkeypatch):
+    monkeypatch.setattr(queue, "autonomous_demo_allowed", lambda: False)
+    monkeypatch.setattr(queue, "record_activity", lambda **_kwargs: None)
+
+    first = queue.submit_demo_request(
+        account_id="demo-1", symbol="EURUSD", direction="BUY",
+        quantity=1, entry_price=1.1, stop_loss=1.09, leverage=1,
+        setup_id="setup-retry-1",
+    )
+    assert first["status"] == "REJECTED"
+
+    duplicate = queue.submit_demo_request(
+        account_id="demo-1", symbol="EURUSD", direction="BUY",
+        quantity=1, entry_price=1.1, stop_loss=1.09, leverage=1,
+        setup_id="setup-retry-1",
+    )
+    assert duplicate["duplicate"] is True
+    assert duplicate["attempt"] == 1
+
+    retried = queue.submit_demo_request(
+        account_id="demo-1", symbol="EURUSD", direction="BUY",
+        quantity=1, entry_price=1.1, stop_loss=1.09, leverage=1,
+        setup_id="setup-retry-1", retry_rejected=True,
+    )
+    assert retried["status"] == "REJECTED"
+    assert len(queue.list_queue("demo-1")) == 2
+    assert [row["attempt"] for row in queue.list_queue("demo-1")] == [2, 1]
+
+
+def test_retry_requires_previous_rejection(queue_database):
+    with pytest.raises(ValueError, match="already submitted"):
+        queue.submit_demo_request(
+            account_id="demo-1", symbol="EURUSD", direction="BUY",
+            quantity=1, entry_price=1.1, stop_loss=1.09, leverage=1,
+            setup_id="setup-no-retry", retry_rejected=True,
+        )

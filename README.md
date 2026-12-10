@@ -61,6 +61,7 @@ When **Autonomous Demo** permission is enabled, the control API can dispatch a b
 - JSON body: `{"quantity": 0.01, "leverage": 1, "limit": 20}` (an optional `account_id` can select the active demo account).
 - Every setup is checked independently; the queue enforces finite positive values, correct stop/target geometry, demo risk limits and duplicate-setup protection.
 - A successfully simulated setup transitions to `ACTIVE`; rejected or duplicate requests are reported separately.
+- A rejected setup attempt remains in the audit queue. An explicit retry is available at `POST /control-api/demo-queue/from-setup/{setup_id}/retry`; it creates a new numbered attempt and never overwrites the rejected record. Only a latest `REJECTED` attempt can be retried.
 - This is an explicit batch-dispatch API, not yet a continuously running background scanner. A scheduler integration and configured demo sizing profile are separate release tasks.
 
 All dispatch remains virtual. No broker adapter or live order route is enabled.
