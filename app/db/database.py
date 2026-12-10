@@ -22,7 +22,6 @@ def get_connection():
 
     connection.row_factory = sqlite3.Row
     connection.execute("PRAGMA foreign_keys = ON")
-    connection.execute("PRAGMA journal_mode = WAL")
     connection.execute("PRAGMA busy_timeout = 30000")
 
     try:
@@ -37,7 +36,9 @@ def get_connection():
 
 def initialize_database():
     with get_connection() as connection:
-
+        # Set WAL once during database initialization, not on every connection.
+        # Re-running journal_mode concurrently can itself acquire a schema lock.
+        connection.execute("PRAGMA journal_mode = WAL")
         connection.executescript("""
         CREATE TABLE IF NOT EXISTS market_candles (
             id INTEGER PRIMARY KEY AUTOINCREMENT,
