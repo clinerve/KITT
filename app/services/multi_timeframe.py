@@ -11,6 +11,7 @@ def get_multi_timeframe_analysis(
     limit: int = 300,
     closed_only: bool = False,
     source: str | None = None,
+    through_timestamp: str | None = None,
 ) -> dict:
     symbol = symbol.upper()
     allowed_symbols = {"EURUSD", "XAUUSD"}
@@ -36,6 +37,7 @@ def get_multi_timeframe_analysis(
             limit=limit,
             closed_only=closed_only,
             source=source,
+            through_timestamp=through_timestamp,
         )
 
     result = analyse_multi_timeframe(
@@ -46,4 +48,5 @@ def get_multi_timeframe_analysis(
     result["symbol"] = symbol
     result["requested_limit"] = limit
     result["source"] = source
+    result["through_timestamp"] = through_timestamp
     return result
