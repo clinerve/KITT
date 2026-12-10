@@ -395,6 +395,25 @@
 
   
 
+  function updateBridgeSetupCommands() {
+    const broker = document.getElementById("liveBrokerSelect")?.value || "HEADWAY";
+    const accountId = document.getElementById("liveAccountId")?.value.trim() || "YOUR-MT5-LOGIN";
+    const serverName = document.getElementById("liveServerName")?.value.trim() || "EXACT-MT5-SERVER-NAME";
+    const target = document.getElementById("bridgeSetupCommands");
+    if (!target) return;
+    const lines = [
+      '$env:KITT_API_URL = "https://YOUR-KITT-HOST"',
+      '$env:KITT_PROFILE_ID = "default"',
+      '$env:KITT_BRIDGE_SHARED_SECRET = "SET_THE_SAME_32_PLUS_CHARACTER_SECRET_LOCALLY"',
+      `$env:KITT_BROKER = "${broker}"`,
+      `$env:KITT_ACCOUNT_ID = "${accountId}"`,
+      `$env:KITT_SERVER_NAME = "${serverName}"`,
+      'python mt5_bridge.py --once',
+      'python mt5_bridge.py'
+    ];
+    target.textContent = lines.join("\n");
+  }
+
   async function loadLiveTradingStatus() {
     const getJson = async path => {
       const response = await fetch(path, { headers: { "Accept": "application/json" }, cache: "no-store" });
@@ -416,6 +435,7 @@
       const binding = bindingData.binding || {};
       const brokerSelect = document.getElementById("liveBrokerSelect");
       const accountInput = document.getElementById("liveAccountId");
+      const serverInput = document.getElementById("liveServerName");
       if (brokerSelect) {
         brokerSelect.innerHTML = (options.brokers || []).map(item =>
           `<option value="${escapeHtml(item.id)}">${escapeHtml(item.label)}</option>`
@@ -423,6 +443,8 @@
         if (binding.broker) brokerSelect.value = binding.broker;
       }
       if (accountInput && binding.account_id) accountInput.value = binding.account_id;
+      if (serverInput && binding.server_name) serverInput.value = binding.server_name;
+      updateBridgeSetupCommands();
       setText("liveEnvironmentStatus", "LIVE mode enabled and selectable");
       setText("liveAdapterStatus", binding.broker
         ? `${binding.broker} selected; adapter not implemented`
@@ -460,15 +482,29 @@ function renderTrading() {
               <option value="HEADWAY">Headway</option>
               <option value="EXNESS">Exness</option>
             </select>
-            <label class="field-label" for="liveAccountId" style="margin-top:14px">Broker account ID</label>
-            <input class="input" id="liveAccountId" type="text" maxlength="120" autocomplete="off" placeholder="Enter account ID (no password)">
+            <label class="field-label" for="liveAccountId" style="margin-top:14px">MT5 account login / account ID</label>
+            <input class="input" id="liveAccountId" type="text" maxlength="120" autocomplete="off" placeholder="Enter numeric MT5 login">
+            <label class="field-label" for="liveServerName" style="margin-top:14px">Exact MT5 server name</label>
+            <input class="input" id="liveServerName" type="text" maxlength="120" autocomplete="off" placeholder="Example: Headway-Live">
             <label class="toggle-row" style="margin-top:12px">
               <span class="toggle-copy"><strong>Replace existing binding</strong><small>Required only when changing the currently selected broker account.</small></span>
               <input id="liveReplaceBinding" type="checkbox">
             </label>
             <button class="btn btn-primary" id="saveLiveBroker" style="margin-top:14px">Save broker selection</button>
-            <p class="form-help">This stores broker and account identity only. Do not enter a trading password, investor password, API secret or 2FA code here.</p>
+            <p class="form-help">This stores broker, account ID and server identity only. Do not enter a trading password, investor password, API secret or 2FA code here.</p>
             <div id="liveBrokerFeedback" class="notice" role="status" aria-live="polite">Loading broker options…</div>
+          </section>
+          <section class="card">
+            <div class="card-header"><h3>Secure MT5 login & bridge pairing</h3><span class="pill blue">Connection wizard</span></div>
+            <ol class="setup-steps">
+              <li><strong>Log in through MT5</strong><small>Open the official MetaTrader 5 desktop terminal on your Windows execution computer. Log in to the selected Exness or Headway account there. KITT never receives your broker password.</small></li>
+              <li><strong>Configure the shared bridge secret</strong><small>Generate a unique secret on the Windows computer. Set the same value as LIVE_BRIDGE_SHARED_SECRET in KITT's deployment environment and KITT_BRIDGE_SHARED_SECRET on Windows. Never paste it into this dashboard or GitHub.</small></li>
+              <li><strong>Pair and verify</strong><small>Run the KITT MT5 bridge agent. It signs heartbeats and reports account, server, quotes and closed candles. KITT checks that the account and exact server match this profile.</small></li>
+            </ol>
+            <label class="field-label" for="bridgeSetupCommands">Windows PowerShell setup (replace the placeholders)</label>
+            <pre id="bridgeSetupCommands" class="code-panel">Save the broker account and server above to generate setup commands.</pre>
+            <button class="btn btn-secondary" id="copyBridgeSetup" type="button">Copy setup commands</button>
+            <div class="notice" style="margin-top:12px">The current bridge is telemetry-only. A successful pairing enables verified market data and research, not real order submission.</div>
           </section>
           <section class="card">
             <div class="card-header"><h3>LIVE readiness</h3><span class="pill amber" id="liveExecutionStatus">Checking</span></div>
@@ -517,6 +553,19 @@ function renderTrading() {
 
 
   content.addEventListener("click", async event => {
+    if (event.target.closest("#copyBridgeSetup")) {
+      const commands = document.getElementById("bridgeSetupCommands")?.textContent || "";
+      try {
+        await navigator.clipboard.writeText(commands);
+        const button = event.target.closest("#copyBridgeSetup");
+        if (button) button.textContent = "Copied";
+      } catch (_) {
+        const feedback = document.getElementById("liveBrokerFeedback");
+        if (feedback) feedback.textContent = "Clipboard access unavailable. Select and copy the commands manually.";
+      }
+      return;
+    }
+
     const saveLiveBroker = event.target.closest("#saveLiveBroker");
     if (saveLiveBroker) {
       const broker = document.getElementById("liveBrokerSelect")?.value || "";
@@ -530,10 +579,17 @@ function renderTrading() {
       saveLiveBroker.disabled = true;
       if (feedback) feedback.textContent = "Saving broker selection…";
       try {
+        const serverName = document.getElementById("liveServerName")?.value.trim() || "";
+        if (!serverName) throw new Error("Enter the exact MT5 server name shown in the terminal.");
         const response = await fetch("/live-api/profiles/default/broker", {
           method: "PUT",
           headers: { "Content-Type": "application/json", "Accept": "application/json" },
-          body: JSON.stringify({ broker, account_id: accountId, replace_existing: replaceExisting })
+          body: JSON.stringify({
+            broker,
+            account_id: accountId,
+            server_name: serverName,
+            replace_existing: replaceExisting
+          })
         });
         const result = await response.json();
         if (!response.ok) throw new Error(result.detail || `HTTP ${response.status}`);
@@ -621,6 +677,9 @@ function renderTrading() {
   });
 
   content.addEventListener("change", event => {
+    if (["liveBrokerSelect", "liveAccountId", "liveServerName"].includes(event.target.id)) {
+      updateBridgeSetupCommands();
+    }
     if (event.target.id === "symbolSelect") {
       state.symbol = event.target.value;
       renderMonitor();
