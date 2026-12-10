@@ -1,0 +1,132 @@
+from __future__ import annotations
+
+from math import isfinite
+from typing import Any
+
+from app.intelligence.regime import analyse_market_regime
+from app.intelligence.structure import classify_structure, detect_swing_points
+from app.services.research_liquidity_sweeps import analyse_liquidity_sweeps
+
+
+def _atr(candles: list[dict[str, Any]], period: int = 14) -> float | None:
+    if len(candles) < period + 1:
+        return None
+    ranges = []
+    for index in range(1, len(candles)):
+        current, previous = candles[index], candles[index - 1]
+        high, low = float(current["high"]), float(current["low"])
+        previous_close = float(previous["close"])
+        value = max(high - low, abs(high - previous_close), abs(low - previous_close))
+        if not isfinite(value) or value < 0:
+            raise ValueError("Candles contain invalid true-range values.")
+        ranges.append(value)
+    result = sum(ranges[:period]) / period
+    for value in ranges[period:]:
+        result = ((result * (period - 1)) + value) / period
+    return result
+
+
+def _levels(swings: dict[str, Any], close: float, atr: float | None) -> dict[str, Any]:
+    highs = swings.get("swing_highs") or []
+    lows = swings.get("swing_lows") or []
+    tolerance = atr * 0.25 if atr and atr > 0 else 0.0
+
+    def cluster(points: list[dict[str, Any]], kind: str) -> list[dict[str, Any]]:
+        groups: list[list[dict[str, Any]]] = []
+        for point in points:
+            price = float(point["price"])
+            match = next(
+                (group for group in groups
+                 if abs(price - sum(float(item["price"]) for item in group) / len(group)) <= tolerance),
+                None,
+            )
+            if match is None:
+                groups.append([point])
+            else:
+                match.append(point)
+        output = []
+        for group in groups:
+            price = sum(float(item["price"]) for item in group) / len(group)
+            if (kind == "support" and price <= close) or (kind == "resistance" and price >= close):
+                output.append({
+                    "type": kind,
+                    "price": round(price, 10),
+                    "touches": len(group),
+                    "first_timestamp": group[0].get("timestamp"),
+                    "last_timestamp": group[-1].get("timestamp"),
+                    "distance": round(abs(close - price), 10),
+                    "distance_atr": round(abs(close - price) / atr, 3) if atr else None,
+                    "confirmation_policy": "All contributing swing points were confirmed by subsequent candles.",
+                })
+        return sorted(output, key=lambda item: item["distance"])
+
+    return {
+        "support": cluster(lows, "support"),
+        "resistance": cluster(highs, "resistance"),
+        "zone_merge_tolerance_atr": 0.25,
+        "method": "Confirmed swing points clustered within one quarter ATR; zones are descriptive price references.",
+    }
+
+
+def analyse_live_price_action(candles: list[dict[str, Any]], swing_window: int = 3) -> dict[str, Any]:
+    """Describe price action using only bars before the latest potentially forming candle."""
+    if not isinstance(candles, list):
+        raise ValueError("candles must be a list.")
+    if len(candles) < 8:
+        return {
+            "status": "insufficient_data",
+            "structure": {"status": "insufficient_data", "classification": "unknown", "direction": "unknown"},
+            "regime": {"status": "insufficient_data", "regime": "unknown"},
+            "levels": {"support": [], "resistance": []},
+            "recent_sweeps": [],
+            "latest_bar_policy": "Latest stored candle excluded because provider closure state is not supplied.",
+        }
+
+    # The provider contract does not yet carry an explicit candle-closed flag.
+    # Exclude the latest bar from confirmed structure and sweep calculations.
+    confirmed = candles[:-1]
+    close = float(confirmed[-1]["close"])
+    if not isfinite(close) or close <= 0:
+        raise ValueError("Latest confirmed candle close must be finite and positive.")
+
+    swings = detect_swing_points(confirmed, window=swing_window)
+    structure = classify_structure(swings)
+    atr = _atr(confirmed)
+    try:
+        regime = analyse_market_regime(confirmed)
+    except (TypeError, ValueError, KeyError) as exc:
+        regime = {"status": "invalid_data", "regime": "unknown", "error": str(exc)[:200]}
+
+    levels = _levels(swings, close, atr)
+    sweep_analysis = analyse_liquidity_sweeps(
+        confirmed,
+        start_index=max(0, len(confirmed) - 30),
+        end_index_exclusive=len(confirmed),
+        swing_window=swing_window,
+    )
+    recent_sweeps = (sweep_analysis.get("events") or [])[-5:]
+
+    return {
+        "status": "ready" if swings.get("status") == "ready" else "partial",
+        "structure": structure,
+        "regime": regime,
+        "atr": atr,
+        "levels": levels,
+        "recent_sweeps": recent_sweeps,
+        "sweep_context": {
+            "status": sweep_analysis.get("status"),
+            "events_in_window": sweep_analysis.get("event_count", 0),
+            "lookback_scored_bars": min(30, len(confirmed)),
+            "interpretation": "Historical OHLC wick-through/close-back patterns only; not evidence of actual resting liquidity.",
+        },
+        "latest_bar_policy": (
+            "The newest stored candle was excluded from structure, levels and sweep analysis "
+            "because the provider does not yet identify whether that candle is closed."
+        ),
+        "controls": {
+            "latest_potentially_forming_candle_excluded": True,
+            "swing_points_confirmed_by_right_side_bars": True,
+            "lookahead_bias_controls": True,
+            "broker_execution": False,
+        },
+    }
