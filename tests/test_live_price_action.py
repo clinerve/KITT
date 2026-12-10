@@ -1,0 +1,46 @@
+from app.services.live_price_action import analyse_live_price_action
+
+
+def candles(count=120):
+    result = []
+    price = 1.1
+    for index in range(count):
+        # Deterministic oscillating series with valid OHLC and ascending timestamps.
+        close = price + ((index % 8) - 3.5) * 0.0004
+        high = max(price, close) + 0.0005
+        low = min(price, close) - 0.0005
+        result.append({
+            "timestamp": f"2026-01-{(index // 24) + 1:02d}T{(index % 24):02d}:00:00+00:00",
+            "open": price,
+            "high": high,
+            "low": low,
+            "close": close,
+        })
+        price = close
+    return result
+
+
+def test_live_price_action_excludes_latest_potentially_forming_bar():
+    data = candles()
+    result = analyse_live_price_action(data)
+
+    assert result["controls"]["latest_potentially_forming_candle_excluded"] is True
+    assert "newest stored candle was excluded" in result["latest_bar_policy"]
+    assert result["levels"]["zone_merge_tolerance_atr"] == 0.25
+
+
+def test_live_price_action_returns_insufficient_data_without_guessing():
+    result = analyse_live_price_action(candles(7))
+
+    assert result["status"] == "insufficient_data"
+    assert result["recent_sweeps"] == []
+    assert result["structure"]["direction"] == "unknown"
+
+
+def test_live_price_action_rejects_invalid_latest_confirmed_close():
+    data = candles()
+    data[-2]["close"] = float("nan")
+
+    import pytest
+    with pytest.raises(ValueError):
+        analyse_live_price_action(data)
