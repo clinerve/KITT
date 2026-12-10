@@ -53,6 +53,18 @@ The values above illustrate the schema only; they are not market data. KITT vali
 
 The daily target is three qualifying research setups, not a production quota. KITT only publishes a candidate when its rule score reaches 75/100 and the latest close confirms a break beyond the previous candle's high or low. If fewer than three candidates qualify, the dashboard reports the shortfall and KITT does not lower the threshold to fill it. The target is measured in UTC.
 
+## Virtual demo setup dispatch
+
+When **Autonomous Demo** permission is enabled, the control API can dispatch a batch of currently pending research setups to the virtual demo queue:
+
+- `POST /control-api/demo-queue/dispatch-pending`
+- JSON body: `{"quantity": 0.01, "leverage": 1, "limit": 20}` (an optional `account_id` can select the active demo account).
+- Every setup is checked independently; the queue enforces finite positive values, correct stop/target geometry, demo risk limits and duplicate-setup protection.
+- A successfully simulated setup transitions to `ACTIVE`; rejected or duplicate requests are reported separately.
+- This is an explicit batch-dispatch API, not yet a continuously running background scanner. A scheduler integration and configured demo sizing profile are separate release tasks.
+
+All dispatch remains virtual. No broker adapter or live order route is enabled.
+
 ## Main workspaces
 
 - **Overview:** backend-reported readiness, provider configuration, virtual account state and operating permission.
