@@ -739,6 +739,7 @@ def generate_setup(
     limit: int = 500,
     closed_only: bool = False,
     source: str | None = None,
+    through_timestamp: str | None = None,
 ) -> dict[str, Any]:
     symbol = symbol.upper()
     timeframe = timeframe.upper()
@@ -758,6 +759,7 @@ def generate_setup(
         min(max(limit, 100), 5000),
         closed_only=closed_only,
         source=source,
+        through_timestamp=through_timestamp,
     )
 
     if not candles:
