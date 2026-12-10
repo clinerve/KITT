@@ -73,7 +73,7 @@ def test_profiled_research_setup_keeps_account_and_limits_through_monitoring(
     monkeypatch.setattr(
         market_data,
         "get_market_data",
-        lambda _symbol, _timeframe, _limit: [{
+        lambda _symbol, _timeframe, _limit, source=None: [{
             "timestamp": candle_timestamp,
             "close": 1.1150,
         }],
