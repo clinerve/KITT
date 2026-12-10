@@ -4,6 +4,7 @@ from app.db.database import get_connection
 from app.live.accounts import (
     bind_profile_broker,
     get_profile_broker,
+    initialise_broker_profile_schema,
     list_broker_options,
     unbind_profile_broker,
 )
@@ -11,6 +12,7 @@ from app.live.accounts import (
 
 @pytest.fixture(autouse=True)
 def clean_profile_rows():
+    initialise_broker_profile_schema()
     with get_connection() as db:
         db.execute("DELETE FROM live_broker_profiles")
     yield

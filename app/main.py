@@ -51,6 +51,7 @@ from app.api.runtime_routes import router as runtime_router
 from app.api.scheduler_routes import router as scheduler_router
 from app.api.activity_routes import router as activity_router
 from app.api.live_routes import router as live_router
+from app.live.accounts import initialise_broker_profile_schema
 from app.api.research_job_routes import router as research_job_router
 
 
@@ -60,6 +61,7 @@ async def lifespan(_app: FastAPI):
 
     initialize_database()
     initialize_execution_schema()
+    initialise_broker_profile_schema()
 
     initialize_learning_schema()
     initialize_feedback_schema()
