@@ -179,7 +179,8 @@
       getJson("/runtime-api/health"),
       getJson("/demo-api/accounts/current"),
       getJson("/control-api/mode"),
-      getJson("/scheduler-api/worker")
+      getJson("/scheduler-api/worker"),
+      getJson("/live-api/profiles/default/market")
     ]);
     const value = (index) => results[index].status === "fulfilled"
       ? results[index].value : null;
@@ -190,20 +191,26 @@
     const account = value(3);
     const control = value(4);
     const worker = value(5);
+    const bridge = value(6)?.market || {};
+    const bridgeConnected = bridge.connected === true;
 
     if (providers) {
       const configured = (providers.items || []).some(item => item.configured === true);
       const feedSummary = feeds?.summary || {};
       const hasHealthyFeed = Number(feedSummary.healthy || 0) > 0;
-      const feedValue = hasHealthyFeed ? "Healthy" : configured ? "Configured" : "Not configured";
+      const feedValue = hasHealthyFeed ? "Healthy" : bridgeConnected ? "MT5 connected" : configured ? "HTTPS configured" : "Not connected";
       setText("overviewFeedValue", feedValue);
       setText("overviewFeedNote", hasHealthyFeed
         ? "At least one recent ingestion is healthy"
-        : configured ? "Provider configured; successful ingestion not yet verified" : "Set KITT_MARKET_DATA_URL to connect a provider");
+        : bridgeConnected ? "Authenticated MT5 bridge is connected; candle freshness is checked separately"
+        : configured ? "HTTPS provider configured; successful ingestion is still required"
+        : "Connect the local MT5 bridge or configure a trusted HTTPS candle endpoint");
       setText("overviewProviderStatus", feedValue);
-      setText("overviewProviderDetail", configured
-        ? "HTTPS provider endpoint is configured; feed health depends on ingestion."
-        : "No HTTPS market-data endpoint is configured.");
+      setText("overviewProviderDetail", bridgeConnected
+        ? "Authenticated MT5 bridge connected for real quotes and closed-candle ingestion."
+        : configured
+          ? "HTTPS provider endpoint is configured; feed health depends on successful ingestion."
+          : "No MT5 bridge heartbeat or HTTPS market-data endpoint is currently connected.");
     } else {
       setText("overviewFeedValue", "Unavailable");
       setText("overviewFeedNote", "Provider status endpoint could not be reached");
