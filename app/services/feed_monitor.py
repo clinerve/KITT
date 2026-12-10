@@ -157,14 +157,8 @@ def get_latest_feed_status(
         SELECT *
         FROM kitt_feed_status
         {where}
-        {"AND" if where else "WHERE"}
-        id IN (
-            SELECT MAX(id)
-            FROM kitt_feed_status
-            GROUP BY provider, symbol, timeframe
-        )
-        ORDER BY checked_at DESC
-        LIMIT 100
+        ORDER BY checked_at DESC, id DESC
+        LIMIT 500
     """
 
     with _connect() as conn:
@@ -174,6 +168,7 @@ def get_latest_feed_status(
         ).fetchall()
 
     results = []
+    seen = set()
 
     for row in rows:
         item = dict(row)
@@ -185,6 +180,10 @@ def get_latest_feed_status(
         except (json.JSONDecodeError, TypeError):
             item["details"] = {}
 
+        key = (item["provider"], item["symbol"], item["timeframe"])
+        if key in seen:
+            continue
+        seen.add(key)
         results.append(item)
 
     return results
