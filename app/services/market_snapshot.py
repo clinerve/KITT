@@ -68,6 +68,7 @@ def build_market_snapshot(
     timeframe: str,
     limit: int = 300,
     closed_only: bool = False,
+    source: str | None = None,
 ) -> dict:
     symbol = symbol.upper().strip()
     timeframe = timeframe.upper().strip()
@@ -85,6 +86,7 @@ def build_market_snapshot(
         timeframe,
         limit,
         closed_only=closed_only,
+        source=source,
     )
 
     quality = inspect_candles(
@@ -92,9 +94,11 @@ def build_market_snapshot(
         timeframe,
     )
 
+    selected_provider = "mt5_bridge" if source and source.startswith("mt5_bridge:") else None
     feeds = get_latest_feed_status(
         symbol=symbol,
         timeframe=timeframe,
+        provider=selected_provider,
     )
 
     latest_feed = feeds[0] if feeds else None
@@ -201,6 +205,8 @@ def build_market_snapshot(
         ),
 
         "data_source": _latest_source(candles),
+        "requested_source": source,
+        "source_isolated": source is not None,
         "candle_count": len(candles),
         "latest_candle": latest_values,
         "latest_candle_is_closed": latest_closed,
