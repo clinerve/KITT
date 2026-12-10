@@ -112,6 +112,11 @@
           <div class="metric-value" id="overviewPermissionValue">Checking…</div>
           <div class="metric-note" id="overviewPermissionNote">Reading demo-only operating mode</div>
         </div>
+        <div class="card">
+          <div class="metric-label">Background monitoring</div>
+          <div class="metric-value" id="overviewWorkerValue">Checking…</div>
+          <div class="metric-note" id="overviewWorkerNote">Reading persistent research worker health</div>
+        </div>
       </div>
 
       <div class="grid grid-2" style="margin-top:16px">
@@ -173,7 +178,8 @@
       getJson("/feed-api/status"),
       getJson("/runtime-api/health"),
       getJson("/demo-api/accounts/current"),
-      getJson("/control-api/mode")
+      getJson("/control-api/mode"),
+      getJson("/scheduler-api/worker")
     ]);
     const value = (index) => results[index].status === "fulfilled"
       ? results[index].value : null;
@@ -183,6 +189,7 @@
     const runtime = value(2);
     const account = value(3);
     const control = value(4);
+    const worker = value(5);
 
     if (providers) {
       const configured = (providers.items || []).some(item => item.configured === true);
@@ -245,6 +252,19 @@
     } else {
       setText("overviewPermissionValue", "Unavailable");
       setText("overviewPermissionNote", "Control mode endpoint could not be reached");
+    }
+
+    if (worker) {
+      const running = worker.running === true;
+      const failed = Number(worker.cycles_failed || 0);
+      setText("overviewWorkerValue", running ? (failed ? "Running · warnings" : "Running") : "Stopped");
+      setText("overviewWorkerNote",
+        running
+          ? `Last poll: ${worker.last_poll_at || "not yet recorded"} · ${Number(worker.cycles_started || 0)} research cycle(s)`
+          : "Background research worker is not running.");
+    } else {
+      setText("overviewWorkerValue", "Unavailable");
+      setText("overviewWorkerNote", "Worker health endpoint could not be reached.");
     }
 
     if (results.some(result => result.status === "rejected")) {
