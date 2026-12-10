@@ -50,7 +50,7 @@ def test_live_scan_blocks_unhealthy_provider(monkeypatch):
     result = live_market_monitor.scan_live_market("XAUUSD", "M15")
 
     assert result["status"] == "blocked"
-    assert any("Provider status" in item for item in result["blockers"])
+    assert any("provider status" in item.lower() for item in result["blockers"])
 
 
 def test_live_scan_runs_research_and_setup_on_verified_feed(monkeypatch):
