@@ -1,6 +1,5 @@
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
-
 class Settings(BaseSettings):
     APP_NAME: str = "KITT"
     VERSION: str = "0.1.0"
@@ -11,11 +10,8 @@ class Settings(BaseSettings):
     RESEARCH_WORKER_COUNT: int = 1
     RESEARCH_WORKER_POLL_SECONDS: float = 2.0
     RESEARCH_WORKER_SHUTDOWN_SECONDS: float = 30.0
-
-    model_config = SettingsConfigDict(
-        env_file=".env",
-        extra="ignore"
-    )
-
+    # Configure the same high-entropy secret in KITT's deployment and trusted bridge agent.
+    LIVE_BRIDGE_SHARED_SECRET: str = ""
+    model_config = SettingsConfigDict(env_file=".env", extra="ignore")
 
 settings = Settings()
