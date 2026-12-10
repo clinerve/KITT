@@ -575,7 +575,7 @@
             <div class="kitt-zone-card"><h3>Section responsibilities</h3>
                 <div class="kitt-risk-row"><span>Quick Trading</span><strong>Short-timeframe research</strong></div>
                 <div class="kitt-risk-row"><span>Position Trading</span><strong>Higher-timeframe research</strong></div>
-                <div class="kitt-risk-row"><span>Portfolio Management</span><strong>Supervisory layer planned</strong></div>
+                <div class="kitt-risk-row"><span>Portfolio Management</span><strong>Virtual account monitoring</strong></div>
                 <p class="kitt-small-note">Automated entries, position exits, session profit/loss enforcement and portfolio aggregation are not yet connected. They must be implemented and tested before this control centre is described as autonomous trading.</p>
             </div>`;
     }
