@@ -53,3 +53,31 @@ def test_setup_invalidation_uses_directional_stop_crossing():
     assert setup_is_invalidated(sell, 1.111)
     assert not setup_is_invalidated(sell, 1.109)
     assert not setup_is_invalidated({"direction": "WAIT", "stop_loss": 1.1}, 1.2)
+
+
+def test_market_data_freshness_rejects_stale_open_session_data():
+    from datetime import datetime, timezone
+    from app.services.setup_engine import market_data_freshness
+
+    now = datetime(2026, 12, 10, 12, 0, tzinfo=timezone.utc)
+    result = market_data_freshness("2026-12-10T10:00:00Z", "M5", now)
+    assert result["status"] == "stale_feed"
+
+
+def test_market_data_freshness_does_not_treat_weekend_closure_as_bad_feed():
+    from datetime import datetime, timezone
+    from app.services.setup_engine import market_data_freshness
+
+    # Saturday afternoon in New York: the standard FX session is closed.
+    now = datetime(2026, 12, 12, 18, 0, tzinfo=timezone.utc)
+    result = market_data_freshness("2026-12-11T21:00:00Z", "M5", now)
+    assert result["status"] == "market_closed"
+
+
+def test_market_data_freshness_rejects_future_and_malformed_timestamps():
+    from datetime import datetime, timezone
+    from app.services.setup_engine import market_data_freshness
+
+    now = datetime(2026, 12, 10, 12, 0, tzinfo=timezone.utc)
+    assert market_data_freshness("not-a-time", "H1", now)["status"] == "invalid_timestamp"
+    assert market_data_freshness("2026-12-10T13:00:00Z", "H1", now)["status"] == "future_timestamp"

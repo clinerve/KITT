@@ -611,12 +611,66 @@ def setup_is_invalidated(setup: dict[str, Any], latest_close: float) -> bool:
     )
 
 
+def parse_market_timestamp(value: Any) -> datetime | None:
+    if not isinstance(value, str) or not value.strip():
+        return None
+    try:
+        parsed = datetime.fromisoformat(value.strip().replace("Z", "+00:00"))
+        if parsed.tzinfo is None:
+            parsed = parsed.replace(tzinfo=timezone.utc)
+        return parsed.astimezone(timezone.utc)
+    except (TypeError, ValueError):
+        return None
+
+
+def is_forex_session_open(now: datetime | None = None) -> bool:
+    """Approximate the standard FX session using New York time and DST rules."""
+    from zoneinfo import ZoneInfo
+
+    current = (now or utc_now()).astimezone(ZoneInfo("America/New_York"))
+    weekday = current.weekday()
+    if weekday == 5:
+        return False
+    if weekday == 6:
+        return current.hour >= 17
+    if weekday == 4:
+        return current.hour < 17
+    return True
+
+
+def market_data_freshness(
+    candle_timestamp: Any,
+    timeframe: str,
+    now: datetime | None = None,
+) -> dict[str, Any]:
+    timeframe = timeframe.upper()
+    if timeframe not in TIMEFRAME_MINUTES:
+        return {"status": "invalid_timeframe", "age_seconds": None}
+    parsed = parse_market_timestamp(candle_timestamp)
+    if parsed is None:
+        return {"status": "invalid_timestamp", "age_seconds": None}
+    current = now or utc_now()
+    if current.tzinfo is None:
+        current = current.replace(tzinfo=timezone.utc)
+    age = (current.astimezone(timezone.utc) - parsed).total_seconds()
+    if age < -60:
+        return {"status": "future_timestamp", "age_seconds": age}
+    max_age = max(300, TIMEFRAME_MINUTES[timeframe] * 120 + 120)
+    if age > max_age:
+        return {
+            "status": "market_closed" if not is_forex_session_open(current) else "stale_feed",
+            "age_seconds": age,
+            "max_age_seconds": max_age,
+        }
+    return {"status": "fresh", "age_seconds": max(0, age), "max_age_seconds": max_age}
+
+
 def monitor_and_refresh_setups(
     symbol: str,
     timeframe: str,
     limit: int = 500,
 ) -> dict[str, Any]:
-    """Invalidate breached setups, then search once for a fresh qualifying candidate."""
+    """Invalidate breached setups only from fresh verified data, then search for a replacement."""
     from app.services.setup_lifecycle import list_setups as list_lifecycle_setups
     from app.services.setup_lifecycle import transition_setup
 
@@ -630,13 +684,24 @@ def monitor_and_refresh_setups(
             "replacement": None,
             "reason": "No verified candles are available; no setup state was changed.",
         }
-    latest_close = safe_float(candles[-1].get("close"))
+    latest = candles[-1]
+    latest_close = safe_float(latest.get("close"))
     if latest_close is None:
         return {
             "status": "invalid_feed",
             "invalidated": [],
             "replacement": None,
             "reason": "Latest candle close is invalid; no setup state was changed.",
+        }
+    freshness = market_data_freshness(latest.get("timestamp"), timeframe)
+    if freshness["status"] != "fresh":
+        return {
+            "status": freshness["status"],
+            "invalidated": [],
+            "replacement": None,
+            "latest_timestamp": latest.get("timestamp"),
+            "feed_age_seconds": freshness.get("age_seconds"),
+            "reason": "Market data is not fresh enough to invalidate setups or discover replacements.",
         }
 
     invalidated = []

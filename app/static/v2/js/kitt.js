@@ -499,6 +499,35 @@ function renderTrading() {
     button.addEventListener("click", () => navigate(button.dataset.page));
   });
 
+  async function loadEnvironmentContract() {
+    try {
+      const response = await fetch("/control-api/environments", {
+        headers: { "Accept": "application/json" },
+        cache: "no-store"
+      });
+      if (!response.ok) throw new Error("Environment status unavailable");
+      const data = await response.json();
+      const live = (data.environments || []).find(item => item.id === "LIVE");
+      const realButton = document.querySelector('.mode-button[data-mode="real"]');
+      if (realButton) {
+        realButton.title = live?.available
+          ? "Live environment status"
+          : "LIVE is not connected or implemented";
+        realButton.setAttribute("aria-label", "LIVE account environment: not connected");
+      }
+      realBanner.querySelector("strong").textContent =
+        live?.available ? "LIVE environment available." : "LIVE — NOT CONNECTED / NOT IMPLEMENTED.";
+      realBanner.querySelector("span").textContent =
+        live?.reason || "This selector is a placeholder. No real account data or broker execution is available.";
+    } catch (_) {
+      realBanner.querySelector("strong").textContent = "LIVE — STATUS UNAVAILABLE.";
+      realBanner.querySelector("span").textContent =
+        "KITT could not verify a live environment connection. Real account access remains disabled.";
+    }
+  }
+
+  loadEnvironmentContract();
+
   document.querySelectorAll(".mode-button").forEach(button => {
     button.addEventListener("click", () => {
       state.mode = button.dataset.mode;

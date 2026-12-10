@@ -76,3 +76,18 @@ def test_schedule_worker_polls_enabled_schedules(monkeypatch):
 def test_schedule_worker_rejects_unsafe_configuration():
     with pytest.raises(ValueError):
         ResearchScheduleWorker(poll_interval_seconds=1)
+
+
+
+def test_worker_exposes_successful_poll_health(monkeypatch):
+    monkeypatch.setattr(
+        "app.services.research_schedule_worker.get_schedules",
+        lambda: [],
+    )
+    worker = ResearchScheduleWorker()
+    result = worker.poll_once()
+    status = worker.status()
+    assert result["checked"] == 0
+    assert status["last_poll_at"] is not None
+    assert status["last_successful_poll_at"] is not None
+    assert status["last_error"] is None

@@ -23,6 +23,7 @@ class ResearchScheduleWorker:
         self._thread: threading.Thread | None = None
         self._lock = threading.RLock()
         self._last_poll_at: str | None = None
+        self._last_successful_poll_at: str | None = None
         self._last_error: str | None = None
         self._cycles_started = 0
         self._cycles_failed = 0
@@ -54,6 +55,7 @@ class ResearchScheduleWorker:
             "running": bool(thread and thread.is_alive()),
             "poll_interval_seconds": self.poll_interval_seconds,
             "last_poll_at": self._last_poll_at,
+            "last_successful_poll_at": self._last_successful_poll_at,
             "last_error": self._last_error,
             "cycles_started": self._cycles_started,
             "cycles_failed": self._cycles_failed,
@@ -103,6 +105,9 @@ class ResearchScheduleWorker:
                     "reason": str(exc)[:200],
                 })
         self._last_poll_at = datetime.now(timezone.utc).isoformat()
+        if not any(item.get("status") == "failed" for item in due_attempts):
+            self._last_successful_poll_at = self._last_poll_at
+            self._last_error = None
         return {"checked": len(schedules), "attempts": due_attempts}
 
     def _run(self) -> None:
