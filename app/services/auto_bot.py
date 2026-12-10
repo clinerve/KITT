@@ -12,6 +12,7 @@ from typing import Any
 from app.services.orchestrator import run_research_cycle
 from app.services.live_market_feed import ingest_market_data
 from app.services.demo_account import get_account, account_metrics, list_demo_positions
+from app.services.strategy import get_strategy_analysis
 
 ROOT = Path(__file__).resolve().parents[2]
 DB_PATH = ROOT / "storage" / "kitt.db"
@@ -303,6 +304,32 @@ def run_auto_bot_cycle() -> dict:
                         timeframe=timeframe,
                         limit=500,
                     )
+
+                    # Evaluate KITT's existing strategy against the freshly
+                    # ingested dataset. This is a research classification only:
+                    # no order is constructed and no position is opened.
+                    strategy = get_strategy_analysis(
+                        symbol=symbol,
+                        timeframe=timeframe,
+                        limit=500,
+                    )
+                    signal = strategy.get("signal", "no_signal")
+                    strategy_decision = {
+                        "status": strategy.get("status", "unknown"),
+                        "strategy": strategy.get("strategy"),
+                        "version": strategy.get("version"),
+                        "signal": signal,
+                        "timestamp": strategy.get("timestamp"),
+                        "metrics": strategy.get("metrics", {}),
+                        "reasons": strategy.get("reasons", []),
+                        "execution_enabled": False,
+                        "decision": "research_only",
+                        "risk_gate": "not_authorised_for_execution",
+                        "reason": (
+                            "Auto Bot remains MONITOR_ONLY. Strategy output is "
+                            "recorded for review; no paper or broker order is created."
+                        ),
+                    }
                     reports.append({
                         "symbol": symbol,
                         "timeframe": timeframe,
@@ -311,13 +338,14 @@ def run_auto_bot_cycle() -> dict:
                         "research_status": report.get("status"),
                         "module_count": report.get("module_count", 0),
                         "error_count": report.get("error_count", 0),
+                        "strategy_decision": strategy_decision,
                         "execution_policy": {
                             "mode": "MONITOR_ONLY",
                             "paper_orders_created": 0,
                             "broker_orders_enabled": False,
                         },
                     })
-                    if report.get("status") != "completed":
+                    if report.get("status") != "completed" or strategy.get("status") != "ready":
                         status = "partial"
                 except Exception as exc:
                     status = "partial"
