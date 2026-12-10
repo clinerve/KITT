@@ -17,7 +17,7 @@ def test_current_account_monitor_uses_only_fresh_m1_closes(monkeypatch):
     monkeypatch.setattr(demo_account, "get_account", lambda: {
         "id": "demo-1", "enabled": 1
     })
-    monkeypatch.setattr(monitor, "list_demo_positions", lambda _account: [
+    monkeypatch.setattr(monitor, "list_demo_positions", lambda *_args: [
         {"id": "p1", "symbol": "EURUSD"},
         {"id": "p2", "symbol": "XAUUSD"},
     ])
