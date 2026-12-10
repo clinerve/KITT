@@ -324,6 +324,42 @@ def submit_demo_setup(
 
 
 
+def dispatch_research_setup_to_demo_if_enabled(setup: dict[str, Any] | None) -> dict[str, Any]:
+    """Dispatch one new setup only under explicit autonomous DEMO controls."""
+    if not isinstance(setup, dict) or not setup.get("id") or setup.get("status") != "PENDING":
+        return {"status": "skipped", "reason": "Only a persisted PENDING setup is eligible."}
+    if not autonomous_demo_allowed():
+        return {"status": "permission_disabled", "broker_orders_enabled": False}
+
+    from app.services.demo_account import get_account
+    from app.services.demo_sizing_profile import get_profile
+
+    account = get_account()
+    if not account or not account.get("enabled"):
+        return {"status": "no_active_demo_account", "broker_orders_enabled": False}
+    try:
+        profile = get_profile(account["id"])
+    except ValueError as error:
+        return {"status": "sizing_profile_unavailable", "reason": str(error)}
+    if not profile.get("enabled"):
+        return {"status": "sizing_profile_disabled", "broker_orders_enabled": False}
+
+    result = submit_demo_setup(
+        setup_id=setup["id"],
+        quantity=float(profile["quantity"]),
+        leverage=int(profile["leverage"]),
+        account_id=account["id"],
+    )
+    return {
+        "status": "dispatched" if result.get("status") in {"PROCESSED", "RECEIVED"} else "rejected",
+        "setup_id": setup["id"],
+        "account_id": account["id"],
+        "result": result,
+        "execution_mode": "VIRTUAL_DEMO_ONLY",
+        "broker_orders_enabled": False,
+    }
+
+
 def dispatch_pending_setups(
     quantity: float,
     leverage: int,

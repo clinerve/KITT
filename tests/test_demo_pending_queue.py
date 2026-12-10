@@ -335,3 +335,49 @@ def test_enabled_demo_profile_overrides_manual_dispatch_values(monkeypatch):
     assert captured["quantity"] == 0.05
     assert captured["leverage"] == 3
     assert captured["symbol"] == "XAUUSD"
+
+
+
+def test_automatic_setup_dispatch_requires_explicit_demo_controls(monkeypatch):
+    from app.services import demo_account, demo_sizing_profile
+
+    setup = {"id": "setup-auto-1", "status": "PENDING"}
+    monkeypatch.setattr(queue, "autonomous_demo_allowed", lambda: False)
+    assert queue.dispatch_research_setup_to_demo_if_enabled(setup)["status"] == "permission_disabled"
+
+    monkeypatch.setattr(queue, "autonomous_demo_allowed", lambda: True)
+    monkeypatch.setattr(demo_account, "get_account", lambda: None)
+    assert queue.dispatch_research_setup_to_demo_if_enabled(setup)["status"] == "no_active_demo_account"
+
+    monkeypatch.setattr(demo_account, "get_account", lambda: {"id": "demo-1", "enabled": 1})
+    monkeypatch.setattr(demo_sizing_profile, "get_profile", lambda _id: {"enabled": False})
+    assert queue.dispatch_research_setup_to_demo_if_enabled(setup)["status"] == "sizing_profile_disabled"
+
+
+def test_automatic_setup_dispatch_uses_only_enabled_profile_values(monkeypatch):
+    from app.services import demo_account, demo_sizing_profile
+
+    monkeypatch.setattr(queue, "autonomous_demo_allowed", lambda: True)
+    monkeypatch.setattr(demo_account, "get_account", lambda: {"id": "demo-1", "enabled": 1})
+    monkeypatch.setattr(demo_sizing_profile, "get_profile", lambda _id: {
+        "enabled": True, "quantity": 0.02, "leverage": 2
+    })
+    captured = {}
+    monkeypatch.setattr(queue, "submit_demo_setup", lambda **kwargs:
+        captured.update(kwargs) or {"status": "PROCESSED"})
+    result = queue.dispatch_research_setup_to_demo_if_enabled({
+        "id": "setup-auto-2", "status": "PENDING"
+    })
+    assert result["status"] == "dispatched"
+    assert captured == {
+        "setup_id": "setup-auto-2", "quantity": 0.02,
+        "leverage": 2, "account_id": "demo-1"
+    }
+    assert result["broker_orders_enabled"] is False
+
+
+def test_automatic_setup_dispatch_ignores_non_pending_setups():
+    result = queue.dispatch_research_setup_to_demo_if_enabled({
+        "id": "setup-auto-3", "status": "WAIT"
+    })
+    assert result["status"] == "skipped"
