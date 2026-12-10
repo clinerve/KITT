@@ -56,3 +56,56 @@ def test_portfolio_cycle_reports_missing_virtual_account(isolated_auto_bot_db, m
     result = auto_bot.run_auto_bot_cycle()
     assert result["status"] == "partial"
     assert result["reports"][0]["portfolio_status"] == "unavailable"
+
+
+
+def test_quick_cycle_ingests_fresh_data_before_research(isolated_auto_bot_db, monkeypatch):
+    auto_bot.update_auto_bot_config({
+        "enabled": True,
+        "section": "QUICK_TRADING",
+        "symbols": ["EURUSD"],
+    })
+    calls = {"research": 0}
+
+    monkeypatch.setattr(
+        auto_bot,
+        "ingest_market_data",
+        lambda **kwargs: {
+            "status": "healthy",
+            "latest_timestamp": "2026-12-10T10:00:00+00:00",
+        },
+    )
+
+    def research(**kwargs):
+        calls["research"] += 1
+        return {"status": "completed", "module_count": 7, "error_count": 0}
+
+    monkeypatch.setattr(auto_bot, "run_research_cycle", research)
+    result = auto_bot.run_auto_bot_cycle()
+
+    assert result["status"] == "completed"
+    assert calls["research"] == 1
+    assert result["reports"][0]["feed_status"] == "healthy"
+
+
+def test_unhealthy_feed_blocks_research(isolated_auto_bot_db, monkeypatch):
+    auto_bot.update_auto_bot_config({
+        "enabled": True,
+        "section": "QUICK_TRADING",
+        "symbols": ["EURUSD"],
+    })
+
+    monkeypatch.setattr(
+        auto_bot,
+        "ingest_market_data",
+        lambda **kwargs: {"status": "warning"},
+    )
+
+    def unexpected_research(**kwargs):
+        raise AssertionError("Research must be withheld on unhealthy data.")
+
+    monkeypatch.setattr(auto_bot, "run_research_cycle", unexpected_research)
+    result = auto_bot.run_auto_bot_cycle()
+
+    assert result["status"] == "partial"
+    assert result["reports"][0]["research_status"] == "skipped"
