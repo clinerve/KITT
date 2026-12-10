@@ -99,6 +99,14 @@ def build_market_snapshot(
 
     latest_feed = feeds[0] if feeds else None
     latest_candle = candles[-1] if candles else None
+    latest_closed_value = (
+        latest_candle.get("is_closed") if latest_candle else None
+    )
+    latest_closed = (
+        latest_closed_value in (True, 1, "1")
+        if latest_closed_value is not None
+        else None
+    )
 
     candle_timestamp = (
         latest_candle.get("timestamp")
@@ -166,7 +174,7 @@ def build_market_snapshot(
             "close": latest_candle.get("close"),
             "volume": latest_candle.get("volume"),
             "source": latest_candle.get("source"),
-            "is_closed": latest_candle.get("is_closed"),
+            "is_closed": latest_closed,
             "classification": "candle_data",
         }
 
@@ -195,8 +203,8 @@ def build_market_snapshot(
         "data_source": _latest_source(candles),
         "candle_count": len(candles),
         "latest_candle": latest_values,
-        "latest_candle_is_closed": latest_candle.get("is_closed") if latest_candle else None,
-        "closed_candle_count": sum(c.get("is_closed") is True for c in candles),
+        "latest_candle_is_closed": latest_closed,
+        "closed_candle_count": sum(c.get("is_closed") in (True, 1, "1") for c in candles),
         "closed_only_filter_applied": bool(closed_only),
         "latest_candle_age_seconds": candle_age,
         "stale_threshold_seconds": candle_threshold,

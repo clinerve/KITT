@@ -44,7 +44,7 @@ def test_snapshot_reports_missing_market_data(monkeypatch):
     monkeypatch.setattr(
         market_snapshot,
         "get_market_data",
-        lambda *args: [],
+        lambda *args, **kwargs: [],
     )
     monkeypatch.setattr(
         market_snapshot,
@@ -67,7 +67,7 @@ def test_snapshot_reports_available_recent_candle(monkeypatch):
     monkeypatch.setattr(
         market_snapshot,
         "get_market_data",
-        lambda *args: sample_candles(),
+        lambda *args, **kwargs: sample_candles(),
     )
     monkeypatch.setattr(
         market_snapshot,
@@ -94,7 +94,7 @@ def test_snapshot_reports_stale_candle(monkeypatch):
     monkeypatch.setattr(
         market_snapshot,
         "get_market_data",
-        lambda *args: sample_candles(old_timestamp),
+        lambda *args, **kwargs: sample_candles(old_timestamp),
     )
     monkeypatch.setattr(
         market_snapshot,
@@ -115,7 +115,7 @@ def test_snapshot_keeps_quote_fields_unavailable(monkeypatch):
     monkeypatch.setattr(
         market_snapshot,
         "get_market_data",
-        lambda *args: sample_candles(),
+        lambda *args, **kwargs: sample_candles(),
     )
     monkeypatch.setattr(
         market_snapshot,
@@ -142,7 +142,7 @@ def test_snapshot_marks_old_provider_check_as_stale(monkeypatch):
     monkeypatch.setattr(
         market_snapshot,
         "get_market_data",
-        lambda *args: sample_candles(),
+        lambda *args, **kwargs: sample_candles(),
     )
 
     monkeypatch.setattr(
@@ -175,7 +175,7 @@ def test_snapshot_preserves_recent_provider_warning(monkeypatch):
     monkeypatch.setattr(
         market_snapshot,
         "get_market_data",
-        lambda *args: sample_candles(),
+        lambda *args, **kwargs: sample_candles(),
     )
 
     monkeypatch.setattr(
