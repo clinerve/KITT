@@ -1,0 +1,69 @@
+# KITT MT5 Bridge Agent (telemetry-only)
+
+This agent runs beside a **Windows MetaTrader 5 desktop terminal** and reports
+account identity and terminal health to KITT. It does not place, modify, or close
+orders. KITT's LIVE order endpoint remains blocked.
+
+## Requirements
+
+- Windows 10/11, 64-bit Python 3.12, and the MetaTrader 5 desktop terminal.
+- The terminal must already be logged in to the selected trading account.
+- A reachable KITT API base URL. Use HTTPS for remote deployments.
+- A random shared secret of at least 32 characters, configured as an environment
+  variable in both KITT and this agent. Never commit the secret.
+
+Install the official MetaTrader5 Python package in the Windows environment:
+
+```powershell
+py -3.12 -m venv .venv
+.\.venv\Scripts\Activate.ps1
+python -m pip install --upgrade pip
+python -m pip install MetaTrader5
+```
+
+## Environment
+
+Set these variables in the local Windows shell (PowerShell example):
+
+```powershell
+$env:KITT_API_URL = "https://YOUR-KITT-HOST"
+$env:KITT_PROFILE_ID = "default"
+$env:KITT_BRIDGE_SHARED_SECRET = "YOUR-32-PLUS-CHARACTER-RANDOM-SECRET"
+$env:KITT_BROKER = "HEADWAY"
+$env:KITT_ACCOUNT_ID = "YOUR-MT5-LOGIN"
+$env:KITT_SERVER_NAME = "EXACT-SERVER-NAME-SHOWN-IN-MT5"
+# Optional if MT5 is not found automatically:
+$env:MT5_TERMINAL_PATH = "C:\Program Files\MetaTrader 5\terminal64.exe"
+```
+
+For Exness, set `KITT_BROKER=EXNESS` and use the exact MT5 login and server
+shown in the Exness Personal Area. For Headway, use the exact MT5 login and
+server shown in Headway's account details. The profile's selected broker and
+account ID must match these values.
+
+Configure KITT's deployment secret as `LIVE_BRIDGE_SHARED_SECRET`. The agent
+uses the same secret to sign each request with HMAC-SHA256, including the
+timestamp, one-time nonce, HTTP method, endpoint path, and exact JSON body.
+KITT rejects stale requests, invalid signatures, replayed nonces, and account
+identity mismatches.
+
+## Run
+
+```powershell
+python mt5_bridge.py --once
+python mt5_bridge.py
+```
+
+A heartbeat is sent every 15 seconds. KITT marks the bridge stale after 90
+seconds without a valid heartbeat. A successful heartbeat means only that
+telemetry is paired and fresh; it does **not** enable trading.
+
+## Security boundary
+
+- Do not put broker passwords, investor passwords, or API keys in this agent's
+  environment or in the KITT repository. Log into the terminal manually.
+- Do not expose the MT5 terminal or this agent to the public internet.
+- Use a unique high-entropy bridge secret and HTTPS for remote KITT hosts.
+- This agent is telemetry-only. Broker order execution, idempotency, protective
+  stop verification, risk enforcement, and reconciliation are not implemented
+  by this component. Do not treat it as permission to trade LIVE.
