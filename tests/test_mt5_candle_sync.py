@@ -30,7 +30,7 @@ def test_mt5_candle_batch_requires_ascending_unique_timestamps():
 
 def test_mt5_candle_rejects_non_finite_ohlc():
     row = _rows(30)[0]
-    row["open"] = float("nan")
+    row["open"] = float("inf")
     with pytest.raises(ValidationError, match="finite"):
         MT5Candle(**row)
 
@@ -96,8 +96,7 @@ def test_mt5_candle_sync_rejects_bad_batch_without_stopping_other_batches(monkey
 
     monkeypatch.setattr(mt5_candle_sync, "import_market_csv", fake_import)
     valid = MT5CandleBatch(symbol="EURUSD", timeframe="M1", candles=_rows())
-    bad_rows = _rows()
-    bad_rows[5]["high"] = 0.5
+    bad_rows = _rows(start=2_000_000_000)
     bad = MT5CandleBatch(symbol="XAUUSD", timeframe="M1", candles=bad_rows)
     result = mt5_candle_sync.sync_mt5_candle_batches("HEADWAY", "123456", [valid, bad])
 
