@@ -48,6 +48,10 @@ def scan_live_market(
         blockers.append("No explicitly confirmed closed candle is available for research.")
     if quality.get("status") == "failed" or quality.get("errors"):
         blockers.append("Candle integrity checks failed.")
+    if source is None and quality.get("source_count", 0) > 1:
+        blockers.append("Multiple market-data sources are present; select one source explicitly before research.")
+    if source is not None and snapshot.get("data_source") != source:
+        blockers.append("The selected market-data source does not match the candles returned by the snapshot.")
 
     # Research must not proceed on structurally ambiguous or stale candles.
     # Gaps, duplicates and ordering defects can distort indicators and replay.
