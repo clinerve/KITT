@@ -293,3 +293,42 @@ def test_process_request_passes_profile_position_cap_to_atomic_open(monkeypatch)
     result = queue.process_demo_request("request-cap")
     assert result["status"] == "PROCESSED"
     assert captured["max_open_positions"] == 2
+
+
+
+def test_enabled_demo_profile_overrides_manual_dispatch_values(monkeypatch):
+    from app.services import demo_account, demo_sizing_profile, setup_engine
+
+    setup = {
+        "id": "setup-profile",
+        "status": "PENDING",
+        "symbol": "XAUUSD",
+        "direction": "SELL",
+        "entry_price": 2650.0,
+        "stop_loss": 2660.0,
+        "target_1": 2630.0,
+    }
+    monkeypatch.setattr(setup_engine, "get_setup", lambda _id: setup)
+    monkeypatch.setattr(queue, "autonomous_demo_allowed", lambda: True)
+    monkeypatch.setattr(demo_account, "get_account", lambda _id=None: {
+        "id": "demo-profile", "enabled": 1, "leverage_ceiling": 5,
+    })
+    monkeypatch.setattr(demo_sizing_profile, "get_profile", lambda _id: {
+        "enabled": True, "quantity": 0.05, "leverage": 3,
+    })
+    captured = {}
+    monkeypatch.setattr(
+        queue,
+        "submit_demo_request",
+        lambda **kwargs: captured.update(kwargs) or {"status": "RECEIVED"},
+    )
+
+    result = queue.submit_demo_setup(
+        "setup-profile", quantity=0.01, leverage=1
+    )
+
+    assert result["status"] == "RECEIVED"
+    assert captured["account_id"] == "demo-profile"
+    assert captured["quantity"] == 0.05
+    assert captured["leverage"] == 3
+    assert captured["symbol"] == "XAUUSD"
