@@ -110,20 +110,27 @@ def get_market_data(
     timeframe,
     limit=500,
     closed_only=False,
+    source=None,
 ):
     with get_connection() as connection:
         finality_filter = "AND is_closed = 1" if closed_only else ""
+        source_filter = "AND source = ?" if source is not None else ""
+        parameters = [symbol, timeframe]
+        if source is not None:
+            parameters.append(source)
+        parameters.append(limit)
         rows = connection.execute(
             f"""
             SELECT *
             FROM market_candles
             WHERE symbol = ?
             AND timeframe = ?
+            {source_filter}
             {finality_filter}
             ORDER BY timestamp DESC
             LIMIT ?
             """,
-            (symbol, timeframe, limit)
+            parameters
         ).fetchall()
 
     return [dict(row) for row in reversed(rows)]
