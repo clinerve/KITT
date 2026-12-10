@@ -343,3 +343,25 @@
         padding: 12px;
     }
 }
+
+
+.kitt-zone-actions {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 9px;
+    margin: 16px 0 8px;
+}
+
+.kitt-zone-actions button {
+    flex: 1 1 170px;
+}
+
+@media (max-width: 520px) {
+    .kitt-zone-actions {
+        flex-direction: column;
+    }
+
+    .kitt-zone-actions button {
+        width: 100%;
+    }
+}
