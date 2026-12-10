@@ -3,6 +3,8 @@ from __future__ import annotations
 from typing import Any
 
 from app.services.market_snapshot import build_market_snapshot
+from app.services.live_price_action import analyse_live_price_action
+from app.services.market_data import get_market_data
 from app.services.research_pipeline import run_research_cycle
 from app.services.setup_engine import generate_setup
 
@@ -66,7 +68,18 @@ def scan_live_market(
         timeframe=timeframe,
         limit=limit,
     )
+    candles = get_market_data(symbol=symbol, timeframe=timeframe, limit=limit)
+    try:
+        price_action = analyse_live_price_action(candles)
+    except (TypeError, ValueError, KeyError) as exc:
+        price_action = {
+            "status": "invalid_data",
+            "error": str(exc)[:200],
+            "controls": {"broker_execution": False},
+        }
     warnings = list(quality.get("warnings") or [])
+    if price_action.get("status") in {"partial", "invalid_data", "insufficient_data"}:
+        warnings.append(f"Price-action analysis status: {price_action.get('status')}.")
     if snapshot.get("provider_status") == "warning":
         warnings.append("Provider reported a warning.")
     if research.get("status") != "completed":
@@ -80,7 +93,16 @@ def scan_live_market(
         "timeframe": timeframe,
         "snapshot": snapshot,
         "research": research,
+        "price_action": price_action,
         "setup": setup,
+        "setup_assessment": {
+            "status": "provisional",
+            "latest_bar_closed_verified": False,
+            "reason": (
+                "The provider contract does not currently identify closed candles. "
+                "The setup is a research candidate until a closed-bar feed contract is available."
+            ),
+        },
         "warnings": warnings,
         "blockers": [],
         "execution_policy": {
