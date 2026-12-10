@@ -93,32 +93,32 @@ def sync_mt5_candle_batches(
                 message="Closed MT5 candles synchronized into KITT market data.",
                 details={"source": source, "quality": quality},
             )
-            available_history = get_market_data(
-                symbol=symbol,
-                timeframe=timeframe,
-                limit=100,
-                closed_only=True,
-                source=source,
-            )
-            if len(available_history) < 100:
-                research_scan = {
-                    "status": "awaiting_history",
-                    "required_candles": 100,
-                    "available_candles": len(available_history),
-                }
-            else:
-                try:
+            try:
+                available_history = get_market_data(
+                    symbol=symbol,
+                    timeframe=timeframe,
+                    limit=100,
+                    closed_only=True,
+                    source=source,
+                )
+                if len(available_history) < 100:
+                    research_scan = {
+                        "status": "awaiting_history",
+                        "required_candles": 100,
+                        "available_candles": len(available_history),
+                    }
+                else:
                     research_scan = scan_live_market(
                         symbol=symbol,
                         timeframe=timeframe,
                         limit=500,
                         source=source,
                     )
-                except Exception as scan_error:
-                    research_scan = {
-                        "status": "error",
-                        "error": str(scan_error)[:300],
-                    }
+            except Exception as scan_error:
+                research_scan = {
+                    "status": "error",
+                    "error": str(scan_error)[:300],
+                }
 
             results.append({
                 "symbol": symbol,
