@@ -105,6 +105,7 @@ def run_research_cycle(
     timeframes: list[str] | tuple[str, ...] | None = None,
     closed_only: bool = False,
     source: str | None = None,
+    through_timestamp: str | None = None,
 ) -> dict:
     symbol = str(symbol).strip().upper()
     timeframe = str(timeframe).strip().upper()
