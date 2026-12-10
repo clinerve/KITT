@@ -108,7 +108,7 @@ The repository already contains building blocks for orchestration, feed ingestio
 
 The first integration slice now exists in the repository:
 
-- app/services/auto_bot.py persists Auto Bot configuration, session records, cycle history, and a cross-process SQLite worker lease.
+- app/services/auto_bot.py persists Auto Bot configuration, session records, cycle history, and a cross-process SQLite worker lease. Its Portfolio section reads the current virtual demo account metrics and open positions.
 - app/api/auto_bot_routes.py exposes configuration, status, session start/stop, one-shot cycle, and cycle-history endpoints.
 - app/main.py initializes the schema and starts/stops the background worker with application lifecycle.
 - app/static/v2/js/trading-zone.js adds an Auto Bot tab to the existing Trading Zone.
