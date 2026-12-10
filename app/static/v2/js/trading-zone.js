@@ -536,7 +536,7 @@ async function historyView() {
         return `
             <div class="kitt-zone-card">
                 <h3>Persistent DEMO sizing profile</h3>
-                <p>Store account-scoped defaults for controlled virtual research simulations. Saving this profile does not dispatch setups or open positions.</p>
+                <p>When enabled, this account-scoped profile supplies quantity and leverage to setup dispatch and enforces per-cycle and concurrent-position ceilings. Saving it does not dispatch setups or open positions.</p>
                 <form id="kittSizingProfileForm">
                     <label>Virtual quantity
                         <input name="quantity" type="number" min="0.01" max="1" step="0.01" value="${Number(profile.quantity || 0.01)}" required>

@@ -41,7 +41,7 @@
       " · Last successful poll: " + (worker.last_successful_poll_at || "not recorded") +
       " · Research cycles: " + Number(worker.cycles_started || 0) +
       " · Research failures: " + Number(worker.cycles_failed || 0) +
-      " · Position monitor: " + (positionMonitor.status || "not recorded") +
+      " · Position monitor (M1 candle close): " + (positionMonitor.status || "not recorded") +
       " · Position checks: " + Number(positionMonitor.positions_checked || 0) +
       " · Monitor failures: " + Number(worker.position_monitor_failures || 0) +
       " · Last position poll: " + (worker.last_position_monitor_at || "not recorded");
