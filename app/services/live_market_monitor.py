@@ -278,6 +278,7 @@ def scan_live_market(
             limit=limit,
             source=effective_source,
             snapshot=snapshot,
+            candle_timestamp=candle_timestamp,
         )
         result["scan"] = {
             "scan_id": claim["scan_id"],
