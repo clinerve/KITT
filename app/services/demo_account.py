@@ -1,0 +1,778 @@
+
+from __future__ import annotations
+
+import json
+import sqlite3
+import uuid
+
+from datetime import datetime, timezone
+from pathlib import Path
+from typing import Any
+
+
+ROOT = Path(__file__).resolve().parents[2]
+DATABASE_PATH = ROOT / "storage" / "kitt.db"
+
+SUPPORTED_SYMBOLS = {"EURUSD", "XAUUSD"}
+SUPPORTED_CURRENCIES = {"USD", "EUR", "GBP", "NGN"}
+
+DEFAULT_MAX_POSITION_RISK_PERCENT = 1.0
+DEFAULT_MAX_DRAWDOWN_PERCENT = 10.0
+
+
+def now_iso() -> str:
+    return datetime.now(timezone.utc).isoformat()
+
+
+def connect():
+    DATABASE_PATH.parent.mkdir(parents=True, exist_ok=True)
+
+    connection = sqlite3.connect(
+        str(DATABASE_PATH),
+        timeout=20,
+    )
+
+    connection.row_factory = sqlite3.Row
+    # Journal mode is configured once by the central database initializer.
+    # Changing it on every service connection can contend with concurrent writers.
+
+    return connection
+
+
+def initialise_demo_schema():
+    with connect() as db:
+        db.execute(
+            """
+            CREATE TABLE IF NOT EXISTS kitt_demo_accounts (
+                id TEXT PRIMARY KEY,
+                name TEXT NOT NULL,
+                currency TEXT NOT NULL,
+                starting_balance REAL NOT NULL,
+                balance REAL NOT NULL,
+                equity REAL NOT NULL,
+                leverage_ceiling INTEGER NOT NULL,
+                max_position_risk_percent REAL NOT NULL,
+                max_drawdown_percent REAL NOT NULL,
+                enabled INTEGER NOT NULL DEFAULT 1,
+                created_at TEXT NOT NULL,
+                updated_at TEXT NOT NULL
+            )
+            """
+        )
+
+        db.execute(
+            """
+            CREATE TABLE IF NOT EXISTS kitt_demo_positions (
+                id TEXT PRIMARY KEY,
+                account_id TEXT NOT NULL,
+                symbol TEXT NOT NULL,
+                direction TEXT NOT NULL,
+                quantity REAL NOT NULL,
+                entry_price REAL NOT NULL,
+                current_price REAL NOT NULL,
+                stop_loss REAL,
+                target_price REAL,
+                leverage INTEGER NOT NULL,
+                margin_used REAL NOT NULL,
+                unrealised_pnl REAL NOT NULL DEFAULT 0,
+                status TEXT NOT NULL,
+                opened_at TEXT NOT NULL,
+                closed_at TEXT,
+                close_price REAL,
+                realised_pnl REAL,
+                FOREIGN KEY(account_id)
+                    REFERENCES kitt_demo_accounts(id)
+            )
+            """
+        )
+
+        db.execute(
+            """
+            CREATE TABLE IF NOT EXISTS kitt_demo_ledger (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                account_id TEXT NOT NULL,
+                event_type TEXT NOT NULL,
+                amount REAL NOT NULL,
+                balance_after REAL NOT NULL,
+                reference_id TEXT,
+                description TEXT NOT NULL,
+                metadata TEXT,
+                created_at TEXT NOT NULL,
+                FOREIGN KEY(account_id)
+                    REFERENCES kitt_demo_accounts(id)
+            )
+            """
+        )
+
+        db.execute(
+            """
+            CREATE INDEX IF NOT EXISTS
+            idx_demo_positions_account_status
+            ON kitt_demo_positions(account_id, status)
+            """
+        )
+
+        db.execute(
+            """
+            CREATE INDEX IF NOT EXISTS
+            idx_demo_ledger_account_created
+            ON kitt_demo_ledger(account_id, created_at)
+            """
+        )
+
+        db.commit()
+
+
+def account_dict(row):
+    return dict(row) if row else None
+
+
+def get_account(account_id: str | None = None):
+    initialise_demo_schema()
+
+    with connect() as db:
+        if account_id:
+            row = db.execute(
+                """
+                SELECT * FROM kitt_demo_accounts
+                WHERE id = ?
+                """,
+                (account_id,),
+            ).fetchone()
+        else:
+            row = db.execute(
+                """
+                SELECT * FROM kitt_demo_accounts
+                WHERE enabled = 1
+                ORDER BY created_at DESC
+                LIMIT 1
+                """
+            ).fetchone()
+
+    return account_dict(row)
+
+
+def create_demo_account(
+    name: str,
+    starting_balance: float,
+    currency: str = "USD",
+    leverage_ceiling: int = 10,
+    max_position_risk_percent: float = DEFAULT_MAX_POSITION_RISK_PERCENT,
+    max_drawdown_percent: float = DEFAULT_MAX_DRAWDOWN_PERCENT,
+):
+    initialise_demo_schema()
+
+    if not name or len(name.strip()) < 2:
+        raise ValueError("Account name is too short.")
+
+    if starting_balance <= 0:
+        raise ValueError("Starting balance must be positive.")
+
+    currency = currency.upper()
+
+    if currency not in SUPPORTED_CURRENCIES:
+        raise ValueError("Unsupported account currency.")
+
+    if not 1 <= leverage_ceiling <= 100:
+        raise ValueError(
+            "Simulated leverage ceiling must be between 1 and 100."
+        )
+
+    if not 0.1 <= max_position_risk_percent <= 2.0:
+        raise ValueError(
+            "Simulated position risk limit must be between 0.1% and 2%."
+        )
+
+    if not 1 <= max_drawdown_percent <= 10:
+        raise ValueError(
+            "Simulated drawdown limit must be between 1% and 10%."
+        )
+
+    account_id = str(uuid.uuid4())
+    timestamp = now_iso()
+
+    with connect() as db:
+        existing = db.execute(
+            """
+            SELECT id FROM kitt_demo_accounts
+            WHERE enabled = 1
+            """
+        ).fetchone()
+
+        if existing:
+            raise ValueError(
+                "An active demo account already exists. "
+                "Disable it before creating another."
+            )
+
+        db.execute(
+            """
+            INSERT INTO kitt_demo_accounts (
+                id, name, currency, starting_balance,
+                balance, equity, leverage_ceiling,
+                max_position_risk_percent,
+                max_drawdown_percent, enabled,
+                created_at, updated_at
+            )
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 1, ?, ?)
+            """,
+            (
+                account_id,
+                name.strip(),
+                currency,
+                starting_balance,
+                starting_balance,
+                starting_balance,
+                leverage_ceiling,
+                max_position_risk_percent,
+                max_drawdown_percent,
+                timestamp,
+                timestamp,
+            ),
+        )
+
+        db.execute(
+            """
+            INSERT INTO kitt_demo_ledger (
+                account_id, event_type, amount,
+                balance_after, description,
+                metadata, created_at
+            )
+            VALUES (?, 'ACCOUNT_CREATED', ?, ?, ?, ?, ?)
+            """,
+            (
+                account_id,
+                starting_balance,
+                starting_balance,
+                "Virtual demo account initial funding.",
+                json.dumps({"currency": currency}),
+                timestamp,
+            ),
+        )
+
+        db.commit()
+
+    return get_account(account_id)
+
+
+def list_demo_positions(
+    account_id: str,
+    status: str = "OPEN",
+):
+    initialise_demo_schema()
+
+    with connect() as db:
+        rows = db.execute(
+            """
+            SELECT * FROM kitt_demo_positions
+            WHERE account_id = ? AND status = ?
+            ORDER BY opened_at DESC
+            """,
+            (account_id, status.upper()),
+        ).fetchall()
+
+    return [dict(row) for row in rows]
+
+
+def calculate_position_pnl(
+    direction: str,
+    quantity: float,
+    entry_price: float,
+    current_price: float,
+) -> float:
+    if direction == "BUY":
+        return (current_price - entry_price) * quantity
+
+    if direction == "SELL":
+        return (entry_price - current_price) * quantity
+
+    raise ValueError("Direction must be BUY or SELL.")
+
+
+def account_metrics(account_id: str):
+    initialise_demo_schema()
+
+    with connect() as db:
+        account = db.execute(
+            """
+            SELECT * FROM kitt_demo_accounts
+            WHERE id = ?
+            """,
+            (account_id,),
+        ).fetchone()
+
+        if not account:
+            raise ValueError("Demo account not found.")
+
+        positions = db.execute(
+            """
+            SELECT * FROM kitt_demo_positions
+            WHERE account_id = ? AND status = 'OPEN'
+            """,
+            (account_id,),
+        ).fetchall()
+
+    open_positions = [dict(row) for row in positions]
+
+    balance = float(account["balance"])
+
+    unrealised = sum(
+        float(position["unrealised_pnl"])
+        for position in open_positions
+    )
+
+    used_margin = sum(
+        float(position["margin_used"])
+        for position in open_positions
+    )
+
+    equity = balance + unrealised
+    free_margin = equity - used_margin
+
+    return {
+        "account_id": account_id,
+        "currency": account["currency"],
+        "balance": round(balance, 2),
+        "equity": round(equity, 2),
+        "unrealised_pnl": round(unrealised, 2),
+        "used_margin": round(used_margin, 2),
+        "free_margin": round(free_margin, 2),
+        "open_positions": len(open_positions),
+        "leverage_ceiling": account["leverage_ceiling"],
+        "max_position_risk_percent": account[
+            "max_position_risk_percent"
+        ],
+        "max_drawdown_percent": account[
+            "max_drawdown_percent"
+        ],
+    }
+
+
+def open_simulated_position(
+    account_id: str,
+    symbol: str,
+    direction: str,
+    quantity: float,
+    entry_price: float,
+    leverage: int,
+    stop_loss: float | None = None,
+    target_price: float | None = None,
+    max_open_positions: int | None = None,
+):
+    initialise_demo_schema()
+
+    symbol = symbol.upper()
+    direction = direction.upper()
+
+    if symbol not in SUPPORTED_SYMBOLS:
+        raise ValueError("Unsupported instrument.")
+
+    if direction not in {"BUY", "SELL"}:
+        raise ValueError("Direction must be BUY or SELL.")
+
+    if quantity <= 0 or entry_price <= 0:
+        raise ValueError("Quantity and entry price must be positive.")
+
+    if not isinstance(leverage, int) or leverage < 1:
+        raise ValueError("Leverage must be a positive integer.")
+
+    account = get_account(account_id)
+
+    if not account or not account["enabled"]:
+        raise ValueError("Active demo account not found.")
+
+    if leverage > account["leverage_ceiling"]:
+        raise ValueError(
+            "Requested simulated leverage exceeds the account ceiling."
+        )
+
+    if stop_loss is not None:
+        if direction == "BUY" and stop_loss >= entry_price:
+            raise ValueError("BUY stop reference must be below entry.")
+
+        if direction == "SELL" and stop_loss <= entry_price:
+            raise ValueError("SELL stop reference must be above entry.")
+
+    if target_price is not None:
+        if direction == "BUY" and target_price <= entry_price:
+            raise ValueError("BUY target must be above entry.")
+
+        if direction == "SELL" and target_price >= entry_price:
+            raise ValueError("SELL target must be below entry.")
+
+    notional = quantity * entry_price
+    margin_required = notional / leverage
+
+    if stop_loss is None:
+        raise ValueError(
+            "A stop reference is required for simulated risk validation."
+        )
+
+    hypothetical_loss = abs(
+        entry_price - stop_loss
+    ) * quantity
+
+    metrics = account_metrics(account_id)
+
+    risk_cap = (
+        metrics["equity"]
+        * float(account["max_position_risk_percent"])
+        / 100
+    )
+
+    if hypothetical_loss > risk_cap:
+        raise ValueError(
+            "Simulation rejected: hypothetical stop exposure "
+            "exceeds the account's configured risk limit."
+        )
+
+    if margin_required > metrics["free_margin"]:
+        raise ValueError(
+            "Simulation rejected: insufficient virtual free margin."
+        )
+
+    if max_open_positions is not None:
+        if isinstance(max_open_positions, bool) or not isinstance(max_open_positions, int) or max_open_positions < 1:
+            raise ValueError("Maximum open positions must be a positive integer.")
+
+    position_id = str(uuid.uuid4())
+    timestamp = now_iso()
+
+    with connect() as db:
+        # Serialize the cap check and insert so concurrent requests cannot
+        # both observe the same remaining slot.
+        db.execute("BEGIN IMMEDIATE")
+        if max_open_positions is not None:
+            open_count = db.execute(
+                """
+                SELECT COUNT(*) AS total
+                FROM kitt_demo_positions
+                WHERE account_id = ? AND status = 'OPEN'
+                """,
+                (account_id,),
+            ).fetchone()["total"]
+            if int(open_count) >= max_open_positions:
+                raise ValueError(
+                    "Simulation rejected: the account's concurrent-position limit has been reached."
+                )
+
+        db.execute(
+            """
+            INSERT INTO kitt_demo_positions (
+                id, account_id, symbol, direction,
+                quantity, entry_price, current_price,
+                stop_loss, target_price, leverage,
+                margin_used, unrealised_pnl,
+                status, opened_at
+            )
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, 'OPEN', ?)
+            """,
+            (
+                position_id,
+                account_id,
+                symbol,
+                direction,
+                quantity,
+                entry_price,
+                entry_price,
+                stop_loss,
+                target_price,
+                leverage,
+                margin_required,
+                timestamp,
+            ),
+        )
+
+        db.execute(
+            """
+            INSERT INTO kitt_demo_ledger (
+                account_id, event_type, amount,
+                balance_after, reference_id,
+                description, metadata, created_at
+            )
+            VALUES (?, 'POSITION_OPENED', 0, ?, ?, ?, ?, ?)
+            """,
+            (
+                account_id,
+                metrics["balance"],
+                position_id,
+                "Virtual position opened in simulation.",
+                json.dumps({
+                    "symbol": symbol,
+                    "direction": direction,
+                    "quantity": quantity,
+                    "entry_price": entry_price,
+                    "leverage": leverage,
+                    "margin": margin_required,
+                }),
+                timestamp,
+            ),
+        )
+
+        db.commit()
+
+    return {
+        "status": "simulated",
+        "position_id": position_id,
+        "position": {
+            "symbol": symbol,
+            "direction": direction,
+            "quantity": quantity,
+            "entry_price": entry_price,
+            "stop_loss": stop_loss,
+            "target_price": target_price,
+            "leverage": leverage,
+            "margin_used": round(margin_required, 2),
+        },
+    }
+
+
+def mark_simulated_position(
+    position_id: str,
+    current_price: float,
+):
+    if current_price <= 0:
+        raise ValueError("Current price must be positive.")
+
+    timestamp = now_iso()
+
+    with connect() as db:
+        position = db.execute(
+            """
+            SELECT * FROM kitt_demo_positions
+            WHERE id = ? AND status = 'OPEN'
+            """,
+            (position_id,),
+        ).fetchone()
+
+        if not position:
+            raise ValueError("Open simulated position not found.")
+
+        position = dict(position)
+
+        pnl = calculate_position_pnl(
+            position["direction"],
+            float(position["quantity"]),
+            float(position["entry_price"]),
+            current_price,
+        )
+
+        db.execute(
+            """
+            UPDATE kitt_demo_positions
+            SET current_price = ?, unrealised_pnl = ?
+            WHERE id = ?
+            """,
+            (
+                current_price,
+                pnl,
+                position_id,
+            ),
+        )
+
+        db.execute(
+            """
+            UPDATE kitt_demo_accounts
+            SET equity = balance + (
+                SELECT COALESCE(SUM(unrealised_pnl), 0)
+                FROM kitt_demo_positions
+                WHERE account_id = ? AND status = 'OPEN'
+            ),
+            updated_at = ?
+            WHERE id = ?
+            """,
+            (
+                position["account_id"],
+                timestamp,
+                position["account_id"],
+            ),
+        )
+
+        db.commit()
+
+    return {
+        "position_id": position_id,
+        "current_price": current_price,
+        "unrealised_pnl": round(pnl, 2),
+        "updated_at": timestamp,
+    }
+
+
+def close_simulated_position(
+    position_id: str,
+    close_price: float,
+    reason: str = "MANUAL_SIMULATION_CLOSE",
+):
+    if close_price <= 0:
+        raise ValueError("Close price must be positive.")
+
+    timestamp = now_iso()
+
+    with connect() as db:
+        # Serialize close + ledger writes so concurrent monitor cycles cannot
+        # realise the same virtual position twice.
+        db.execute("BEGIN IMMEDIATE")
+        position = db.execute(
+            """
+            SELECT * FROM kitt_demo_positions
+            WHERE id = ? AND status = 'OPEN'
+            """,
+            (position_id,),
+        ).fetchone()
+
+        if not position:
+            raise ValueError("Open simulated position not found.")
+
+        position = dict(position)
+
+        pnl = calculate_position_pnl(
+            position["direction"],
+            float(position["quantity"]),
+            float(position["entry_price"]),
+            close_price,
+        )
+
+        account = db.execute(
+            """
+            SELECT * FROM kitt_demo_accounts
+            WHERE id = ?
+            """,
+            (position["account_id"],),
+        ).fetchone()
+
+        if not account:
+            raise ValueError("Demo account not found.")
+
+        new_balance = float(account["balance"]) + pnl
+
+        db.execute(
+            """
+            UPDATE kitt_demo_positions
+            SET current_price = ?,
+                unrealised_pnl = 0,
+                status = 'CLOSED',
+                closed_at = ?,
+                close_price = ?,
+                realised_pnl = ?
+            WHERE id = ?
+            """,
+            (
+                close_price,
+                timestamp,
+                close_price,
+                pnl,
+                position_id,
+            ),
+        )
+
+        remaining_unrealised = db.execute(
+            """
+            SELECT COALESCE(SUM(unrealised_pnl), 0) AS total
+            FROM kitt_demo_positions
+            WHERE account_id = ? AND status = 'OPEN'
+            """,
+            (position["account_id"],),
+        ).fetchone()["total"]
+        new_equity = new_balance + float(remaining_unrealised or 0)
+
+        db.execute(
+            """
+            UPDATE kitt_demo_accounts
+            SET balance = ?,
+                equity = ?,
+                updated_at = ?
+            WHERE id = ?
+            """,
+            (
+                new_balance,
+                new_equity,
+                timestamp,
+                position["account_id"],
+            ),
+        )
+
+        db.execute(
+            """
+            INSERT INTO kitt_demo_ledger (
+                account_id, event_type, amount,
+                balance_after, reference_id,
+                description, metadata, created_at
+            )
+            VALUES (?, 'POSITION_CLOSED', ?, ?, ?, ?, ?, ?)
+            """,
+            (
+                position["account_id"],
+                pnl,
+                new_balance,
+                position_id,
+                reason,
+                json.dumps({
+                    "close_price": close_price,
+                    "symbol": position["symbol"],
+                    "direction": position["direction"],
+                }),
+                timestamp,
+            ),
+        )
+
+        db.commit()
+
+    # Learning ingestion happens after the position and ledger transaction commits.
+    # A learning-store outage must never roll back or misreport a completed DEMO close.
+    try:
+        from app.services.learning import record_demo_learning_observation
+
+        learning_sync = record_demo_learning_observation(position_id)
+    except Exception as exc:
+        learning_sync = {
+            "status": "pending_sync",
+            "error": str(exc)[:200],
+            "recovery": "Use the idempotent DEMO learning sync endpoint to retry.",
+        }
+
+    return {
+        "status": "closed",
+        "position_id": position_id,
+        "realised_pnl": round(pnl, 2),
+        "new_balance": round(new_balance, 2),
+        "new_equity": round(new_equity, 2),
+        "closed_at": timestamp,
+        "learning_sync": learning_sync,
+    }
+
+
+def account_history(
+    account_id: str,
+    limit: int = 100,
+):
+    initialise_demo_schema()
+
+    with connect() as db:
+        rows = db.execute(
+            """
+            SELECT * FROM kitt_demo_ledger
+            WHERE account_id = ?
+            ORDER BY created_at DESC
+            LIMIT ?
+            """,
+            (
+                account_id,
+                min(max(limit, 1), 500),
+            ),
+        ).fetchall()
+
+    result = []
+
+    for row in rows:
+        item = dict(row)
+
+        try:
+            item["metadata"] = json.loads(
+                item.get("metadata") or "{}"
+            )
+        except json.JSONDecodeError:
+            item["metadata"] = {}
+
+        result.append(item)
+
+    return result
