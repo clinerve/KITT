@@ -42,3 +42,22 @@ def test_setup_dispatch_requires_pending_setup(monkeypatch):
     })
     with pytest.raises(ValueError, match="PENDING"):
         queue.submit_demo_setup("setup-1", quantity=1, leverage=2)
+
+
+
+def test_setup_id_is_idempotent_in_demo_queue(queue_database, monkeypatch):
+    monkeypatch.setattr(queue, "autonomous_demo_allowed", lambda: False)
+    first = queue.submit_demo_request(
+        account_id="demo-1", symbol="EURUSD", direction="BUY",
+        quantity=1, entry_price=1.1, stop_loss=1.09, leverage=2,
+        target_price=1.12, setup_id="setup-unique-1",
+    )
+    second = queue.submit_demo_request(
+        account_id="demo-1", symbol="EURUSD", direction="BUY",
+        quantity=1, entry_price=1.1, stop_loss=1.09, leverage=2,
+        target_price=1.12, setup_id="setup-unique-1",
+    )
+    assert first["status"] == "REJECTED"
+    assert second["duplicate"] is True
+    assert second["id"] == first["id"]
+    assert len(queue.list_queue("demo-1")) == 1

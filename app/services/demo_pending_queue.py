@@ -168,7 +168,7 @@ def submit_demo_request(
     with connect() as db:
         db.execute(
             """
-            INSERT INTO kitt_demo_queue (
+            INSERT OR IGNORE INTO kitt_demo_queue (
                 id, account_id, symbol, direction,
                 quantity, entry_price, stop_loss,
                 target_price, leverage, status, setup_id,
