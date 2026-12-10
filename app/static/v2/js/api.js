@@ -29,7 +29,7 @@
 
        
 const rootApiPattern =
-    /^\/(?:feed-api|demo-api|setup-api|research-api|research|orchestrator-api|runtime-api|activity-api|control-api)(?:\/|$)/;
+    /^\/(?:feed-api|demo-api|setup-api|research-api|research|orchestrator-api|runtime-api|activity-api|control-api|live-api)(?:\/|$)/;
 
 
         const url = rootApiPattern.test(endpoint)
@@ -192,7 +192,12 @@ const rootApiPattern =
         },
 
 
-getMarketSnapshot(
+getBridgeMarketStatus(profileId = "default", options = {}) {
+    const safeProfile = encodeURIComponent(String(profileId || "default"));
+    return request(`/live-api/profiles/${safeProfile}/market`, options);
+},
+
+        getMarketSnapshot(
     symbol,
     timeframe,
     limit = 300,
