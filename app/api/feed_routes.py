@@ -22,6 +22,7 @@ class FeedIngestionRequest(BaseModel):
     timeframe: str = Field(min_length=2, max_length=4)
     limit: int = Field(default=300, ge=30, le=2000)
     provider: str = "http_json"
+    source: str | None = Field(default=None, max_length=200)
 
 
 @router.get("/providers")
@@ -93,6 +94,7 @@ def scan_market(request: FeedIngestionRequest):
             symbol=request.symbol,
             timeframe=request.timeframe,
             limit=request.limit,
+            source=request.source,
         )
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc))
