@@ -588,6 +588,7 @@ def process_demo_request(request_id: str) -> dict[str, Any]:
         return {
             "id": request_id,
             "status": "PROCESSED",
+            "position_id": position_id,
             "position": result,
             "risk_assessment": assessment,
         }
