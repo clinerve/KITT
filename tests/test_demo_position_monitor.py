@@ -70,3 +70,26 @@ def test_current_account_monitor_blocks_stale_feed(monkeypatch):
     assert captured == {}
     assert result["status"] == "blocked_by_market_data"
     assert result["feeds"]["EURUSD"]["status"] == "stale_feed"
+
+
+
+def test_current_account_monitor_settles_manage_only_session_when_already_flat(monkeypatch):
+    from app.services import demo_account, auto_bot
+
+    monkeypatch.setattr(demo_account, "get_account", lambda: {
+        "id": "demo-manage-only", "enabled": 1
+    })
+    monkeypatch.setattr(monitor, "list_demo_positions", lambda *_args: [])
+    captured = {}
+    monkeypatch.setattr(auto_bot, "evaluate_auto_bot_account_session", lambda account_id:
+        captured.update({"account_id": account_id}) or {
+            "id": "session-1", "state": "COMPLETED",
+            "stop_reason": "SESSION_PROFIT_TARGET_REACHED",
+        })
+
+    result = monitor.monitor_current_demo_account_positions()
+
+    assert result["status"] == "no_open_positions"
+    assert result["auto_bot_session"]["state"] == "COMPLETED"
+    assert captured["account_id"] == "demo-manage-only"
+    assert result["broker_orders_enabled"] is False

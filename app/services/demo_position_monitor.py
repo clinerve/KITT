@@ -137,13 +137,26 @@ def monitor_current_demo_account_positions(source: str | None = None):
 
     positions = list_demo_positions(account["id"], "OPEN")
     if not positions:
-        return {
+        # A MANAGE_ONLY Auto Bot session must be settled after its final
+        # position closes, even when the next monitor cycle starts flat.
+        session_result = None
+        session_error = None
+        try:
+            from app.services.auto_bot import evaluate_auto_bot_account_session
+            session_result = evaluate_auto_bot_account_session(account["id"])
+        except (ValueError, KeyError) as error:
+            session_error = str(error)[:200]
+        result = {
             "status": "no_open_positions",
             "account_id": account["id"],
             "positions_checked": 0,
             "results": [],
+            "auto_bot_session": session_result,
             "broker_orders_enabled": False,
         }
+        if session_error:
+            result["auto_bot_session_error"] = session_error
+        return result
 
     prices = {}
     feeds = {}
