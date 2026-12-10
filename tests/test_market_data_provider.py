@@ -81,3 +81,37 @@ def test_provider_maps_configured_candle_fields(monkeypatch):
         "volume": 42,
         "is_closed": None,
     }]
+
+
+
+def test_feed_normalizer_preserves_order_and_duplicates_for_integrity_checks():
+    from app.services.live_market_feed import _normalise_candles
+    from app.services.data_quality import inspect_candles
+
+    rows = [
+        {"timestamp": "2026-01-01T01:00:00Z", "open": 1, "high": 2, "low": 0.5, "close": 1.5, "volume": 1, "is_closed": True},
+        {"timestamp": "2026-01-01T00:00:00Z", "open": 1, "high": 2, "low": 0.5, "close": 1.5, "volume": 1, "is_closed": True},
+        {"timestamp": "2026-01-01T00:00:00Z", "open": 1, "high": 2, "low": 0.5, "close": 1.5, "volume": 1, "is_closed": True},
+    ]
+
+    normalized = _normalise_candles(rows)
+
+    assert len(normalized) == 3
+    assert normalized[0]["timestamp"] > normalized[1]["timestamp"]
+    quality = inspect_candles(normalized, "H1")
+    assert quality["out_of_order"] is True
+    assert quality["duplicate_count"] == 1
+    assert quality["status"] == "warning"
+
+
+def test_feed_normalizer_rejects_ambiguous_finality_values():
+    import pytest
+    from app.services.live_market_feed import _normalise_candles
+
+    row = {
+        "timestamp": "2026-01-01T00:00:00Z",
+        "open": 1, "high": 2, "low": 0.5, "close": 1.5,
+        "volume": 1, "is_closed": "maybe",
+    }
+    with pytest.raises(ValueError, match="Invalid candle is_closed"):
+        _normalise_candles([row])

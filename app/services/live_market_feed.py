@@ -92,13 +92,9 @@ def _normalise_candles(candles: list[dict]) -> list[dict]:
 
         result.append(item)
 
-    result.sort(key=lambda item: item["timestamp"])
-
-    deduplicated = {}
-    for item in result:
-        deduplicated[item["timestamp"]] = item
-
-    return list(deduplicated.values())
+    # Preserve provider ordering and duplicate timestamps for integrity checks.
+    # Sorting or deduplicating here would hide defects from inspect_candles().
+    return result
 
 
 def _to_csv(candles: list[dict]) -> str:
