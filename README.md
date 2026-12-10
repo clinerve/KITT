@@ -19,7 +19,7 @@ Paper Trading / Research Only
 The proposed three-section operating model (Quick Trading, Position Trading, and Portfolio Management), shared safety controls, monitoring model, and hosting architecture are documented in [docs/AUTO_BOT_OPERATING_MODEL.md](docs/AUTO_BOT_OPERATING_MODEL.md).
 
 ## Development Status
-Foundation development. Existing feed, research, setup-lifecycle, demo-account, risk, and position-monitor services are building blocks; the continuous Auto Bot worker and unified section orchestration are not yet complete.
+Foundation development. The Auto Bot monitoring foundation, persisted session/configuration API, background worker, and Trading Zone controls are now present. Automated simulated entries/exits, provider ingestion inside the worker, session objective enforcement, portfolio aggregation, and deployment remain incomplete.
 
 ## Safety
 Live broker execution is disabled. Autonomous operation is limited to paper simulation.
