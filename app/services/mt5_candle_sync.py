@@ -10,6 +10,7 @@ from typing import Any
 from app.services.data_quality import inspect_candles
 from app.services.live_market_feed import _normalise_candles
 from app.services.market_data import import_market_csv
+from app.services.feed_monitor import record_feed_result
 
 SUPPORTED_TIMEFRAMES = {
     "M1", "M5", "M15", "M30", "H1", "H4", "D1", "W1"
@@ -78,6 +79,18 @@ def sync_mt5_candle_batches(
                 timeframe=timeframe,
                 source=source,
             )
+            latest_timestamp = candles[-1]["timestamp"]
+            feed_status = "warning" if quality["warnings"] else "healthy"
+            record_feed_result(
+                provider="mt5_bridge",
+                symbol=symbol,
+                timeframe=timeframe,
+                status=feed_status,
+                received_count=len(candles),
+                latest_timestamp=latest_timestamp,
+                message="Closed MT5 candles synchronized into KITT market data.",
+                details={"source": source, "quality": quality},
+            )
             results.append({
                 "symbol": symbol,
                 "timeframe": timeframe,
@@ -87,6 +100,14 @@ def sync_mt5_candle_batches(
                 "import": imported,
             })
         except (KeyError, TypeError, ValueError, OverflowError) as error:
+            record_feed_result(
+                provider="mt5_bridge",
+                symbol=symbol,
+                timeframe=timeframe,
+                status="failed",
+                message=str(error)[:500],
+                details={"source": source},
+            )
             results.append({
                 "symbol": symbol,
                 "timeframe": timeframe,

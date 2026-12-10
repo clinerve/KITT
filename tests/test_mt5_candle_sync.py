@@ -37,12 +37,17 @@ def test_mt5_candle_rejects_non_finite_ohlc():
 
 def test_mt5_candle_sync_imports_closed_candles(monkeypatch):
     captured = {}
+    feed_events = []
+
+    def fake_feed(**kwargs):
+        feed_events.append(kwargs)
 
     def fake_import(**kwargs):
         captured.update(kwargs)
         return {"inserted": 30, "duplicates": 0, "revised": 0}
 
     monkeypatch.setattr(mt5_candle_sync, "import_market_csv", fake_import)
+    monkeypatch.setattr(mt5_candle_sync, "record_feed_result", fake_feed)
     batch = MT5CandleBatch(symbol="EURUSD", timeframe="M1", candles=_rows())
     result = mt5_candle_sync.sync_mt5_candle_batches("HEADWAY", "123456", [batch])
 
@@ -53,10 +58,17 @@ def test_mt5_candle_sync_imports_closed_candles(monkeypatch):
     assert captured["source"] == "mt5_bridge:headway:123456"
     assert "is_closed" in captured["content"]
     assert ",True" in captured["content"]
+    assert feed_events[0]["provider"] == "mt5_bridge"
+    assert feed_events[0]["status"] in {"healthy", "warning"}
+    assert feed_events[0]["symbol"] == "EURUSD"
 
 
 def test_mt5_candle_sync_rejects_future_timestamps(monkeypatch):
     called = False
+    feed_events = []
+
+    def fake_feed(**kwargs):
+        feed_events.append(kwargs)
 
     def fake_import(**kwargs):
         nonlocal called
@@ -64,6 +76,7 @@ def test_mt5_candle_sync_rejects_future_timestamps(monkeypatch):
         return {}
 
     monkeypatch.setattr(mt5_candle_sync, "import_market_csv", fake_import)
+    monkeypatch.setattr(mt5_candle_sync, "record_feed_result", fake_feed)
     future = _rows(30, start=2_000_000_000)
     batch = MT5CandleBatch(symbol="XAUUSD", timeframe="M5", candles=future)
     result = mt5_candle_sync.sync_mt5_candle_batches("EXNESS", "987654", [batch])
@@ -71,6 +84,7 @@ def test_mt5_candle_sync_rejects_future_timestamps(monkeypatch):
     assert result["rejected_batches"] == 1
     assert result["results"][0]["status"] == "rejected"
     assert called is False
+    assert feed_events[0]["status"] == "failed"
 
 
 def test_mt5_candle_sync_rejects_bad_batch_without_stopping_other_batches(monkeypatch):
