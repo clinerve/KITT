@@ -12,6 +12,7 @@ from app.services.feed_monitor import (
 from app.services.live_market_feed import ingest_market_data
 from app.services.market_snapshot import build_market_snapshot
 from app.services.live_market_monitor import scan_live_market
+from app.services.scan_deduplication import list_research_scans
 
 
 router = APIRouter(prefix="/feed-api", tags=["Market Data Feed"])
@@ -103,3 +104,24 @@ def scan_market(request: FeedIngestionRequest):
             status_code=500,
             detail=f"Live market scan failed: {str(exc)[:300]}",
         )
+
+
+
+@router.get("/scan-history")
+def scan_history(
+    symbol: str | None = Query(default=None, min_length=3, max_length=12),
+    timeframe: str | None = Query(default=None, min_length=2, max_length=4),
+    source: str | None = Query(default=None, max_length=200),
+    limit: int = Query(default=50, ge=1, le=200),
+):
+    try:
+        return {
+            "items": list_research_scans(
+                symbol=symbol,
+                timeframe=timeframe,
+                source=source,
+                limit=limit,
+            )
+        }
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc))
