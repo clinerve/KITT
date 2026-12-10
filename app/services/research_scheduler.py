@@ -139,6 +139,10 @@ def run_scheduled_research(
 
     try:
         result = run_research_cycle(symbol=symbol, timeframe=timeframe, limit=limit)
+        from app.services.setup_engine import monitor_and_refresh_setups
+        setup_monitor = monitor_and_refresh_setups(symbol, timeframe, limit)
+        if isinstance(result, dict):
+            result["setup_monitor"] = setup_monitor
     except Exception:
         # Restore the previous successful-run timestamp so transient failures
         # do not consume the schedule interval. A process crash remains bounded

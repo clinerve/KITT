@@ -39,3 +39,17 @@ def test_setup_is_withheld_without_confirmed_breakout():
 def test_setup_requires_minimum_historical_candle_count():
     with pytest.raises(ValueError, match="At least 100 candles"):
         build_setup("EURUSD", "M5", candles_with_rising_trend(breakout=True)[:99])
+
+
+
+def test_setup_invalidation_uses_directional_stop_crossing():
+    from app.services.setup_engine import setup_is_invalidated
+
+    buy = {"direction": "BUY", "stop_loss": 1.09}
+    sell = {"direction": "SELL", "stop_loss": 1.11}
+
+    assert setup_is_invalidated(buy, 1.089)
+    assert not setup_is_invalidated(buy, 1.091)
+    assert setup_is_invalidated(sell, 1.111)
+    assert not setup_is_invalidated(sell, 1.109)
+    assert not setup_is_invalidated({"direction": "WAIT", "stop_loss": 1.1}, 1.2)

@@ -599,6 +599,74 @@ def update_setup_lifecycle() -> int:
     return expire_generated_setups(iso_now())
 
 
+def setup_is_invalidated(setup: dict[str, Any], latest_close: float) -> bool:
+    """Return whether a fresh verified close has crossed the setup stop reference."""
+    close = safe_float(latest_close)
+    stop = safe_float(setup.get("stop_loss"))
+    direction = str(setup.get("direction", "")).upper()
+    if close is None or stop is None or direction not in {"BUY", "SELL"}:
+        return False
+    return (direction == "BUY" and close <= stop) or (
+        direction == "SELL" and close >= stop
+    )
+
+
+def monitor_and_refresh_setups(
+    symbol: str,
+    timeframe: str,
+    limit: int = 500,
+) -> dict[str, Any]:
+    """Invalidate breached setups, then search once for a fresh qualifying candidate."""
+    from app.services.setup_lifecycle import list_setups as list_lifecycle_setups
+    from app.services.setup_lifecycle import transition_setup
+
+    symbol = symbol.strip().upper()
+    timeframe = timeframe.strip().upper()
+    candles = get_market_data(symbol, timeframe, min(max(int(limit), 100), 5000))
+    if not candles:
+        return {
+            "status": "feed_unavailable",
+            "invalidated": [],
+            "replacement": None,
+            "reason": "No verified candles are available; no setup state was changed.",
+        }
+    latest_close = safe_float(candles[-1].get("close"))
+    if latest_close is None:
+        return {
+            "status": "invalid_feed",
+            "invalidated": [],
+            "replacement": None,
+            "reason": "Latest candle close is invalid; no setup state was changed.",
+        }
+
+    invalidated = []
+    for setup in list_lifecycle_setups(limit=500):
+        if setup.get("symbol") != symbol or setup.get("timeframe") != timeframe:
+            continue
+        if setup.get("status") not in {"PENDING", "ACTIVE"}:
+            continue
+        data = setup.get("setup") or {}
+        if setup_is_invalidated(data, latest_close):
+            transition_setup(
+                setup["setup_id"],
+                "INVALIDATED",
+                f"Verified {timeframe} close crossed the setup stop reference.",
+            )
+            invalidated.append(setup["setup_id"])
+
+    replacement = generate_setup(symbol, timeframe, limit)
+    return {
+        "status": "completed",
+        "latest_close": latest_close,
+        "invalidated": invalidated,
+        "replacement": replacement,
+        "replacement_status": replacement.get("status"),
+        "replacement_is_new": replacement.get("id") not in invalidated,
+        "monitoring_mode": "RESEARCH_ONLY",
+        "broker_orders_enabled": False,
+    }
+
+
 
 def generate_setup(
     symbol: str,

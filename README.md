@@ -62,7 +62,8 @@ When **Autonomous Demo** permission is enabled, the control API can dispatch a b
 - Every setup is checked independently; the queue enforces finite positive values, correct stop/target geometry, demo risk limits and duplicate-setup protection.
 - A successfully simulated setup transitions to `ACTIVE`; rejected or duplicate requests are reported separately.
 - A rejected setup attempt remains in the audit queue. An explicit retry is available at `POST /control-api/demo-queue/from-setup/{setup_id}/retry`; it creates a new numbered attempt and never overwrites the rejected record. Only a latest `REJECTED` attempt can be retried.
-- This is an explicit batch-dispatch API, not yet a continuously running background scanner. A scheduler integration and configured demo sizing profile are separate release tasks.
+- Scheduled research cycles now re-check active/pending setup validity against the latest verified candle close. A setup whose stop reference is crossed is terminally invalidated and recorded in lifecycle history; the cycle then searches for a fresh qualifying setup. If the feed is unavailable or invalid, KITT preserves state and reports the monitoring failure.
+- Scheduled research remains dependent on an enabled schedule and a running application worker. A dedicated always-on deployment supervisor, persistent sizing profile, and fully tested end-to-end unattended cycle remain separate release tasks.
 
 All dispatch remains virtual. No broker adapter or live order route is enabled.
 

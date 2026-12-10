@@ -213,3 +213,13 @@ def test_retry_requires_previous_rejection(queue_database):
             quantity=1, entry_price=1.1, stop_loss=1.09, leverage=1,
             setup_id="setup-no-retry", retry_rejected=True,
         )
+
+
+
+def test_retry_without_previous_attempt_is_rejected(queue_database):
+    with pytest.raises(ValueError, match="previous REJECTED"):
+        queue.submit_demo_request(
+            account_id="demo-1", symbol="EURUSD", direction="BUY",
+            quantity=1, entry_price=1.1, stop_loss=1.09, leverage=1,
+            setup_id="setup-no-retry", retry_rejected=True,
+        )
