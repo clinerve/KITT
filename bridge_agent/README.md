@@ -144,3 +144,24 @@ to the same account source.
 If multiple data sources are present and no source is selected, KITT blocks
 the scan rather than combining candles from different feeds. A completed scan
 is research-only: it does not open, modify or close a broker position.
+
+
+## Closed-candle scan deduplication
+
+KITT's research-only scan endpoint is idempotent for each exact combination of
+broker-account source, instrument, timeframe and latest explicitly closed candle.
+Repeated requests for the same candle return `already_processed` with the
+previous result instead of creating another research cycle or setup. A
+concurrent request returns `scan_in_progress`. Failed scans may be retried;
+a stale processing lease can be reclaimed after ten minutes.
+
+The ledger is stored in KITT's SQLite database and can be inspected through:
+
+```http
+GET /feed-api/scan-history?symbol=EURUSD&timeframe=H1&source=mt5_bridge%3Aexness%3AYOUR_ACCOUNT_ID&limit=50
+```
+
+A new closed candle creates a new scan identity. A different broker account is
+also a different identity, even when its candle timestamp matches. This is
+research deduplication only; it does not authorize, submit or simulate a broker
+order.
