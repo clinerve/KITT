@@ -117,3 +117,8 @@ The first integration slice now exists in the repository:
 **Current runtime limitation:** the worker now calls the configured HTTPS market-data provider for each selected symbol, ingests and validates the returned candles, and only runs the research orchestrator when feed quality is healthy. It does not yet create simulated entries, manage session profit/loss objectives, or aggregate exposure across sections. The dashboard states this explicitly. Configuration defaults to disabled and MONITOR_ONLY; no broker orders are possible through this feature.
 
 Before enabling a hosted worker, configure and verify a market-data provider, persistent storage, process supervision, and a single-worker deployment. Run the full test suite and JavaScript syntax checks in the Codespace before deploying.
+
+
+## Market-data provider configuration
+
+For local development, copy .env.example to .env and set KITT_MARKET_DATA_URL to the HTTPS endpoint supplied by the selected market-data provider. Add its token to KITT_MARKET_DATA_TOKEN if required, and adjust KITT_MARKET_DATA_CANDLES_PATH or the KITT_FIELD_* mappings to match the provider's documented JSON response. Keep .env out of Git. The Auto Bot will refuse to run research for a symbol when ingestion fails or feed quality is not healthy.
