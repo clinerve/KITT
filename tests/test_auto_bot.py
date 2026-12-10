@@ -44,3 +44,15 @@ def test_disabled_cycle_does_not_run_research(isolated_auto_bot_db, monkeypatch)
     result = auto_bot.run_auto_bot_cycle()
     assert result["status"] == "disabled"
     assert result["reports"] == []
+
+
+
+def test_portfolio_cycle_reports_missing_virtual_account(isolated_auto_bot_db, monkeypatch):
+    auto_bot.update_auto_bot_config({
+        "enabled": True,
+        "section": "PORTFOLIO",
+    })
+    monkeypatch.setattr(auto_bot, "get_account", lambda: None)
+    result = auto_bot.run_auto_bot_cycle()
+    assert result["status"] == "partial"
+    assert result["reports"][0]["portfolio_status"] == "unavailable"
