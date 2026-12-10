@@ -235,7 +235,10 @@ def test_account_environments_share_intelligence_but_keep_live_disconnected():
     assert result["shared_intelligence"] is True
     assert result["account_data_isolated"] is True
     assert environments["DEMO"]["available"] is True
-    assert environments["LIVE"]["available"] is False
+    assert environments["LIVE"]["available"] is True
+    assert environments["LIVE"]["selectable"] is True
+    assert environments["LIVE"]["trading_capability_enabled"] is True
+    assert environments["LIVE"]["execution_ready"] is False
     assert environments["LIVE"]["connection_status"] == "NOT_CONNECTED"
     assert environments["LIVE"]["broker_orders_enabled"] is False
 
