@@ -68,12 +68,25 @@ def test_live_scan_runs_research_and_setup_on_verified_feed(monkeypatch):
         "generate_setup",
         lambda **kwargs: calls.append(("setup", kwargs)) or {"id": "setup-1", "status": "WAIT"},
     )
+    monkeypatch.setattr(
+        live_market_monitor,
+        "get_market_data",
+        lambda **kwargs: [{"timestamp": "2026-01-01T00:00:00+00:00", "open": 1.1, "high": 1.2, "low": 1.0, "close": 1.15}] * 120,
+    )
+    monkeypatch.setattr(
+        live_market_monitor,
+        "analyse_live_price_action",
+        lambda candles: {"status": "ready", "levels": {"support": [], "resistance": []}, "recent_sweeps": []},
+    )
 
     result = live_market_monitor.scan_live_market("EURUSD", "M5", 300)
 
     assert result["status"] == "completed"
     assert result["research"]["cycle_id"] == "cycle-1"
     assert result["setup"]["id"] == "setup-1"
+    assert result["price_action"]["status"] == "ready"
+    assert result["setup_assessment"]["status"] == "provisional"
+    assert result["setup_assessment"]["latest_bar_closed_verified"] is False
     assert [item[0] for item in calls] == ["research", "setup"]
     assert result["execution_policy"]["automatic_position_opening"] is False
 
