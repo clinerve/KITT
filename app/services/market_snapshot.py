@@ -99,6 +99,7 @@ def build_market_snapshot(
         symbol=symbol,
         timeframe=timeframe,
         provider=selected_provider,
+        source=source,
     )
 
     latest_feed = feeds[0] if feeds else None
