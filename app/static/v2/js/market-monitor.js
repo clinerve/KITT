@@ -832,6 +832,11 @@
 
             if (!state.candles.length) {
                 setBadge("No valid candle data", "warning");
+                if (!bridgeConnected) {
+                    setText("kittMarketNotice",
+                        "No candles are stored yet. Pair the selected Headway/Exness demo account and start the KITT read-only MT5 bridge to import verified closed candles."
+                    );
+                }
             }
 
         } catch (error) {
@@ -839,9 +844,9 @@
 
             state.candles = [];
             state.snapshot = null;
-            if (options.ingest) {
+            if (options.monitor) {
                 setText("kittMarketLiveStatus",
-                    `Provider refresh failed: ${error.message || "connection error"}`
+                    `Market feed polling failed: ${error.message || "connection error"}`
                 );
             }
 
