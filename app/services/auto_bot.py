@@ -10,6 +10,7 @@ from pathlib import Path
 from typing import Any
 
 from app.services.orchestrator import run_research_cycle
+from app.services.live_market_feed import ingest_market_data
 from app.services.demo_account import get_account, account_metrics, list_demo_positions
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -281,6 +282,22 @@ def run_auto_bot_cycle() -> dict:
             )
             for symbol in config["symbols"]:
                 try:
+                    feed = ingest_market_data(
+                        symbol=symbol,
+                        timeframe=timeframe,
+                        limit=500,
+                    )
+                    if feed.get("status") != "healthy":
+                        status = "partial"
+                        reports.append({
+                            "symbol": symbol,
+                            "timeframe": timeframe,
+                            "feed_status": feed.get("status"),
+                            "research_status": "skipped",
+                            "reason": "Feed quality is not healthy; analysis was withheld.",
+                        })
+                        continue
+
                     report = run_research_cycle(
                         symbol=symbol,
                         timeframe=timeframe,
@@ -289,6 +306,8 @@ def run_auto_bot_cycle() -> dict:
                     reports.append({
                         "symbol": symbol,
                         "timeframe": timeframe,
+                        "feed_status": feed.get("status"),
+                        "latest_candle": feed.get("latest_timestamp"),
                         "research_status": report.get("status"),
                         "module_count": report.get("module_count", 0),
                         "error_count": report.get("error_count", 0),
