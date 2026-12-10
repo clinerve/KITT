@@ -74,3 +74,67 @@ def test_bridge_status_fails_closed_after_profile_account_replacement():
         with get_connection() as db:
             db.execute("DELETE FROM live_bridge_heartbeats WHERE profile_id = ?", (profile_id,))
             db.execute("DELETE FROM live_broker_profiles WHERE profile_id = ?", (profile_id,))
+
+
+def test_bridge_rejects_invalid_instrument_quote_and_volume():
+    import uuid
+    from app.api.live_routes import BridgeHeartbeatRequest, InstrumentSnapshot
+    from app.live.accounts import bind_profile_broker, initialise_broker_profile_schema
+    from app.live.bridge import record_bridge_heartbeat, initialise_live_bridge_schema
+    from pydantic import ValidationError
+
+    with pytest.raises(ValidationError):
+        InstrumentSnapshot(
+            symbol="EURUSD", broker_symbol="EURUSD", bid=1.1, ask=1.099,
+            tick_time_msc=1765380000000, digits=5, point=0.00001,
+            trade_tick_size=0.00001, trade_tick_value=1.0,
+            volume_min=0.01, volume_max=10.0, volume_step=0.01,
+            trade_mode=4, visible=True,
+        )
+    with pytest.raises(ValidationError):
+        InstrumentSnapshot(
+            symbol="EURUSD", broker_symbol="EURUSD", bid=1.1, ask=1.1001,
+            tick_time_msc=1765380000000, digits=5, point=0.00001,
+            trade_tick_size=0.00001, trade_tick_value=1.0,
+            volume_min=0.1, volume_max=0.01, volume_step=0.01,
+            trade_mode=4, visible=True,
+        )
+
+
+def test_bridge_stores_canonical_market_snapshot_and_volume_rules():
+    import uuid
+    from app.api.live_routes import BridgeHeartbeatRequest
+    from app.db.database import get_connection
+    from app.live.accounts import bind_profile_broker, initialise_broker_profile_schema
+    from app.live.bridge import get_bridge_market_status, initialise_live_bridge_schema, record_bridge_heartbeat
+
+    profile_id = "market-test-" + uuid.uuid4().hex
+    initialise_broker_profile_schema()
+    initialise_live_bridge_schema()
+    try:
+        bind_profile_broker(profile_id, "HEADWAY", "headway-market-account")
+        payload = BridgeHeartbeatRequest(
+            broker="HEADWAY", account_id="headway-market-account",
+            terminal_connected=True, authenticated=True, trading_allowed=True,
+            account_currency="USD", balance=100.0, equity=100.0, server="Headway-Real",
+            instruments=[{
+                "symbol": "EURUSD", "broker_symbol": "EURUSD.raw",
+                "bid": 1.1, "ask": 1.1001, "tick_time_msc": 1765380000000,
+                "digits": 5, "point": 0.00001, "trade_tick_size": 0.00001,
+                "trade_tick_value": 1.0, "volume_min": 0.01, "volume_max": 100.0,
+                "volume_step": 0.01, "trade_mode": 4, "visible": True,
+            }],
+            instrument_errors={"XAUUSD": "Broker symbol not found."},
+        )
+        result = record_bridge_heartbeat(profile_id, payload)
+        assert result["instruments"][0]["symbol"] == "EURUSD"
+        assert result["instruments"][0]["broker_symbol"] == "EURUSD.raw"
+        assert result["instruments"][0]["volume_step"] == 0.01
+        market = get_bridge_market_status(profile_id)
+        assert market["market_data_only"] is True
+        assert market["order_submission_enabled"] is False
+        assert market["instrument_errors"]["XAUUSD"] == "Broker symbol not found."
+    finally:
+        with get_connection() as db:
+            db.execute("DELETE FROM live_bridge_heartbeats WHERE profile_id = ?", (profile_id,))
+            db.execute("DELETE FROM live_broker_profiles WHERE profile_id = ?", (profile_id,))

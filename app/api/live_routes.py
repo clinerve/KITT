@@ -1,10 +1,10 @@
 from fastapi import APIRouter, HTTPException, Request
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, ConfigDict, model_validator
 from typing import Literal
 from app.core.config import settings
 from app.live.broker import get_live_integration_status
-from app.live.bridge import (BridgeAuthenticationError, consume_bridge_nonce, get_bridge_status,
-                             record_bridge_heartbeat, verify_bridge_signature)
+from app.live.bridge import (BridgeAuthenticationError, consume_bridge_nonce, get_bridge_market_status,
+                             get_bridge_status, record_bridge_heartbeat, verify_bridge_signature)
 from app.live.accounts import (DEFAULT_PROFILE_ID, bind_profile_broker, get_profile_broker,
                                list_broker_options, unbind_profile_broker)
 
@@ -14,6 +14,36 @@ class BrokerBindingRequest(BaseModel):
     broker: str
     account_id: str = Field(min_length=1, max_length=120)
     replace_existing: bool = False
+
+class InstrumentSnapshot(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    symbol: Literal["EURUSD", "XAUUSD"]
+    broker_symbol: str = Field(min_length=1, max_length=40)
+    bid: float
+    ask: float
+    tick_time_msc: int = Field(gt=0)
+    digits: int = Field(ge=0, le=10)
+    point: float = Field(gt=0)
+    trade_tick_size: float = Field(gt=0)
+    trade_tick_value: float = Field(gt=0)
+    volume_min: float = Field(gt=0)
+    volume_max: float = Field(gt=0)
+    volume_step: float = Field(gt=0)
+    trade_mode: int
+    visible: bool
+
+    @model_validator(mode="after")
+    def validate_quote_and_volume(self):
+        values = (self.bid, self.ask, self.point, self.trade_tick_size,
+                  self.trade_tick_value, self.volume_min, self.volume_max, self.volume_step)
+        if not all(__import__("math").isfinite(value) for value in values):
+            raise ValueError("Instrument quote and trading specifications must be finite.")
+        if self.bid <= 0 or self.ask < self.bid:
+            raise ValueError("Instrument bid/ask quote is invalid.")
+        if self.volume_min > self.volume_max or self.volume_step > self.volume_max:
+            raise ValueError("Instrument volume constraints are inconsistent.")
+        return self
+
 
 class BridgeHeartbeatRequest(BaseModel):
     broker: Literal["EXNESS", "HEADWAY"]
@@ -26,6 +56,8 @@ class BridgeHeartbeatRequest(BaseModel):
     equity: float | None = None
     server: str | None = Field(default=None, max_length=120)
     platform: Literal["MT5"] = "MT5"
+    instruments: list[InstrumentSnapshot] = Field(default_factory=list, max_length=2)
+    instrument_errors: dict[str, str] = Field(default_factory=dict)
 
 @router.get("/status")
 def live_integration_status():
@@ -63,6 +95,11 @@ def clear_profile_broker(profile_id: str):
 @router.get("/profiles/{profile_id}/bridge/status")
 def read_bridge_status(profile_id: str):
     return {"status": "success", "bridge": get_bridge_status(profile_id)}
+
+@router.get("/profiles/{profile_id}/market")
+def read_bridge_market_status(profile_id: str):
+    return {"status": "success", "market": get_bridge_market_status(profile_id)}
+
 
 @router.post("/profiles/{profile_id}/bridge/heartbeat")
 async def bridge_heartbeat(profile_id: str, payload: BridgeHeartbeatRequest, request: Request):

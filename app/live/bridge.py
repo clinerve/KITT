@@ -2,6 +2,7 @@
 from __future__ import annotations
 import hashlib
 import hmac
+import json
 import math
 import re
 import sqlite3
@@ -14,6 +15,8 @@ from app.live.accounts import get_profile_broker
 NONCE_PATTERN = re.compile(r"^[A-Za-z0-9_-]{16,128}$")
 MAX_CLOCK_SKEW_SECONDS = 60
 HEARTBEAT_TTL_SECONDS = 90
+MAX_QUOTE_AGE_SECONDS = 30
+SUPPORTED_MARKET_SYMBOLS = frozenset({"EURUSD", "XAUUSD"})
 
 class BridgeAuthenticationError(RuntimeError):
     """Raised when a bridge request cannot be authenticated safely."""
@@ -63,7 +66,11 @@ def initialise_live_bridge_schema() -> None:
             equity REAL,
             server TEXT,
             platform TEXT NOT NULL DEFAULT 'MT5',
-            last_seen_at TEXT NOT NULL)""")
+            last_seen_at TEXT NOT NULL,
+            instruments_json TEXT NOT NULL DEFAULT '{}')""")
+        columns = {row["name"] for row in db.execute("PRAGMA table_info(live_bridge_heartbeats)").fetchall()}
+        if "instruments_json" not in columns:
+            db.execute("ALTER TABLE live_bridge_heartbeats ADD COLUMN instruments_json TEXT NOT NULL DEFAULT '{}'")
         db.execute("""CREATE TABLE IF NOT EXISTS live_bridge_nonces (
             nonce TEXT PRIMARY KEY, created_at TEXT NOT NULL)""")
 
@@ -79,21 +86,45 @@ def record_bridge_heartbeat(profile_id: str, payload: Any) -> dict[str, Any]:
         value = getattr(payload, field)
         if value is not None and (not math.isfinite(value) or value < 0):
             raise ValueError(f"Bridge {field} must be a finite non-negative number.")
+    instruments = []
+    for item in payload.instruments:
+        if item.symbol not in SUPPORTED_MARKET_SYMBOLS:
+            raise ValueError("Bridge market telemetry may contain only EURUSD and XAUUSD.")
+        if not item.broker_symbol or len(item.broker_symbol) > 40:
+            raise ValueError("Broker symbol name must contain 1 to 40 characters.")
+        numeric_fields = ("bid", "ask", "point", "trade_tick_size", "trade_tick_value",
+                          "volume_min", "volume_max", "volume_step")
+        for field in numeric_fields:
+            value = getattr(item, field)
+            if not math.isfinite(value) or value <= 0:
+                raise ValueError(f"Instrument {item.symbol} {field} must be finite and positive.")
+        if item.ask < item.bid:
+            raise ValueError(f"Instrument {item.symbol} ask cannot be below bid.")
+        if item.volume_min > item.volume_max or item.volume_step > item.volume_max:
+            raise ValueError(f"Instrument {item.symbol} volume constraints are inconsistent.")
+        if item.digits < 0 or item.digits > 10 or item.tick_time_msc <= 0:
+            raise ValueError(f"Instrument {item.symbol} precision or tick timestamp is invalid.")
+        instruments.append(item.model_dump())
+    if len({item["symbol"] for item in instruments}) != len(instruments):
+        raise ValueError("Bridge payload contains duplicate canonical instruments.")
     seen_at = datetime.now(timezone.utc).isoformat()
     with get_connection() as db:
         db.execute("""INSERT INTO live_bridge_heartbeats (
             profile_id, broker, account_id, terminal_connected, authenticated,
-            trading_allowed, account_currency, balance, equity, server, platform, last_seen_at
-        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+            trading_allowed, account_currency, balance, equity, server, platform, last_seen_at, instruments_json
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
         ON CONFLICT(profile_id) DO UPDATE SET
             broker=excluded.broker, account_id=excluded.account_id,
             terminal_connected=excluded.terminal_connected, authenticated=excluded.authenticated,
             trading_allowed=excluded.trading_allowed, account_currency=excluded.account_currency,
             balance=excluded.balance, equity=excluded.equity, server=excluded.server,
-            platform=excluded.platform, last_seen_at=excluded.last_seen_at""",
+            platform=excluded.platform, last_seen_at=excluded.last_seen_at,
+            instruments_json=excluded.instruments_json""",
             (profile_id, payload.broker, payload.account_id, int(payload.terminal_connected),
              int(payload.authenticated), int(payload.trading_allowed), payload.account_currency,
-             payload.balance, payload.equity, payload.server, payload.platform, seen_at))
+             payload.balance, payload.equity, payload.server, payload.platform, seen_at,
+             json.dumps({"instruments": instruments, "errors": payload.instrument_errors},
+                        separators=(",", ":"), allow_nan=False)))
     return get_bridge_status(profile_id)
 
 def get_bridge_status(profile_id: str) -> dict[str, Any]:
@@ -105,6 +136,9 @@ def get_bridge_status(profile_id: str) -> dict[str, Any]:
                 "order_submission_enabled": False,
                 "blocked_reason": "No authenticated bridge heartbeat has been received."}
     result = dict(row)
+    market_snapshot = json.loads(result.pop("instruments_json", "{}") or "{}")
+    result["instruments"] = market_snapshot.get("instruments", [])
+    result["instrument_errors"] = market_snapshot.get("errors", {})
     binding = get_profile_broker(profile_id)
     identity_matches = (binding.get("broker") == result["broker"] and binding.get("account_id") == result["account_id"])
     last_seen = datetime.fromisoformat(result["last_seen_at"])
@@ -115,6 +149,11 @@ def get_bridge_status(profile_id: str) -> dict[str, Any]:
                   connected=connected, authenticated=bool(result["authenticated"]) and fresh,
                   trading_allowed=bool(result["trading_allowed"]) and connected,
                   heartbeat_age_seconds=round(age, 2), order_submission_enabled=False)
+    for instrument in result["instruments"]:
+        quote_age = max(0.0, time.time() - instrument["tick_time_msc"] / 1000.0)
+        instrument["quote_age_seconds"] = round(quote_age, 2)
+        instrument["quote_fresh"] = quote_age <= MAX_QUOTE_AGE_SECONDS
+        instrument["quote_usable"] = bool(instrument["quote_fresh"] and connected)
     result["blocked_reason"] = ("Profile broker/account selection changed; pair the matching bridge again."
                                 if not identity_matches else
                                 "Bridge heartbeat is stale; LIVE operations remain disabled."
@@ -125,3 +164,17 @@ def get_bridge_status(profile_id: str) -> dict[str, Any]:
         result["authenticated"] = False
         result["trading_allowed"] = False
     return result
+
+
+def get_bridge_market_status(profile_id: str) -> dict[str, Any]:
+    bridge = get_bridge_status(profile_id)
+    instruments = bridge.get("instruments", [])
+    return {
+        "profile_id": profile_id,
+        "bridge_status": bridge.get("status"),
+        "connected": bridge.get("connected", False),
+        "instruments": instruments,
+        "instrument_errors": bridge.get("instrument_errors", {}),
+        "market_data_only": True,
+        "order_submission_enabled": False,
+    }

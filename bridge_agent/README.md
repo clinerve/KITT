@@ -67,3 +67,25 @@ telemetry is paired and fresh; it does **not** enable trading.
 - This agent is telemetry-only. Broker order execution, idempotency, protective
   stop verification, risk enforcement, and reconciliation are not implemented
   by this component. Do not treat it as permission to trade LIVE.
+
+
+## Broker symbol mapping and market telemetry
+
+The agent reports read-only bid/ask ticks and the broker's actual symbol
+specifications for the two canonical KITT instruments. It does not guess suffixes
+or prefixes. If a broker account lists `EURUSD.raw`, set:
+
+```powershell
+$env:KITT_SYMBOL_EURUSD = "EURUSD.raw"
+$env:KITT_SYMBOL_XAUUSD = "XAUUSD"
+```
+
+Use the exact names shown in that account's MT5 Market Watch. The defaults are
+exactly `EURUSD` and `XAUUSD`; a missing symbol is reported as unavailable,
+not silently mapped to a similar instrument.
+
+KITT records bid, ask, tick timestamp, precision, point, tick size/value,
+minimum/maximum/step volume, trade mode and Market Watch visibility. Quotes
+older than 30 seconds are marked unusable for time-sensitive preflight. These
+specifications are telemetry only: they do not approve an order or replace
+independent risk, margin, stop-distance and execution checks.

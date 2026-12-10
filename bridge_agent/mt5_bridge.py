@@ -48,6 +48,39 @@ def _validate_api_url(base_url: str) -> None:
         raise RuntimeError("KITT_API_URL must be an absolute HTTP(S) URL.")
 
 
+def _instrument_snapshot(canonical_symbol: str, broker_symbol: str) -> dict[str, Any] | None:
+    if not mt5.symbol_select(broker_symbol, True):
+        return None
+    info = mt5.symbol_info(broker_symbol)
+    tick = mt5.symbol_info_tick(broker_symbol)
+    if info is None or tick is None:
+        return None
+    required = (
+        tick.bid, tick.ask, info.point, info.trade_tick_size,
+        info.trade_tick_value, info.volume_min, info.volume_max, info.volume_step,
+    )
+    if not all(value is not None and float(value) > 0 for value in required):
+        return None
+    if float(tick.ask) < float(tick.bid):
+        return None
+    return {
+        "symbol": canonical_symbol,
+        "broker_symbol": broker_symbol,
+        "bid": float(tick.bid),
+        "ask": float(tick.ask),
+        "tick_time_msc": int(tick.time_msc),
+        "digits": int(info.digits),
+        "point": float(info.point),
+        "trade_tick_size": float(info.trade_tick_size),
+        "trade_tick_value": float(info.trade_tick_value),
+        "volume_min": float(info.volume_min),
+        "volume_max": float(info.volume_max),
+        "volume_step": float(info.volume_step),
+        "trade_mode": int(info.trade_mode),
+        "visible": bool(info.visible),
+    }
+
+
 def _account_payload(expected_broker: str, expected_account: str, expected_server: str) -> dict[str, Any]:
     terminal = mt5.terminal_info()
     account = mt5.account_info()
@@ -60,6 +93,24 @@ def _account_payload(expected_broker: str, expected_account: str, expected_serve
         and actual_server.casefold() == expected_server.casefold()
         and terminal_connected
     )
+    instruments: list[dict[str, Any]] = []
+    instrument_errors: dict[str, str] = {}
+    if identity_matches:
+        symbol_map = {
+            "EURUSD": os.getenv("KITT_SYMBOL_EURUSD", "EURUSD").strip(),
+            "XAUUSD": os.getenv("KITT_SYMBOL_XAUUSD", "XAUUSD").strip(),
+        }
+        for canonical, broker_symbol in symbol_map.items():
+            if not broker_symbol:
+                instrument_errors[canonical] = "No broker symbol mapping configured."
+                continue
+            snapshot = _instrument_snapshot(canonical, broker_symbol)
+            if snapshot is None:
+                instrument_errors[canonical] = (
+                    f"Symbol '{broker_symbol}' is unavailable or has incomplete quote/specification data."
+                )
+            else:
+                instruments.append(snapshot)
     return {
         "broker": expected_broker,
         "account_id": expected_account,
@@ -75,6 +126,8 @@ def _account_payload(expected_broker: str, expected_account: str, expected_serve
         "equity": float(account.equity) if identity_matches else None,
         "server": actual_server or None,
         "platform": "MT5",
+        "instruments": instruments,
+        "instrument_errors": instrument_errors,
     }
 
 
