@@ -36,7 +36,7 @@ def test_research_request_to_demo_position_monitor_and_ledger(
         account_id=account["id"],
         symbol="EURUSD",
         direction="BUY",
-        quantity=0.01,
+        quantity=100.0,
         entry_price=1.1000,
         stop_loss=1.0900,
         target_price=1.1200,
