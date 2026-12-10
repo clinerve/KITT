@@ -102,3 +102,18 @@ The app is not continuously working merely because the dashboard is open. The ba
 ## Current implementation observations
 
 The repository already contains building blocks for orchestration, feed ingestion/monitoring, research scheduling, setup lifecycle, demo accounts, simulated position monitoring, risk assessment, and a MONITOR_ONLY / AUTONOMOUS_DEMO control. These are not yet proof of a complete continuous Auto Bot. The next engineering step is to connect them through one persisted Auto Bot cycle and worker, then expose the three sections in the existing Trading Zone rather than creating separate applications.
+
+
+## Implementation progress — monitoring foundation
+
+The first integration slice now exists in the repository:
+
+- app/services/auto_bot.py persists Auto Bot configuration, session records, cycle history, and a cross-process SQLite worker lease.
+- app/api/auto_bot_routes.py exposes configuration, status, session start/stop, one-shot cycle, and cycle-history endpoints.
+- app/main.py initializes the schema and starts/stops the background worker with application lifecycle.
+- app/static/v2/js/trading-zone.js adds an Auto Bot tab to the existing Trading Zone.
+- tests/test_auto_bot.py covers safe defaults, invalid section/mode rejection, session lifecycle, and disabled-cycle behavior.
+
+**Current runtime limitation:** the worker currently runs the existing research orchestrator against candles already stored in KITT. It does not yet fetch fresh provider data itself, create simulated entries, manage session profit/loss objectives, or aggregate positions. The dashboard states this explicitly. Configuration defaults to disabled and MONITOR_ONLY; no broker orders are possible through this feature.
+
+Before enabling a hosted worker, configure and verify a market-data provider, persistent storage, process supervision, and a single-worker deployment. Run the full test suite and JavaScript syntax checks in the Codespace before deploying.
