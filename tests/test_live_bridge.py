@@ -138,3 +138,37 @@ def test_bridge_stores_canonical_market_snapshot_and_volume_rules():
         with get_connection() as db:
             db.execute("DELETE FROM live_bridge_heartbeats WHERE profile_id = ?", (profile_id,))
             db.execute("DELETE FROM live_broker_profiles WHERE profile_id = ?", (profile_id,))
+
+
+def test_bridge_marks_future_dated_ticks_unusable():
+    import time
+    import uuid
+    from app.api.live_routes import BridgeHeartbeatRequest
+    from app.db.database import get_connection
+    from app.live.accounts import bind_profile_broker, initialise_broker_profile_schema
+    from app.live.bridge import initialise_live_bridge_schema, record_bridge_heartbeat
+
+    profile_id = "future-tick-" + uuid.uuid4().hex
+    initialise_broker_profile_schema()
+    initialise_live_bridge_schema()
+    try:
+        bind_profile_broker(profile_id, "HEADWAY", "future-tick-account")
+        payload = BridgeHeartbeatRequest(
+            broker="HEADWAY", account_id="future-tick-account",
+            terminal_connected=True, authenticated=True, trading_allowed=True,
+            instruments=[{
+                "symbol": "EURUSD", "broker_symbol": "EURUSD",
+                "bid": 1.1, "ask": 1.1001,
+                "tick_time_msc": int((time.time() + 300) * 1000),
+                "digits": 5, "point": 0.00001, "trade_tick_size": 0.00001,
+                "trade_tick_value": 1.0, "volume_min": 0.01, "volume_max": 100.0,
+                "volume_step": 0.01, "trade_mode": 4, "visible": True,
+            }],
+        )
+        result = record_bridge_heartbeat(profile_id, payload)
+        assert result["instruments"][0]["quote_fresh"] is False
+        assert result["instruments"][0]["quote_usable"] is False
+    finally:
+        with get_connection() as db:
+            db.execute("DELETE FROM live_bridge_heartbeats WHERE profile_id = ?", (profile_id,))
+            db.execute("DELETE FROM live_broker_profiles WHERE profile_id = ?", (profile_id,))

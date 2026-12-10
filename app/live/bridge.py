@@ -150,9 +150,11 @@ def get_bridge_status(profile_id: str) -> dict[str, Any]:
                   trading_allowed=bool(result["trading_allowed"]) and connected,
                   heartbeat_age_seconds=round(age, 2), order_submission_enabled=False)
     for instrument in result["instruments"]:
-        quote_age = max(0.0, time.time() - instrument["tick_time_msc"] / 1000.0)
-        instrument["quote_age_seconds"] = round(quote_age, 2)
-        instrument["quote_fresh"] = quote_age <= MAX_QUOTE_AGE_SECONDS
+        raw_quote_age = time.time() - instrument["tick_time_msc"] / 1000.0
+        quote_clock_valid = raw_quote_age >= -MAX_CLOCK_SKEW_SECONDS
+        quote_age = max(0.0, raw_quote_age)
+        instrument["quote_age_seconds"] = round(raw_quote_age, 2)
+        instrument["quote_fresh"] = bool(quote_clock_valid and quote_age <= MAX_QUOTE_AGE_SECONDS)
         instrument["quote_usable"] = bool(instrument["quote_fresh"] and connected)
     result["blocked_reason"] = ("Profile broker/account selection changed; pair the matching bridge again."
                                 if not identity_matches else

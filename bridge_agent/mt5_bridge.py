@@ -61,7 +61,7 @@ def _instrument_snapshot(canonical_symbol: str, broker_symbol: str) -> dict[str,
     )
     if not all(value is not None and float(value) > 0 for value in required):
         return None
-    if float(tick.ask) < float(tick.bid):
+    if float(tick.ask) < float(tick.bid) or int(tick.time_msc) <= 0:
         return None
     return {
         "symbol": canonical_symbol,
