@@ -48,6 +48,7 @@ def test_mt5_candle_sync_imports_closed_candles(monkeypatch):
 
     monkeypatch.setattr(mt5_candle_sync, "import_market_csv", fake_import)
     monkeypatch.setattr(mt5_candle_sync, "record_feed_result", fake_feed)
+    monkeypatch.setattr(mt5_candle_sync, "get_market_data", lambda **kwargs: [])
     batch = MT5CandleBatch(symbol="EURUSD", timeframe="M1", candles=_rows())
     result = mt5_candle_sync.sync_mt5_candle_batches("HEADWAY", "123456", [batch])
 
@@ -103,3 +104,24 @@ def test_mt5_candle_sync_rejects_bad_batch_without_stopping_other_batches(monkey
     assert result["accepted_batches"] == 1
     assert result["rejected_batches"] == 1
     assert imported == ["EURUSD"]
+
+
+
+def test_mt5_candle_sync_triggers_source_pinned_research_after_history_threshold(monkeypatch):
+    captured = {}
+    monkeypatch.setattr(mt5_candle_sync, "import_market_csv", lambda **kwargs: {"inserted": 100, "duplicates": 0, "revised": 0})
+    monkeypatch.setattr(mt5_candle_sync, "record_feed_result", lambda **kwargs: None)
+    monkeypatch.setattr(mt5_candle_sync, "get_market_data", lambda **kwargs: [{}] * 100)
+
+    def fake_scan(**kwargs):
+        captured.update(kwargs)
+        return {"status": "completed", "scan": {"scan_id": "scan-1"}}
+
+    monkeypatch.setattr(mt5_candle_sync, "scan_live_market", fake_scan)
+    batch = MT5CandleBatch(symbol="XAUUSD", timeframe="M15", candles=_rows(100, step=900))
+    result = mt5_candle_sync.sync_mt5_candle_batches("EXNESS", "998877", [batch])
+
+    assert captured["symbol"] == "XAUUSD"
+    assert captured["timeframe"] == "M15"
+    assert captured["source"] == "mt5_bridge:exness:998877"
+    assert result["results"][0]["research_scan"]["scan"]["scan_id"] == "scan-1"
