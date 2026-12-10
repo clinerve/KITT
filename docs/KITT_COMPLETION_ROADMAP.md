@@ -7,6 +7,14 @@
 
 This is an implementation audit, not a claim that the product has passed runtime acceptance. Source files and route registrations were inspected. The full Codespaces test suite and real-provider ingestion were not executable from this repository review.
 
+## Validation and branch baseline — 2026-12-10
+
+- Active integration line: `batch-11-integration`. Keep advancing the existing KITT workspace and runtime on this branch; do not replace it with the smaller parallel `main` implementation.
+- Latest clean GitHub Actions run: commit `7368e6277c21439115a00410109a22da42516288`; **529 passed**, 4 existing FastAPI lifecycle deprecation warnings. Python compilation, dashboard JavaScript syntax checks and `git diff --check` all passed.
+- The prior `527 passed, 1 failed` report was an intermediate run, not the latest clean baseline. A later clean run reached 528 passed; the current integration fix brings the branch to 529 passed.
+- A separate `main`-branch CI run reported 111 passed. Those 111 are not 111 new tests to add arithmetically: 17 of its 18 test-module paths already exist on this integration branch. Its only test module absent here is `tests/test_auto_bot.py` (8 test functions), which belongs to a parallel Auto Bot implementation. Do not copy that separate worker/service into KITT; extend the existing KITT Autonomous Runtime, scheduler, research workers and Trading Zone instead.
+- Test totals must always be reported from one clean run on one commit. Never sum counts from divergent branches or overlapping suites.
+
 ## Executive assessment
 
 KITT is materially beyond a bare foundation. The repository already contains market-data ingestion and validation, analysis modules, setup lifecycle, historical backtesting and walk-forward evaluation, virtual demo-account services, learning/feedback services, a six-workspace dashboard, runtime diagnostics, research orchestration and durable research-artifact recovery.
