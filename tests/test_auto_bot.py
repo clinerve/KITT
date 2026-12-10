@@ -81,11 +81,30 @@ def test_quick_cycle_ingests_fresh_data_before_research(isolated_auto_bot_db, mo
         return {"status": "completed", "module_count": 7, "error_count": 0}
 
     monkeypatch.setattr(auto_bot, "run_research_cycle", research)
+    monkeypatch.setattr(
+        auto_bot,
+        "get_strategy_analysis",
+        lambda **kwargs: {
+            "status": "ready",
+            "strategy": "KITT EMA-RSI Research Strategy",
+            "version": "1.0.0",
+            "signal": "bullish_watch",
+            "timestamp": "2026-12-10T10:00:00+00:00",
+            "metrics": {"atr_percent": 0.4},
+            "reasons": ["Research conditions met."],
+            "execution_enabled": False,
+        },
+    )
     result = auto_bot.run_auto_bot_cycle()
 
     assert result["status"] == "completed"
     assert calls["research"] == 1
     assert result["reports"][0]["feed_status"] == "healthy"
+    decision = result["reports"][0]["strategy_decision"]
+    assert decision["signal"] == "bullish_watch"
+    assert decision["decision"] == "research_only"
+    assert decision["risk_gate"] == "not_authorised_for_execution"
+    assert result["reports"][0]["execution_policy"]["paper_orders_created"] == 0
 
 
 def test_unhealthy_feed_blocks_research(isolated_auto_bot_db, monkeypatch):
