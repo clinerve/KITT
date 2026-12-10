@@ -12,7 +12,7 @@ from typing import Any
 
 from app.services.trading_control import autonomous_demo_allowed
 from app.services.demo_risk import assess_demo_position
-from app.services.demo_account import open_simulated_position
+from app.services.demo_account import open_simulated_position, list_demo_positions
 from app.services.activity_log import record_activity
 
 
@@ -300,6 +300,15 @@ def submit_demo_setup(
     if not account or not account.get("enabled"):
         raise ValueError("An active demo account is required.")
 
+    from app.services.demo_sizing_profile import get_profile
+    try:
+        profile = get_profile(account["id"])
+    except ValueError:
+        profile = None
+    if profile and profile.get("enabled"):
+        quantity = float(profile["quantity"])
+        leverage = int(profile["leverage"])
+
     return submit_demo_request(
         account_id=account["id"],
         symbol=setup["symbol"],
@@ -328,6 +337,15 @@ def dispatch_pending_setups(
         raise ValueError("Autonomous Demo permission is disabled.")
     if isinstance(limit, bool) or not isinstance(limit, int) or not 1 <= limit <= 100:
         raise ValueError("Dispatch limit must be between 1 and 100.")
+
+    if account_id:
+        from app.services.demo_sizing_profile import get_profile
+        try:
+            profile = get_profile(account_id)
+        except ValueError:
+            profile = None
+        if profile and profile.get("enabled"):
+            limit = min(limit, int(profile["max_setups_per_cycle"]))
 
     setups = list_setups(status="PENDING", limit=limit)
     results = []
@@ -449,6 +467,38 @@ def process_demo_request(request_id: str) -> dict[str, Any]:
                 ),
                 category="DEMO",
             )
+
+        from app.services.demo_sizing_profile import get_profile
+        try:
+            profile = get_profile(request["account_id"])
+        except ValueError:
+            profile = None
+
+        if profile and profile.get("enabled"):
+            if (
+                abs(float(request["quantity"]) - float(profile["quantity"])) > 1e-9
+                or int(request["leverage"]) != int(profile["leverage"])
+            ):
+                return _reject(
+                    request_id,
+                    "The request does not match the enabled DEMO sizing profile.",
+                    category="RISK",
+                    event="DEMO_REQUEST_PROFILE_MISMATCH",
+                    details={"profile_account_id": request["account_id"]},
+                )
+
+            open_positions = list_demo_positions(request["account_id"], "OPEN")
+            if len(open_positions) >= int(profile["max_concurrent_positions"]):
+                return _reject(
+                    request_id,
+                    "The enabled DEMO sizing profile's concurrent-position limit has been reached.",
+                    category="RISK",
+                    event="DEMO_POSITION_LIMIT_REACHED",
+                    details={
+                        "open_positions": len(open_positions),
+                        "maximum": int(profile["max_concurrent_positions"]),
+                    },
+                )
 
         assessment = assess_demo_position(
             account_id=request["account_id"],

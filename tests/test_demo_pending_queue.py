@@ -238,3 +238,20 @@ def test_account_environments_share_intelligence_but_keep_live_disconnected():
     assert environments["LIVE"]["available"] is False
     assert environments["LIVE"]["connection_status"] == "NOT_CONNECTED"
     assert environments["LIVE"]["broker_orders_enabled"] is False
+
+
+
+def test_enabled_profile_caps_setups_considered_per_cycle(monkeypatch):
+    from app.services import demo_sizing_profile, setup_engine
+    monkeypatch.setattr(queue, "autonomous_demo_allowed", lambda: True)
+    monkeypatch.setattr(demo_sizing_profile, "get_profile", lambda _id: {
+        "enabled": True, "max_setups_per_cycle": 2,
+    })
+    observed = {}
+    monkeypatch.setattr(setup_engine, "list_setups", lambda **kwargs:
+        observed.update(kwargs) or [])
+    result = queue.dispatch_pending_setups(
+        quantity=0.01, leverage=1, account_id="demo-cap", limit=10
+    )
+    assert observed["limit"] == 2
+    assert result["considered"] == 0
