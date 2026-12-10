@@ -114,6 +114,17 @@ def sync_mt5_candle_batches(
                         limit=500,
                         source=source,
                     )
+                    if research_scan.get("status") == "already_processed":
+                        previous = research_scan.pop("original_result", None) or {}
+                        research_scan = {
+                            "status": "already_processed",
+                            "deduplicated": True,
+                            "scan_id": research_scan.get("scan_id"),
+                            "candle_timestamp": research_scan.get("candle_timestamp"),
+                            "previous_status": previous.get("status"),
+                            "research_cycle_id": (previous.get("research") or {}).get("cycle_id"),
+                            "setup_id": (previous.get("setup") or {}).get("id"),
+                        }
             except Exception as scan_error:
                 research_scan = {
                     "status": "error",
