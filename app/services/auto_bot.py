@@ -244,12 +244,13 @@ def run_auto_bot_cycle() -> dict:
         return {"status": "skipped", "reason": "Another KITT worker holds the monitoring lease."}
     cycle_id = str(uuid.uuid4())
     started_at = _now()
-    config = get_auto_bot_config()
-    section = config["section"]
+    section = "UNKNOWN"
     reports: list[dict[str, Any]] = []
     status = "completed"
     error = None
     try:
+        config = get_auto_bot_config()
+        section = config["section"]
         if not config["enabled"]:
             status = "disabled"
         else:
