@@ -57,7 +57,7 @@ def test_bridge_status_fails_closed_after_profile_account_replacement():
             broker="HEADWAY", account_id="headway-account-001",
             terminal_connected=True, authenticated=True, trading_allowed=True,
             account_currency="USD", balance=100.0, equity=100.0,
-            leverage=1000,
+            leverage=1000, used_margin=25.0, free_margin=75.0,
             server="Headway-Real", platform="MT5",
             instruments=[{
                 "symbol": "XAUUSD", "broker_symbol": "XAUUSD",
@@ -302,6 +302,8 @@ def test_bridge_persists_authenticated_open_positions_without_enabling_orders():
         market = get_bridge_market_status(profile_id)
         assert market["positions"][0]["profit"] == 10.0
         assert market["leverage"] == 1000
+        assert market["used_margin"] == 25.0
+        assert market["free_margin"] == 75.0
         assert market["instruments"][0]["contract_size"] == 100.0
         assert market["instruments"][0]["trade_tick_value_loss"] == 1.0
         assert market["instruments"][0]["margin_per_lot_buy"] == 230.0
