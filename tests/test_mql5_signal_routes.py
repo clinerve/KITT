@@ -2,6 +2,7 @@ import asyncio
 import time
 
 import pytest
+from pydantic import ValidationError
 from fastapi import HTTPException
 from starlette.requests import Request
 
@@ -234,5 +235,5 @@ def test_live_quick_permission_endpoint_requires_explicit_risk_confirmation(monk
 
 
 def test_live_quick_permission_endpoint_enforces_hard_risk_cap():
-    with pytest.raises(Exception):
+    with pytest.raises(ValidationError):
         live_routes.LiveQuickExecutionArmRequest(confirm_live_risk=True,risk_percent=0.26)
