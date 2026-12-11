@@ -205,3 +205,43 @@ def test_mql5_signal_parser_validates_account_risk_and_acknowledges_without_trad
     assert 'SendSignalAcknowledgement(signal_id, "REJECTED", "Signal is missing required or correctly typed fields.")' in source
     assert "OrderSend(" not in source
     assert "PositionClose(" not in source
+
+
+def test_demo_execution_module_is_opt_in_and_hard_restricted_to_demo_accounts():
+    source = (SOURCE.parent / "KITT_DemoExecution.mqh").read_text(encoding="utf-8")
+    assert "EnableDemoOrderExecution" in source
+    assert "ACCOUNT_TRADE_MODE_DEMO" in source
+    assert 'StringFind(server, "demo")' in source
+    assert 'StringFind(server, "trial")' in source
+    assert "ExpectedAccountLogin" in source
+    assert "ExpectedServerName" in source
+    assert "OrderCheck(request,check)" in source
+    assert "OrderSend(request,result)" in source
+    assert "GlobalVariableSet(marker" in source
+    assert 'KITT_SendExecutionAck(id,"UNKNOWN"' in source
+    assert "PositionClose(" not in source
+    assert "PositionModify(" not in source
+    assert '#include "KITT_DemoExecution.mqh"' in SOURCE.read_text(encoding="utf-8")
+
+
+def test_demo_execution_module_source_has_balanced_delimiters():
+    source = (SOURCE.parent / "KITT_DemoExecution.mqh").read_text(encoding="utf-8")
+    stripped = _strip_comments_and_strings(source)
+    stack = []
+    pairs = {")": "(", "]": "[", "}": "{"}
+    for char in stripped:
+        if char in "([{":
+            stack.append(char)
+        elif char in ")]}":
+            assert stack, f"Unexpected closing delimiter: {char}"
+            assert stack.pop() == pairs[char]
+    assert not stack
+
+
+def test_execution_poll_is_separate_from_signal_and_heartbeat_polling():
+    source = SOURCE.read_text(encoding="utf-8")
+    module = (SOURCE.parent / "KITT_DemoExecution.mqh").read_text(encoding="utf-8")
+    assert "KITT_PollDemoExecution();" in source
+    assert "/bridge/execution/poll" in module
+    assert "ExecutionPollSeconds" in module
+    assert "SignalPollSeconds" not in module
