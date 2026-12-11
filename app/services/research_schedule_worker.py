@@ -189,9 +189,11 @@ class ResearchScheduleWorker:
             "broker_position_closure_enabled": True,
             "last_quick_demo_at": self._last_quick_demo_at,
             "last_quick_demo_result": self._last_quick_demo_result,
-            "research_only": True,
+            "research_only": False,
+            "research_and_demo_management_enabled": True,
             "virtual_demo_enabled": True,
             "broker_orders_enabled": False,
+            "broker_position_management_enabled": True,
         }
 
     def poll_once(self) -> dict:
