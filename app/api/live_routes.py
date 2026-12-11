@@ -33,6 +33,8 @@ class InstrumentSnapshot(BaseModel):
     trade_tick_value_profit: float | None = Field(default=None, gt=0)
     trade_tick_value_loss: float | None = Field(default=None, gt=0)
     contract_size: float | None = Field(default=None, gt=0)
+    margin_per_lot_buy: float | None = Field(default=None, gt=0)
+    margin_per_lot_sell: float | None = Field(default=None, gt=0)
     currency_profit: str | None = Field(default=None, max_length=12)
     currency_margin: str | None = Field(default=None, max_length=12)
     volume_min: float = Field(gt=0)
@@ -46,7 +48,8 @@ class InstrumentSnapshot(BaseModel):
         values = (self.bid, self.ask, self.point, self.trade_tick_size,
                   self.trade_tick_value, self.volume_min, self.volume_max, self.volume_step)
         optional_values = (
-            self.trade_tick_value_profit, self.trade_tick_value_loss, self.contract_size
+            self.trade_tick_value_profit, self.trade_tick_value_loss, self.contract_size,
+            self.margin_per_lot_buy, self.margin_per_lot_sell
         )
         if not all(math.isfinite(value) for value in values):
             raise ValueError("Instrument quote and trading specifications must be finite.")
