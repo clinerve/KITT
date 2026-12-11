@@ -218,6 +218,11 @@ def test_demo_execution_module_is_opt_in_and_hard_restricted_to_demo_accounts():
     assert "OrderCheck(request,check)" in source
     assert "OrderSend(request,result)" in source
     assert "GlobalVariableSet(marker" in source
+    assert "KITT_TerminalInstanceId()" in source
+    assert "TERMINAL_DATA_PATH" in source
+    assert "terminal_id" in source
+    assert "risk_cash" in source
+    assert "SYMBOL_TRADE_TICK_VALUE_LOSS" in source
     assert 'KITT_SendExecutionAck(id,"UNKNOWN"' in source
     assert "PositionClose(" not in source
     assert "PositionModify(" not in source
