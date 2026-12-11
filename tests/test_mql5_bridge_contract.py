@@ -91,6 +91,10 @@ def test_mql5_bridge_matches_authenticated_heartbeat_contract():
         "instruments",
         "account_currency",
         "trade_tick_value",
+        "positions",
+        "POSITION_IDENTIFIER",
+        "POSITION_MAGIC",
+        "POSITION_TIME_MSC",
         "PERIOD_M1",
         "PERIOD_W1",
     )
