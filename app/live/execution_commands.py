@@ -292,20 +292,43 @@ def _create_for_signal(profile_id: str, signal: dict[str, Any], risk_percent: fl
     if (signal["direction"] == "BUY" and target <= ask) or (signal["direction"] == "SELL" and target >= bid):
         raise ValueError("First take-profit target is no longer on the correct side of market.")
     sizing = _size_from_snapshot(signal, bridge, instrument, risk_percent)
+    session_magic = None
+    session_comment = None
+    with get_connection() as db:
+        ownership_table = db.execute(
+            "SELECT 1 FROM sqlite_master WHERE type='table' AND name='quick_session_execution_ownership'"
+        ).fetchone()
+        if ownership_table:
+            owner = db.execute("""
+                SELECT o.magic_number, o.comment_tag
+                FROM quick_session_execution_ownership o
+                JOIN quick_trading_sessions q ON q.id=o.session_id
+                WHERE o.profile_id=? AND o.broker=? AND o.broker_account_id=?
+                  AND o.server_name=? AND q.status='RUNNING'
+                  AND q.execution_mode='BROKER_MONITOR_ONLY'
+                ORDER BY q.started_at DESC LIMIT 1
+            """, (profile_id, binding["broker"], str(binding["account_id"]),
+                  str(bridge["server"]))).fetchone()
+            if owner is not None:
+                session_magic = int(owner["magic_number"])
+                session_comment = str(owner["comment_tag"])
+    if bridge.get("account_trade_mode") == "REAL" and session_magic is None:
+        raise ValueError("Live entries are permitted only inside an active, ownership-bound Quick Trading session.")
     now = _now().isoformat()
     command_id = uuid.uuid4().hex
     with get_connection() as db:
         db.execute("""
             INSERT OR IGNORE INTO mt5_execution_commands (
                 command_id, profile_id, signal_id, broker, account_id, server_name,
+                position_magic, position_comment,
                 symbol, direction, volume, entry_price, max_entry_deviation, stop_loss, take_profit,
                 risk_percent, risk_cash, estimated_margin, state, expires_at,
                 created_at, updated_at
-            ) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)
+            ) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)
         """, (
             command_id, profile_id, signal["signal_id"], binding["broker"],
-            str(binding["account_id"]), str(bridge["server"]), signal["symbol"],
-            signal["direction"], sizing["volume"], signal["entry_price"], atr * 0.5,
+            str(binding["account_id"]), str(bridge["server"]), session_magic, session_comment,
+            signal["symbol"], signal["direction"], sizing["volume"], signal["entry_price"], atr * 0.5,
             signal["stop_loss"], target, sizing["risk_percent"], sizing["risk_cash"],
             sizing["estimated_margin"], "QUEUED", signal["expires_at"], now, now,
         ))
