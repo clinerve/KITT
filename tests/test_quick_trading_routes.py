@@ -294,7 +294,7 @@ def test_quick_session_sizing_preflight_route_maps_unsafe_account_state(monkeypa
 
 
 
-def test_start_quick_session_passes_broker_monitor_mode_without_enabling_execution(monkeypatch):
+def test_start_quick_session_enables_account_gated_broker_quick_execution(monkeypatch):
     monkeypatch.setattr(quick_routes, "get_profile_broker", lambda profile_id: {
         "broker":"HEADWAY","account_id":"demo-1","server_name":"Headway-Demo",
     })
@@ -321,9 +321,10 @@ def test_start_quick_session_passes_broker_monitor_mode_without_enabling_executi
     )
     assert captured["execution_mode"] == "BROKER_MONITOR_ONLY"
     assert result["ownership"]["profile_id"] == "profile-a"
-    assert result["execution_enabled"] is False
+    assert result["execution_enabled"] is True
     assert result["session"]["execution_mode"] == "BROKER_MONITOR_ONLY"
-    assert result["order_submission_enabled"] is False
+    assert result["order_submission_enabled"] is True
+    assert result["position_closure_enabled"] is True
 
 
 
