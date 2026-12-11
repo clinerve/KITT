@@ -295,9 +295,6 @@ string BuildHeartbeatPayload(const bool include_candles)
       "}";
 }
 
-      "}";
-}
-
 bool SendHeartbeat()
 {
    long timestamp = (long)TimeGMT();
