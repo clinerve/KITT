@@ -178,3 +178,10 @@ broker-terminal integration has passed.
 ## Demo position management
 
 The authenticated `/bridge/positions/manage` endpoint queues `MODIFY` or `CLOSE` commands against an open KITT-managed position on the selected Demo account. `MODIFY` requires a tighter stop-loss and preserves the existing take-profit unless a valid replacement is supplied. `CLOSE` supports partial or full volume subject to the broker minimum and volume step. The EA rechecks the position ticket, KITT magic number/comment, direction, fresh quote, stop geometry, close volume and broker `OrderCheck` before sending the request. Commands are write-ahead marked to prevent blind retries. Uncertain stop modifications are reconciled against the next position snapshot; uncertain closes are reconciled against MT5 deal history. Real accounts cannot poll or acknowledge these commands.
+
+
+## Quick broker-session lifecycle
+
+Broker-bound Quick sessions use the existing BROKER_MONITOR_ONLY session mode for authenticated account binding and P/L reconciliation. The scheduler now processes these sessions every five seconds: it calculates realised plus floating P/L after commissions, fees and swaps, transitions the session to CLOSING at its profit target or 30-minute deadline, and queues full-close commands only for positions matching that session's exact MT5 magic number and comment tag. Close commands preserve the session magic and append a short command identifier to the session comment so the resulting deal can be reconciled into the correct session P/L. Duplicate outstanding close commands are not re-issued. A session is marked complete only after a fresh broker snapshot confirms that no session-owned positions remain.
+
+The local API also exposes POST /quick-api/sessions/{session_id}/process for an immediate reconciliation/management cycle. This is a position-management path only; it does not create new broker entries. Session-bound broker entry routing remains a separate implementation step. Real-account order submission remains disabled.
