@@ -228,7 +228,11 @@ def reconcile_quick_session_pnl(session_id: str) -> dict[str, Any]:
             raise ValueError("Broker deal history contains a missing or duplicate ticket.")
         seen_tickets.add(ticket)
         magic_match = deal.get("magic") == ownership["magic_number"]
-        comment_match = deal.get("comment") == ownership["comment_tag"]
+        deal_comment = str(deal.get("comment") or "")
+        comment_match = (
+            deal_comment == ownership["comment_tag"]
+            or deal_comment.startswith(ownership["comment_tag"] + ":")
+        )
         if magic_match != comment_match:
             raise ValueError("A broker deal partially matches this session tag; P/L reconciliation is ambiguous.")
         if not (magic_match and comment_match):
@@ -281,7 +285,10 @@ def reconcile_quick_session_pnl(session_id: str) -> dict[str, Any]:
         "reconciled_deal_count": sum(
             1 for deal in deals
             if deal.get("magic") == ownership["magic_number"]
-            and deal.get("comment") == ownership["comment_tag"]
+            and (
+                deal.get("comment") == ownership["comment_tag"]
+                or str(deal.get("comment") or "").startswith(ownership["comment_tag"] + ":")
+            )
             and isinstance(deal.get("time_msc"), int)
             and deal["time_msc"] >= started_msc
         ),
