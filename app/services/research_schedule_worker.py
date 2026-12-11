@@ -197,11 +197,13 @@ class ResearchScheduleWorker:
             self._last_quick_demo_result = process_active_quick_demo_sessions(source=market_source)
             self._quick_demo_cycles += 1
             self._last_quick_demo_at = datetime.now(timezone.utc).isoformat()
-            if any(item.get("status") == "error"
-                   for item in self._last_quick_demo_result.get("results", [])):
+            if any(
+                item.get("status") == "error" or item.get("blocked_symbols")
+                for item in self._last_quick_demo_result.get("results", [])
+            ):
                 quick_demo_failed = True
                 self._quick_demo_failures += 1
-                self._last_error = "One or more Quick Demo sessions failed to process."
+                self._last_error = "One or more Quick Demo sessions could not be fully monitored."
         except Exception as exc:
             quick_demo_failed = True
             self._quick_demo_failures += 1
@@ -267,6 +269,14 @@ class ResearchScheduleWorker:
             self._last_position_monitor_result = monitor_current_demo_account_positions(source=market_source)
             self._position_monitor_cycles += 1
             self._last_position_monitor_at = datetime.now(timezone.utc).isoformat()
+            if (
+                self._last_position_monitor_result.get("status")
+                in {"blocked_by_market_data", "partially_monitored"}
+                and int(self._last_position_monitor_result.get("positions_checked", 0)) > 0
+            ):
+                position_monitor_failed = True
+                self._position_monitor_failures += 1
+                self._last_error = "One or more virtual Demo positions could not be monitored from a fresh authenticated feed."
         except Exception as exc:
             position_monitor_failed = True
             self._position_monitor_failures += 1
