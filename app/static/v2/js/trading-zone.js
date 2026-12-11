@@ -73,7 +73,7 @@
                     Quick Trading
                 </button>
                 <button data-tab="configuration">
-                    Configuration
+                    Long Trading
                 </button>
                 <button data-tab="sizing">
                     Sizing Profile
@@ -353,50 +353,70 @@
         `;
     }
 
-    function configurationView() {
+    async function configurationView() {
         const mode = state.control?.mode || "MONITOR_ONLY";
-
+        let activeSession = null;
+        if (state.account) {
+            try {
+                const active = await api(
+                    `/quick-api/accounts/${encodeURIComponent(state.account.id)}/sessions/active`
+                );
+                activeSession = active.session || null;
+                state.quickSession = activeSession;
+            } catch (error) {
+                // Keep the permission controls visible; report session status as unknown.
+                activeSession = { status: "UNKNOWN", error: error.message };
+            }
+        }
+        const quickActive = Boolean(
+            activeSession &&
+            activeSession.execution_mode === "VIRTUAL_DEMO" &&
+            ["RUNNING", "CLOSING"].includes(activeSession.status)
+        );
+        const profileEnabled = Boolean(state.sizingProfile?.enabled);
+        const longActive = mode === "AUTONOMOUS_DEMO" && profileEnabled && !quickActive;
+        const status = quickActive
+            ? "QUICK TRADING HAS PRIORITY"
+            : longActive
+                ? "LONG TRADING ACTIVE"
+                : mode !== "AUTONOMOUS_DEMO"
+                    ? "MONITOR ONLY"
+                    : !profileEnabled
+                        ? "SIZING PROFILE REQUIRED"
+                        : "LONG TRADING READY";
+        const sessionNotice = quickActive
+            ? `<p class="kitt-small-note">Quick Trading session ${escapeHTML(activeSession.status)} is active. Eligible setups are assigned to that session; Long Trading does not create separate positions until the Quick session ends.</p>`
+            : activeSession?.status === "UNKNOWN"
+                ? `<p class="kitt-small-note">Quick session status could not be verified. New setup dispatch remains subject to the server-side session guard.</p>`
+                : "";
         return `
             <div class="kitt-zone-card">
-                <h3>Operating permission</h3>
-
-                <p>
-                    Monitor Only analyses and records research without
-                    opening simulated positions.
-                </p>
-
-                <p>
-                    Autonomous Demo permits eligible requests to pass
-                    through the virtual risk gate.
-                </p>
-
+                <h3>Long Trading — unattended setup mode</h3>
+                <p>Long Trading monitors eligible research setups for EURUSD and XAUUSD and routes approved setups into the internal virtual Demo ledger. It can operate without a fixed profit target or 30-minute session window.</p>
                 <div class="kitt-current-mode">
-                    Current mode:
-                    <strong>${escapeHTML(mode)}</strong>
+                    Long Trading status:
+                    <strong>${escapeHTML(status)}</strong>
                 </div>
-
+                <p>To run unattended, enable Autonomous Demo and save an enabled account sizing profile. KITT still applies its risk checks and manages simulated stop-loss/take-profit levels from fresh market data. No broker orders are submitted.</p>
+                <p class="kitt-small-note">Saved sizing profile: ${profileEnabled ? "ENABLED" : "DISABLED"}. ${quickActive ? "Quick Trading currently takes priority." : "A running Quick Trading session, when created, takes priority over Long Trading."}</p>
+                ${sessionNotice}
                 <label>
-                    Select operating mode
+                    Long Trading permission
                     <select id="kittOperatingMode">
                         <option value="MONITOR_ONLY"
                             ${mode === "MONITOR_ONLY" ? "selected" : ""}>
-                            Monitor Only
+                            Monitor Only — do not open virtual positions
                         </option>
-
                         <option value="AUTONOMOUS_DEMO"
                             ${mode === "AUTONOMOUS_DEMO" ? "selected" : ""}>
-                            Autonomous Demo
+                            Autonomous Demo — allow setup-based virtual entries
                         </option>
                     </select>
                 </label>
-
                 <button id="kittSaveMode" type="button">
-                    Save operating mode
+                    Save Long Trading permission
                 </button>
-
-                <p class="kitt-small-note">
-                    This switch controls virtual simulation only.
-                </p>
+                <p class="kitt-small-note">This permission controls KITT's internal simulation only. Live broker execution remains disabled.</p>
             </div>
         `;
     }
@@ -690,7 +710,7 @@ async function historyView() {
                     break;
 
                 case "configuration":
-                    html = configurationView();
+                    html = await configurationView();
                     break;
 
                 case "sizing":
