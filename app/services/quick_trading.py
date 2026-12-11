@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import math
+import sqlite3
 import uuid
 from datetime import datetime, timedelta, timezone
 from typing import Any
@@ -97,7 +98,7 @@ def start_quick_session(account_id: str, profit_target: float, *, now: datetime 
                 ) VALUES (?, ?, ?, ?, ?, 'RUNNING', ?, ?)
             """, (session_id, account_id.strip(), target, timestamp, _iso(deadline), timestamp, timestamp))
             row = db.execute("SELECT * FROM quick_trading_sessions WHERE id = ?", (session_id,)).fetchone()
-    except Exception as error:
+    except sqlite3.IntegrityError as error:
         if "idx_quick_session_one_active" in str(error) or "UNIQUE constraint failed" in str(error):
             raise ValueError("This account already has an active Quick Trading session.") from error
         raise
@@ -214,9 +215,29 @@ def calculate_dynamic_volume(*, equity: float, free_margin: float, risk_budget_p
         "volume_max": volume_max, "volume_step": volume_step, "existing_risk": existing_risk,
         "existing_margin": existing_margin,
     }
+    numeric: dict[str, float] = {}
     for name, value in values.items():
-        if isinstance(value, bool) or not math.isfinite(float(value)):
+        if isinstance(value, bool):
             raise ValueError(f"{name} must be a finite number.")
+        try:
+            converted = float(value)
+        except (TypeError, ValueError, OverflowError):
+            raise ValueError(f"{name} must be a finite number.")
+        if not math.isfinite(converted):
+            raise ValueError(f"{name} must be a finite number.")
+        numeric[name] = converted
+
+    equity = numeric["equity"]
+    free_margin = numeric["free_margin"]
+    risk_budget_percent = numeric["risk_budget_percent"]
+    loss_per_lot = numeric["loss_per_lot"]
+    margin_per_lot = numeric["margin_per_lot"]
+    volume_min = numeric["volume_min"]
+    volume_max = numeric["volume_max"]
+    volume_step = numeric["volume_step"]
+    existing_risk = numeric["existing_risk"]
+    existing_margin = numeric["existing_margin"]
+
     if equity <= 0 or free_margin < 0 or not 0 < risk_budget_percent <= 2:
         raise ValueError("Equity, free margin or risk budget is outside safe bounds.")
     if min(loss_per_lot, margin_per_lot, volume_min, volume_step) <= 0:
