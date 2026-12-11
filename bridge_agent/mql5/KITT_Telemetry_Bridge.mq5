@@ -147,20 +147,20 @@ string BuildInstrumentSnapshot(const string canonical_symbol, const string broke
    long utc_tick_time_msc = tick.time_msc - (long)(ServerUtcOffsetHours * 3600000.0);
 
    return "{"
-      "\"symbol\":\"" + JsonEscape(canonical_symbol) + "\","
-      "\"broker_symbol\":\"" + JsonEscape(broker_symbol) + "\","
-      "\"bid\":" + DoubleToString(tick.bid, (int)digits) + ","
-      "\"ask\":" + DoubleToString(tick.ask, (int)digits) + ","
-      "\"tick_time_msc\":" + IntegerToString(utc_tick_time_msc) + ","
-      "\"digits\":" + IntegerToString(digits) + ","
-      "\"point\":" + DoubleToString(point, 10) + ","
-      "\"trade_tick_size\":" + DoubleToString(tick_size, 10) + ","
-      "\"trade_tick_value\":" + DoubleToString(tick_value, 10) + ","
-      "\"volume_min\":" + DoubleToString(volume_min, 8) + ","
-      "\"volume_max\":" + DoubleToString(volume_max, 8) + ","
-      "\"volume_step\":" + DoubleToString(volume_step, 8) + ","
-      "\"trade_mode\":" + IntegerToString(trade_mode) + ","
-      "\"visible\":" + (visible != 0 ? "true" : "false")
+      "\"symbol\":\"" + JsonEscape(canonical_symbol) + "\"," +
+      "\"broker_symbol\":\"" + JsonEscape(broker_symbol) + "\"," +
+      "\"bid\":" + DoubleToString(tick.bid, (int)digits) + "," +
+      "\"ask\":" + DoubleToString(tick.ask, (int)digits) + "," +
+      "\"tick_time_msc\":" + IntegerToString(utc_tick_time_msc) + "," +
+      "\"digits\":" + IntegerToString(digits) + "," +
+      "\"point\":" + DoubleToString(point, 10) + "," +
+      "\"trade_tick_size\":" + DoubleToString(tick_size, 10) + "," +
+      "\"trade_tick_value\":" + DoubleToString(tick_value, 10) + "," +
+      "\"volume_min\":" + DoubleToString(volume_min, 8) + "," +
+      "\"volume_max\":" + DoubleToString(volume_max, 8) + "," +
+      "\"volume_step\":" + DoubleToString(volume_step, 8) + "," +
+      "\"trade_mode\":" + IntegerToString(trade_mode) + "," +
+      "\"visible\":" + (visible != 0 ? "true" : "false") +
       "}";
 }
 
