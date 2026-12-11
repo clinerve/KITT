@@ -685,6 +685,27 @@ def reconcile_demo_execution_commands(
                 continue
             if row["command_type"] == "CLOSE":
                 item = management_deals.get(str(row["command_id"])[:12])
+            elif row["position_magic"] is not None and row["position_comment"]:
+                owner_tag = str(row["position_comment"])
+                item = None
+                for deal in deals:
+                    comment = str(deal.get("comment") or "")
+                    if (deal.get("magic") == row["position_magic"]
+                        and comment.startswith(owner_tag + ":")
+                        and deal.get("entry") in {"IN", "INOUT"}):
+                        item = {"ticket": str(deal.get("ticket") or ""),
+                                "price": deal.get("price"), "volume": deal.get("volume"),
+                                "source": "SESSION_OWNED_DEAL"}
+                        break
+                if item is None:
+                    for position in positions:
+                        comment = str(position.get("comment") or "")
+                        if (position.get("magic") == row["position_magic"]
+                            and comment.startswith(owner_tag + ":")):
+                            item = {"ticket": str(position.get("ticket") or ""),
+                                    "price": position.get("price_open"), "volume": position.get("volume"),
+                                    "source": "SESSION_OWNED_POSITION"}
+                            break
             else:
                 item = evidence.get(str(row["command_id"])[:16])
             if item is None:
