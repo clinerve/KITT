@@ -48,6 +48,8 @@ def _resolve_identity(session_id: str, profile_id: str) -> dict[str, str]:
         raise ValueError("Quick Trading session was not found.")
     if session.get("status") != "RUNNING":
         raise ValueError("Only a RUNNING Quick Trading session can be bound to a broker account.")
+    if session.get("execution_mode") != "BROKER_MONITOR_ONLY":
+        raise ValueError("Broker ownership can only be bound to a BROKER_MONITOR_ONLY session.")
     binding = get_profile_broker(profile_id)
     broker = str(binding.get("broker") or "").upper()
     account_id = str(binding.get("account_id") or "")
@@ -182,6 +184,8 @@ def reconcile_quick_session_pnl(session_id: str) -> dict[str, Any]:
         raise ValueError("Quick Trading session was not found.")
     if session.get("status") not in {"RUNNING", "CLOSING"}:
         raise ValueError("Only an active Quick Trading session can reconcile P/L.")
+    if session.get("execution_mode") != "BROKER_MONITOR_ONLY":
+        raise ValueError("Broker P/L reconciliation requires a BROKER_MONITOR_ONLY session.")
 
     ownership = get_quick_session_ownership(session_id)
     if ownership is None:
@@ -336,6 +340,8 @@ def calculate_quick_session_sizing_preflight(
         raise ValueError("Quick Trading session was not found.")
     if session.get("status") != "RUNNING":
         raise ValueError("Sizing preflight requires a RUNNING Quick Trading session.")
+    if session.get("execution_mode") != "BROKER_MONITOR_ONLY":
+        raise ValueError("Broker sizing preflight requires a BROKER_MONITOR_ONLY session.")
     ownership = get_quick_session_ownership(session_id)
     if ownership is None:
         raise ValueError("Quick Trading session has no persisted broker ownership identity.")
