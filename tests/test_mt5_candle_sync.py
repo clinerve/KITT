@@ -176,5 +176,5 @@ def test_quick_session_management_runs_before_same_cycle_setup_dispatch(monkeypa
     batch = MT5CandleBatch(symbol="EURUSD", timeframe="M1", candles=_rows(100))
     result = mt5_candle_sync.sync_mt5_candle_batches("HEADWAY", "123456", [batch])
 
-    assert events == ["monitor", "quick_sessions", "learning", "scan", "dispatch"]
+    assert events == ["monitor", "learning", "quick_sessions", "scan", "dispatch"]
     assert result["results"][0]["demo_runtime"]["quick_sessions"]["status"] == "completed"
