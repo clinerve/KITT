@@ -449,19 +449,6 @@ string BuildHeartbeatPayload(const bool include_candles)
    string balance = identity_matches ? DoubleToString(AccountInfoDouble(ACCOUNT_BALANCE), 2) : "null";
    string equity = identity_matches ? DoubleToString(AccountInfoDouble(ACCOUNT_EQUITY), 2) : "null";
 
-   return "{" +
-      "\"broker\":\"" + JsonEscape(BrokerCode) + "\"," +
-      "\"account_id\":\"" + JsonEscape(ExpectedAccountLogin) + "\"," +
-      "\"terminal_connected\":" + (terminal_connected ? "true" : "false") + "," +
-      "\"authenticated\":" + (identity_matches ? "true" : "false") + "," +
-      "\"trading_allowed\":" + (trading_allowed ? "true" : "false") + "," +
-      "\"account_currency\":" + (identity_matches ? "\"" + JsonEscape(currency) + "\"" : "null") + "," +
-      "\"balance\":" + balance + "," +
-      "\"equity\":" + equity + "," +
-      "\"server\":" + (actual_server != "" ? "\"" + JsonEscape(actual_server) + "\"" : "null") + "," +
-      "\"platform\":\"MT5\"," +
-      "\"instruments\":" + instruments + "," +
-      "\"instrument_errors\":{}," +
    bool deal_history_truncated = false;
    string positions_json = (identity_matches ? BuildPositionSnapshot() : "[]");
    string deals_json = (identity_matches ? BuildDealHistorySnapshot(deal_history_truncated) : "[]");
