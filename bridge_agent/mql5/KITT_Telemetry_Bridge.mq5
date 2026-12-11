@@ -824,7 +824,7 @@ bool ValidateAndAcknowledgeSignal(const string signal_json)
    {
       string expiry = StringSubstr(expires_at, 0, 10);
       StringReplace(expiry, "-", ".");
-      string expiry_time = StringSubstr(expires_at, 11, 8);
+      string expiry_time = StringSubstr(expires_at, 11, 5);
       datetime expiry_utc = StringToTime(expiry + " " + expiry_time);
       if(expiry_utc <= 0 || TimeGMT() >= expiry_utc)
          rejection = "Signal is expired or has an invalid expiry timestamp.";
