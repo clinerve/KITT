@@ -27,6 +27,7 @@ long g_server_utc_offset_seconds = 0;
 datetime g_last_candle_sync = 0;
 datetime g_last_signal_poll = 0;
 datetime g_last_heartbeat_success = 0;
+datetime g_last_heartbeat_attempt = 0;
 string g_api_url = "";
 string g_endpoint_path = "";
 string g_signal_poll_path = "";
@@ -1035,10 +1036,11 @@ void OnDeinit(const int reason)
 void OnTimer()
 {
    datetime now = TimeLocal();
-   bool heartbeat_due = (g_last_heartbeat_success == 0 ||
-                         (now - g_last_heartbeat_success) >= HeartbeatSeconds);
+   bool heartbeat_due = (g_last_heartbeat_attempt == 0 ||
+                         (now - g_last_heartbeat_attempt) >= HeartbeatSeconds);
    if(heartbeat_due)
    {
+      g_last_heartbeat_attempt = now;
       if(SendHeartbeat())
          g_last_heartbeat_success = now;
    }
