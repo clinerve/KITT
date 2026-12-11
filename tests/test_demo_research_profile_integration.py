@@ -29,7 +29,7 @@ def test_profiled_research_setup_keeps_account_and_limits_through_monitoring(
     )
     demo_sizing_profile.save_profile(
         account_id=account["id"],
-        quantity=1.0,
+        quantity=0.01,
         leverage=2,
         max_concurrent_positions=1,
         max_setups_per_cycle=3,
@@ -64,7 +64,8 @@ def test_profiled_research_setup_keeps_account_and_limits_through_monitoring(
     position = demo_account.list_demo_positions(account["id"], "OPEN")[0]
     assert position["id"] == dispatched["position_id"]
     assert position["account_id"] == account["id"]
-    assert position["quantity"] == 1.0
+    assert position["quantity"] == 0.01
+    assert position["quantity_unit"] == "LOTS"
     assert position["leverage"] == 2
     assert lifecycle_events[0][0] == setup["id"]
     assert lifecycle_events[0][1] == "ACTIVE"
