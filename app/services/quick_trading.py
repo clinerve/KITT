@@ -88,7 +88,7 @@ def start_quick_session(account_id: str, profit_target: float, *, now: datetime 
         raise ValueError("Profit target must be a finite USD amount.")
     try:
         target = float(profit_target)
-    except (TypeError, ValueError):
+    except (TypeError, ValueError, OverflowError):
         raise ValueError("Profit target must be a finite USD amount.")
     if not math.isfinite(target) or not MIN_PROFIT_TARGET_USD <= target <= MAX_PROFIT_TARGET_USD:
         raise ValueError("Profit target must be between $10 and $500,000.")
@@ -195,17 +195,24 @@ def complete_quick_session(session_id: str, *, all_session_positions_closed: boo
     return _session_dict(updated)
 
 
-def fail_quick_session(session_id: str, reason: str) -> dict[str, Any]:
+def fail_quick_session(session_id: str, reason: str, *,
+                       all_session_positions_closed: bool = False) -> dict[str, Any]:
+    """Record an execution failure without releasing the account lock if positions may remain."""
     message = str(reason or "").strip()
     if not message:
         raise ValueError("A failure reason is required.")
+    if not isinstance(all_session_positions_closed, bool):
+        raise ValueError("Position-closure confirmation must be boolean.")
     timestamp = _iso(_now())
+    terminal_status = "FAILED" if all_session_positions_closed else "CLOSING"
     initialise_quick_session_schema()
     with get_connection() as db:
         db.execute("""
-            UPDATE quick_trading_sessions SET status = 'FAILED', failure_reason = ?, updated_at = ?
+            UPDATE quick_trading_sessions
+            SET status = ?, failure_reason = ?, close_reason = 'EXECUTION_FAILURE',
+                close_requested_at = COALESCE(close_requested_at, ?), updated_at = ?
             WHERE id = ? AND status IN ('RUNNING', 'CLOSING')
-        """, (message[:500], timestamp, session_id))
+        """, (terminal_status, message[:500], timestamp, timestamp, session_id))
         row = db.execute("SELECT * FROM quick_trading_sessions WHERE id = ?", (session_id,)).fetchone()
     if row is None:
         raise ValueError("Quick Trading session was not found.")
