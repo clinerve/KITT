@@ -128,7 +128,7 @@ def test_execution_acknowledgement_is_idempotent_and_requires_fill_evidence(comm
     )
     assert first["state"] == "EXECUTED"
     retry = commands.acknowledge_demo_execution_command(
-        "profile-a", command["command_id"], outcome="EXECUTED",
+        "profile-a", command["command_id"], terminal_id="terminal-a", outcome="EXECUTED",
         terminal_ticket="90001", fill_price=1.1001, filled_volume=0.25,
         retcode=10009,
     )
