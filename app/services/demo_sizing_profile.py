@@ -11,6 +11,7 @@ DATABASE_PATH = ROOT / "storage" / "kitt.db"
 
 DEFAULT_PROFILE = {
     "quantity": 0.01,
+    "quantity_unit": "LOTS",
     "leverage": 1,
     "max_concurrent_positions": 1,
     "max_setups_per_cycle": 5,
@@ -96,6 +97,7 @@ def get_profile(account_id: str) -> dict[str, Any]:
 
     result = dict(row)
     result["enabled"] = bool(result["enabled"])
+    result["quantity_unit"] = "LOTS"
     result["environment"] = "DEMO"
     result["automatic_dispatch_enabled"] = False
     return result
