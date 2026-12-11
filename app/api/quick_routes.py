@@ -8,6 +8,7 @@ from app.services.quick_session_ownership import (
     get_quick_session_ownership,
     identify_session_positions,
     reconcile_quick_session_pnl,
+    confirm_quick_session_closure,
 )
 from app.services.quick_trading import (
     get_active_quick_session,
@@ -129,6 +130,21 @@ def reconcile_quick_session_broker_pnl(session_id: str):
     return {
         "status": "success",
         "reconciliation": result,
+        "execution_enabled": False,
+        "order_submission_enabled": False,
+        "position_closure_enabled": False,
+    }
+
+
+@router.post("/sessions/{session_id}/confirm-closure")
+def confirm_quick_session_broker_closure(session_id: str):
+    try:
+        result = confirm_quick_session_closure(session_id)
+    except ValueError as error:
+        raise HTTPException(status_code=409, detail=str(error)) from error
+    return {
+        "status": "success",
+        "closure": result,
         "execution_enabled": False,
         "order_submission_enabled": False,
         "position_closure_enabled": False,
