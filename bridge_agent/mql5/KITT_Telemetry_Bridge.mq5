@@ -792,8 +792,12 @@ bool ValidateAndAcknowledgeSignal(const string signal_json)
    double stop_loss = 0.0;
    bool risk_approved = false;
 
-   if(!JsonReadString(signal_json, "signal_id", signal_id) ||
-      !JsonReadString(signal_json, "broker", broker) ||
+   if(!JsonReadString(signal_json, "signal_id", signal_id))
+   {
+      Print("KITT bridge: signal ID is missing or malformed; cannot acknowledge.");
+      return false;
+   }
+   if(!JsonReadString(signal_json, "broker", broker) ||
       !JsonReadString(signal_json, "account_id", account_id) ||
       !JsonReadString(signal_json, "symbol", symbol) ||
       !JsonReadString(signal_json, "direction", direction) ||
@@ -802,7 +806,8 @@ bool ValidateAndAcknowledgeSignal(const string signal_json)
       !JsonReadNumber(signal_json, "stop_loss", stop_loss) ||
       !JsonReadBoolean(signal_json, "risk_approved", risk_approved))
    {
-      Print("KITT bridge: signal failed required-field parsing; not acknowledged.");
+      SendSignalAcknowledgement(signal_id, "REJECTED", "Signal is missing required or correctly typed fields.");
+      Print("KITT bridge: signal failed required-field parsing and was rejected.");
       return false;
    }
 
