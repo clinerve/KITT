@@ -11,7 +11,9 @@ from typing import Any
 from app.db.database import get_connection
 from app.live.accounts import get_profile_broker
 from app.live.bridge import get_bridge_deal_history, get_bridge_status
-from app.services.quick_trading import evaluate_quick_session, get_quick_session
+from app.services.quick_trading import (
+    evaluate_quick_session, get_quick_session, refresh_closing_quick_session_pnl,
+)
 
 MAX_MT5_MAGIC = 2_147_483_647
 
@@ -176,8 +178,8 @@ def reconcile_quick_session_pnl(session_id: str) -> dict[str, Any]:
     session = get_quick_session(session_id)
     if session is None:
         raise ValueError("Quick Trading session was not found.")
-    if session.get("status") != "RUNNING":
-        raise ValueError("Only a RUNNING Quick Trading session can reconcile P/L.")
+    if session.get("status") not in {"RUNNING", "CLOSING"}:
+        raise ValueError("Only an active Quick Trading session can reconcile P/L.")
 
     ownership = get_quick_session_ownership(session_id)
     if ownership is None:
@@ -253,7 +255,12 @@ def reconcile_quick_session_pnl(session_id: str) -> dict[str, Any]:
     # Keep positive rebates in realised P/L and represent only net charges as costs.
     realised_profit += max(0.0, commission_and_fees)
     costs = max(0.0, -commission_and_fees)
-    updated = evaluate_quick_session(
+    persist_pnl = (
+        refresh_closing_quick_session_pnl
+        if session.get("status") == "CLOSING"
+        else evaluate_quick_session
+    )
+    updated = persist_pnl(
         session_id,
         realised_pnl=realised_profit,
         floating_pnl=floating_profit,
