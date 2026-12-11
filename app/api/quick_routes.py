@@ -11,6 +11,7 @@ from app.services.quick_session_ownership import (
     reconcile_quick_session_pnl,
     confirm_quick_session_closure,
     calculate_quick_session_sizing_preflight,
+    process_quick_broker_session,
 )
 from app.services.quick_trading import (
     get_active_quick_session,
@@ -207,4 +208,19 @@ def preflight_quick_session_sizing(
         "execution_enabled": False,
         "order_submission_enabled": False,
         "position_closure_enabled": False,
+    }
+
+
+@router.post("/sessions/{session_id}/process")
+def process_broker_quick_session(session_id: str):
+    """Reconcile target/deadline P/L and queue closures for this session's Demo positions."""
+    try:
+        result = process_quick_broker_session(session_id)
+    except ValueError as error:
+        raise HTTPException(status_code=409, detail=str(error)) from error
+    return {
+        "status": "success",
+        **result,
+        "demo_only": True,
+        "live_order_submission_enabled": False,
     }
