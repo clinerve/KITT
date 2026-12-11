@@ -66,7 +66,30 @@ def test_current_account_monitor_blocks_stale_feed(monkeypatch):
             "account_id": account_id, "positions_checked": 1, "results": []
         })
 
-    result = monitor.monitor_current_demo_account_positions()
+    result = monitor.monitor_current_demo_account_positions(source="mt5_bridge:headway:123")
     assert captured == {}
     assert result["status"] == "blocked_by_market_data"
     assert result["feeds"]["EURUSD"]["status"] == "stale_feed"
+
+
+
+def test_current_account_monitor_blocks_when_authenticated_source_is_missing(monkeypatch):
+    from app.services import demo_account, market_data
+
+    monkeypatch.setattr(demo_account, "get_account", lambda: {
+        "id": "demo-3", "enabled": 1
+    })
+    monkeypatch.setattr(monitor, "list_demo_positions", lambda *_args: [
+        {"id": "p4", "symbol": "EURUSD"},
+    ])
+    monkeypatch.setattr(
+        market_data, "get_market_data",
+        lambda *_args, **_kwargs: pytest.fail("Do not read merged candles without a source."),
+    )
+
+    result = monitor.monitor_current_demo_account_positions()
+
+    assert result["status"] == "blocked_by_market_data"
+    assert result["feeds"]["EURUSD"]["status"] == "authenticated_source_required"
+    assert result["results"][0]["status"] == "BLOCKED"
+    assert result["broker_orders_enabled"] is False
