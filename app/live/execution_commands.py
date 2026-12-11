@@ -232,7 +232,7 @@ def _size_from_snapshot(
     risk_percent: float,
 ) -> dict[str, float]:
     if not math.isfinite(risk_percent) or not 0.01 <= risk_percent <= MAX_RISK_PERCENT:
-        raise ValueError("Demo order risk must be between 0.01% and 0.50%.")
+        raise ValueError("Execution risk must be between 0.01% and 0.50%.")
     equity = float(bridge.get("equity") or 0)
     free_margin = float(bridge.get("free_margin") or 0)
     tick_size = float(instrument.get("trade_tick_size") or 0)
@@ -247,7 +247,7 @@ def _size_from_snapshot(
     stop = float(signal["stop_loss"])
     values = (equity, free_margin, tick_size, tick_value, volume_min, volume_max, volume_step, margin_per_lot, entry, stop)
     if not all(math.isfinite(v) and v > 0 for v in values):
-        raise ValueError("Fresh account and broker contract values are required for Demo sizing.")
+        raise ValueError("Fresh account and broker contract values are required for MT5 sizing.")
     distance = abs(entry - stop)
     if distance <= 0:
         raise ValueError("A non-zero stop distance is mandatory.")
@@ -409,7 +409,8 @@ def poll_demo_execution_commands(profile_id: str, *, terminal_id: str, limit: in
         "commands": commands,
         "count": len(commands),
         "demo_order_submission_enabled": bridge.get("account_trade_mode") == "DEMO",
-        "live_order_submission_enabled": bridge.get("account_trade_mode") == "REAL",
+        "live_order_submission_enabled": bridge.get("account_trade_mode") == "REAL" and
+            read_live_quick_execution_permission(profile_id).get("armed") is True,
     }
 
 
@@ -423,7 +424,7 @@ def acknowledge_demo_execution_command(
     if not isinstance(terminal_id, str) or not terminal_id.strip() or len(terminal_id) > 128:
         raise ValueError("A stable terminal instance ID is required for execution acknowledgement.")
     if outcome not in allowed:
-        raise ValueError("Unsupported Demo execution command outcome.")
+        raise ValueError("Unsupported execution command outcome.")
     if len(reason) > 240 or len(terminal_ticket) > 32:
         raise ValueError("Execution acknowledgement field is too long.")
     for name, value in (("fill_price", fill_price), ("filled_volume", filled_volume)):
@@ -432,7 +433,7 @@ def acknowledge_demo_execution_command(
     now = _now().isoformat()
     binding = get_profile_broker(profile_id)
     bridge = get_bridge_status(profile_id)
-    if not _execution_terminal(binding, bridge):
+    if not _execution_terminal(profile_id, binding, bridge):
         raise ValueError("Only the matching authenticated and execution-authorized terminal can acknowledge execution.")
     with get_connection() as db:
         row = db.execute(
