@@ -393,6 +393,7 @@ def reconcile_demo_execution_commands(
                 "ticket": str(deal.get("ticket") or ""),
                 "price": deal.get("price"),
                 "volume": deal.get("volume"),
+                "magic": deal.get("magic"),
             }
     positions_by_ticket = {str(p.get("ticket")): p for p in positions}
     matched = updated = 0
@@ -437,6 +438,8 @@ def reconcile_demo_execution_commands(
             else:
                 item = evidence.get(str(row["command_id"])[:16])
             if item is None:
+                continue
+            if row["command_type"] == "CLOSE" and item.get("magic") != row["position_magic"]:
                 continue
             matched += 1
             try:
