@@ -132,7 +132,7 @@ submit a broker order.
 
 The EA polls one approved signal after a successful heartbeat, validates its account identity, instrument, direction, risk approval, stop geometry and expiry, then sends a signed `RECEIVED` or `REJECTED` acknowledgement. Demo and Live terminals use this same signal contract. After the signal is acknowledged, a separate command queue delivers risk-sized commands. Ordinary Demo execution and session-bound Quick execution use the same signed queue; Live commands are delivered only to an explicitly armed Real account and only when attached to an active broker-bound Quick session.
 
-## Demo execution channel
+## MT5 execution channel (Demo and Live Quick)
 
 The EA includes `KITT_DemoExecution.mqh`, which polls the authenticated
 `/bridge/execution/poll` endpoint separately from signal delivery and telemetry.
@@ -155,14 +155,7 @@ marker before `OrderSend`; uncertain outcomes are reported as `UNKNOWN` and are
 not automatically retried. This prevents duplicate submission after a lost
 response, but uncertain cases require broker reconciliation.
 
-`EnableDemoOrderExecution` is **true by default** for the Demo build, but the
-EA submits only when all independent Demo account-mode, Demo/Trial server,
-terminal-permission, broker, login and exact-server checks pass. Setting the
-input to `false` disables Demo order submission. The server execution-command
-queue independently rejects Live/Real terminals regardless of EA input. No Live order submission path is active. Position modification and
-closure management are not included in this first execution slice; those are
-separate follow-up capabilities and must be built before unattended Quick
-Trading can be considered complete.
+`EnableDemoOrderExecution` is **true by default** and `EnableLiveOrderExecution` is **false by default**. Demo entries require the actual MT5 Demo account mode, a Demo/Trial server and exact broker/login/server/terminal checks. Live Quick entries require the actual Real account mode, the exact broker/login/server, an explicitly armed KITT permission capped at 0.25% risk per position, and the EA Live input. The server delivers Live OPEN commands only when the command is bound to an active Quick session. Turning off Live entry permission blocks new OPEN commands but does not disable protective MODIFY/CLOSE commands for existing session-owned positions.
 
 ## Validation boundary
 
