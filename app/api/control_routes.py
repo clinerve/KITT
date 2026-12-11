@@ -1,6 +1,7 @@
 
 from fastapi import APIRouter, HTTPException
 from pydantic import BaseModel, Field
+from typing import Literal
 
 
 
@@ -58,6 +59,7 @@ class DemoQueueRequest(BaseModel):
     symbol: str
     direction: str
     quantity: float = Field(gt=0)
+    quantity_unit: Literal["UNITS", "LOTS"] = "UNITS"
     entry_price: float = Field(gt=0)
     stop_loss: float = Field(gt=0)
     leverage: int = Field(ge=1, le=100)
