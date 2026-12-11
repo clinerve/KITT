@@ -142,3 +142,39 @@ def test_mt5_candle_sync_triggers_source_pinned_research_after_history_threshold
     assert result["results"][0]["research_scan"]["scan"]["scan_id"] == "scan-1"
     assert dispatched == [{"id": "setup-1", "status": "PENDING"}]
     assert result["results"][0]["research_scan"]["demo_dispatch"]["status"] == "permission_disabled"
+
+
+
+def test_quick_session_management_runs_before_same_cycle_setup_dispatch(monkeypatch):
+    events = []
+    monkeypatch.setattr(mt5_candle_sync, "import_market_csv", lambda **kwargs: {"inserted": 100})
+    monkeypatch.setattr(mt5_candle_sync, "record_feed_result", lambda **kwargs: None)
+    monkeypatch.setattr(mt5_candle_sync, "get_market_data", lambda **kwargs: [{}] * 100)
+    monkeypatch.setattr(
+        mt5_candle_sync, "monitor_current_demo_account_positions",
+        lambda **kwargs: events.append("monitor") or {"status": "monitored"},
+    )
+    monkeypatch.setattr(
+        mt5_candle_sync, "process_active_quick_demo_sessions",
+        lambda **kwargs: events.append("quick_sessions") or {"status": "completed"},
+    )
+    monkeypatch.setattr(
+        mt5_candle_sync, "record_unobserved_demo_positions",
+        lambda **kwargs: events.append("learning") or {"status": "completed"},
+    )
+    monkeypatch.setattr(
+        mt5_candle_sync, "scan_live_market",
+        lambda **kwargs: events.append("scan") or {
+            "status": "completed", "setup": {"id": "setup-1", "status": "PENDING"},
+        },
+    )
+    monkeypatch.setattr(
+        mt5_candle_sync, "dispatch_research_setup_to_demo_if_enabled",
+        lambda setup: events.append("dispatch") or {"status": "permission_disabled"},
+    )
+
+    batch = MT5CandleBatch(symbol="EURUSD", timeframe="M1", candles=_rows(100))
+    result = mt5_candle_sync.sync_mt5_candle_batches("HEADWAY", "123456", [batch])
+
+    assert events == ["monitor", "quick_sessions", "learning", "scan", "dispatch"]
+    assert result["results"][0]["demo_runtime"]["quick_sessions"]["status"] == "completed"
