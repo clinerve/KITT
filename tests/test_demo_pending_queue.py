@@ -474,8 +474,8 @@ def test_autonomous_dispatch_pauses_when_existing_quick_positions_have_stale_fee
     )
 
     result = queue.dispatch_research_setup_to_demo_if_enabled({
-        "id": "setup-stale", "status": "PENDING", "source": "mt5_bridge:headway:6475712",
-    })
+        "id": "setup-stale", "status": "PENDING",
+    }, source="mt5_bridge:headway:6475712")
     assert result["status"] == "session_positions_unmonitored"
     assert result["feeds"]["EURUSD"]["status"] == "stale"
     assert result["broker_orders_enabled"] is False
