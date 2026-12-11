@@ -357,6 +357,30 @@ def process_quick_broker_session(session_id: str) -> dict[str, Any]:
     }
 
 
+def process_active_quick_broker_sessions() -> dict[str, Any]:
+    """Run target/deadline and Demo closure management for every active broker-bound Quick session."""
+    from app.services.quick_trading import list_active_quick_sessions
+
+    sessions = list_active_quick_sessions("BROKER_MONITOR_ONLY")
+    results: list[dict[str, Any]] = []
+    for session in sessions:
+        try:
+            results.append(process_quick_broker_session(session["id"]))
+        except Exception as error:
+            results.append({
+                "status": "error", "session_id": session["id"],
+                "error": str(error)[:250], "order_submission_enabled": False,
+            })
+    return {
+        "status": "completed",
+        "sessions_considered": len(sessions),
+        "sessions_completed": sum(item.get("status") == "completed" for item in results),
+        "results": results,
+        "order_submission_enabled": False,
+        "demo_position_management_enabled": True,
+    }
+
+
 def confirm_quick_session_closure(session_id: str) -> dict[str, Any]:
     """Complete a closing session only after fresh broker telemetry proves it is flat."""
     session = get_quick_session(session_id)
