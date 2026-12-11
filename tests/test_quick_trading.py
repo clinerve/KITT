@@ -560,3 +560,23 @@ def test_closing_pnl_refresh_rejects_running_or_completed_sessions(session_db):
         quick_trading.refresh_closing_quick_session_pnl(
             running["id"], realised_pnl=99, floating_pnl=0,
         )
+
+
+
+def test_quick_session_defaults_to_virtual_demo_mode(session_db):
+    session = quick_trading.start_quick_session("demo", 25)
+    assert session["execution_mode"] == "VIRTUAL_DEMO"
+
+
+def test_quick_session_supports_broker_monitor_mode_without_enabling_execution(session_db):
+    session = quick_trading.start_quick_session(
+        "demo", 25, execution_mode="BROKER_MONITOR_ONLY",
+    )
+    assert session["execution_mode"] == "BROKER_MONITOR_ONLY"
+
+
+def test_quick_session_rejects_unsupported_execution_mode(session_db):
+    with pytest.raises(ValueError, match="execution mode"):
+        quick_trading.start_quick_session(
+            "demo", 25, execution_mode="LIVE_EXECUTION",
+        )
