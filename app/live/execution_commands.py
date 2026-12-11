@@ -138,6 +138,11 @@ def _execution_terminal(profile_id: str, binding: dict[str, Any], bridge: dict[s
     return bool(permission.get("armed") and _live_terminal(binding, bridge))
 
 
+def _position_management_terminal(profile_id: str, binding: dict[str, Any], bridge: dict[str, Any]) -> bool:
+    """Permit protective position management on a verified account even after Live entry disarm."""
+    return _demo_terminal(binding, bridge) or _live_terminal(binding, bridge)
+
+
 def _execution_risk_percent(profile_id: str, bridge: dict[str, Any]) -> float:
     if bridge.get("account_trade_mode") == "REAL":
         permission = read_live_quick_execution_permission(profile_id)
@@ -461,8 +466,12 @@ def poll_demo_execution_commands(profile_id: str, *, terminal_id: str, limit: in
         raise ValueError("Execution command poll limit must be between 1 and 5.")
     binding = get_profile_broker(profile_id)
     bridge = get_bridge_status(profile_id)
-    if not _execution_terminal(profile_id, binding, bridge):
-        raise ValueError("Execution commands require a matching Demo terminal or explicitly armed Live terminal.")
+    if not _position_management_terminal(profile_id, binding, bridge):
+        raise ValueError("A matching authenticated Demo or Real MT5 terminal is required for command polling.")
+    live_armed = (
+        bridge.get("account_trade_mode") == "REAL"
+        and read_live_quick_execution_permission(profile_id).get("armed") is True
+    )
     is_live = bridge.get("account_trade_mode") == "REAL"
     now = _now().isoformat()
     with get_connection() as db:
@@ -491,10 +500,14 @@ def poll_demo_execution_commands(profile_id: str, *, terminal_id: str, limit: in
             SELECT * FROM mt5_execution_commands
             WHERE profile_id=? AND state IN ('QUEUED','DELIVERED') AND expires_at>?
               AND (terminal_id IS NULL OR terminal_id=?)
-              AND (?=0 OR command_type IN ('MODIFY','CLOSE') OR quick_session_id IS NOT NULL)
+              AND (
+                    ?=0
+                    OR (?=1 AND command_type IN ('MODIFY','CLOSE'))
+                    OR (?=1 AND command_type='OPEN' AND quick_session_id IS NOT NULL)
+                  )
             ORDER BY CASE WHEN command_type='OPEN' THEN 1 ELSE 0 END ASC,
                      created_at ASC LIMIT ?
-        """, (profile_id, now, terminal_id, int(is_live), limit)).fetchall()
+        """, (profile_id, now, terminal_id, int(not is_live), int(live_armed), int(live_armed), limit)).fetchall()
         commands = []
         for row in rows:
             item = dict(row)
@@ -561,8 +574,6 @@ def acknowledge_demo_execution_command(
     now = _now().isoformat()
     binding = get_profile_broker(profile_id)
     bridge = get_bridge_status(profile_id)
-    if not _execution_terminal(profile_id, binding, bridge):
-        raise ValueError("Only the matching authenticated and execution-authorized terminal can acknowledge execution.")
     with get_connection() as db:
         row = db.execute(
             "SELECT * FROM mt5_execution_commands WHERE profile_id=? AND command_id=?",
@@ -570,6 +581,13 @@ def acknowledge_demo_execution_command(
         ).fetchone()
         if row is None:
             raise ValueError("Execution command does not exist for this profile.")
+        allowed_terminal = (
+            _position_management_terminal(profile_id, binding, bridge)
+            if row["command_type"] in {"MODIFY", "CLOSE"}
+            else _execution_terminal(profile_id, binding, bridge)
+        )
+        if not allowed_terminal:
+            raise ValueError("The matching terminal is not authorized for this command type.")
         if row["broker"] != binding["broker"] or str(row["account_id"]) != str(binding["account_id"]):
             raise ValueError("Execution command belongs to a different account.")
         if row["terminal_id"] != terminal_id:
@@ -608,9 +626,6 @@ def reconcile_demo_execution_commands(
         (expected_server and expected_server.casefold() != str(server_name).casefold())):
         return {"matched": 0, "updated": 0}
     bridge = get_bridge_status(profile_id)
-    if bridge.get("account_trade_mode") == "REAL" and not read_live_quick_execution_permission(profile_id).get("armed"):
-        # Telemetry is still accepted; only execution-command reconciliation is account-authorized.
-        return {"matched": 0, "updated": 0}
     if bridge.get("account_trade_mode") not in {"DEMO", "REAL"}:
         return {"matched": 0, "updated": 0}
 
