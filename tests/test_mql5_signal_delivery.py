@@ -142,3 +142,39 @@ def test_signal_rejects_expired_setup_and_wrong_account_feed(signal_db):
         delivery.publish_approved_signal(
             "profile-a", wrong_source, risk_approved=True, approval_ref="risk-005",
         )
+
+
+def test_signal_rejects_non_finite_prices_and_wrong_side_targets(signal_db):
+    bad = approved_setup(target_1=float("nan"))
+    with pytest.raises(ValueError, match="finite and positive"):
+        delivery.publish_approved_signal(
+            "profile-a", bad, risk_approved=True, approval_ref="risk-006",
+        )
+    bad_target = approved_setup(target_1=1.0990)
+    with pytest.raises(ValueError, match="wrong side of entry"):
+        delivery.publish_approved_signal(
+            "profile-a", bad_target, risk_approved=True, approval_ref="risk-007",
+        )
+
+
+def test_expired_signal_acknowledgement_persists_terminal_state(signal_db):
+    published = delivery.publish_approved_signal(
+        "profile-a", approved_setup(),
+        risk_approved=True, approval_ref="risk-008",
+    )
+    delivery.poll_signals("profile-a")
+    with delivery.get_connection() as db:
+        db.execute(
+            "UPDATE live_bridge_signals SET expires_at=? WHERE signal_id=?",
+            ((datetime.now(timezone.utc) - timedelta(seconds=1)).isoformat(), published["signal_id"]),
+        )
+    result = delivery.acknowledge_signal(
+        "profile-a", published["signal_id"], outcome="RECEIVED",
+    )
+    assert result["state"] == "EXPIRED"
+    with delivery.get_connection() as db:
+        row = db.execute(
+            "SELECT state FROM live_bridge_signals WHERE signal_id=?",
+            (published["signal_id"],),
+        ).fetchone()
+    assert row["state"] == "EXPIRED"
