@@ -96,8 +96,146 @@ bool KITT_BrokerOrderAlreadySeen(const string comment_tag)
    return false;
 }
 
+bool KITT_ManageDemoPosition(const string json,const string action)
+{
+   string id="",broker="",account="",server="",symbol="",direction="",ticket_text="";
+   double sl=0,tp=0,volume=0;
+   if(!JsonReadString(json,"command_id",id)||
+      !JsonReadString(json,"broker",broker)||
+      !JsonReadString(json,"account_id",account)||
+      !JsonReadString(json,"server_name",server)||
+      !JsonReadString(json,"symbol",symbol)||
+      !JsonReadString(json,"direction",direction)||
+      !JsonReadString(json,"position_ticket",ticket_text)||
+      !JsonReadNumber(json,"stop_loss",sl)||
+      !JsonReadNumber(json,"take_profit",tp)||
+      !JsonReadNumber(json,"volume",volume))
+      return false;
+   ulong ticket=(ulong)StringToInteger(ticket_text);
+   if(id==""||ticket==0||!KITT_DemoExecutionAllowed()||
+      broker!=BrokerCode||account!=ExpectedAccountLogin||server!=ExpectedServerName||
+      (symbol!="EURUSD"&&symbol!="XAUUSD")||
+      (direction!="BUY"&&direction!="SELL")||
+      !IsFinitePositive(sl)||!IsFinitePositive(tp)||!IsFinitePositive(volume))
+   {
+      KITT_SendExecutionAck(id,"REJECTED","",0,0,0,"Position-management identity or fields are invalid.");
+      return false;
+   }
+   if(!PositionSelectByTicket(ticket)||
+      PositionGetString(POSITION_SYMBOL)!=(symbol=="EURUSD"?EurUsdSymbol:XauUsdSymbol)||
+      PositionGetInteger(POSITION_MAGIC)!=KittMagicNumber||
+      StringFind(PositionGetString(POSITION_COMMENT),"KITT:")!=0)
+   {
+      KITT_SendExecutionAck(id,"REJECTED","",0,0,0,"Position ticket is not an open KITT-managed position.");
+      return false;
+   }
+   string marker="KITT_MGMT_"+StringSubstr(id,0,24);
+   if(GlobalVariableCheck(marker))
+   {
+      KITT_SendExecutionAck(id,"UNKNOWN",ticket_text,0,0,0,"Management marker exists; reconcile broker position before retry.");
+      return false;
+   }
+   string broker_symbol=PositionGetString(POSITION_SYMBOL);
+   double current_volume=PositionGetDouble(POSITION_VOLUME);
+   double old_sl=PositionGetDouble(POSITION_SL);
+   double old_tp=PositionGetDouble(POSITION_TP);
+   long position_type=PositionGetInteger(POSITION_TYPE);
+   if((direction=="BUY"&&position_type!=POSITION_TYPE_BUY)||
+      (direction=="SELL"&&position_type!=POSITION_TYPE_SELL)||
+      volume>current_volume+1e-9)
+   {
+      KITT_SendExecutionAck(id,"REJECTED","",0,0,0,"Position direction or requested volume no longer matches.");
+      return false;
+   }
+   MqlTick tick;
+   if(!SymbolInfoTick(broker_symbol,tick)||tick.time<=0||
+      (long)TimeTradeServer()-(long)tick.time>15)
+   {
+      KITT_SendExecutionAck(id,"REJECTED","",0,0,0,"Fresh broker tick required for position management.");
+      return false;
+   }
+   MqlTradeRequest request;
+   MqlTradeCheckResult check;
+   MqlTradeResult result;
+   ZeroMemory(request);ZeroMemory(check);ZeroMemory(result);
+   request.symbol=broker_symbol;
+   request.position=ticket;
+   request.magic=(ulong)KittMagicNumber;
+   request.comment="KITT-MGMT:"+StringSubstr(id,0,12);
+   if(action=="MODIFY")
+   {
+      double point=SymbolInfoDouble(broker_symbol,SYMBOL_POINT);
+      long stops=0,digits=0;
+      SymbolInfoInteger(broker_symbol,SYMBOL_TRADE_STOPS_LEVEL,stops);
+      SymbolInfoInteger(broker_symbol,SYMBOL_DIGITS,digits);
+      double distance=stops*point;
+      double new_sl=NormalizeDouble(sl,(int)digits);
+      double new_tp=NormalizeDouble(tp,(int)digits);
+      if((direction=="BUY"&&(new_sl>=tick.bid||tick.bid-new_sl<distance||
+            (old_sl>0&&new_sl<=old_sl)||new_tp<=tick.ask))||
+         (direction=="SELL"&&(new_sl<=tick.ask||new_sl-tick.ask<distance||
+            (old_sl>0&&new_sl>=old_sl)||new_tp>=tick.bid))||
+         (old_tp>0&&new_tp!=old_tp&&
+            ((direction=="BUY"&&new_tp<old_tp)||(direction=="SELL"&&new_tp>old_tp))))
+      {
+         KITT_SendExecutionAck(id,"REJECTED","",0,0,0,"Stop modification would loosen protection or violate broker stop rules.");
+         return false;
+      }
+      request.action=TRADE_ACTION_SLTP;
+      request.sl=new_sl;
+      request.tp=new_tp;
+   }
+   else if(action=="CLOSE")
+   {
+      double step=SymbolInfoDouble(broker_symbol,SYMBOL_VOLUME_STEP);
+      double minimum=SymbolInfoDouble(broker_symbol,SYMBOL_VOLUME_MIN);
+      double normalized=NormalizeDouble(MathFloor((volume+1e-10)/step)*step,8);
+      if(step<=0||minimum<=0||normalized<minimum||
+         MathAbs(normalized-volume)>step*0.01)
+      {
+         KITT_SendExecutionAck(id,"REJECTED","",0,0,0,"Close volume violates broker minimum or step.");
+         return false;
+      }
+      request.action=TRADE_ACTION_DEAL;
+      request.volume=normalized;
+      request.type=(position_type==POSITION_TYPE_BUY?ORDER_TYPE_SELL:ORDER_TYPE_BUY);
+      request.price=(request.type==ORDER_TYPE_BUY?tick.ask:tick.bid);
+      request.deviation=(ulong)MaxExecutionSlippagePoints;
+      request.type_filling=ORDER_FILLING_IOC;
+   }
+   else return false;
+
+   if(!OrderCheck(request,check)||check.retcode!=0)
+   {
+      KITT_SendExecutionAck(id,"REJECTED","",0,0,check.retcode,"Position-management OrderCheck failed: "+check.comment);
+      return false;
+   }
+   GlobalVariableSet(marker,(double)TimeGMT());
+   GlobalVariablesFlush();
+   ResetLastError();
+   bool sent=OrderSend(request,result);
+   if(!sent)
+   {
+      KITT_SendExecutionAck(id,"UNKNOWN",ticket_text,result.price,result.volume,result.retcode,
+         "Position-management outcome uncertain; broker reconciliation required.");
+      return false;
+   }
+   if(result.retcode==TRADE_RETCODE_DONE||result.retcode==TRADE_RETCODE_DONE_PARTIAL)
+   {
+      KITT_SendExecutionAck(id,"EXECUTED",ticket_text,
+         (action=="CLOSE"?result.price:tick.bid),result.volume,result.retcode,result.comment);
+      return true;
+   }
+   KITT_SendExecutionAck(id,"UNKNOWN",ticket_text,result.price,result.volume,result.retcode,
+      "Non-final management response; reconcile before retry.");
+   return false;
+}
+
 bool KITT_ExecuteDemoCommand(const string json)
 {
+   string command_type="";
+   if(JsonReadString(json,"command_type",command_type)&&command_type!="OPEN")
+      return KITT_ManageDemoPosition(json,command_type);
    string id="", broker="", account="", server="", symbol="", side="", expiry="";
    double volume=0, entry=0, max_deviation=0, sl=0, tp=0, risk_cash=0;
    if(!JsonReadString(json,"command_id",id) ||
