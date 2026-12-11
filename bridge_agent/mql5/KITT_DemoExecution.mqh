@@ -443,7 +443,7 @@ bool KITT_ExecuteDemoCommand(const string json)
 
 bool KITT_PollDemoExecution()
 {
-   if(!EnableDemoOrderExecution||!KITT_ExecutionAllowed()) return true;
+   if(!KITT_ExecutionAllowed()) return true;
    if(g_last_execution_poll>0&&TimeLocal()-g_last_execution_poll<ExecutionPollSeconds)
       return true;
    string path="/live-api/profiles/"+ProfileId+"/bridge/execution/poll";
