@@ -345,3 +345,43 @@ def test_broker_sizing_rejects_stop_on_wrong_side(direction, stop):
                 "volume_step": 0.01,
             },
         )
+
+
+
+def test_failed_close_keeps_session_lock_until_positions_are_flat(session_db):
+    session = quick_trading.start_quick_session("demo", 10)
+    quick_trading.evaluate_quick_session(
+        session["id"], realised_pnl=0, floating_pnl=0,
+        now=datetime.fromisoformat(session["deadline_at"]),
+    )
+    failed = quick_trading.fail_quick_session(
+        session["id"], "Broker close request timed out",
+        all_session_positions_closed=False,
+    )
+    assert failed["status"] == "CLOSING"
+    assert failed["failure_reason"] == "Broker close request timed out"
+    with pytest.raises(ValueError, match="already has an active"):
+        quick_trading.start_quick_session("demo", 20)
+
+
+def test_confirmed_flat_failure_releases_session_lock(session_db):
+    session = quick_trading.start_quick_session("demo", 10)
+    quick_trading.evaluate_quick_session(
+        session["id"], realised_pnl=0, floating_pnl=0,
+        now=datetime.fromisoformat(session["deadline_at"]),
+    )
+    failed = quick_trading.fail_quick_session(
+        session["id"], "Execution adapter stopped after verified closure",
+        all_session_positions_closed=True,
+    )
+    assert failed["status"] == "FAILED"
+    next_session = quick_trading.start_quick_session("demo", 20)
+    assert next_session["status"] == "RUNNING"
+
+
+def test_session_clock_reports_remaining_seconds(session_db, monkeypatch):
+    fixed_now = datetime(2026, 12, 11, 12, 0, tzinfo=timezone.utc)
+    monkeypatch.setattr(quick_trading, "_now", lambda: fixed_now)
+    session = quick_trading.start_quick_session("demo", 10, now=fixed_now)
+    assert session["elapsed_seconds"] == 0
+    assert session["remaining_seconds"] == 1800
