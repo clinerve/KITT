@@ -4,6 +4,7 @@ import math
 import sqlite3
 import uuid
 from datetime import datetime, timedelta, timezone
+from decimal import Decimal, ROUND_CEILING
 from typing import Any
 
 from app.db.database import get_connection
@@ -296,8 +297,11 @@ def derive_broker_sizing_inputs(*, entry_price: float, stop_loss: float,
 
     # Round risk distance UP to a whole broker tick so sizing cannot understate
     # exposure when a strategy price is not aligned to the symbol's tick grid.
-    raw_risk_ticks = abs(entry - stop) / tick_size
-    risk_ticks = math.ceil(raw_risk_ticks - 1e-12)
+    exact_risk_ticks = (
+        abs(Decimal(str(entry_price)) - Decimal(str(stop_loss)))
+        / Decimal(str(tick_size))
+    )
+    risk_ticks = int(exact_risk_ticks.to_integral_value(rounding=ROUND_CEILING))
     loss_per_lot = risk_ticks * tick_value_loss
     if not math.isfinite(loss_per_lot) or loss_per_lot <= 0:
         raise ValueError("Entry and stop must produce a positive broker-derived risk.")
