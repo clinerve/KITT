@@ -19,7 +19,7 @@ from app.services.quick_trading import (
     get_active_quick_session,
     get_latest_quick_session,
     get_quick_session,
-    start_quick_session,
+    start_quick_session, fail_quick_session,
 )
 
 router = APIRouter(prefix="/quick-api", tags=["Quick Trading"])
@@ -79,6 +79,7 @@ def create_quick_session(account_id: str, payload: QuickSessionStartRequest):
         if str(account.get("currency", "")).upper() != "USD":
             raise HTTPException(status_code=409, detail="Quick Trading currently requires a USD-denominated demo account.")
         session_account_key = account_id
+    session = None
     try:
         session = start_quick_session(
             session_account_key, payload.profit_target,
@@ -89,6 +90,11 @@ def create_quick_session(account_id: str, payload: QuickSessionStartRequest):
         else:
             ownership = None
     except ValueError as error:
+        if session is not None:
+            try:
+                fail_quick_session(session["id"], str(error), all_session_positions_closed=True)
+            except Exception:
+                pass
         raise HTTPException(status_code=409, detail=str(error)) from error
     return {
         "status": "success",
