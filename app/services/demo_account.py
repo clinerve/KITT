@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import json
+import math
 import sqlite3
 import uuid
 
@@ -18,6 +19,41 @@ SUPPORTED_CURRENCIES = {"USD", "EUR", "GBP", "NGN"}
 
 DEFAULT_MAX_POSITION_RISK_PERCENT = 1.0
 DEFAULT_MAX_DRAWDOWN_PERCENT = 10.0
+DEFAULT_CONTRACT_SIZES = {"EURUSD": 100_000.0, "XAUUSD": 100.0}
+
+
+def resolve_demo_contract_size(symbol: str) -> tuple[float, str]:
+    """Use authenticated broker contract metadata, with explicit standard fallbacks."""
+    canonical = str(symbol or "").upper()
+    if canonical not in SUPPORTED_SYMBOLS:
+        raise ValueError("Unsupported instrument for contract-size resolution.")
+    try:
+        from app.live.accounts import get_profile_broker
+        from app.live.bridge import get_bridge_status
+
+        binding = get_profile_broker("default")
+        snapshot = get_bridge_status("default")
+        if (
+            snapshot.get("connected") is True
+            and snapshot.get("authenticated") is True
+            and snapshot.get("broker") == str(binding.get("broker") or "").upper()
+            and str(snapshot.get("account_id") or "") == str(binding.get("account_id") or "")
+        ):
+            instrument = next(
+                (item for item in snapshot.get("instruments", [])
+                 if isinstance(item, dict) and str(item.get("symbol") or "").upper() == canonical),
+                None,
+            )
+            value = float(instrument.get("contract_size")) if instrument else 0.0
+            if math.isfinite(value) and value > 0:
+                return value, "AUTHENTICATED_BROKER_METADATA"
+    except (KeyError, TypeError, ValueError, OverflowError):
+        pass
+    except Exception:
+        # Virtual Demo can still run from imported historical data using the
+        # documented standard contract size for the two supported instruments.
+        pass
+    return DEFAULT_CONTRACT_SIZES[canonical], "STANDARD_CONTRACT_FALLBACK"
 
 
 def now_iso() -> str:
@@ -68,6 +104,9 @@ def initialise_demo_schema():
                 symbol TEXT NOT NULL,
                 direction TEXT NOT NULL,
                 quantity REAL NOT NULL,
+                quantity_unit TEXT NOT NULL DEFAULT 'UNITS',
+                contract_size REAL NOT NULL DEFAULT 1.0,
+                contract_size_source TEXT NOT NULL DEFAULT 'UNIT_QUANTITY',
                 entry_price REAL NOT NULL,
                 current_price REAL NOT NULL,
                 stop_loss REAL,
@@ -85,6 +124,16 @@ def initialise_demo_schema():
             )
             """
         )
+
+        position_columns = {
+            row["name"] for row in db.execute("PRAGMA table_info(kitt_demo_positions)").fetchall()
+        }
+        if "quantity_unit" not in position_columns:
+            db.execute("ALTER TABLE kitt_demo_positions ADD COLUMN quantity_unit TEXT NOT NULL DEFAULT 'UNITS'")
+        if "contract_size" not in position_columns:
+            db.execute("ALTER TABLE kitt_demo_positions ADD COLUMN contract_size REAL NOT NULL DEFAULT 1.0")
+        if "contract_size_source" not in position_columns:
+            db.execute("ALTER TABLE kitt_demo_positions ADD COLUMN contract_size_source TEXT NOT NULL DEFAULT 'UNIT_QUANTITY'")
 
         db.execute(
             """
@@ -300,12 +349,22 @@ def calculate_position_pnl(
     quantity: float,
     entry_price: float,
     current_price: float,
+    *,
+    quantity_unit: str = "UNITS",
+    contract_size: float = 1.0,
 ) -> float:
+    unit = str(quantity_unit or "").upper()
+    if unit not in {"LOTS", "UNITS"}:
+        raise ValueError("Quantity unit must be LOTS or UNITS.")
+    multiplier = float(contract_size) if unit == "LOTS" else 1.0
+    if not math.isfinite(multiplier) or multiplier <= 0:
+        raise ValueError("Contract size must be a positive finite number.")
+    effective_quantity = float(quantity) * multiplier
     if direction == "BUY":
-        return (current_price - entry_price) * quantity
+        return (current_price - entry_price) * effective_quantity
 
     if direction == "SELL":
-        return (entry_price - current_price) * quantity
+        return (entry_price - current_price) * effective_quantity
 
     raise ValueError("Direction must be BUY or SELL.")
 
@@ -381,6 +440,7 @@ def open_simulated_position(
     max_open_positions: int | None = None,
     quick_session_id: str | None = None,
     setup_id: str | None = None,
+    quantity_unit: str = "UNITS",
 ):
     initialise_demo_schema()
 
@@ -395,6 +455,14 @@ def open_simulated_position(
 
     if quantity <= 0 or entry_price <= 0:
         raise ValueError("Quantity and entry price must be positive.")
+    quantity_unit = str(quantity_unit or "").strip().upper()
+    if quantity_unit not in {"LOTS", "UNITS"}:
+        raise ValueError("Quantity unit must be LOTS or UNITS.")
+    if quantity_unit == "LOTS":
+        contract_size, contract_size_source = resolve_demo_contract_size(symbol)
+    else:
+        contract_size, contract_size_source = 1.0, "UNIT_QUANTITY"
+    effective_quantity = float(quantity) * contract_size
 
     if not isinstance(leverage, int) or leverage < 1:
         raise ValueError("Leverage must be a positive integer.")
@@ -431,7 +499,7 @@ def open_simulated_position(
         if direction == "SELL" and target_price >= entry_price:
             raise ValueError("SELL target must be below entry.")
 
-    notional = quantity * entry_price
+    notional = effective_quantity * entry_price
     margin_required = notional / leverage
 
     if stop_loss is None:
@@ -441,7 +509,7 @@ def open_simulated_position(
 
     hypothetical_loss = abs(
         entry_price - stop_loss
-    ) * quantity
+    ) * effective_quantity
 
     metrics = account_metrics(account_id)
 
@@ -513,12 +581,11 @@ def open_simulated_position(
             """
             INSERT INTO kitt_demo_positions (
                 id, account_id, symbol, direction,
-                quantity, entry_price, current_price,
-                stop_loss, target_price, leverage,
-                margin_used, unrealised_pnl,
-                status, opened_at
+                quantity, quantity_unit, contract_size, contract_size_source,
+                entry_price, current_price, stop_loss, target_price, leverage,
+                margin_used, unrealised_pnl, status, opened_at
             )
-            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, 'OPEN', ?)
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, 'OPEN', ?)
             """,
             (
                 position_id,
@@ -526,6 +593,9 @@ def open_simulated_position(
                 symbol,
                 direction,
                 quantity,
+                quantity_unit,
+                contract_size,
+                contract_size_source,
                 entry_price,
                 entry_price,
                 stop_loss,
@@ -616,6 +686,8 @@ def mark_simulated_position(
             float(position["quantity"]),
             float(position["entry_price"]),
             current_price,
+            quantity_unit=position.get("quantity_unit", "UNITS"),
+            contract_size=float(position.get("contract_size") or 1.0),
         )
 
         db.execute(
@@ -691,6 +763,8 @@ def close_simulated_position(
             float(position["quantity"]),
             float(position["entry_price"]),
             close_price,
+            quantity_unit=position.get("quantity_unit", "UNITS"),
+            contract_size=float(position.get("contract_size") or 1.0),
         )
 
         account = db.execute(
