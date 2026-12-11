@@ -188,6 +188,7 @@ def record_bridge_heartbeat(profile_id: str, payload: Any) -> dict[str, Any]:
             trading_allowed=excluded.trading_allowed, account_currency=excluded.account_currency,
             balance=excluded.balance, equity=excluded.equity, leverage=excluded.leverage,
             used_margin=excluded.used_margin, free_margin=excluded.free_margin,
+            account_trade_mode=excluded.account_trade_mode,
             server=excluded.server, platform=excluded.platform, last_seen_at=excluded.last_seen_at,
             instruments_json=excluded.instruments_json""",
             (profile_id, payload.broker, payload.account_id, int(payload.terminal_connected),
