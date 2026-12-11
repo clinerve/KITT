@@ -250,6 +250,9 @@ def test_bridge_persists_authenticated_open_positions_without_enabling_orders():
         assert history["deals"][0]["commission"] == -0.5
         assert history["deal_count"] == 1
         assert history["deal_history_truncated"] is False
+        from app.api.live_routes import read_bridge_deal_history
+        route_result = read_bridge_deal_history(profile_id, limit=10)
+        assert route_result["history"]["deals"][0]["ticket"] == "2002002"
         assert market["deal_count"] == 1
         assert market["market_data_only"] is True
         assert market["order_submission_enabled"] is False
