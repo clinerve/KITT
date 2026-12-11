@@ -385,3 +385,13 @@ def test_session_clock_reports_remaining_seconds(session_db, monkeypatch):
     session = quick_trading.start_quick_session("demo", 10, now=fixed_now)
     assert session["elapsed_seconds"] == 0
     assert session["remaining_seconds"] == 1800
+
+
+
+@pytest.mark.parametrize("target", [float("nan"), float("inf"), float("-inf")])
+def test_quick_session_api_rejects_non_finite_profit_targets(target):
+    from pydantic import ValidationError
+    from app.api.quick_routes import QuickSessionStartRequest
+
+    with pytest.raises(ValidationError):
+        QuickSessionStartRequest(profit_target=target)
