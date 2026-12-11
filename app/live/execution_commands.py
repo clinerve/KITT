@@ -250,20 +250,22 @@ def poll_demo_execution_commands(profile_id: str, *, terminal_id: str, limit: in
             ORDER BY s.created_at ASC LIMIT ?
         """, (profile_id, now, limit)).fetchall()
     created = []
-    for signal_row in eligible:
-        try:
-            created.append(_create_for_signal(profile_id, dict(signal_row), DEFAULT_RISK_PERCENT))
-        except ValueError:
-            # A rejected candidate is not a command; signal remains auditable.
-            continue
+    if not is_live:
+        for signal_row in eligible:
+            try:
+                created.append(_create_for_signal(profile_id, dict(signal_row), DEFAULT_RISK_PERCENT))
+            except ValueError:
+                # A rejected candidate is not a command; signal remains auditable.
+                continue
     with get_connection() as db:
         rows = db.execute("""
             SELECT * FROM mt5_execution_commands
             WHERE profile_id=? AND state IN ('QUEUED','DELIVERED') AND expires_at>?
               AND (terminal_id IS NULL OR terminal_id=?)
+              AND (?=0 OR command_type IN ('MODIFY','CLOSE'))
             ORDER BY CASE WHEN command_type='OPEN' THEN 1 ELSE 0 END ASC,
                      created_at ASC LIMIT ?
-        """, (profile_id, now, terminal_id, limit)).fetchall()
+        """, (profile_id, now, terminal_id, int(is_live), limit)).fetchall()
         commands = []
         for row in rows:
             item = dict(row)
@@ -301,6 +303,7 @@ def poll_demo_execution_commands(profile_id: str, *, terminal_id: str, limit: in
                 })
     return {
         "status": "success",
+        "account_trade_mode": bridge.get("account_trade_mode", "UNKNOWN"),
         "commands": commands,
         "count": len(commands),
         "demo_order_submission_enabled": True,
