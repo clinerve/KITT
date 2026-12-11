@@ -220,7 +220,7 @@ def _pnl_dependencies(monkeypatch, *, status="RUNNING", bridge=None, history=Non
 
     def evaluate(session_id, **values):
         captured.update(values)
-        return {"id": session_id, "status": "RUNNING", **values}
+        return {"id": session_id, "status": status, **values}
 
     monkeypatch.setattr(ownership, "evaluate_quick_session", evaluate)
     monkeypatch.setattr(ownership, "refresh_closing_quick_session_pnl", evaluate)
@@ -330,6 +330,6 @@ def test_reconcile_quick_session_pnl_refreshes_closing_session_without_reopening
     captured, _, _ = _pnl_dependencies(monkeypatch, status="CLOSING")
     result = ownership.reconcile_quick_session_pnl("session-1")
     assert captured == {"realised_pnl": 0.0, "floating_pnl": 0.0, "costs": 0.0}
-    assert result["session"]["status"] == "RUNNING"  # mocked persistence return only
+    assert result["session"]["status"] == "CLOSING"
     assert result["order_submission_enabled"] is False
     assert result["position_closure_enabled"] is False
