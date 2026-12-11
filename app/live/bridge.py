@@ -197,6 +197,7 @@ def get_bridge_market_status(profile_id: str) -> dict[str, Any]:
         "connected": bridge.get("connected", False),
         "instruments": instruments,
         "instrument_errors": bridge.get("instrument_errors", {}),
+        "positions": bridge.get("positions", []),
         "market_data_only": True,
         "order_submission_enabled": False,
     }
