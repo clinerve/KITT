@@ -324,11 +324,12 @@ def calculate_quick_session_sizing_preflight(
     session_id: str, *, symbol: str, direction: str, stop_loss: float,
     risk_budget_percent: float,
 ) -> dict[str, Any]:
-    """Calculate a candidate size after accounting for all visible account risk.
+    """Calculate size after accounting for visible EURUSD/XAUUSD position risk.
 
-    Manual positions are never claimed or managed. They are included in the
-    account risk budget; an open position without a broker-side stop blocks
-    additional sizing because its downside cannot be bounded safely.
+    Manual positions are never claimed or managed. Supported-symbol manual
+    positions are included in the risk budget; an open position without a
+    broker-side stop blocks additional sizing because its downside cannot be
+    bounded safely. Other symbols are outside this bridge's telemetry scope.
     """
     session = get_quick_session(session_id)
     if session is None:
@@ -394,7 +395,7 @@ def calculate_quick_session_sizing_preflight(
         "broker": ownership_result["broker"],
         "account_id": ownership_result["account_id"],
         "existing_account_risk": round(existing_risk, 8),
-        "account_position_count": len(positions),
+        "supported_symbol_position_count": len(positions),
         "session_owned_position_count": ownership_result["owned_position_count"],
         "sizing": sizing,
         "preflight_only": True,
