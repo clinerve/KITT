@@ -396,7 +396,13 @@
             }
             if (!sourceOptions) sourceOptions = `<option value="" disabled selected>No Demo account available</option>`;
         }
-        const liveArmPanel = environment === "REAL" && brokerAvailable && livePermission.armed !== true ? `
+        const liveArmPanel = environment === "REAL" && brokerAvailable ? (livePermission.armed === true ? `
+            <div class="kitt-zone-card">
+                <h3>Live Quick permission: ARMED</h3>
+                <p>New entries are enabled only for this exact Real account, at ${Number(livePermission.risk_percent || 0.25).toFixed(2)}% risk per position. Protective position management remains available if you disarm new entries.</p>
+                <button type="button" id="kittDisarmLiveQuick">Disarm new Live entries</button>
+            </div>
+        ` : `
             <div class="kitt-zone-card">
                 <h3>Arm Live Quick Trading</h3>
                 <p>Live entries require a separate explicit permission. Risk is capped at 0.25% of equity per position. The MT5 EA must also have EnableLiveOrderExecution set to true.</p>
@@ -406,7 +412,7 @@
                 <label class="kitt-quick-confirm"><input id="kittLiveQuickConfirm" type="checkbox"> I understand this authorizes real-money Quick Trading orders on the selected account.</label>
                 <button type="button" id="kittArmLiveQuick">Arm Live Quick Trading</button>
             </div>
-        ` : "";
+        `) : "";
         const brokerUnavailable = environment === "REAL" && !brokerAvailable ? `
             <div class="kitt-zone-card">
                 <h3>Live broker connection required</h3>
@@ -986,6 +992,21 @@ async function historyView() {
                 } catch (error) {
                     showMessage(error.message, true);
                     armLiveQuick.disabled = false;
+                }
+            });
+        }
+
+        const disarmLiveQuick = $("kittDisarmLiveQuick");
+        if (disarmLiveQuick) {
+            disarmLiveQuick.addEventListener("click", async () => {
+                disarmLiveQuick.disabled = true;
+                try {
+                    await api("/live-api/profiles/default/quick-execution/permission", { method: "DELETE" });
+                    showMessage("New Live entries disarmed. Existing Quick positions remain eligible for protective management.");
+                    await renderTab();
+                } catch (error) {
+                    showMessage(error.message, true);
+                    disarmLiveQuick.disabled = false;
                 }
             });
         }
