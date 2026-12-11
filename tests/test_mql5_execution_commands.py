@@ -289,3 +289,47 @@ def test_uncertain_demo_partial_close_reconciles_from_management_deal(command_db
         }],
     )
     assert result == {"matched": 1, "updated": 1}
+
+
+def test_session_owned_position_management_preserves_exact_magic_and_comment(command_db, demo_account, monkeypatch):
+    original = commands.get_bridge_status
+    session_position = {
+        "ticket": "90002", "symbol": "EURUSD", "direction": "BUY",
+        "volume": 0.20, "price_open": 1.1000, "price_current": 1.1010,
+        "stop_loss": 1.0990, "take_profit": 1.1030,
+        "magic": 87654321, "comment": "KQABCDEF0123",
+    }
+    monkeypatch.setattr(commands, "get_bridge_status", lambda profile_id: {
+        **original(profile_id), "positions": [session_position],
+    })
+    queued = commands.queue_demo_position_management(
+        "profile-a", action="CLOSE", position_ticket="90002",
+        close_volume=0.20, owner_magic=87654321,
+        owner_comment="KQABCDEF0123",
+    )
+    assert queued["state"] == "QUEUED"
+    delivered = commands.poll_demo_execution_commands(
+        "profile-a", terminal_id="terminal-a", limit=5,
+    )
+    command = next(x for x in delivered["commands"] if x["command_id"] == queued["command_id"])
+    assert command["position_magic"] == 87654321
+    assert command["position_comment"] == "KQABCDEF0123"
+
+
+def test_session_owned_position_management_rejects_identity_mismatch(command_db, demo_account, monkeypatch):
+    original = commands.get_bridge_status
+    monkeypatch.setattr(commands, "get_bridge_status", lambda profile_id: {
+        **original(profile_id),
+        "positions": [{
+            "ticket": "90003", "symbol": "EURUSD", "direction": "BUY",
+            "volume": 0.20, "price_open": 1.1000, "price_current": 1.1010,
+            "stop_loss": 1.0990, "take_profit": 1.1030,
+            "magic": 87654321, "comment": "KQABCDEF0123",
+        }],
+    })
+    with pytest.raises(ValueError, match="immutable session ownership"):
+        commands.queue_demo_position_management(
+            "profile-a", action="CLOSE", position_ticket="90003",
+            close_volume=0.20, owner_magic=87654322,
+            owner_comment="KQABCDEF0123",
+        )
