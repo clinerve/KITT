@@ -416,10 +416,10 @@
                 <button type="button" id="kittArmLiveQuick">Arm Live Quick Trading</button>
             </div>
         `) : "";
-        const liveDisarmPanel = environment === "REAL" && brokerAvailable && livePermission.armed === true ? `
+        const liveDisarmPanel = environment === "REAL" && livePermission.configured_armed === true ? `
             <div class="kitt-zone-card">
-                <h3>Live Quick entries are armed</h3>
-                <p>New entries are permitted at ${Number(livePermission.risk_percent || 0.25).toFixed(2)}% risk per position. Disarming stops new entries but leaves protective position management available.</p>
+                <h3>Live Quick permission is configured</h3>
+                <p>${livePermission.armed === true ? `New entries are permitted at ${Number(livePermission.risk_percent || 0.25).toFixed(2)}% risk per position.` : "The account or terminal is not currently ready, so new entries are blocked."} Disarming removes the stored permission while leaving protective position management available when the MT5 terminal reconnects.</p>
                 <button type="button" id="kittLiveQuickDisarm">Disarm new Live entries</button>
             </div>
         ` : "";
@@ -447,7 +447,7 @@
                 <div class="kitt-quick-account-state">
                     <strong>${environment === "REAL" ? "LIVE ACCOUNT" : "DEMO ENVIRONMENT"}</strong>
                     <span>${brokerAvailable ? `${escapeHTML(binding.broker)} · ${escapeHTML(binding.account_id)} · ${escapeHTML(bridge.server)}` : environment === "REAL" ? "No verified Live account" : virtualAvailable ? "Virtual Demo available" : "Create a USD Virtual Demo account or pair an MT5 Demo account."}</span>
-                    ${environment === "REAL" ? `<span>Live Quick permission: ${livePermission.armed === true ? "ARMED" : "NOT ARMED"}</span>` : ""}
+                    ${environment === "REAL" ? `<span>Live Quick permission: ${livePermission.armed === true ? "ARMED" : livePermission.configured_armed === true ? "STORED · TERMINAL NOT READY" : "NOT ARMED"}</span>` : ""}
                 </div>
                 ${sourceSelect}
                 <form id="kittQuickSessionForm">
