@@ -126,7 +126,7 @@ class BridgeHeartbeatRequest(BaseModel):
     instruments: list[InstrumentSnapshot] = Field(default_factory=list, max_length=2)
     instrument_errors: dict[str, str] = Field(default_factory=dict)
     candle_batches: list[MT5CandleBatch] = Field(default_factory=list, max_length=16)
-    positions: list[MT5PositionSnapshot] = Field(default_factory=list, max_length=100)
+    positions: list[MT5PositionSnapshot] = Field(default_factory=list, max_length=500)
 
     @model_validator(mode="after")
     def validate_candle_batch_keys(self):
