@@ -62,9 +62,7 @@ You can also compile manually:
   `Headway-Demo`.
 - `EurUsdSymbol` and `XauUsdSymbol`: exact Market Watch symbols. Defaults
   are `EURUSD` and `XAUUSD`.
-- `ServerUtcOffsetHours`: set the broker-server offset confirmed for the
-  current season. The current Headway-Demo setup has been checked as UTC+2;
-  change this when Headway changes its server clock.
+- Broker-server UTC offset is detected dynamically from MT5 server time and UTC. The EA stops sending telemetry if it cannot determine a plausible offset.
 - `HeartbeatSeconds`: 15.
 - `CandleSyncSeconds`: 60.
 - `CandleHistoryBars`: 300.
