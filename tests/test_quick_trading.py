@@ -290,3 +290,58 @@ def test_dynamic_volume_never_exceeds_broker_max_or_step():
     assert result["volume"] <= 0.025
     assert round(result["volume"] / 0.01, 8).is_integer()
     assert result["estimated_risk"] <= result["risk_cap"]
+
+
+
+def test_broker_sizing_rounds_risk_distance_up_to_whole_ticks():
+    result = quick_trading.derive_broker_sizing_inputs(
+        entry_price=2300.0,
+        stop_loss=2295.994,
+        direction="BUY",
+        leverage=1000,
+        account_currency="USD",
+        instrument={
+            "symbol": "XAUUSD",
+            "trade_tick_size": 0.01,
+            "trade_tick_value_loss": 1.0,
+            "contract_size": 100,
+            "margin_per_lot_buy": 230.0,
+            "margin_per_lot_sell": 231.0,
+            "currency_profit": "USD",
+            "currency_margin": "USD",
+            "volume_min": 0.01,
+            "volume_max": 100,
+            "volume_step": 0.01,
+        },
+    )
+    assert result["risk_ticks"] == 401
+    assert result["risk_distance_price"] == pytest.approx(4.01)
+    assert result["loss_per_lot"] == pytest.approx(401.0)
+
+
+@pytest.mark.parametrize(
+    ("direction", "stop"),
+    [("BUY", 2300.0), ("BUY", 2301.0), ("SELL", 2300.0), ("SELL", 2299.0)],
+)
+def test_broker_sizing_rejects_stop_on_wrong_side(direction, stop):
+    with pytest.raises(ValueError, match="stop loss must be"):
+        quick_trading.derive_broker_sizing_inputs(
+            entry_price=2300.0,
+            stop_loss=stop,
+            direction=direction,
+            leverage=1000,
+            account_currency="USD",
+            instrument={
+                "symbol": "XAUUSD",
+                "trade_tick_size": 0.01,
+                "trade_tick_value_loss": 1.0,
+                "contract_size": 100,
+                "margin_per_lot_buy": 230.0,
+                "margin_per_lot_sell": 231.0,
+                "currency_profit": "USD",
+                "currency_margin": "USD",
+                "volume_min": 0.01,
+                "volume_max": 100,
+                "volume_step": 0.01,
+            },
+        )
