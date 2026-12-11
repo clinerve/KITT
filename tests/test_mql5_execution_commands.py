@@ -52,7 +52,8 @@ def demo_account(monkeypatch):
         lambda profile_id: {
             "connected": True, "authenticated": True, "trading_allowed": True,
             "account_snapshot_usable": True, "broker": "HEADWAY", "account_id": "12345",
-            "server": "Headway-Demo", "equity": 10000.0, "free_margin": 5000.0,
+            "server": "Headway-Demo", "account_trade_mode": "DEMO",
+            "equity": 10000.0, "free_margin": 5000.0,
             "instruments": [{
                 "symbol": "EURUSD", "quote_usable": True, "bid": 1.0999, "ask": 1.1001,
                 "trade_tick_size": 0.00001, "trade_tick_value": 1.0,
