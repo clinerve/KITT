@@ -1,11 +1,11 @@
 //+------------------------------------------------------------------+
 //| KITT_Telemetry_Bridge.mq5                                        |
-//| MT5 -> KITT authenticated telemetry and Demo execution connector |
-//| Demo orders enabled by default; Real accounts are hard-blocked.     |
+//| MT5 -> KITT authenticated telemetry and guarded Quick execution    |
+//| Demo enabled by default; Live Quick requires two explicit gates.   |
 //+------------------------------------------------------------------+
 #property strict
 #property version   "1.00"
-#property description "KITT telemetry and guarded Demo-only execution connector."
+#property description "KITT telemetry with guarded Demo and explicitly armed Live Quick execution."
 
 input string ApiBaseUrl = "http://127.0.0.1:8000";
 input string ProfileId = "default";
