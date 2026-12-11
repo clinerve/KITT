@@ -39,7 +39,7 @@ bool KITT_PositionManagementAllowed()
       TerminalInfoInteger(TERMINAL_TRADE_ALLOWED) && MQLInfoInteger(MQL_TRADE_ALLOWED) &&
       AccountInfoInteger(ACCOUNT_TRADE_ALLOWED) && AccountInfoInteger(ACCOUNT_TRADE_EXPERT);
    if(mode==ACCOUNT_TRADE_MODE_DEMO)
-      return EnableDemoOrderExecution && account_identity && terminal_ready &&
+      return account_identity && terminal_ready &&
          (StringFind(server,"demo")>=0 || StringFind(server,"trial")>=0);
    if(mode==ACCOUNT_TRADE_MODE_REAL)
       return account_identity && terminal_ready &&
