@@ -185,7 +185,7 @@ string BuildCandleBatch(const string canonical_symbol,
    for(int i = 0; i < copied; i++)
    {
       long utc_timestamp = (long)rates[i].time - (long)(ServerUtcOffsetHours * 3600.0);
-      if(utc_timestamp <= 0 ||
+      if(utc_timestamp <= previous_timestamp ||
          !IsFinitePositive(rates[i].open) ||
          !IsFinitePositive(rates[i].high) ||
          !IsFinitePositive(rates[i].low) ||
@@ -195,6 +195,7 @@ string BuildCandleBatch(const string canonical_symbol,
          rates[i].low > MathMin(MathMin(rates[i].open, rates[i].close), rates[i].high))
          continue;
 
+      previous_timestamp = utc_timestamp;
       if(emitted > 0)
          candles += ",";
       candles += "{" +
