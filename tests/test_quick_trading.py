@@ -395,3 +395,27 @@ def test_quick_session_api_rejects_non_finite_profit_targets(target):
 
     with pytest.raises(ValidationError):
         QuickSessionStartRequest(profit_target=target)
+
+
+
+def test_session_read_expires_elapsed_session_into_closing(session_db):
+    now = datetime(2026, 12, 11, 12, 0, tzinfo=timezone.utc)
+    session = quick_trading.start_quick_session("demo", 10, now=now)
+    expired_at = now + timedelta(minutes=31)
+    assert quick_trading.expire_quick_sessions(now=expired_at) == 1
+    refreshed = quick_trading.get_quick_session(session["id"])
+    assert refreshed["status"] == "CLOSING"
+    assert refreshed["close_reason"] == "MAXIMUM_DURATION_REACHED"
+    assert refreshed["remaining_seconds"] == 0
+
+
+def test_new_session_attempt_cannot_bypass_elapsed_unclosed_session(session_db):
+    now = datetime(2026, 12, 11, 12, 0, tzinfo=timezone.utc)
+    quick_trading.start_quick_session("demo", 10, now=now)
+    with pytest.raises(ValueError, match="already has an active"):
+        quick_trading.start_quick_session(
+            "demo", 20, now=now + timedelta(minutes=31)
+        )
+    active = quick_trading.get_active_quick_session("demo")
+    assert active["status"] == "CLOSING"
+    assert active["close_reason"] == "MAXIMUM_DURATION_REACHED"
