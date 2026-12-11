@@ -317,7 +317,9 @@ bool KITT_ExecuteDemoCommand(const string json)
       (symbol != "EURUSD" && symbol != "XAUUSD") || (side != "BUY" && side != "SELL") ||
       !IsFinitePositive(volume) || !IsFinitePositive(entry) ||
       !IsFinitePositive(max_deviation) || !IsFinitePositive(sl) || !IsFinitePositive(tp) ||
-      !IsFinitePositive(risk_cash))
+      !IsFinitePositive(risk_cash) || !IsFinitePositive(position_magic) ||
+      position_magic>2147483647.0 || MathFloor(position_magic)!=position_magic ||
+      position_comment=="" || StringLen(position_comment)>31)
    {
       KITT_SendExecutionAck(id,"REJECTED","",0,0,0,"Command identity or numeric validation failed.");
       return false;
