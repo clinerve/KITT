@@ -345,7 +345,7 @@ def calculate_dynamic_volume(*, equity: float, free_margin: float, risk_budget_p
 
 def calculate_quick_trade_volume(*, equity: float, free_margin: float,
                                   risk_budget_percent: float, entry_price: float,
-                                  stop_loss: float, leverage: int, account_currency: str,
+                                  stop_loss: float, direction: str, leverage: int, account_currency: str,
                                   instrument: dict[str, Any], existing_risk: float = 0.0,
                                   existing_margin: float = 0.0) -> dict[str, Any]:
     broker_inputs = derive_broker_sizing_inputs(
