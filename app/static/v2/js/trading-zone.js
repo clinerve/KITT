@@ -474,7 +474,7 @@ async function positionsView() {
                         <tr>
                             <th>Instrument</th>
                             <th>Direction</th>
-                            <th>Quantity</th>
+                            <th>Volume</th>
                             <th>Entry</th>
                             <th>Current</th>
                             <th>Stop</th>
@@ -490,7 +490,7 @@ async function positionsView() {
                             <tr>
                                 <td>${escapeHTML(position.symbol)}</td>
                                 <td>${escapeHTML(position.direction)}</td>
-                                <td>${Number(position.quantity).toFixed(4)}</td>
+                                <td>${Number(position.quantity).toFixed(2)} ${escapeHTML(position.quantity_unit || "UNITS")}${position.quantity_unit === "LOTS" ? ` · contract ${Number(position.contract_size || 0).toLocaleString()}` : ""}</td>
                                 <td>${Number(position.entry_price).toFixed(5)}</td>
                                 <td>${Number(position.current_price).toFixed(5)}</td>
                                 <td>${position.stop_loss == null ? "—" : Number(position.stop_loss).toFixed(5)}</td>
@@ -544,7 +544,7 @@ async function queueView() {
                                 <tr>
                                     <td>${escapeHTML(item.symbol)}</td>
                                     <td>${escapeHTML(item.direction)}</td>
-                                    <td>${Number(item.quantity).toFixed(4)}</td>
+                                    <td>${Number(item.quantity).toFixed(2)} ${escapeHTML(item.quantity_unit || "UNITS")}</td>
                                     <td>${escapeHTML(item.status)}</td>
                                     <td>${escapeHTML(item.rejection_reason || "—")}</td>
                                     <td>${escapeHTML(item.created_at)}</td>
@@ -623,9 +623,9 @@ async function historyView() {
         return `
             <div class="kitt-zone-card">
                 <h3>Persistent DEMO sizing profile</h3>
-                <p>When enabled, this account-scoped profile supplies quantity and leverage to setup dispatch and enforces per-cycle and concurrent-position ceilings. Saving it does not dispatch setups or open positions.</p>
+                <p>When enabled, this account-scoped profile supplies lot size and leverage to setup dispatch and enforces per-cycle and concurrent-position ceilings. EURUSD and XAUUSD P/L, margin and stop risk use authenticated broker contract metadata when available, with documented standard contract-size fallbacks. Saving it does not dispatch setups or open positions.</p>
                 <form id="kittSizingProfileForm">
-                    <label>Virtual quantity
+                    <label>Virtual lot size
                         <input name="quantity" type="number" min="0.01" max="1" step="0.01" value="${Number(profile.quantity || 0.01)}" required>
                     </label>
                     <label>Simulated leverage
