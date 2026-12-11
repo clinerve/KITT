@@ -368,7 +368,6 @@ def calculate_dynamic_volume(*, equity: float, free_margin: float, risk_budget_p
     # Broker free margin is already net of currently used margin; subtracting
     # existing margin again would double-count current exposure.
     remaining_margin = free_margin
-    raw = min(remaining_risk / loss_per_lot, remaining_margin / margin_per_lot, volume_max)
     # Decimal step arithmetic prevents binary float noise from rounding a valid
     # broker volume down by one increment (e.g. 0.03 becoming 0.02).
     min_volume_decimal = Decimal(str(volume_min))
