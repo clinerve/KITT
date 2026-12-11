@@ -777,6 +777,13 @@ bool SendSignalAcknowledgement(const string signal_id, const string outcome,
                   status, GetLastError());
       return false;
    }
+   string acknowledgement = CharArrayToString(response_body, 0, WHOLE_ARRAY, CP_UTF8);
+   if(StringFind(acknowledgement, "\"status\":\"accepted\"") < 0 ||
+      StringFind(acknowledgement, "\"signal_id\":\"" + signal_id + "\"") < 0)
+   {
+      Print("KITT bridge: acknowledgement was not confirmed by KITT; signal will be retried.");
+      return false;
+   }
    return true;
 }
 
