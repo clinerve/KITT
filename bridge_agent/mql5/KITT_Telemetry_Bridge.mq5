@@ -131,6 +131,10 @@ string BuildInstrumentSnapshot(const string canonical_symbol, const string broke
    double tick_value_profit = SymbolInfoDouble(broker_symbol, SYMBOL_TRADE_TICK_VALUE_PROFIT);
    double tick_value_loss = SymbolInfoDouble(broker_symbol, SYMBOL_TRADE_TICK_VALUE_LOSS);
    double contract_size = SymbolInfoDouble(broker_symbol, SYMBOL_TRADE_CONTRACT_SIZE);
+   double margin_per_lot_buy = 0.0;
+   double margin_per_lot_sell = 0.0;
+   bool margin_buy_ok = OrderCalcMargin(ORDER_TYPE_BUY, broker_symbol, 1.0, tick.ask, margin_per_lot_buy);
+   bool margin_sell_ok = OrderCalcMargin(ORDER_TYPE_SELL, broker_symbol, 1.0, tick.bid, margin_per_lot_sell);
    string currency_profit = SymbolInfoString(broker_symbol, SYMBOL_CURRENCY_PROFIT);
    string currency_margin = SymbolInfoString(broker_symbol, SYMBOL_CURRENCY_MARGIN);
    double volume_min = SymbolInfoDouble(broker_symbol, SYMBOL_VOLUME_MIN);
@@ -166,6 +170,8 @@ string BuildInstrumentSnapshot(const string canonical_symbol, const string broke
       "\"trade_tick_value_profit\":" + (IsFinitePositive(tick_value_profit) ? DoubleToString(tick_value_profit, 10) : "null") + "," +
       "\"trade_tick_value_loss\":" + (IsFinitePositive(tick_value_loss) ? DoubleToString(tick_value_loss, 10) : "null") + "," +
       "\"contract_size\":" + (IsFinitePositive(contract_size) ? DoubleToString(contract_size, 4) : "null") + "," +
+      "\"margin_per_lot_buy\":" + (margin_buy_ok && IsFinitePositive(margin_per_lot_buy) ? DoubleToString(margin_per_lot_buy, 4) : "null") + "," +
+      "\"margin_per_lot_sell\":" + (margin_sell_ok && IsFinitePositive(margin_per_lot_sell) ? DoubleToString(margin_per_lot_sell, 4) : "null") + "," +
       "\"currency_profit\":" + (currency_profit != "" ? "\"" + JsonEscape(currency_profit) + "\"" : "null") + "," +
       "\"currency_margin\":" + (currency_margin != "" ? "\"" + JsonEscape(currency_margin) + "\"" : "null") + "," +
       "\"volume_min\":" + DoubleToString(volume_min, 8) + "," +
