@@ -253,9 +253,13 @@ def get_bridge_status(profile_id: str) -> dict[str, Any]:
         result["status"] = "PROFILE_BINDING_MISMATCH"
         result["authenticated"] = False
         result["trading_allowed"] = False
+        result["instruments"] = []
+        result["instrument_errors"] = {}
         result["positions"] = []
+        result["leverage"] = None
         result["deal_count"] = 0
         result["latest_deal_time_msc"] = None
+        result["deal_history_truncated"] = True
     return result
 
 
