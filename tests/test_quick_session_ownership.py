@@ -27,7 +27,7 @@ def _dependencies(monkeypatch, status="RUNNING", bridge=None):
     )
     snapshot = bridge or {
         "profile_id": "default", "broker": "HEADWAY", "account_id": "6475712",
-        "server": "Headway-Demo", "connected": True, "authenticated": True,
+        "server": "Headway-Demo", "account_trade_mode": "DEMO", "connected": True, "authenticated": True,
         "account_snapshot_usable": True, "trading_allowed": True, "positions": [],
     }
     monkeypatch.setattr(ownership, "get_bridge_status", lambda requested: snapshot)
@@ -673,7 +673,7 @@ def test_session_position_identity_accepts_origin_command_suffix(isolated_db, mo
     binding=ownership.bind_quick_session_ownership(session_id,"default")
     result=ownership.identify_session_positions(session_id,{
         "profile_id":"default","broker":"HEADWAY","account_id":"6475712",
-        "server":"Headway-Demo","connected":True,"authenticated":True,
+        "server":"Headway-Demo","account_trade_mode":"DEMO","connected":True,"authenticated":True,
         "positions":[{
             "ticket":"1001","position_id":"9001","magic":binding["magic_number"],
             "comment":binding["comment_tag"]+":abcdef0123456789",
