@@ -463,3 +463,36 @@ def test_quick_entry_is_delivered_on_live_only_after_explicit_arm(command_db, de
     assert delivered["account_trade_mode"] == "REAL"
     assert delivered["count"] == 1
     assert delivered["commands"][0]["position_comment"] == owner["comment_tag"]
+
+
+def test_live_position_closure_remains_available_after_new_entry_disarm(command_db, monkeypatch):
+    _configure_live_terminal(monkeypatch)
+    original = commands.get_bridge_status
+    position = {
+        "ticket":"99001","position_id":"99001","symbol":"EURUSD",
+        "direction":"BUY","volume":0.10,"price_open":1.1000,
+        "price_current":1.1010,"profit":10.0,"swap":0.0,
+        "stop_loss":1.0990,"take_profit":1.1030,
+        "magic":987654321,"comment":"KQABCDEF1234",
+    }
+    monkeypatch.setattr(commands,"get_bridge_status",lambda profile_id:{
+        **original(profile_id),"positions":[position],
+    })
+    queued=commands.queue_demo_position_management(
+        "profile-a",action="CLOSE",position_ticket="99001",
+        close_volume=0.10,owner_magic=987654321,
+        owner_comment="KQABCDEF1234",
+    )
+    delivered=commands.poll_demo_execution_commands(
+        "profile-a",terminal_id="terminal-live",limit=5,
+    )
+    assert delivered["count"]==1
+    command=delivered["commands"][0]
+    assert command["command_type"]=="CLOSE"
+    ack=commands.acknowledge_demo_execution_command(
+        "profile-a",queued["command_id"],terminal_id="terminal-live",
+        outcome="EXECUTED",terminal_ticket="99001",
+        fill_price=1.1009,filled_volume=0.10,
+    )
+    assert ack["state"]=="EXECUTED"
+    assert commands.read_live_quick_execution_permission("profile-a")["armed"] is False
