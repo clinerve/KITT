@@ -322,8 +322,9 @@ def calculate_dynamic_volume(*, equity: float, free_margin: float, risk_budget_p
     remaining_risk = max(0.0, risk_cap - existing_risk)
     remaining_margin = max(0.0, free_margin - existing_margin)
     raw = min(remaining_risk / loss_per_lot, remaining_margin / margin_per_lot, volume_max)
-    steps = math.floor((raw - volume_min) / volume_step + 1e-12) if raw >= volume_min else -1
-    volume = round(min(volume_min + steps * volume_step, volume_max), 8) if steps >= 0 else 0.0
+    max_steps = math.floor((volume_max - volume_min) / volume_step)
+    steps = min(math.floor((raw - volume_min) / volume_step), max_steps) if raw >= volume_min else -1
+    volume = round(volume_min + steps * volume_step, 8) if steps >= 0 else 0.0
     approved = volume >= volume_min
     return {
         "approved": approved, "volume": volume if approved else 0.0,
