@@ -17,6 +17,7 @@ from app.live.signal_delivery import acknowledge_signal, poll_signals
 from app.live.execution_commands import (
     acknowledge_demo_execution_command, poll_demo_execution_commands,
     reconcile_demo_execution_commands,
+    queue_demo_position_management,
 )
 
 router = APIRouter(prefix="/live-api", tags=["KITT LIVE Integration"])
@@ -179,6 +180,15 @@ class SignalAcknowledgementRequest(BaseModel):
     signal_id: str = Field(min_length=1, max_length=64)
     outcome: Literal["RECEIVED", "REJECTED"]
     reason: str = Field(default="", max_length=240)
+
+class PositionManagementRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    action: Literal["MODIFY", "CLOSE"]
+    position_ticket: str = Field(min_length=1, max_length=32)
+    stop_loss: float | None = Field(default=None, gt=0, allow_inf_nan=False)
+    take_profit: float | None = Field(default=None, gt=0, allow_inf_nan=False)
+    close_volume: float | None = Field(default=None, gt=0, allow_inf_nan=False)
+
 
 class ExecutionCommandPollRequest(BaseModel):
     model_config = ConfigDict(extra="forbid")
@@ -384,6 +394,21 @@ async def acknowledge_bridge_signal(
         **result,
         "order_submission_enabled": False,
     }
+
+
+@router.post("/profiles/{profile_id}/bridge/positions/manage")
+async def manage_demo_position(profile_id: str, payload: PositionManagementRequest, request: Request):
+    """Queue a guarded stop modification or partial/full close for a Demo position."""
+    await _authenticate_signal_request(profile_id, request)
+    try:
+        result = queue_demo_position_management(
+            profile_id, action=payload.action, position_ticket=payload.position_ticket,
+            stop_loss=payload.stop_loss, take_profit=payload.take_profit,
+            close_volume=payload.close_volume,
+        )
+    except ValueError as error:
+        raise HTTPException(status_code=409, detail=str(error)) from error
+    return {"status": "accepted", **result, "demo_only": True}
 
 
 @router.post("/profiles/{profile_id}/bridge/execution/poll")
