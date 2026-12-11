@@ -146,7 +146,7 @@ string BuildInstrumentSnapshot(const string canonical_symbol, const string broke
 
    long utc_tick_time_msc = tick.time_msc - (long)(ServerUtcOffsetHours * 3600000.0);
 
-   return "{"
+   return "{" +
       "\"symbol\":\"" + JsonEscape(canonical_symbol) + "\"," +
       "\"broker_symbol\":\"" + JsonEscape(broker_symbol) + "\"," +
       "\"bid\":" + DoubleToString(tick.bid, (int)digits) + "," +
@@ -161,6 +161,7 @@ string BuildInstrumentSnapshot(const string canonical_symbol, const string broke
       "\"volume_step\":" + DoubleToString(volume_step, 8) + "," +
       "\"trade_mode\":" + IntegerToString(trade_mode) + "," +
       "\"visible\":" + (visible != 0 ? "true" : "false") +
+      "}";
       "}";
 }
 
@@ -195,25 +196,28 @@ string BuildCandleBatch(const string canonical_symbol,
 
       if(emitted > 0)
          candles += ",";
-      candles += "{"
-         "\"timestamp\":" + IntegerToString(utc_timestamp) + ","
-         "\"open\":" + DoubleToString(rates[i].open, 10) + ","
-         "\"high\":" + DoubleToString(rates[i].high, 10) + ","
-         "\"low\":" + DoubleToString(rates[i].low, 10) + ","
-         "\"close\":" + DoubleToString(rates[i].close, 10) + ","
-         "\"volume\":" + DoubleToString((double)rates[i].tick_volume, 0)
-         "}";
-      emitted++;
+      candles += "{" +
+          "\"timestamp\":" + IntegerToString(utc_timestamp) + "," +
+          "\"open\":" + DoubleToString(rates[i].open, 10) + "," +
+          "\"high\":" + DoubleToString(rates[i].high, 10) + "," +
+          "\"low\":" + DoubleToString(rates[i].low, 10) + "," +
+          "\"close\":" + DoubleToString(rates[i].close, 10) + "," +
+          "\"volume\":" + DoubleToString((double)rates[i].tick_volume, 0) +
+          "}";
+       emitted++;
    }
    candles += "]";
 
    if(emitted < 30)
       return "";
 
-   return "{"
-      "\"symbol\":\"" + canonical_symbol + "\","
-      "\"timeframe\":\"" + timeframe_name + "\","
-      "\"candles\":" + candles
+   return "{" +
+      "\"symbol\":\"" + canonical_symbol + "\"," +
+      "\"timeframe\":\"" + timeframe_name + "\"," +
+      "\"candles\":" + candles +
+      "}";
+}
+
       "}";
 }
 
@@ -278,20 +282,23 @@ string BuildHeartbeatPayload(const bool include_candles)
    string balance = identity_matches ? DoubleToString(AccountInfoDouble(ACCOUNT_BALANCE), 2) : "null";
    string equity = identity_matches ? DoubleToString(AccountInfoDouble(ACCOUNT_EQUITY), 2) : "null";
 
-   return "{"
-      "\"broker\":\"" + JsonEscape(BrokerCode) + "\","
-      "\"account_id\":\"" + JsonEscape(ExpectedAccountLogin) + "\","
-      "\"terminal_connected\":" + (terminal_connected ? "true" : "false") + ","
-      "\"authenticated\":" + (identity_matches ? "true" : "false") + ","
-      "\"trading_allowed\":" + (trading_allowed ? "true" : "false") + ","
-      "\"account_currency\":" + (identity_matches ? "\"" + JsonEscape(currency) + "\"" : "null") + ","
-      "\"balance\":" + balance + ","
-      "\"equity\":" + equity + ","
-      "\"server\":" + (actual_server != "" ? "\"" + JsonEscape(actual_server) + "\"" : "null") + ","
-      "\"platform\":\"MT5\","
-      "\"instruments\":" + instruments + ","
-      "\"instrument_errors\":{},"
-      "\"candle_batches\":" + candle_batches
+   return "{" +
+      "\"broker\":\"" + JsonEscape(BrokerCode) + "\"," +
+      "\"account_id\":\"" + JsonEscape(ExpectedAccountLogin) + "\"," +
+      "\"terminal_connected\":" + (terminal_connected ? "true" : "false") + "," +
+      "\"authenticated\":" + (identity_matches ? "true" : "false") + "," +
+      "\"trading_allowed\":" + (trading_allowed ? "true" : "false") + "," +
+      "\"account_currency\":" + (identity_matches ? "\"" + JsonEscape(currency) + "\"" : "null") + "," +
+      "\"balance\":" + balance + "," +
+      "\"equity\":" + equity + "," +
+      "\"server\":" + (actual_server != "" ? "\"" + JsonEscape(actual_server) + "\"" : "null") + "," +
+      "\"platform\":\"MT5\"," +
+      "\"instruments\":" + instruments + "," +
+      "\"instrument_errors\":{}," +
+      "\"candle_batches\":" + candle_batches +
+      "}";
+}
+
       "}";
 }
 
