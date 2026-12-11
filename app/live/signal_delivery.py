@@ -6,7 +6,7 @@ risk approval reference. Polling and acknowledgement never submit orders.
 from __future__ import annotations
 
 import json
-import sqlite3
+import math
 import uuid
 from datetime import datetime, timezone
 from typing import Any
@@ -87,14 +87,25 @@ def publish_approved_signal(
     numeric = {}
     for field in ("entry_price", "stop_loss"):
         value = float(setup[field])
-        if value <= 0:
-            raise ValueError(f"{field} must be positive.")
+        if not math.isfinite(value) or value <= 0:
+            raise ValueError(f"{field} must be finite and positive.")
         numeric[field] = value
     direction = setup["direction"]
     if (direction == "BUY" and numeric["stop_loss"] >= numeric["entry_price"]) or (
         direction == "SELL" and numeric["stop_loss"] <= numeric["entry_price"]
     ):
         raise ValueError("Stop loss is on the wrong side of entry.")
+    for field in ("target_1", "target_2", "target_3"):
+        target = setup.get(field)
+        if target is None:
+            continue
+        target = float(target)
+        if not math.isfinite(target) or target <= 0:
+            raise ValueError(f"{field} must be finite and positive.")
+        if (direction == "BUY" and target <= numeric["entry_price"]) or (
+            direction == "SELL" and target >= numeric["entry_price"]
+        ):
+            raise ValueError(f"{field} is on the wrong side of entry.")
     now = _now().isoformat()
     signal_id = uuid.uuid4().hex
     with get_connection() as db:
@@ -195,7 +206,7 @@ def acknowledge_signal(
                 "UPDATE live_bridge_signals SET state='EXPIRED', updated_at=? WHERE signal_id=?",
                 (now, signal_id),
             )
-            raise ValueError("Signal has expired.")
+            return {"signal_id": signal_id, "state": "EXPIRED", "idempotent": False}
         db.execute("""
             UPDATE live_bridge_signals SET state=?, acknowledgement=?, updated_at=?
             WHERE signal_id=?
