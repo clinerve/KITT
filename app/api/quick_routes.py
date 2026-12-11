@@ -1,5 +1,6 @@
 from fastapi import APIRouter, HTTPException
 from pydantic import BaseModel, Field
+from typing import Literal
 
 from app.services.demo_account import get_account
 from app.live.bridge import get_bridge_status
@@ -22,6 +23,7 @@ router = APIRouter(prefix="/quick-api", tags=["Quick Trading"])
 
 class QuickSessionStartRequest(BaseModel):
     profit_target: float = Field(ge=10, le=500000, allow_inf_nan=False)
+    execution_mode: Literal["VIRTUAL_DEMO", "BROKER_MONITOR_ONLY"] = "VIRTUAL_DEMO"
 
 
 class QuickSessionOwnershipRequest(BaseModel):
@@ -46,14 +48,21 @@ def create_quick_session(account_id: str, payload: QuickSessionStartRequest):
             detail="Quick Trading currently requires a USD-denominated demo account.",
         )
     try:
-        session = start_quick_session(account_id, payload.profit_target)
+        session = start_quick_session(
+            account_id, payload.profit_target,
+            execution_mode=payload.execution_mode,
+        )
     except ValueError as error:
         raise HTTPException(status_code=409, detail=str(error)) from error
     return {
         "status": "success",
         "session": session,
         "execution_enabled": False,
-        "message": "Quick Trading session created in monitoring-only mode; broker order submission is disabled.",
+        "message": (
+            "Virtual Demo Quick Trading session created; broker orders are disabled."
+            if session.get("execution_mode") == "VIRTUAL_DEMO"
+            else "Broker-monitor session created; it can reconcile telemetry but cannot submit or close broker orders."
+        ),
     }
 
 
