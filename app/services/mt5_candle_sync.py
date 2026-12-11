@@ -38,6 +38,7 @@ def sync_mt5_candle_batches(
     broker: str,
     account_id: str,
     batches: list[Any],
+    profile_id: str | None = None,
 ) -> dict[str, Any]:
     """Import closed candles only; invalid batches are isolated and never repaired."""
     source = f"mt5_ea:{broker.lower()}:{account_id}"
@@ -142,6 +143,17 @@ def sync_mt5_candle_batches(
                         research_scan["demo_dispatch"] = dispatch_research_setup_to_demo_if_enabled(
                             research_scan.get("setup"), source=source,
                         )
+                        if profile_id:
+                            try:
+                                from app.live.signal_delivery import publish_research_scan_if_eligible
+                                research_scan["mql5_signal_delivery"] = publish_research_scan_if_eligible(
+                                    profile_id, research_scan,
+                                )
+                            except Exception as delivery_error:
+                                research_scan["mql5_signal_delivery"] = {
+                                    "status": "not_published",
+                                    "error": str(delivery_error)[:300],
+                                }
                     if research_scan.get("status") == "already_processed":
                         previous = research_scan.pop("original_result", None) or {}
                         research_scan = {
