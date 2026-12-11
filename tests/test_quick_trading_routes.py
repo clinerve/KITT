@@ -4,7 +4,7 @@ from fastapi import HTTPException
 from app.api import quick_routes
 
 
-def test_start_quick_session_is_monitoring_only(monkeypatch):
+def test_start_quick_session_defaults_to_virtual_demo_and_is_non_broker(monkeypatch):
     monkeypatch.setattr(
         quick_routes,
         "get_account",
@@ -20,7 +20,7 @@ def test_start_quick_session_is_monitoring_only(monkeypatch):
 
     assert result["session"] == expected
     assert result["execution_enabled"] is False
-    assert "monitoring-only" in result["message"]
+    assert "Virtual Demo" in result["message"]
 
 
 def test_start_quick_session_requires_active_demo_account(monkeypatch):
@@ -291,3 +291,29 @@ def test_quick_session_sizing_preflight_route_maps_unsafe_account_state(monkeypa
         quick_routes.preflight_quick_session_sizing("session-1", payload)
     assert error.value.status_code == 409
     assert "stop loss" in str(error.value.detail).lower()
+
+
+
+def test_start_quick_session_passes_broker_monitor_mode_without_enabling_execution(monkeypatch):
+    monkeypatch.setattr(
+        quick_routes,
+        "get_account",
+        lambda account_id: {"id": account_id, "enabled": 1, "currency": "USD"},
+    )
+    captured = {}
+
+    def start(account_id, target, *, execution_mode):
+        captured["execution_mode"] = execution_mode
+        return {"id": "session-broker", "status": "RUNNING", "execution_mode": execution_mode}
+
+    monkeypatch.setattr(quick_routes, "start_quick_session", start)
+    result = quick_routes.create_quick_session(
+        "demo-1",
+        quick_routes.QuickSessionStartRequest(
+            profit_target=250, execution_mode="BROKER_MONITOR_ONLY",
+        ),
+    )
+    assert captured["execution_mode"] == "BROKER_MONITOR_ONLY"
+    assert result["execution_enabled"] is False
+    assert result["session"]["execution_mode"] == "BROKER_MONITOR_ONLY"
+    assert result["order_submission_enabled"] is False
