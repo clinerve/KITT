@@ -162,7 +162,11 @@ def identify_session_positions(session_id: str, bridge_snapshot: dict[str, Any])
             raise ValueError("Bridge position snapshot contains a missing or duplicate ticket.")
         seen.add(ticket)
         magic_match = position.get("magic") == ownership["magic_number"]
-        comment_match = position.get("comment") == ownership["comment_tag"]
+        position_comment = str(position.get("comment") or "")
+        comment_match = (
+            position_comment == ownership["comment_tag"]
+            or position_comment.startswith(ownership["comment_tag"] + ":")
+        )
         if magic_match and comment_match:
             owned.append(position)
         elif magic_match or comment_match:
@@ -335,7 +339,7 @@ def process_quick_broker_session(session_id: str) -> dict[str, Any]:
                 ownership["profile_id"], action="CLOSE",
                 position_ticket=ticket, close_volume=volume,
                 owner_magic=int(ownership["magic_number"]),
-                owner_comment=str(ownership["comment_tag"]),
+                owner_comment=str(position.get("comment") or ""),
             ))
         if not positions:
             closure = confirm_quick_session_closure(session_id)
