@@ -9,6 +9,7 @@
         account: null,
         metrics: null,
         control: null,
+        quickSession: null,
         loading: false
     };
 
@@ -65,6 +66,9 @@
             <nav class="kitt-zone-tabs">
                 <button data-tab="account" class="active">
                     Account Setup
+                </button>
+                <button data-tab="quick">
+                    Quick Trading
                 </button>
                 <button data-tab="configuration">
                     Configuration
@@ -298,6 +302,51 @@
         <strong>${Number(metrics.open_positions || 0)}</strong>
     </div>
 </div>
+        `;
+    }
+
+    async function quickTradingView() {
+        if (!state.account) {
+            return `<div class="kitt-zone-card"><h3>Demo account required</h3><p>Create a virtual USD demo account before creating a Quick Trading session.</p></div>`;
+        }
+        if (String(state.account.currency || "").toUpperCase() !== "USD") {
+            return `<div class="kitt-zone-card"><h3>USD account required</h3><p>Quick Trading session targets are denominated in USD. This account uses ${escapeHTML(state.account.currency)}; create or select a USD demo account to continue.</p></div>`;
+        }
+        const result = await api(`/quick-api/accounts/${encodeURIComponent(state.account.id)}/sessions/active`);
+        state.quickSession = result.session || null;
+        const session = state.quickSession;
+        const sessionPanel = session ? `
+            <div class="kitt-quick-session">
+                <div class="kitt-quick-session-heading">
+                    <strong>Session ${escapeHTML(session.status)}</strong>
+                    <span>${escapeHTML(session.close_reason || "No close request")}</span>
+                </div>
+                <div class="kitt-quick-metrics">
+                    <div><span>Net session P/L</span><strong>USD ${Number(session.net_session_pnl || 0).toFixed(2)}</strong></div>
+                    <div><span>Profit target</span><strong>USD ${Number(session.profit_target).toFixed(2)}</strong></div>
+                    <div><span>Realised P/L</span><strong>USD ${Number(session.realised_pnl || 0).toFixed(2)}</strong></div>
+                    <div><span>Floating P/L</span><strong>USD ${Number(session.floating_pnl || 0).toFixed(2)}</strong></div>
+                    <div><span>Costs</span><strong>USD ${Number(session.costs || 0).toFixed(2)}</strong></div>
+                    <div><span>Deadline</span><strong>${escapeHTML(new Date(session.deadline_at).toLocaleString())}</strong></div>
+                </div>
+                <p class="kitt-small-note">Session record is persisted. Trusted live P/L ingestion, automatic entry blocking, position closure and deadline enforcement are not connected yet.</p>
+            </div>
+        ` : `<div class="kitt-quick-session-empty">No active Quick Trading session for this demo account.</div>`;
+        return `
+            <div class="kitt-zone-card">
+                <h3>Quick Trading session</h3>
+                <p>Configure a USD net-profit target and a maximum 30-minute session window. This stage creates and tracks the session record only; it does not open or close trades.</p>
+                <form id="kittQuickSessionForm">
+                    <label>Net profit target (USD)
+                        <input name="profit_target" type="number" min="10" max="500000" step="0.01" value="10" required ${session ? "disabled" : ""}>
+                    </label>
+                    <div class="kitt-quick-target-note">Allowed target: USD 10 to USD 500,000. Targets are not guaranteed returns.</div>
+                    <button type="submit" ${session ? "disabled" : ""}>Create monitoring session</button>
+                    <button type="button" id="kittQuickRefresh">Refresh session</button>
+                </form>
+            </div>
+            ${sessionPanel}
+            <div class="kitt-quick-safety-note"><strong>Execution status: DISABLED.</strong> No broker order can be submitted from this screen. Do not treat this monitoring-only session as an active trading bot.</div>
         `;
     }
 
@@ -625,6 +674,10 @@ async function historyView() {
                     html = accountSetupView();
                     break;
 
+                case "quick":
+                    html = await quickTradingView();
+                    break;
+
                 case "configuration":
                     html = configurationView();
                     break;
@@ -697,6 +750,32 @@ async function historyView() {
             });
         }
 
+
+        const quickForm = $("kittQuickSessionForm");
+        if (quickForm) {
+            quickForm.addEventListener("submit", async event => {
+                event.preventDefault();
+                const submit = quickForm.querySelector('button[type="submit"]');
+                if (submit) submit.disabled = true;
+                try {
+                    const target = Number(new FormData(quickForm).get("profit_target"));
+                    await api(`/quick-api/accounts/${encodeURIComponent(state.account.id)}/sessions`, {
+                        method: "POST",
+                        body: JSON.stringify({ profit_target: target })
+                    });
+                    showMessage("Quick Trading monitoring session created. Broker execution remains disabled.");
+                    await renderTab();
+                } catch (error) {
+                    showMessage(error.message, true);
+                    if (submit) submit.disabled = false;
+                }
+            });
+        }
+
+        const quickRefresh = $("kittQuickRefresh");
+        if (quickRefresh) {
+            quickRefresh.addEventListener("click", renderTab);
+        }
 
         const sizingForm = $("kittSizingProfileForm");
         if (sizingForm) {
