@@ -660,3 +660,18 @@ def test_live_terminal_cannot_be_bound_for_quick_broker_management(isolated_db, 
     })
     with pytest.raises(ValueError,match="Demo/Trial"):
         ownership.bind_quick_session_ownership(session_id,"default")
+
+
+def test_session_position_identity_accepts_origin_command_suffix(isolated_db, monkeypatch):
+    session_id=_dependencies(monkeypatch)
+    binding=ownership.bind_quick_session_ownership(session_id,"default")
+    result=ownership.identify_session_positions(session_id,{
+        "profile_id":"default","broker":"HEADWAY","account_id":"6475712",
+        "server":"Headway-Demo","connected":True,"authenticated":True,
+        "positions":[{
+            "ticket":"1001","position_id":"9001","magic":binding["magic_number"],
+            "comment":binding["comment_tag"]+":abcdef0123456789",
+        }],
+    })
+    assert result["owned_position_count"]==1
+    assert result["ownership_verified"] is True
