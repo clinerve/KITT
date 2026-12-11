@@ -170,3 +170,91 @@ def test_closed_demo_position_is_automatically_recorded_for_learning(
     summary = learning.get_learning_summary()
     assert summary["demo_learning"]["observations"] == 1
     assert summary["demo_learning"]["wins"] == 1
+
+
+
+def test_quick_demo_queue_opens_and_maps_position_atomically_to_session(tmp_path, monkeypatch):
+    from app.db import database
+    from app.services import quick_trading
+
+    shared_db = tmp_path / "quick-demo-queue.db"
+    monkeypatch.setattr(database, "DATABASE_PATH", shared_db)
+    monkeypatch.setattr(demo_account, "DATABASE_PATH", shared_db)
+    monkeypatch.setattr(demo_pending_queue, "DATABASE_PATH", shared_db)
+    monkeypatch.setattr(demo_pending_queue, "autonomous_demo_allowed", lambda: True)
+    monkeypatch.setattr(
+        demo_pending_queue, "assess_demo_position",
+        lambda **_kwargs: {"approved": True, "reason": "Session integration approval."},
+    )
+    monkeypatch.setattr(
+        "app.services.demo_sizing_profile.get_profile",
+        lambda _account_id: (_ for _ in ()).throw(ValueError("No sizing profile configured.")),
+    )
+    monkeypatch.setattr(demo_pending_queue, "record_activity", lambda **_kwargs: None)
+
+    account = demo_account.create_demo_account(
+        name="Quick Demo Queue Integration",
+        starting_balance=10_000,
+        leverage_ceiling=10,
+    )
+    session = quick_trading.start_quick_session(account["id"], 25)
+    result = demo_pending_queue.submit_demo_request(
+        account_id=account["id"],
+        symbol="EURUSD",
+        direction="BUY",
+        quantity=100,
+        entry_price=1.1,
+        stop_loss=1.09,
+        target_price=1.12,
+        leverage=10,
+        setup_id="setup-quick-1",
+        quick_session_id=session["id"],
+    )
+
+    assert result["status"] == "PROCESSED"
+    with demo_account.connect() as db:
+        mapping = db.execute(
+            """SELECT session_id, position_id, account_id, setup_id
+               FROM kitt_quick_demo_positions WHERE position_id = ?""",
+            (result["position_id"],),
+        ).fetchone()
+    assert tuple(mapping) == (
+        session["id"], result["position_id"], account["id"], "setup-quick-1",
+    )
+
+
+def test_quick_demo_queue_rejects_session_account_mismatch(tmp_path, monkeypatch):
+    from app.db import database
+    from app.services import quick_trading
+
+    shared_db = tmp_path / "quick-demo-mismatch.db"
+    monkeypatch.setattr(database, "DATABASE_PATH", shared_db)
+    monkeypatch.setattr(demo_account, "DATABASE_PATH", shared_db)
+    monkeypatch.setattr(demo_pending_queue, "DATABASE_PATH", shared_db)
+    monkeypatch.setattr(demo_pending_queue, "autonomous_demo_allowed", lambda: True)
+    monkeypatch.setattr(
+        demo_pending_queue, "assess_demo_position",
+        lambda **_kwargs: {"approved": True, "reason": "Test approval."},
+    )
+    monkeypatch.setattr(
+        "app.services.demo_sizing_profile.get_profile",
+        lambda _account_id: (_ for _ in ()).throw(ValueError("No sizing profile.")),
+    )
+    monkeypatch.setattr(demo_pending_queue, "record_activity", lambda **_kwargs: None)
+
+    account_a = demo_account.create_demo_account(
+        name="Quick Demo Account A", starting_balance=10_000, leverage_ceiling=10,
+    )
+    session = quick_trading.start_quick_session(account_a["id"], 25)
+    with pytest.raises(ValueError, match="do not match"):
+        demo_account.open_simulated_position(
+            account_id="another-account",
+            symbol="EURUSD",
+            direction="BUY",
+            quantity=100,
+            entry_price=1.1,
+            leverage=10,
+            stop_loss=1.09,
+            quick_session_id=session["id"],
+            setup_id="setup-mismatch",
+        )
