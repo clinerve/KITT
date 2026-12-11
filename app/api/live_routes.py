@@ -158,8 +158,10 @@ class BridgeHeartbeatRequest(BaseModel):
     authenticated: bool
     trading_allowed: bool = False
     account_currency: str | None = Field(default=None, max_length=12)
-    balance: float | None = None
-    equity: float | None = None
+    balance: float | None = Field(default=None, ge=0, allow_inf_nan=False)
+    equity: float | None = Field(default=None, ge=0, allow_inf_nan=False)
+    used_margin: float | None = Field(default=None, ge=0, allow_inf_nan=False)
+    free_margin: float | None = Field(default=None, ge=0, allow_inf_nan=False)
     leverage: int | None = Field(default=None, gt=0, le=5000)
     server: str | None = Field(default=None, max_length=120)
     platform: Literal["MT5"] = "MT5"
