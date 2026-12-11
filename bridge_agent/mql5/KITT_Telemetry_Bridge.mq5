@@ -220,6 +220,80 @@ string BuildCandleBatch(const string canonical_symbol,
       "}";
 }
 
+string CanonicalSymbolForBroker(const string broker_symbol)
+{
+   if(broker_symbol == EurUsdSymbol)
+      return "EURUSD";
+   if(broker_symbol == XauUsdSymbol)
+      return "XAUUSD";
+   return "";
+}
+
+string BuildPositionSnapshot()
+{
+   string positions = "[";
+   int position_count = 0;
+   for(int i = 0; i < PositionsTotal() && position_count < 500; i++)
+   {
+      ulong ticket = PositionGetTicket(i);
+      if(ticket == 0 || !PositionSelectByTicket(ticket))
+         continue;
+
+      string broker_symbol = PositionGetString(POSITION_SYMBOL);
+      string canonical_symbol = CanonicalSymbolForBroker(broker_symbol);
+      if(canonical_symbol == "")
+         continue;
+
+      long position_type = PositionGetInteger(POSITION_TYPE);
+      if(position_type != POSITION_TYPE_BUY && position_type != POSITION_TYPE_SELL)
+         continue;
+
+      double volume = PositionGetDouble(POSITION_VOLUME);
+      double price_open = PositionGetDouble(POSITION_PRICE_OPEN);
+      double price_current = PositionGetDouble(POSITION_PRICE_CURRENT);
+      double profit = PositionGetDouble(POSITION_PROFIT);
+      double swap = PositionGetDouble(POSITION_SWAP);
+      double stop_loss = PositionGetDouble(POSITION_SL);
+      double take_profit = PositionGetDouble(POSITION_TP);
+      long opened_at = PositionGetInteger(POSITION_TIME_MSC);
+      long position_id = PositionGetInteger(POSITION_IDENTIFIER);
+      long magic = PositionGetInteger(POSITION_MAGIC);
+      string comment = PositionGetString(POSITION_COMMENT);
+      long digits = 5;
+      SymbolInfoInteger(broker_symbol, SYMBOL_DIGITS, digits);
+
+      if(!IsFinitePositive(volume) || !IsFinitePositive(price_open) ||
+         !IsFinitePositive(price_current) || !MathIsValidNumber(profit) ||
+         !MathIsValidNumber(swap) || opened_at <= 0 || position_id <= 0)
+         continue;
+
+      long utc_opened_at = opened_at - (long)(ServerUtcOffsetHours * 3600000.0);
+      string direction = (position_type == POSITION_TYPE_BUY ? "BUY" : "SELL");
+      string sl_json = (stop_loss > 0.0 ? DoubleToString(stop_loss, (int)digits) : "null");
+      string tp_json = (take_profit > 0.0 ? DoubleToString(take_profit, (int)digits) : "null");
+
+      string item = "{" +
+         "\"ticket\":\"" + IntegerToString((long)ticket) + "\"," +
+         "\"position_id\":\"" + IntegerToString(position_id) + "\"," +
+         "\"symbol\":\"" + canonical_symbol + "\"," +
+         "\"direction\":\"" + direction + "\"," +
+         "\"volume\":" + DoubleToString(volume, 8) + "," +
+         "\"price_open\":" + DoubleToString(price_open, (int)digits) + "," +
+         "\"price_current\":" + DoubleToString(price_current, (int)digits) + "," +
+         "\"profit\":" + DoubleToString(profit, 2) + "," +
+         "\"swap\":" + DoubleToString(swap, 2) + "," +
+         "\"stop_loss\":" + sl_json + "," +
+         "\"take_profit\":" + tp_json + "," +
+         "\"magic\":" + IntegerToString(magic) + "," +
+         "\"comment\":\"" + JsonEscape(comment) + "\"," +
+         "\"opened_at_msc\":" + IntegerToString(utc_opened_at) +
+         "}";
+      AppendJsonItem(positions, item, position_count);
+   }
+   positions += "]";
+   return positions;
+}
+
 void AppendJsonItem(string &array_json, const string item, int &count)
 {
    if(item == "")
@@ -294,7 +368,8 @@ string BuildHeartbeatPayload(const bool include_candles)
       "\"platform\":\"MT5\"," +
       "\"instruments\":" + instruments + "," +
       "\"instrument_errors\":{}," +
-      "\"candle_batches\":" + candle_batches +
+      "\"candle_batches\":" + candle_batches + "," +
+      "\"positions\":" + (identity_matches ? BuildPositionSnapshot() : "[]") +
       "}";
 }
 
