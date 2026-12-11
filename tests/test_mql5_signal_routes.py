@@ -177,7 +177,8 @@ def test_demo_execution_ack_route_requires_signed_terminal_identity(monkeypatch)
         signed_request(path, body),
     ))
     assert result["terminal_id"] == "terminal-a"
-    assert result["broker_order_submission_enabled"] is False
+    assert result["demo_order_submission_enabled"] is True
+    assert result["live_order_submission_enabled"] is False
 
 
 def test_demo_position_management_route_requires_signed_request(monkeypatch):
