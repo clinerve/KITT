@@ -419,9 +419,10 @@ def queue_quick_session_entry(profile_id: str, session_id: str, signal_id: str) 
         outstanding = db.execute("""
             SELECT command_id, state, signal_id FROM mt5_execution_commands
             WHERE profile_id=? AND quick_session_id=? AND command_type='OPEN'
-              AND symbol=? AND state IN ('QUEUED','DELIVERED','UNKNOWN') AND expires_at>?
+              AND symbol=? AND signal_id<>?
+              AND state IN ('QUEUED','DELIVERED','UNKNOWN') AND expires_at>?
             ORDER BY created_at DESC LIMIT 1
-        """, (profile_id, session_id, signal["symbol"], now.isoformat())).fetchone()
+        """, (profile_id, session_id, signal["symbol"], signal_id, now.isoformat())).fetchone()
         if outstanding:
             raise ValueError("A Quick entry for this instrument is already pending broker confirmation.")
         existing = db.execute(
