@@ -390,6 +390,26 @@ def _create_for_signal(profile_id: str, signal: dict[str, Any], risk_percent: fl
     return dict(row)
 
 
+def ensure_no_unowned_pending_open_commands(profile_id: str, account_id: str) -> None:
+    """Do not start a broker Quick session while unowned generic entries are unresolved."""
+    with get_connection() as db:
+        table = db.execute(
+            "SELECT 1 FROM sqlite_master WHERE type='table' AND name='mt5_execution_commands'"
+        ).fetchone()
+        if table is None:
+            return
+        pending = db.execute("""
+            SELECT COUNT(*) AS count FROM mt5_execution_commands
+            WHERE profile_id=? AND account_id=? AND command_type='OPEN'
+              AND quick_session_id IS NULL
+              AND state IN ('QUEUED','DELIVERED','UNKNOWN')
+        """, (profile_id, str(account_id))).fetchone()
+    if int(pending["count"] or 0) > 0:
+        raise ValueError(
+            "Resolve pending unowned MT5 entry commands before starting a broker Quick session."
+        )
+
+
 def queue_quick_session_entry(profile_id: str, session_id: str, signal_id: str) -> dict[str, Any]:
     """Queue a session-owned Quick entry on Demo or an explicitly armed Live account."""
     from app.services.quick_session_ownership import (
