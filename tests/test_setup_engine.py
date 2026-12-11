@@ -118,9 +118,11 @@ def test_monitor_invalidates_breached_setup_and_searches_for_replacement(monkeyp
 
     fresh = datetime.now(timezone.utc).isoformat()
     transitions = []
+    market_calls = []
     monkeypatch.setattr(
         setup_engine, "get_market_data",
-        lambda *args, **kwargs: [{"timestamp": fresh, "close": 1.08}],
+        lambda *args, **kwargs: market_calls.append((args, kwargs))
+        or [{"timestamp": fresh, "close": 1.08}],
     )
     monkeypatch.setattr(
         "app.services.setup_lifecycle.list_setups",
@@ -132,9 +134,11 @@ def test_monitor_invalidates_breached_setup_and_searches_for_replacement(monkeyp
         "app.services.setup_lifecycle.transition_setup",
         lambda *args, **kwargs: transitions.append(args),
     )
+    generation_calls = []
     monkeypatch.setattr(
         setup_engine, "generate_setup",
-        lambda *args, **kwargs: {"id": "new-2", "status": "PENDING"},
+        lambda *args, **kwargs: generation_calls.append((args, kwargs))
+        or {"id": "new-2", "status": "PENDING"},
     )
 
     result = setup_engine.monitor_and_refresh_setups("EURUSD", "M5")
@@ -145,3 +149,5 @@ def test_monitor_invalidates_breached_setup_and_searches_for_replacement(monkeyp
     assert result["replacement_is_new"] is True
     assert transitions[0][0] == "old-1"
     assert transitions[0][1] == "INVALIDATED"
+    assert market_calls[0][1]["closed_only"] is True
+    assert generation_calls[0][1]["closed_only"] is True
