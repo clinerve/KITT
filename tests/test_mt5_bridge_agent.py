@@ -78,3 +78,49 @@ def test_python_bridge_margin_calculation_fails_closed(monkeypatch):
 
     bridge, _ = _load_bridge(monkeypatch, unavailable)
     assert bridge._margin_per_lot(0, "XAUUSD", 1.0, 2300.0) is None
+
+
+
+def test_python_bridge_reports_account_margin_and_leverage(monkeypatch):
+    bridge, mt5 = _load_bridge(monkeypatch)
+    mt5.terminal_info = lambda: types.SimpleNamespace(connected=True)
+    mt5.account_info = lambda: types.SimpleNamespace(
+        login=123456,
+        server="Headway-Demo",
+        trade_allowed=True,
+        trade_expert=True,
+        currency="USD",
+        balance=15000.0,
+        equity=15010.0,
+        margin=250.0,
+        margin_free=14760.0,
+        leverage=1000,
+    )
+    mt5.symbol_select = lambda symbol, visible: True
+    mt5.symbol_info = lambda symbol: types.SimpleNamespace(
+        point=0.01,
+        trade_tick_size=0.01,
+        trade_tick_value=1.0,
+        trade_tick_value_profit=1.1,
+        trade_tick_value_loss=1.0,
+        trade_contract_size=100.0,
+        currency_profit="USD",
+        currency_margin="USD",
+        volume_min=0.01,
+        volume_max=100.0,
+        volume_step=0.01,
+        digits=2,
+        trade_mode=4,
+        visible=True,
+    )
+    mt5.symbol_info_tick = lambda symbol: types.SimpleNamespace(
+        bid=2300.0, ask=2300.2, time_msc=1765380000000
+    )
+
+    payload = bridge._account_payload("HEADWAY", "123456", "Headway-Demo")
+
+    assert payload["used_margin"] == 250.0
+    assert payload["free_margin"] == 14760.0
+    assert payload["leverage"] == 1000
+    assert payload["authenticated"] is True
+    assert len(payload["instruments"]) == 2
