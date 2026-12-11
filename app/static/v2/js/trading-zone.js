@@ -308,53 +308,138 @@
     }
 
     async function quickTradingView() {
-        if (!state.account) {
-            return `<div class="kitt-zone-card"><h3>Demo account required</h3><p>Create a virtual USD demo account before creating a Quick Trading session.</p></div>`;
+        let binding = null;
+        let bridge = null;
+        let permission = null;
+        let brokerSession = null;
+        let brokerLatest = null;
+        let brokerError = "";
+        try {
+            const brokerResult = await api("/live-api/profiles/default/broker");
+            binding = brokerResult.binding || null;
+            if (binding && binding.broker && binding.account_id) {
+                const bridgeResult = await api("/live-api/profiles/default/bridge/status");
+                bridge = bridgeResult.bridge || null;
+                const permissionResult = await api("/live-api/profiles/default/quick-execution/permission");
+                permission = permissionResult;
+                const activeResult = await api("/quick-api/profiles/default/sessions/active");
+                brokerSession = activeResult.session || null;
+                if (!brokerSession) {
+                    const latestResult = await api("/quick-api/profiles/default/sessions/latest");
+                    brokerLatest = latestResult.session || null;
+                }
+            }
+        } catch (error) {
+            brokerError = error.message || "Broker Quick status is unavailable.";
         }
-        if (String(state.account.currency || "").toUpperCase() !== "USD") {
-            return `<div class="kitt-zone-card"><h3>USD account required</h3><p>Quick Trading session targets are denominated in USD. This account uses ${escapeHTML(state.account.currency)}; create or select a USD demo account to continue.</p></div>`;
-        }
-        const result = await api(`/quick-api/accounts/${encodeURIComponent(state.account.id)}/sessions/active`);
-        state.quickSession = result.session || null;
-        const session = state.quickSession;
-        let displaySession = session;
-        if (!displaySession) {
-            const latest = await api(`/quick-api/accounts/${encodeURIComponent(state.account.id)}/sessions/latest`);
-            displaySession = latest.session || null;
-        }
-        const sessionPanel = displaySession ? `
+
+        const brokerBound = Boolean(binding && binding.broker && binding.account_id);
+        const accountMode = String(bridge?.account_trade_mode || "UNKNOWN").toUpperCase();
+        const brokerReady = Boolean(
+            brokerBound && bridge?.connected === true && bridge?.authenticated === true &&
+            bridge?.trading_allowed === true && bridge?.account_snapshot_usable === true &&
+            String(bridge?.account_currency || "").toUpperCase() === "USD" &&
+            ["DEMO", "REAL"].includes(accountMode)
+        );
+        const liveArmed = permission?.armed === true;
+        const displayedBrokerSession = brokerSession || brokerLatest;
+        const brokerSessionPanel = displayedBrokerSession ? `
             <div class="kitt-quick-session">
                 <div class="kitt-quick-session-heading">
-                    <strong>Session ${escapeHTML(displaySession.status)}</strong>
-                    <span>${escapeHTML(displaySession.close_reason || "No close request")}</span>
+                    <strong>MT5 Quick session ${escapeHTML(displayedBrokerSession.status)}</strong>
+                    <span>${escapeHTML(displayedBrokerSession.close_reason || "No close request")}</span>
                 </div>
                 <div class="kitt-quick-metrics">
-                    <div><span>Net session P/L</span><strong>USD ${Number(displaySession.net_session_pnl || 0).toFixed(2)}</strong></div>
-                    <div><span>Profit target</span><strong>USD ${Number(displaySession.profit_target).toFixed(2)}</strong></div>
-                    <div><span>Realised P/L</span><strong>USD ${Number(displaySession.realised_pnl || 0).toFixed(2)}</strong></div>
-                    <div><span>Floating P/L</span><strong>USD ${Number(displaySession.floating_pnl || 0).toFixed(2)}</strong></div>
-                    <div><span>Costs</span><strong>USD ${Number(displaySession.costs || 0).toFixed(2)}</strong></div>
-                    <div><span>Time remaining</span><strong id="kittQuickRemaining" data-status="${escapeHTML(displaySession.status)}" data-remaining="${Number(displaySession.remaining_seconds || 0)}">${Math.floor(Number(displaySession.remaining_seconds || 0) / 60).toString().padStart(2, "0")}:${(Number(displaySession.remaining_seconds || 0) % 60).toString().padStart(2, "0")}</strong></div>
-                    <div><span>Deadline</span><strong>${escapeHTML(new Date(displaySession.deadline_at).toLocaleString())}</strong></div>
+                    <div><span>Net session P/L</span><strong>USD ${Number(displayedBrokerSession.net_session_pnl || 0).toFixed(2)}</strong></div>
+                    <div><span>Profit target</span><strong>USD ${Number(displayedBrokerSession.profit_target || 0).toFixed(2)}</strong></div>
+                    <div><span>Realised P/L</span><strong>USD ${Number(displayedBrokerSession.realised_pnl || 0).toFixed(2)}</strong></div>
+                    <div><span>Floating P/L</span><strong>USD ${Number(displayedBrokerSession.floating_pnl || 0).toFixed(2)}</strong></div>
+                    <div><span>Costs</span><strong>USD ${Number(displayedBrokerSession.costs || 0).toFixed(2)}</strong></div>
+                    <div><span>Time remaining</span><strong>${Math.floor(Number(displayedBrokerSession.remaining_seconds || 0) / 60).toString().padStart(2, "0")}:${(Number(displayedBrokerSession.remaining_seconds || 0) % 60).toString().padStart(2, "0")}</strong></div>
+                    <div><span>Deadline</span><strong>${escapeHTML(new Date(displayedBrokerSession.deadline_at).toLocaleString())}</strong></div>
                 </div>
-                <p class="kitt-small-note">Execution mode: ${escapeHTML(displaySession.execution_mode || "VIRTUAL_DEMO")}. Virtual Demo P/L is calculated only from positions linked to this session. Broker-monitor sessions remain read-only.</p>
+                <p class="kitt-small-note">MT5 account: ${escapeHTML(binding?.broker || "")} / ${escapeHTML(binding?.account_id || "")} / ${escapeHTML(bridge?.server || "")}. Session ownership is restricted to its own MT5 positions.</p>
             </div>
-        ` : `<div class="kitt-quick-session-empty">No active Quick Trading session for this demo account.</div>`;
-        return `
+        ` : `<div class="kitt-quick-session-empty">No active broker-bound Quick session for this MT5 account.</div>`;
+
+        const brokerPanel = brokerBound ? `
             <div class="kitt-zone-card">
-                <h3>Quick Trading session</h3>
-                <p>Configure a USD net-profit target and a maximum 30-minute window. In Virtual Demo mode, KITT can dispatch eligible research setups into this session when Autonomous Demo is enabled and an active sizing profile is configured. It manages only this session's linked virtual positions.</p>
-                <form id="kittQuickSessionForm">
+                <h3>MT5 Quick Trading — ${escapeHTML(accountMode)}</h3>
+                <p>Run the same Quick Trading engine on the selected Headway or Exness MT5 account. KITT uses the live broker feed, broker contract sizing, stop-loss checks and session-scoped position management.</p>
+                <div class="kitt-current-mode">
+                    Broker connection:
+                    <strong>${brokerReady ? "CONNECTED" : "NOT READY"}</strong>
+                    <span>${escapeHTML(bridge?.server || binding.server_name || "")}</span>
+                </div>
+                ${brokerError ? `<p class="kitt-small-note">${escapeHTML(brokerError)}</p>` : ""}
+                ${accountMode === "REAL" ? `
+                    <form id="kittLiveQuickArmForm">
+                        <label>Live Quick risk per position (%)
+                            <input name="risk_percent" type="number" min="0.01" max="0.25" step="0.01" value="${Number(permission?.risk_percent || 0.25)}" required ${liveArmed ? "disabled" : ""}>
+                        </label>
+                        <p class="kitt-quick-target-note">Live risk is capped at 0.25% per position. Arming authorizes Quick Trading only for this exact Real account; it does not enable generic Live auto-trading.</p>
+                        <button type="submit" ${(!brokerReady || liveArmed) ? "disabled" : ""}>Arm Live Quick Trading</button>
+                        <button type="button" id="kittLiveQuickDisarm" ${liveArmed ? "" : "disabled"}>Disarm new Live entries</button>
+                    </form>
+                    <p class="kitt-small-note">Server permission: <strong>${liveArmed ? "ARMED" : "DISARMED"}</strong>. The MT5 EA must also have EnableLiveOrderExecution set to true. Disarming blocks new entries but leaves protective position closures available.</p>
+                ` : `
+                    <p class="kitt-small-note">Demo execution is available when the MT5 EA is attached to this exact Demo account with EnableDemoOrderExecution enabled.</p>
+                `}
+                <form id="kittBrokerQuickSessionForm">
                     <label>Net profit target (USD)
-                        <input name="profit_target" type="number" min="10" max="500000" step="0.01" value="10" required ${session ? "disabled" : ""}>
+                        <input name="profit_target" type="number" min="10" max="500000" step="0.01" value="10" required ${(brokerSession && ["RUNNING","CLOSING"].includes(brokerSession.status)) ? "disabled" : ""}>
                     </label>
-                    <div class="kitt-quick-target-note">Allowed target: USD 10 to USD 500,000. Targets are not guaranteed returns.</div>
-                    <button type="submit" ${session ? "disabled" : ""}>Create Virtual Demo session</button>
-                    <button type="button" id="kittQuickRefresh">Refresh session</button>
+                    <div class="kitt-quick-target-note">Maximum session duration: 30 minutes. Net P/L includes realised and floating profit, commissions, fees and swaps.</div>
+                    <button type="submit" ${(!brokerReady || (accountMode === "REAL" && !liveArmed) || (brokerSession && ["RUNNING","CLOSING"].includes(brokerSession.status))) ? "disabled" : ""}>Start MT5 ${accountMode === "REAL" ? "Live" : "Demo"} Quick session</button>
+                    <button type="button" id="kittBrokerQuickRefresh">Refresh MT5 session</button>
                 </form>
             </div>
-            ${sessionPanel}
-            <div class="kitt-quick-safety-note"><strong>Broker execution: DISABLED.</strong> Virtual Demo sessions use KITT's internal paper ledger. Fresh M1 data is required to manage positions; the session stops new entries at its target or deadline and closes only its linked virtual positions. An enabled Autonomous Demo mode and sizing profile are required for new entries.</div>
+            ${brokerSessionPanel}
+        ` : `
+            <div class="kitt-zone-card">
+                <h3>MT5 Quick Trading</h3>
+                <p>Bind a Headway or Exness MT5 account in the Real/Demo connection area to enable broker-connected Quick Trading here.</p>
+            </div>
+        `;
+
+        let virtualPanel = "";
+        if (state.account && String(state.account.currency || "").toUpperCase() === "USD") {
+            const result = await api(`/quick-api/accounts/${encodeURIComponent(state.account.id)}/sessions/active`);
+            const virtualSession = result.session || null;
+            const latest = virtualSession ? null : await api(`/quick-api/accounts/${encodeURIComponent(state.account.id)}/sessions/latest`);
+            const displaySession = virtualSession || latest?.session || null;
+            const panel = displaySession ? `
+                <div class="kitt-quick-session">
+                    <div class="kitt-quick-session-heading"><strong>Virtual Demo session ${escapeHTML(displaySession.status)}</strong><span>${escapeHTML(displaySession.close_reason || "No close request")}</span></div>
+                    <div class="kitt-quick-metrics">
+                        <div><span>Net session P/L</span><strong>USD ${Number(displaySession.net_session_pnl || 0).toFixed(2)}</strong></div>
+                        <div><span>Profit target</span><strong>USD ${Number(displaySession.profit_target || 0).toFixed(2)}</strong></div>
+                        <div><span>Time remaining</span><strong>${Math.floor(Number(displaySession.remaining_seconds || 0) / 60).toString().padStart(2, "0")}:${(Number(displaySession.remaining_seconds || 0) % 60).toString().padStart(2, "0")}</strong></div>
+                    </div>
+                </div>` : `<div class="kitt-quick-session-empty">No active virtual Demo Quick session.</div>`;
+            virtualPanel = `
+                <div class="kitt-zone-card">
+                    <h3>Virtual Demo Quick Trading</h3>
+                    <p>Run the paper-ledger version independently of your connected MT5 account.</p>
+                    <form id="kittQuickSessionForm">
+                        <label>Net profit target (USD)
+                            <input name="profit_target" type="number" min="10" max="500000" step="0.01" value="10" required ${virtualSession ? "disabled" : ""}>
+                        </label>
+                        <div class="kitt-quick-target-note">Maximum session duration: 30 minutes. Targets are not guaranteed returns.</div>
+                        <button type="submit" ${virtualSession ? "disabled" : ""}>Create Virtual Demo session</button>
+                        <button type="button" id="kittQuickRefresh">Refresh virtual session</button>
+                    </form>
+                </div>
+                ${panel}
+            `;
+        } else if (!brokerBound) {
+            virtualPanel = `<div class="kitt-zone-card"><h3>Virtual Demo account required</h3><p>Create a USD virtual Demo account or connect an MT5 account to use Quick Trading.</p></div>`;
+        }
+
+        return `
+            ${brokerPanel}
+            ${virtualPanel}
+            <div class="kitt-quick-safety-note"><strong>Execution safeguards:</strong> only EURUSD and XAUUSD are eligible. New entries stop when the target or 30-minute deadline is reached. KITT closes only positions carrying the session's exact magic number and comment identity. Live entries require explicit account-bound arming; position management remains available after disarming new entries.</div>
         `;
     }
 
