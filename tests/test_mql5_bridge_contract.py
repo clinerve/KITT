@@ -234,6 +234,7 @@ def test_demo_execution_module_is_opt_in_and_hard_restricted_to_demo_accounts():
     assert "PositionGetInteger(POSITION_MAGIC)!=KittMagicNumber" in source
     assert "TRADE_ACTION_DEAL" in source
     assert "KITT-MGMT:" in source
+    assert "Position-management command expired." in source
     assert 'KITT_SendExecutionAck(id,"UNKNOWN"' in source
     assert "PositionClose(" not in source
     assert "PositionModify(" not in source
