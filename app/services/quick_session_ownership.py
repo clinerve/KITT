@@ -11,7 +11,9 @@ from typing import Any
 from app.db.database import get_connection
 from app.live.accounts import get_profile_broker
 from app.live.bridge import get_bridge_deal_history, get_bridge_status
-from app.live.execution_commands import _trading_terminal, queue_demo_position_management
+from app.live.execution_commands import (
+    _trading_terminal, queue_demo_position_management, queue_quick_session_entry,
+)
 from app.services.quick_trading import (
     calculate_bridge_aware_volume, complete_quick_session,
     derive_broker_sizing_inputs, evaluate_quick_session, get_quick_session,
@@ -356,10 +358,35 @@ def process_quick_broker_session(session_id: str) -> dict[str, Any]:
             "all_session_positions_closed": False,
             "order_submission_enabled": False, "position_closure_enabled": True,
         }
+    ownership = get_quick_session_ownership(session_id)
+    if ownership is None:
+        raise ValueError("Quick Trading session has no persisted broker ownership identity.")
+    now_iso = datetime.now(timezone.utc).isoformat()
+    with get_connection() as db:
+        candidates = db.execute("""
+            SELECT signal_id FROM live_bridge_signals
+            WHERE profile_id=? AND broker=? AND account_id=?
+              AND state='ACKNOWLEDGED' AND expires_at>?
+            ORDER BY created_at ASC LIMIT 10
+        """, (
+            ownership["profile_id"], ownership["broker"],
+            ownership["broker_account_id"], now_iso,
+        )).fetchall()
+    entry_commands: list[dict[str, Any]] = []
+    for candidate in candidates:
+        try:
+            entry_commands.append(queue_quick_session_entry(
+                ownership["profile_id"], session_id, str(candidate["signal_id"])
+            ))
+        except ValueError:
+            # Invalid, stale, duplicate-symbol or over-limit candidates remain auditable and are skipped.
+            continue
     return {
         "status": "running", "session": session,
         "reconciliation": reconciliation, "close_commands": [],
-        "order_submission_enabled": False, "position_closure_enabled": False,
+        "entry_commands": entry_commands,
+        "order_submission_enabled": True,
+        "position_closure_enabled": True,
     }
 
 
