@@ -9,7 +9,7 @@ from __future__ import annotations
 import json
 import math
 import uuid
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from typing import Any
 
 from app.db.database import get_connection
@@ -503,7 +503,7 @@ def queue_demo_position_management(
 
     now = _now()
     command_id = uuid.uuid4().hex
-    expires = (now + __import__("datetime").timedelta(minutes=2)).isoformat()
+    expires = (now + timedelta(minutes=2)).isoformat()
     with get_connection() as db:
         db.execute("""
             INSERT INTO mt5_execution_commands (
