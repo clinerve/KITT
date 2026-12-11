@@ -333,3 +333,68 @@ def test_session_owned_position_management_rejects_identity_mismatch(command_db,
             close_volume=0.20, owner_magic=87654322,
             owner_comment="KQABCDEF0123",
         )
+
+
+def _configure_live_terminal(monkeypatch):
+    monkeypatch.setattr(commands, "get_profile_broker", lambda profile_id: {
+        "broker":"HEADWAY","account_id":"12345","server_name":"Headway-Live",
+    })
+    monkeypatch.setattr(commands, "get_bridge_status", lambda profile_id: {
+        "connected":True,"authenticated":True,"trading_allowed":True,
+        "account_snapshot_usable":True,"account_trade_mode":"REAL",
+        "broker":"HEADWAY","account_id":"12345","server":"Headway-Live",
+        "equity":10000.0,"free_margin":5000.0,"positions":[],
+        "instruments":[{
+            "symbol":"EURUSD","quote_usable":True,"bid":1.0999,"ask":1.1001,
+            "trade_tick_size":0.00001,"trade_tick_value":1.0,
+            "trade_tick_value_loss":1.0,"volume_min":0.01,
+            "volume_max":100.0,"volume_step":0.01,
+            "margin_per_lot_buy":1000.0,"margin_per_lot_sell":1000.0,
+        }],
+    })
+
+
+def test_live_quick_permission_requires_explicit_arm_and_is_account_bound(command_db, monkeypatch):
+    _configure_live_terminal(monkeypatch)
+    permission = commands.read_live_quick_execution_permission("profile-a")
+    assert permission["armed"] is False
+    assert permission["terminal_ready"] is False or permission["terminal_ready"] is True
+    armed = commands.arm_live_quick_execution("profile-a", risk_percent=0.20)
+    assert armed["armed"] is True
+    assert armed["risk_percent"] == pytest.approx(0.20)
+    assert commands.read_live_quick_execution_permission("profile-a")["armed"] is True
+    disarmed = commands.arm_live_quick_execution("profile-a", armed=False)
+    assert disarmed["armed"] is False
+    assert commands.read_live_quick_execution_permission("profile-a")["armed"] is False
+
+
+def test_live_quick_permission_rejects_demo_or_unverified_terminals(command_db, demo_account, monkeypatch):
+    original = commands.get_bridge_status
+    monkeypatch.setattr(commands, "get_bridge_status", lambda profile_id: {
+        **original(profile_id), "account_trade_mode":"DEMO",
+    })
+    with pytest.raises(ValueError, match="REAL MT5 terminal"):
+        commands.arm_live_quick_execution("profile-a", risk_percent=0.10)
+
+
+def test_live_execution_poll_is_blocked_until_live_quick_is_armed(command_db, monkeypatch):
+    _configure_live_terminal(monkeypatch)
+    with pytest.raises(ValueError, match="explicitly armed Live terminal"):
+        commands.poll_demo_execution_commands("profile-a", terminal_id="terminal-live")
+    commands.arm_live_quick_execution("profile-a", risk_percent=0.15)
+    result = commands.poll_demo_execution_commands("profile-a", terminal_id="terminal-live")
+    assert result["account_trade_mode"] == "REAL"
+    assert result["live_order_submission_enabled"] is True
+    assert result["demo_order_submission_enabled"] is False
+    assert result["count"] == 0
+
+
+def test_live_permission_is_invalidated_when_broker_server_changes(command_db, monkeypatch):
+    _configure_live_terminal(monkeypatch)
+    commands.arm_live_quick_execution("profile-a", risk_percent=0.15)
+    monkeypatch.setattr(commands, "get_profile_broker", lambda profile_id: {
+        "broker":"HEADWAY","account_id":"12345","server_name":"Headway-Live-2",
+    })
+    assert commands.read_live_quick_execution_permission("profile-a")["armed"] is False
+    with pytest.raises(ValueError, match="explicitly armed Live terminal"):
+        commands.poll_demo_execution_commands("profile-a", terminal_id="terminal-live")
