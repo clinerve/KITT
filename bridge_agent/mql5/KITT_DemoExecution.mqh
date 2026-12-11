@@ -99,7 +99,7 @@ bool KITT_BrokerOrderAlreadySeen(const string comment_tag)
 bool KITT_ExecuteDemoCommand(const string json)
 {
    string id="", broker="", account="", server="", symbol="", side="", expiry="";
-   double volume=0, entry=0, max_deviation=0, sl=0, tp=0;
+   double volume=0, entry=0, max_deviation=0, sl=0, tp=0, risk_cash=0;
    if(!JsonReadString(json,"command_id",id) ||
       !JsonReadString(json,"broker",broker) ||
       !JsonReadString(json,"account_id",account) ||
@@ -111,14 +111,16 @@ bool KITT_ExecuteDemoCommand(const string json)
       !JsonReadNumber(json,"entry_price",entry) ||
       !JsonReadNumber(json,"max_entry_deviation",max_deviation) ||
       !JsonReadNumber(json,"stop_loss",sl) ||
-      !JsonReadNumber(json,"take_profit",tp))
+      !JsonReadNumber(json,"take_profit",tp) ||
+      !JsonReadNumber(json,"risk_cash",risk_cash))
       return false;
 
    if(!KITT_DemoExecutionAllowed()) return false;
    if(broker != BrokerCode || account != ExpectedAccountLogin || server != ExpectedServerName ||
       (symbol != "EURUSD" && symbol != "XAUUSD") || (side != "BUY" && side != "SELL") ||
       !IsFinitePositive(volume) || !IsFinitePositive(entry) ||
-      !IsFinitePositive(max_deviation) || !IsFinitePositive(sl) || !IsFinitePositive(tp))
+      !IsFinitePositive(max_deviation) || !IsFinitePositive(sl) || !IsFinitePositive(tp) ||
+      !IsFinitePositive(risk_cash))
    {
       KITT_SendExecutionAck(id,"REJECTED","",0,0,0,"Command identity or numeric validation failed.");
       return false;
@@ -147,6 +149,7 @@ bool KITT_ExecuteDemoCommand(const string json)
    if(!SymbolInfoTick(broker_symbol,tick)) return false;
    double tick_size=SymbolInfoDouble(broker_symbol,SYMBOL_TRADE_TICK_SIZE);
    double point=SymbolInfoDouble(broker_symbol,SYMBOL_POINT);
+   double tick_value_loss=SymbolInfoDouble(broker_symbol,SYMBOL_TRADE_TICK_VALUE_LOSS);
    double min_volume=SymbolInfoDouble(broker_symbol,SYMBOL_VOLUME_MIN);
    double max_volume=SymbolInfoDouble(broker_symbol,SYMBOL_VOLUME_MAX);
    double step=SymbolInfoDouble(broker_symbol,SYMBOL_VOLUME_STEP);
@@ -162,7 +165,8 @@ bool KITT_ExecuteDemoCommand(const string json)
    double min_distance=stops*point;
    string reject="";
    if(!IsFinitePositive(tick.bid)||!IsFinitePositive(tick.ask)||tick.ask<tick.bid||
-      !IsFinitePositive(tick_size)||!IsFinitePositive(point)||!IsFinitePositive(step))
+      !IsFinitePositive(tick_size)||!IsFinitePositive(point)||!IsFinitePositive(step)||
+      !IsFinitePositive(tick_value_loss))
       reject="Broker quote or symbol specifications invalid.";
    else if(trade_mode==SYMBOL_TRADE_MODE_DISABLED||trade_mode==SYMBOL_TRADE_MODE_CLOSEONLY||
       (trade_mode==SYMBOL_TRADE_MODE_LONGONLY&&side=="SELL")||
@@ -173,6 +177,8 @@ bool KITT_ExecuteDemoCommand(const string json)
    else if(actual_volume<min_volume||actual_volume>max_volume||
       MathAbs(actual_volume-volume)>step*0.51)
       reject="Order volume violates broker min/max/step.";
+   else if((MathAbs(price-rounded_sl)/tick_size)*tick_value_loss*actual_volume>risk_cash*1.02)
+      reject="Current broker tick-value risk exceeds the approved cash-risk ceiling.";
    else if((side=="BUY"&&(rounded_sl>=tick.bid||rounded_tp<=tick.ask||
       tick.bid-rounded_sl<min_distance||rounded_tp-tick.ask<min_distance))||
       (side=="SELL"&&(rounded_sl<=tick.ask||rounded_tp>=tick.bid||
