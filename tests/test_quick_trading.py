@@ -662,3 +662,42 @@ def test_quick_session_schema_migration_preserves_broker_bound_sessions(tmp_path
             "SELECT execution_mode FROM quick_trading_sessions WHERE id = 'broker-legacy'"
         ).fetchone()
     assert row[0] == "BROKER_MONITOR_ONLY"
+
+
+
+def test_quick_session_schema_repairs_previously_migrated_broker_bound_rows(tmp_path, monkeypatch):
+    import sqlite3
+    from app.db import database
+
+    path = tmp_path / "already-migrated-broker-quick.db"
+    monkeypatch.setattr(database, "DATABASE_PATH", path)
+    with sqlite3.connect(path) as db:
+        db.execute("""CREATE TABLE quick_trading_sessions (
+            id TEXT PRIMARY KEY, account_id TEXT NOT NULL,
+            execution_mode TEXT NOT NULL DEFAULT 'VIRTUAL_DEMO',
+            profit_target REAL NOT NULL, started_at TEXT NOT NULL,
+            deadline_at TEXT NOT NULL, status TEXT NOT NULL,
+            realised_pnl REAL NOT NULL DEFAULT 0, floating_pnl REAL NOT NULL DEFAULT 0,
+            costs REAL NOT NULL DEFAULT 0, net_session_pnl REAL NOT NULL DEFAULT 0,
+            close_reason TEXT, close_requested_at TEXT, completed_at TEXT,
+            failure_reason TEXT, created_at TEXT NOT NULL, updated_at TEXT NOT NULL
+        )""")
+        db.execute("""INSERT INTO quick_trading_sessions (
+            id, account_id, execution_mode, profit_target, started_at,
+            deadline_at, status, created_at, updated_at
+        ) VALUES ('broker-already-migrated', 'demo-1', 'VIRTUAL_DEMO', 25,
+                  '2026-12-11T10:00:00+00:00', '2026-12-11T10:30:00+00:00',
+                  'RUNNING', '2026-12-11T10:00:00+00:00', '2026-12-11T10:00:00+00:00')""")
+        db.execute("""CREATE TABLE quick_session_execution_ownership (
+            session_id TEXT PRIMARY KEY
+        )""")
+        db.execute(
+            "INSERT INTO quick_session_execution_ownership (session_id) VALUES ('broker-already-migrated')"
+        )
+
+    quick_trading.initialise_quick_session_schema()
+    with sqlite3.connect(path) as db:
+        row = db.execute(
+            "SELECT execution_mode FROM quick_trading_sessions WHERE id = 'broker-already-migrated'"
+        ).fetchone()
+    assert row[0] == "BROKER_MONITOR_ONLY"
