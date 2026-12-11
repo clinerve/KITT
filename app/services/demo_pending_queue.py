@@ -121,6 +121,7 @@ def submit_demo_request(
     setup_id: str | None = None,
     retry_rejected: bool = False,
     quick_session_id: str | None = None,
+    quantity_unit: str = "UNITS",
 ) -> dict[str, Any]:
     initialise_queue_schema()
 
@@ -173,6 +174,9 @@ def submit_demo_request(
         raise ValueError("A valid Quick Trading session ID is required.")
     if quick_session_id is not None and setup_id is None:
         raise ValueError("Quick Trading session dispatch requires a persisted setup ID.")
+    quantity_unit = str(quantity_unit or "").strip().upper()
+    if quantity_unit not in {"LOTS", "UNITS"}:
+        raise ValueError("Quantity unit must be LOTS or UNITS.")
 
     request_id = str(uuid.uuid4())
     timestamp = now_iso()
@@ -185,6 +189,7 @@ def submit_demo_request(
         "target_price": target,
         "setup_id": setup_id,
         "quick_session_id": quick_session_id,
+        "quantity_unit": quantity_unit,
     }
 
     with connect() as db:
@@ -342,6 +347,7 @@ def submit_demo_setup(
         setup_id=setup_id,
         retry_rejected=retry_rejected,
         quick_session_id=quick_session_id,
+        quantity_unit="LOTS",
     )
 
 
@@ -580,6 +586,7 @@ def process_demo_request(request_id: str) -> dict[str, Any]:
             if (
                 abs(float(request["quantity"]) - float(profile["quantity"])) > 1e-9
                 or int(request["leverage"]) != int(profile["leverage"])
+                or request.get("quantity_unit") != "LOTS"
             ):
                 return _reject(
                     request_id,
@@ -610,6 +617,7 @@ def process_demo_request(request_id: str) -> dict[str, Any]:
             entry_price=request["entry_price"],
             stop_loss=request["stop_loss"],
             leverage=request["leverage"],
+            quantity_unit=request.get("quantity_unit", "UNITS"),
         )
 
         if not assessment.get("approved"):
@@ -637,6 +645,7 @@ def process_demo_request(request_id: str) -> dict[str, Any]:
             max_open_positions=max_open_positions,
             quick_session_id=request.get("quick_session_id"),
             setup_id=request.get("setup_id"),
+            quantity_unit=request.get("quantity_unit", "UNITS"),
         )
 
         position_id = result["position_id"]
