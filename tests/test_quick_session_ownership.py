@@ -655,5 +655,8 @@ def test_live_terminal_cannot_be_bound_for_quick_broker_management(isolated_db, 
         "account_snapshot_usable":True,"trading_allowed":True,
     }
     session_id=_dependencies(monkeypatch,bridge=snapshot)
+    monkeypatch.setattr(ownership,"get_profile_broker",lambda profile_id:{
+        "broker":"HEADWAY","account_id":"6475712","server_name":"Headway-Live",
+    })
     with pytest.raises(ValueError,match="Demo/Trial"):
         ownership.bind_quick_session_ownership(session_id,"default")
