@@ -11,6 +11,7 @@
         control: null,
         quickSession: null,
         quickCountdownTimer: null,
+        quickRefreshTimer: null,
         loading: false
     };
 
@@ -670,6 +671,10 @@ async function historyView() {
             window.clearInterval(state.quickCountdownTimer);
             state.quickCountdownTimer = null;
         }
+        if (state.quickRefreshTimer) {
+            window.clearInterval(state.quickRefreshTimer);
+            state.quickRefreshTimer = null;
+        }
         content.innerHTML = "<p>Loading workspace...</p>";
 
         try {
@@ -744,6 +749,11 @@ async function historyView() {
             };
             updateClock();
             if (remaining > 0) state.quickCountdownTimer = window.setInterval(updateClock, 1000);
+            if (["RUNNING", "CLOSING"].includes(quickRemaining.dataset.status)) {
+                state.quickRefreshTimer = window.setInterval(() => {
+                    if (state.tab === "quick") renderTab();
+                }, 15000);
+            }
         }
 
         const createForm = $("kittCreateAccount");
