@@ -399,9 +399,8 @@ def test_live_permission_is_invalidated_when_broker_server_changes(command_db, m
         "broker":"HEADWAY","account_id":"12345","server_name":"Headway-Live-2",
     })
     assert commands.read_live_quick_execution_permission("profile-a")["armed"] is False
-    unarmed = commands.poll_demo_execution_commands("profile-a", terminal_id="terminal-live")
-    assert unarmed["count"] == 0
-    assert unarmed["live_order_submission_enabled"] is False
+    with pytest.raises(ValueError, match="matching authenticated Demo or Real MT5 terminal"):
+        commands.poll_demo_execution_commands("profile-a", terminal_id="terminal-live")
 
 
 def _prepare_quick_entry(monkeypatch, *, live=False):
