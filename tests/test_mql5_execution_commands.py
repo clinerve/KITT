@@ -613,3 +613,15 @@ def test_quick_open_reconciliation_aggregates_partial_broker_fills(command_db, d
     assert row["fill_price"]==pytest.approx(1.10022)
     assert "deal-open-a" in row["terminal_ticket"]
     assert "deal-open-b" in row["terminal_ticket"]
+
+
+def test_broker_quick_start_blocks_unowned_pending_generic_entries(command_db, demo_account):
+    commands.poll_demo_execution_commands("profile-a", terminal_id="terminal-a")
+    with pytest.raises(ValueError, match="unowned MT5 entry commands"):
+        commands.ensure_no_unowned_pending_open_commands("profile-a", "12345")
+    with command_db() as db:
+        db.execute(
+            "UPDATE mt5_execution_commands SET state='REJECTED' WHERE profile_id=? AND quick_session_id IS NULL",
+            ("profile-a",),
+        )
+    commands.ensure_no_unowned_pending_open_commands("profile-a", "12345")
