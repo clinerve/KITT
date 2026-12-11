@@ -127,8 +127,15 @@ def test_mt5_candle_sync_triggers_source_pinned_research_after_history_threshold
 
     monkeypatch.setattr(mt5_candle_sync, "scan_live_market", fake_scan)
     dispatched = []
-    monkeypatch.setattr(mt5_candle_sync, "dispatch_research_setup_to_demo_if_enabled",
-                        lambda setup, **kwargs: dispatched.append(setup) or {"status": "permission_disabled"})
+    dispatch_context = {}
+    def capture_dispatch(setup, **kwargs):
+        dispatched.append(setup)
+        dispatch_context.update(kwargs)
+        return {"status": "permission_disabled"}
+    monkeypatch.setattr(
+        mt5_candle_sync, "dispatch_research_setup_to_demo_if_enabled",
+        capture_dispatch,
+    )
     def completed_scan(**kwargs):
         captured.update(kwargs)
         return {"status": "completed", "scan": {"scan_id": "scan-1"},
@@ -142,6 +149,7 @@ def test_mt5_candle_sync_triggers_source_pinned_research_after_history_threshold
     assert captured["source"] == "mt5_bridge:exness:998877"
     assert result["results"][0]["research_scan"]["scan"]["scan_id"] == "scan-1"
     assert dispatched == [{"id": "setup-1", "status": "PENDING"}]
+    assert dispatch_context == {"source": "mt5_bridge:exness:998877"}
     assert result["results"][0]["research_scan"]["demo_dispatch"]["status"] == "permission_disabled"
 
 
