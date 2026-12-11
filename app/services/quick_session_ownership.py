@@ -82,6 +82,14 @@ def bind_quick_session_ownership(
         raise ValueError("A Quick Trading session ID is required.")
     if not isinstance(profile_id, str) or not profile_id.strip():
         raise ValueError("A broker profile ID is required.")
+    initialise_quick_ownership_schema()
+    with get_connection() as db:
+        existing_binding = db.execute(
+            "SELECT profile_id FROM quick_session_execution_ownership WHERE session_id=?",
+            (session_id,),
+        ).fetchone()
+    if existing_binding is not None and existing_binding["profile_id"] != profile_id:
+        raise ValueError("A Quick Trading session cannot be rebound to another broker account.")
     identity = _resolve_identity(session_id, profile_id)
     digest = hashlib.sha256(f"{session_id}:{profile_id}".encode()).hexdigest()
     magic_number = (int(digest[:8], 16) % MAX_MT5_MAGIC) + 1
