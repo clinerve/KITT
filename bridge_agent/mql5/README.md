@@ -145,8 +145,10 @@ at 0.50%; if broker minimum volume would exceed the budget, no command is sent.
 
 Before `OrderSend`, the EA independently checks Demo account mode, terminal and
 account trade permissions, exact account/server identity, command expiry,
-entry-price drift, symbol trade mode, volume constraints, SL/TP stop geometry,
-free margin and MT5 `OrderCheck`. It writes a persistent terminal global-variable
+entry-price drift, symbol trade mode, volume constraints, current broker
+loss-tick value against the approved cash-risk ceiling, SL/TP stop geometry,
+free margin and MT5 `OrderCheck`. Netting/exchange accounts are prevented from
+opening another position on a symbol that already has an open position. It writes a persistent terminal global-variable
 marker before `OrderSend`; uncertain outcomes are reported as `UNKNOWN` and are
 not automatically retried. This prevents duplicate submission after a lost
 response, but uncertain cases require broker reconciliation.
