@@ -4,6 +4,8 @@ from typing import Literal
 
 from app.services.demo_account import get_account
 from app.live.bridge import get_bridge_status
+from app.live.accounts import get_profile_broker
+from app.live.execution_commands import queue_quick_session_entry, read_live_quick_execution_permission
 from app.services.quick_session_ownership import (
     bind_quick_session_ownership,
     get_quick_session_ownership,
@@ -26,10 +28,16 @@ router = APIRouter(prefix="/quick-api", tags=["Quick Trading"])
 class QuickSessionStartRequest(BaseModel):
     profit_target: float = Field(ge=10, le=500000, allow_inf_nan=False)
     execution_mode: Literal["VIRTUAL_DEMO", "BROKER_MONITOR_ONLY"] = "VIRTUAL_DEMO"
+    profile_id: str | None = Field(default=None, min_length=1, max_length=80)
 
 
 class QuickSessionOwnershipRequest(BaseModel):
     profile_id: str = Field(min_length=1, max_length=80)
+
+
+class QuickSessionEntryRequest(BaseModel):
+    profile_id: str = Field(min_length=1, max_length=80)
+    signal_id: str = Field(min_length=1, max_length=64)
 
 
 class QuickSessionSizingPreflightRequest(BaseModel):
@@ -41,31 +49,59 @@ class QuickSessionSizingPreflightRequest(BaseModel):
 
 @router.post("/accounts/{account_id}/sessions")
 def create_quick_session(account_id: str, payload: QuickSessionStartRequest):
-    account = get_account(account_id)
-    if not account or not account.get("enabled"):
-        raise HTTPException(status_code=404, detail="An active KITT demo account is required.")
-    if str(account.get("currency", "")).upper() != "USD":
-        raise HTTPException(
-            status_code=409,
-            detail="Quick Trading currently requires a USD-denominated demo account.",
-        )
+    profile_id = payload.profile_id
+    broker_binding = None
+    if payload.execution_mode == "BROKER_MONITOR_ONLY":
+        if not profile_id:
+            raise HTTPException(status_code=422, detail="profile_id is required for broker-account Quick Trading.")
+        broker_binding = get_profile_broker(profile_id)
+        if (
+            not broker_binding.get("broker") or not broker_binding.get("account_id")
+            or str(broker_binding.get("account_id")) != str(account_id)
+        ):
+            raise HTTPException(status_code=409, detail="The URL account ID must match the broker account bound to this profile.")
+        bridge = get_bridge_status(profile_id)
+        if (
+            bridge.get("connected") is not True or bridge.get("authenticated") is not True
+            or bridge.get("trading_allowed") is not True
+            or str(bridge.get("account_currency") or "").upper() != "USD"
+        ):
+            raise HTTPException(status_code=409, detail="A fresh authenticated, trading-enabled USD MT5 account is required.")
+        if bridge.get("account_trade_mode") == "REAL" and not read_live_quick_execution_permission(profile_id).get("armed"):
+            raise HTTPException(status_code=409, detail="Live Quick Trading must be explicitly armed for this real account first.")
+        if bridge.get("account_trade_mode") not in {"DEMO", "REAL"}:
+            raise HTTPException(status_code=409, detail="Quick Trading supports only MT5 Demo or Real accounts.")
+        session_account_key = f"broker:{profile_id}:{account_id}"
+    else:
+        account = get_account(account_id)
+        if not account or not account.get("enabled"):
+            raise HTTPException(status_code=404, detail="An active KITT demo account is required.")
+        if str(account.get("currency", "")).upper() != "USD":
+            raise HTTPException(status_code=409, detail="Quick Trading currently requires a USD-denominated demo account.")
+        session_account_key = account_id
     try:
         session = start_quick_session(
-            account_id, payload.profit_target,
+            session_account_key, payload.profit_target,
             execution_mode=payload.execution_mode,
         )
+        if payload.execution_mode == "BROKER_MONITOR_ONLY" and profile_id:
+            ownership = bind_quick_session_ownership(session["id"], profile_id)
+        else:
+            ownership = None
     except ValueError as error:
         raise HTTPException(status_code=409, detail=str(error)) from error
     return {
         "status": "success",
         "session": session,
+        "ownership": ownership,
+        "account_mode": (bridge.get("account_trade_mode") if payload.execution_mode == "BROKER_MONITOR_ONLY" else "VIRTUAL_DEMO"),
         "execution_enabled": False,
         "order_submission_enabled": False,
         "position_closure_enabled": False,
         "message": (
-            "Virtual Demo Quick Trading session created; broker orders are disabled."
+            "Virtual Demo Quick Trading session created."
             if session.get("execution_mode") == "VIRTUAL_DEMO"
-            else "Broker-monitor session created; it can reconcile telemetry but cannot submit or close broker orders."
+            else "Broker Quick Trading session created. New orders are delivered only through the account-mode and risk gates."
         ),
     }
 
@@ -211,6 +247,21 @@ def preflight_quick_session_sizing(
     }
 
 
+@router.post("/sessions/{session_id}/execute-signal")
+def execute_quick_session_signal(session_id: str, payload: QuickSessionEntryRequest):
+    try:
+        command = queue_quick_session_entry(payload.profile_id, session_id, payload.signal_id)
+    except ValueError as error:
+        raise HTTPException(status_code=409, detail=str(error)) from error
+    return {
+        "status": "accepted",
+        "command": command,
+        "quick_session_id": session_id,
+        "account_mode": command.get("account_trade_mode", "BROKER_BOUND"),
+        "order_submission_enabled": True,
+    }
+
+
 @router.post("/sessions/{session_id}/process")
 def process_broker_quick_session(session_id: str):
     """Reconcile target/deadline P/L and queue closures for this session's Demo positions."""
@@ -221,6 +272,6 @@ def process_broker_quick_session(session_id: str):
     return {
         "status": "success",
         **result,
-        "demo_only": True,
-        "live_order_submission_enabled": False,
+        "demo_only": False,
+        "live_order_submission_enabled": True,
     }
