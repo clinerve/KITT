@@ -247,7 +247,7 @@ def test_uncertain_demo_stop_modification_reconciles_from_position_snapshot(comm
     position = {
         "ticket": "90001", "symbol": "EURUSD", "direction": "BUY",
         "volume": 0.25, "price_open": 1.1000, "price_current": 1.1010,
-        "stop_loss": 1.0990, "take_profit": 1.1030, "comment": "KITT:abcdef0123456789",
+        "stop_loss": 1.0990, "take_profit": 1.1030, "magic": 123456, "comment": "KITT:abcdef0123456789",
     }
     monkeypatch.setattr(commands, "get_bridge_status", lambda profile_id: {
         **original(profile_id), "positions": [position],
