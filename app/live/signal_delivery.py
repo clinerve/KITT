@@ -113,6 +113,8 @@ def publish_approved_signal(
         direction == "SELL" and numeric["stop_loss"] <= numeric["entry_price"]
     ):
         raise ValueError("Stop loss is on the wrong side of entry.")
+    risk_distance = abs(numeric["entry_price"] - numeric["stop_loss"])
+    previous_target = numeric["entry_price"]
     for field in ("target_1", "target_2", "target_3"):
         target = setup.get(field)
         if target is None:
@@ -120,10 +122,14 @@ def publish_approved_signal(
         target = float(target)
         if not math.isfinite(target) or target <= 0:
             raise ValueError(f"{field} must be finite and positive.")
-        if (direction == "BUY" and target <= numeric["entry_price"]) or (
-            direction == "SELL" and target >= numeric["entry_price"]
+        if (direction == "BUY" and target <= previous_target) or (
+            direction == "SELL" and target >= previous_target
         ):
-            raise ValueError(f"{field} is on the wrong side of entry.")
+            raise ValueError(f"{field} is not progressively beyond the previous target.")
+        reward_distance = abs(target - numeric["entry_price"])
+        if reward_distance < risk_distance:
+            raise ValueError(f"{field} offers less than 1R reward.")
+        previous_target = target
     now = _now().isoformat()
     signal_id = uuid.uuid4().hex
     with get_connection() as db:
