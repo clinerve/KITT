@@ -151,10 +151,14 @@ def process_quick_demo_session(session_id: str, *, source: str | None) -> dict[s
                 ))
         positions = _session_positions(session_id)
         open_positions = [item for item in positions if item.get("status") == "OPEN"]
-        realised, floating = _session_pnl(positions)
-        session = evaluate_quick_session(
-            session_id, realised_pnl=realised, floating_pnl=floating, costs=0.0,
-        )
+        # Do not evaluate a target against stale floating P/L. Every remaining
+        # session position must have a fresh mark before the session can change
+        # from RUNNING to CLOSING on a profit calculation.
+        if not blocked_symbols:
+            realised, floating = _session_pnl(positions)
+            session = evaluate_quick_session(
+                session_id, realised_pnl=realised, floating_pnl=floating, costs=0.0,
+            )
 
     if session["status"] == "CLOSING":
         close_reason = f"QUICK_SESSION_{session.get('close_reason') or 'CLOSING'}"
@@ -175,12 +179,12 @@ def process_quick_demo_session(session_id: str, *, source: str | None) -> dict[s
                     blocked_symbols.append(symbol)
 
         positions = _session_positions(session_id)
-        realised, floating = _session_pnl(positions)
-        session = refresh_closing_quick_session_pnl(
-            session_id, realised_pnl=realised, floating_pnl=floating, costs=0.0,
-        )
         remaining = sum(item.get("status") == "OPEN" for item in positions)
         if remaining == 0:
+            realised, floating = _session_pnl(positions)
+            session = refresh_closing_quick_session_pnl(
+                session_id, realised_pnl=realised, floating_pnl=floating, costs=0.0,
+            )
             session = complete_quick_session(
                 session_id, all_session_positions_closed=True,
             )
