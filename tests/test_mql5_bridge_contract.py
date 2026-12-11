@@ -210,6 +210,7 @@ def test_mql5_signal_parser_validates_account_risk_and_acknowledges_without_trad
 def test_demo_execution_module_is_opt_in_and_hard_restricted_to_demo_accounts():
     source = (SOURCE.parent / "KITT_DemoExecution.mqh").read_text(encoding="utf-8")
     assert "EnableDemoOrderExecution" in source
+    assert "input bool EnableDemoOrderExecution = true;" in SOURCE.read_text(encoding="utf-8")
     assert "ACCOUNT_TRADE_MODE_DEMO" in source
     assert 'StringFind(server, "demo")' in source
     assert 'StringFind(server, "trial")' in source
