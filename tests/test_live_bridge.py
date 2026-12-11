@@ -238,6 +238,8 @@ def test_bridge_persists_authenticated_open_positions_without_enabling_orders():
             balance=15000.0,
             equity=15010.0,
             leverage=1000,
+            used_margin=250.0,
+            free_margin=14760.0,
             server="Headway-Demo",
             instruments=[{
                 "symbol": "XAUUSD",
@@ -309,8 +311,8 @@ def test_bridge_persists_authenticated_open_positions_without_enabling_orders():
         market = get_bridge_market_status(profile_id)
         assert market["positions"][0]["profit"] == 10.0
         assert market["leverage"] == 1000
-        assert market["used_margin"] == 25.0
-        assert market["free_margin"] == 75.0
+        assert market["used_margin"] == 250.0
+        assert market["free_margin"] == 14760.0
         assert market["account_snapshot_usable"] is True
         assert market["instruments"][0]["contract_size"] == 100.0
         assert market["instruments"][0]["trade_tick_value_loss"] == 1.0
