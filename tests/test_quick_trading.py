@@ -511,3 +511,18 @@ def test_bridge_aware_sizing_respects_broker_directional_trade_mode():
             risk_budget_percent=0.1,
             existing_risk=0,
         )
+
+
+
+def test_bridge_aware_sizing_rejects_disabled_terminal_trading_permission():
+    snapshot = _usable_bridge_snapshot()
+    snapshot["trading_allowed"] = False
+    with pytest.raises(ValueError, match="trading permission is disabled"):
+        quick_trading.calculate_bridge_aware_volume(
+            bridge_snapshot=snapshot,
+            symbol="XAUUSD",
+            direction="BUY",
+            stop_loss=2295,
+            risk_budget_percent=0.1,
+            existing_risk=0,
+        )
