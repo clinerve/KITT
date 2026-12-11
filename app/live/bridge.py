@@ -286,9 +286,17 @@ def get_bridge_status(profile_id: str) -> dict[str, Any]:
     return result
 
 
-def get_bridge_deal_history(profile_id: str, limit: int = 500) -> dict[str, Any]:
+def get_bridge_deal_history(
+    profile_id: str, limit: int = 500, *, since_time_msc: int | None = None
+) -> dict[str, Any]:
     if isinstance(limit, bool) or not isinstance(limit, int) or not 1 <= limit <= 1000:
         raise ValueError("Deal history limit must be between 1 and 1000.")
+    if since_time_msc is not None and (
+        isinstance(since_time_msc, bool)
+        or not isinstance(since_time_msc, int)
+        or since_time_msc <= 0
+    ):
+        raise ValueError("Deal history start time must be a positive millisecond timestamp.")
     bridge = get_bridge_status(profile_id)
     if bridge.get("status") == "PROFILE_BINDING_MISMATCH" or bridge.get("status") == "NOT_PAIRED":
         return {
@@ -298,17 +306,27 @@ def get_bridge_deal_history(profile_id: str, limit: int = 500) -> dict[str, Any]
             "deal_history_truncated": bridge.get("deal_history_truncated", False),
             "connected": False,
         }
+    time_filter = " AND time_msc >= ?" if since_time_msc is not None else ""
+    parameters: tuple[Any, ...] = (profile_id, bridge["broker"], bridge["account_id"])
+    if since_time_msc is not None:
+        parameters += (since_time_msc,)
     with get_connection() as db:
+        count_row = db.execute(
+            """SELECT COUNT(*) AS deal_count FROM live_bridge_deals
+               WHERE profile_id = ? AND broker = ? AND account_id = ?""" + time_filter,
+            parameters,
+        ).fetchone()
         rows = db.execute(
             """SELECT payload_json FROM live_bridge_deals
-               WHERE profile_id = ? AND broker = ? AND account_id = ?
-               ORDER BY time_msc DESC LIMIT ?""",
-            (profile_id, bridge["broker"], bridge["account_id"], limit),
+               WHERE profile_id = ? AND broker = ? AND account_id = ?""" + time_filter + """
+               ORDER BY time_msc ASC LIMIT ?""",
+            parameters + (limit,),
         ).fetchall()
     return {
         "profile_id": profile_id,
         "deals": [json.loads(row["payload_json"]) for row in rows],
-        "deal_count": bridge.get("deal_count", 0),
+        "deal_count": int(count_row["deal_count"] or 0) if since_time_msc is not None
+                     else bridge.get("deal_count", 0),
         "deal_history_truncated": bridge.get("deal_history_truncated", False),
         "connected": bridge.get("connected", False),
     }
