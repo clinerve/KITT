@@ -287,6 +287,8 @@ bool KITT_ExecuteDemoCommand(const string json)
    if(!JsonReadNumber(json,"position_magic",position_magic)) position_magic=(double)KittMagicNumber;
    if(!JsonReadString(json,"position_comment",position_comment))
       position_comment="KITT:"+StringSubstr(id,0,16);
+   else if(StringFind(position_comment,"KQ")==0)
+      position_comment=position_comment+":"+StringSubstr(id,0,12);
    if(!KITT_ExecutionAllowed()) return false;
    if(broker != BrokerCode || account != ExpectedAccountLogin || server != ExpectedServerName ||
       (symbol != "EURUSD" && symbol != "XAUUSD") || (side != "BUY" && side != "SELL") ||
