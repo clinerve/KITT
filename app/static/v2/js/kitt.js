@@ -110,7 +110,7 @@
         <div class="card">
           <div class="metric-label">Trading permission</div>
           <div class="metric-value" id="overviewPermissionValue">Checking…</div>
-          <div class="metric-note" id="overviewPermissionNote">Reading demo-only operating mode</div>
+          <div class="metric-note" id="overviewPermissionNote">Reading account-mode execution permissions</div>
         </div>
         <div class="card">
           <div class="metric-label">Background monitoring</div>
