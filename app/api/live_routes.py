@@ -162,13 +162,13 @@ class BridgeHeartbeatRequest(BaseModel):
         tickets = [item.ticket for item in self.positions]
         if len(tickets) != len(set(tickets)):
             raise ValueError("Heartbeat contains duplicate open-position tickets.")
-        if self.positions and not self.authenticated:
-            raise ValueError("Unauthenticated bridge heartbeats cannot report positions.")
+        if self.positions and not (self.authenticated and self.terminal_connected):
+            raise ValueError("Disconnected or unauthenticated bridge heartbeats cannot report positions.")
         deal_tickets = [item.ticket for item in self.deals]
         if len(deal_tickets) != len(set(deal_tickets)):
             raise ValueError("Heartbeat contains duplicate deal tickets.")
-        if self.deals and not self.authenticated:
-            raise ValueError("Unauthenticated bridge heartbeats cannot report deal history.")
+        if self.deals and not (self.authenticated and self.terminal_connected):
+            raise ValueError("Disconnected or unauthenticated bridge heartbeats cannot report deal history.")
         return self
 
 @router.get("/status")
