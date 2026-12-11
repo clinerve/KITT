@@ -39,6 +39,14 @@ def signal_db(tmp_path, monkeypatch):
     return path
 
 
+def approved_risk_assessment():
+    return {
+        "decision": "approved_for_delivery",
+        "checks": {"test_gate": True},
+        "execution_enabled": False,
+    }
+
+
 def approved_setup(**overrides):
     setup = {
         "id": "setup-001",
@@ -66,14 +74,14 @@ def test_signal_publish_requires_explicit_risk_approval(signal_db):
     with pytest.raises(ValueError, match="explicit risk approval"):
         delivery.publish_approved_signal(
             "profile-a", approved_setup(),
-            risk_approved=False, approval_ref="risk-001",
+            risk_assessment={"decision": "rejected", "checks": {"gate": False}, "execution_enabled": False}, approval_ref="risk-001",
         )
 
 
 def test_signal_publish_is_idempotent_per_profile_and_setup(signal_db):
     setup = approved_setup()
     first = delivery.publish_approved_signal(
-        "profile-a", setup, risk_approved=True, approval_ref="risk-001",
+        "profile-a", setup, risk_assessment=approved_risk_assessment(), approval_ref="risk-001",
     )
     second = delivery.publish_approved_signal(
         "profile-a", setup, risk_approved=True, approval_ref="risk-001",
@@ -185,3 +193,55 @@ def test_expired_signal_acknowledgement_persists_terminal_state(signal_db):
             (published["signal_id"],),
         ).fetchone()
     assert row["state"] == "EXPIRED"
+
+
+def test_research_scan_delivery_gate_requires_aligned_context_fresh_feed_and_quote(signal_db, monkeypatch):
+    monkeypatch.setattr(
+        delivery, "get_bridge_status",
+        lambda profile_id: {
+            "connected": True, "authenticated": True,
+            "broker": "HEADWAY", "account_id": "demo-123",
+            "instruments": [{
+                "symbol": "EURUSD", "quote_usable": True,
+                "bid": 1.0999, "ask": 1.1001,
+            }],
+        },
+    )
+    monkeypatch.setattr(
+        delivery, "market_data_freshness",
+        lambda timestamp, timeframe: {"status": "fresh", "age_seconds": 10},
+    )
+    scan = {
+        "setup": approved_setup(atr=0.001, source="mt5_ea:headway:demo-123"),
+        "setup_context": {"status": "context_aligned"},
+    }
+    result = delivery.publish_research_scan_if_eligible("profile-a", scan)
+    assert result["status"] == "published"
+    assert result["risk_assessment"]["decision"] == "approved_for_delivery"
+    assert delivery.poll_signals("profile-a")["count"] == 1
+
+
+def test_research_scan_delivery_gate_rejects_conflicting_context(signal_db, monkeypatch):
+    monkeypatch.setattr(
+        delivery, "get_bridge_status",
+        lambda profile_id: {
+            "connected": True, "authenticated": True,
+            "broker": "HEADWAY", "account_id": "demo-123",
+            "instruments": [{
+                "symbol": "EURUSD", "quote_usable": True,
+                "bid": 1.0999, "ask": 1.1001,
+            }],
+        },
+    )
+    monkeypatch.setattr(
+        delivery, "market_data_freshness",
+        lambda timestamp, timeframe: {"status": "fresh", "age_seconds": 10},
+    )
+    scan = {
+        "setup": approved_setup(atr=0.001, source="mt5_ea:headway:demo-123"),
+        "setup_context": {"status": "conflicting_evidence"},
+    }
+    result = delivery.publish_research_scan_if_eligible("profile-a", scan)
+    assert result["status"] == "not_eligible"
+    assert "context_aligned" in result["failed_checks"]
+    assert delivery.poll_signals("profile-a")["count"] == 0
