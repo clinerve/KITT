@@ -465,9 +465,9 @@ def test_worker_blocks_research_and_setup_state_changes_without_authenticated_so
     result = worker.poll_once()
 
     assert result["attempts"][0]["status"] == "blocked"
-    assert "authenticated MT5 market source is unavailable" in result["attempts"][0]["reason"]
+    assert "authenticated MT5 market source is unavailable" in result["attempts"][0]["reason"].lower()
     status = worker.status()
     assert status["cycles_started"] == 0
     assert status["cycles_failed"] == 1
     assert status["last_successful_poll_at"] is None
-    assert "authenticated MT5 market source is unavailable" in status["last_error"]
+    assert "authenticated MT5 market source is unavailable" in status["last_error"].lower()
