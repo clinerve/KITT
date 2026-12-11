@@ -497,3 +497,30 @@ def test_live_position_closure_remains_available_after_new_entry_disarm(command_
     )
     assert ack["state"]=="EXECUTED"
     assert commands.read_live_quick_execution_permission("profile-a")["armed"] is False
+
+
+def test_active_broker_quick_session_blocks_generic_untagged_signal_orders(command_db, demo_account):
+    now = datetime.now(timezone.utc)
+    with command_db() as db:
+        db.execute("""
+            CREATE TABLE quick_trading_sessions (
+                id TEXT PRIMARY KEY, execution_mode TEXT, status TEXT
+            )
+        """)
+        db.execute("""
+            CREATE TABLE quick_session_execution_ownership (
+                session_id TEXT PRIMARY KEY, profile_id TEXT
+            )
+        """)
+        db.execute(
+            "INSERT INTO quick_trading_sessions VALUES (?,?,?)",
+            ("quick-session-1", "BROKER_MONITOR_ONLY", "RUNNING"),
+        )
+        db.execute(
+            "INSERT INTO quick_session_execution_ownership VALUES (?,?)",
+            ("quick-session-1", "profile-a"),
+        )
+    result = commands.poll_demo_execution_commands("profile-a", terminal_id="terminal-a")
+    assert result["count"] == 0
+    with command_db() as db:
+        assert db.execute("SELECT COUNT(*) FROM mt5_execution_commands").fetchone()[0] == 0
