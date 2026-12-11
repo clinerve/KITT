@@ -48,6 +48,9 @@ def initialise_execution_command_schema() -> None:
                 account_id TEXT NOT NULL,
                 server_name TEXT NOT NULL,
                 terminal_id TEXT,
+                command_type TEXT NOT NULL DEFAULT 'OPEN' CHECK(command_type IN ('OPEN','MODIFY','CLOSE')),
+                position_ticket TEXT,
+                close_volume REAL,
                 symbol TEXT NOT NULL CHECK(symbol IN ('EURUSD','XAUUSD')),
                 direction TEXT NOT NULL CHECK(direction IN ('BUY','SELL')),
                 volume REAL NOT NULL,
@@ -77,6 +80,12 @@ def initialise_execution_command_schema() -> None:
             db.execute("ALTER TABLE mt5_execution_commands ADD COLUMN max_entry_deviation REAL NOT NULL DEFAULT 0.000001")
         if "terminal_id" not in columns:
             db.execute("ALTER TABLE mt5_execution_commands ADD COLUMN terminal_id TEXT")
+        if "command_type" not in columns:
+            db.execute("ALTER TABLE mt5_execution_commands ADD COLUMN command_type TEXT NOT NULL DEFAULT 'OPEN'")
+        if "position_ticket" not in columns:
+            db.execute("ALTER TABLE mt5_execution_commands ADD COLUMN position_ticket TEXT")
+        if "close_volume" not in columns:
+            db.execute("ALTER TABLE mt5_execution_commands ADD COLUMN close_volume REAL")
         db.execute("""CREATE INDEX IF NOT EXISTS idx_mt5_execution_commands_poll
             ON mt5_execution_commands(profile_id, state, expires_at, created_at)""")
 
@@ -234,6 +243,9 @@ def poll_demo_execution_commands(profile_id: str, *, terminal_id: str, limit: in
                 item["delivery_count"] += 1
                 commands.append({
                     "command_id": item["command_id"],
+                    "command_type": item["command_type"],
+                    "position_ticket": item["position_ticket"],
+                    "close_volume": item["close_volume"],
                     "signal_id": item["signal_id"],
                     "broker": item["broker"],
                     "account_id": item["account_id"],
