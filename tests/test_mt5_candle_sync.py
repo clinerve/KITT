@@ -116,6 +116,7 @@ def test_mt5_candle_sync_rejects_bad_batch_without_stopping_other_batches(monkey
 
 def test_mt5_candle_sync_triggers_source_pinned_research_after_history_threshold(monkeypatch):
     captured = {}
+    monkeypatch.setattr(mt5_candle_sync, "process_active_quick_demo_sessions", lambda **kwargs: {"status": "completed", "sessions_considered": 0})
     monkeypatch.setattr(mt5_candle_sync, "import_market_csv", lambda **kwargs: {"inserted": 100, "duplicates": 0, "revised": 0})
     monkeypatch.setattr(mt5_candle_sync, "record_feed_result", lambda **kwargs: None)
     monkeypatch.setattr(mt5_candle_sync, "get_market_data", lambda **kwargs: [{}] * 100)
