@@ -8,7 +8,7 @@ Windows Python MT5 telemetry agent. It does not submit, modify, or close trades.
 
 - Account login/server identity and terminal connectivity.
 - Account currency, balance and equity, only when the configured account identity matches.
-- Bid/ask snapshots and broker-provided symbol specifications for EURUSD and XAUUSD.
+- Bid/ask snapshots, account leverage, and broker-provided symbol specifications for EURUSD and XAUUSD, including contract size, profit/loss tick values, volume bounds/step and profit/margin currencies.
 - Read-only open-position snapshots for those two instruments, including ticket/position identity, direction, volume, open/current price, floating profit, swap, stop/target, magic number and comment.
 - Recent trade-deal history for those two instruments, including position identity, entry/exit classification, profit, commission, swap, fee, magic number and comment. The default lookback is two broker-server hours, capped at the latest 500 deals.
 - Closed candles for M1, M5, M15, M30, H1, H4, D1 and W1.
