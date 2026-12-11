@@ -9,6 +9,7 @@ from typing import Any
 
 from app.services.demo_account import (
     close_simulated_position,
+    mark_simulated_position,
     connect as demo_connect,
     get_account,
     initialise_demo_schema,
@@ -131,14 +132,30 @@ def process_quick_demo_session(session_id: str, *, source: str | None) -> dict[s
     symbols = {str(item["symbol"]).upper() for item in open_positions}
     prices, feeds = _fresh_prices(symbols, source)
 
+    closed_now: list[dict[str, Any]] = []
+    blocked_symbols: list[str] = []
     if session["status"] == "RUNNING":
+        from app.services.demo_position_monitor import evaluate_position
+
+        for position in open_positions:
+            symbol = str(position["symbol"]).upper()
+            price = prices.get(symbol)
+            if price is None:
+                blocked_symbols.append(symbol)
+                continue
+            mark_simulated_position(position["id"], price)
+            trigger = evaluate_position(position, price)
+            if trigger:
+                closed_now.append(close_simulated_position(
+                    position["id"], price, trigger,
+                ))
+        positions = _session_positions(session_id)
+        open_positions = [item for item in positions if item.get("status") == "OPEN"]
         realised, floating = _session_pnl(positions)
         session = evaluate_quick_session(
             session_id, realised_pnl=realised, floating_pnl=floating, costs=0.0,
         )
 
-    closed_now: list[dict[str, Any]] = []
-    blocked_symbols: list[str] = []
     if session["status"] == "CLOSING":
         close_reason = f"QUICK_SESSION_{session.get('close_reason') or 'CLOSING'}"
         for position in open_positions:
