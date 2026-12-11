@@ -12,7 +12,7 @@ from app.db.database import get_connection
 from app.live.accounts import get_profile_broker
 from app.live.bridge import get_bridge_deal_history, get_bridge_status
 from app.live.execution_commands import (
-    _trading_terminal, queue_demo_position_management, queue_quick_session_entry,
+    _execution_terminal, queue_demo_position_management, queue_quick_session_entry,
 )
 from app.services.quick_trading import (
     calculate_bridge_aware_volume, complete_quick_session,
@@ -66,7 +66,7 @@ def _resolve_identity(session_id: str, profile_id: str) -> dict[str, str]:
         raise ValueError("Bridge identity does not match the selected broker account.")
     if str(bridge.get("server") or "").casefold() != server.casefold():
         raise ValueError("Bridge server does not match the selected broker account.")
-    if not _trading_terminal(binding, bridge):
+    if not _execution_terminal(profile_id, binding, bridge):
         raise ValueError("Quick Trading requires a matching Demo terminal or an explicitly armed matching REAL terminal before session ownership can be bound.")
     return {
         "profile_id": profile_id, "broker": broker,
