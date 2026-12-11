@@ -47,6 +47,7 @@ def initialise_execution_command_schema() -> None:
                 broker TEXT NOT NULL,
                 account_id TEXT NOT NULL,
                 server_name TEXT NOT NULL,
+                terminal_id TEXT,
                 symbol TEXT NOT NULL CHECK(symbol IN ('EURUSD','XAUUSD')),
                 direction TEXT NOT NULL CHECK(direction IN ('BUY','SELL')),
                 volume REAL NOT NULL,
@@ -74,6 +75,8 @@ def initialise_execution_command_schema() -> None:
         columns = {row["name"] for row in db.execute("PRAGMA table_info(mt5_execution_commands)").fetchall()}
         if "max_entry_deviation" not in columns:
             db.execute("ALTER TABLE mt5_execution_commands ADD COLUMN max_entry_deviation REAL NOT NULL DEFAULT 0.000001")
+        if "terminal_id" not in columns:
+            db.execute("ALTER TABLE mt5_execution_commands ADD COLUMN terminal_id TEXT")
         db.execute("""CREATE INDEX IF NOT EXISTS idx_mt5_execution_commands_poll
             ON mt5_execution_commands(profile_id, state, expires_at, created_at)""")
 
@@ -179,7 +182,9 @@ def _create_for_signal(profile_id: str, signal: dict[str, Any], risk_percent: fl
     return dict(row)
 
 
-def poll_demo_execution_commands(profile_id: str, *, limit: int = 1) -> dict[str, Any]:
+def poll_demo_execution_commands(profile_id: str, *, terminal_id: str, limit: int = 1) -> dict[str, Any]:
+    if not isinstance(terminal_id, str) or not terminal_id.strip() or len(terminal_id) > 128:
+        raise ValueError("A stable terminal instance ID is required for command delivery.")
     if isinstance(limit, bool) or not isinstance(limit, int) or not 1 <= limit <= 5:
         raise ValueError("Execution command poll limit must be between 1 and 5.")
     binding = get_profile_broker(profile_id)
@@ -211,16 +216,19 @@ def poll_demo_execution_commands(profile_id: str, *, limit: int = 1) -> dict[str
         rows = db.execute("""
             SELECT * FROM mt5_execution_commands
             WHERE profile_id=? AND state IN ('QUEUED','DELIVERED') AND expires_at>?
+              AND (terminal_id IS NULL OR terminal_id=?)
             ORDER BY created_at ASC LIMIT ?
-        """, (profile_id, now, limit)).fetchall()
+        """, (profile_id, now, terminal_id, limit)).fetchall()
         commands = []
         for row in rows:
             item = dict(row)
             updated = db.execute("""
                 UPDATE mt5_execution_commands
-                SET state='DELIVERED', delivery_count=delivery_count+1, updated_at=?
+                SET state='DELIVERED', terminal_id=COALESCE(terminal_id, ?),
+                    delivery_count=delivery_count+1, updated_at=?
                 WHERE command_id=? AND state IN ('QUEUED','DELIVERED') AND expires_at>?
-            """, (now, item["command_id"], now)).rowcount
+                  AND (terminal_id IS NULL OR terminal_id=?)
+            """, (terminal_id, now, item["command_id"], now, terminal_id)).rowcount
             if updated:
                 item["state"] = "DELIVERED"
                 item["delivery_count"] += 1
@@ -249,12 +257,14 @@ def poll_demo_execution_commands(profile_id: str, *, limit: int = 1) -> dict[str
 
 
 def acknowledge_demo_execution_command(
-    profile_id: str, command_id: str, *, outcome: str,
+    profile_id: str, command_id: str, *, terminal_id: str, outcome: str,
     terminal_ticket: str = "", fill_price: float | None = None,
     filled_volume: float | None = None, retcode: int | None = None,
     reason: str = "",
 ) -> dict[str, Any]:
     allowed = {"REJECTED", "UNKNOWN", "EXECUTED"}
+    if not isinstance(terminal_id, str) or not terminal_id.strip() or len(terminal_id) > 128:
+        raise ValueError("A stable terminal instance ID is required for execution acknowledgement.")
     if outcome not in allowed:
         raise ValueError("Unsupported Demo execution command outcome.")
     if len(reason) > 240 or len(terminal_ticket) > 32:
@@ -276,6 +286,8 @@ def acknowledge_demo_execution_command(
             raise ValueError("Execution command does not exist for this profile.")
         if row["broker"] != binding["broker"] or str(row["account_id"]) != str(binding["account_id"]):
             raise ValueError("Execution command belongs to a different account.")
+        if row["terminal_id"] != terminal_id:
+            raise ValueError("Execution command is leased to a different MT5 terminal instance.")
         if row["state"] in {"EXECUTED", "REJECTED", "UNKNOWN", "EXPIRED"}:
             if row["state"] == outcome:
                 return {"command_id": command_id, "state": row["state"], "idempotent": True}
