@@ -436,3 +436,62 @@ def calculate_quick_trade_volume(*, equity: float, free_margin: float,
         existing_risk=existing_risk,
     )
     return {"sizing": sizing, "broker_inputs": broker_inputs}
+
+
+
+def calculate_bridge_aware_volume(*, bridge_snapshot: dict[str, Any], symbol: str,
+                                  direction: str, stop_loss: float,
+                                  risk_budget_percent: float,
+                                  existing_risk: float) -> dict[str, Any]:
+    """Size a candidate only from a fresh, identity-matched MT5 account snapshot."""
+    if not isinstance(bridge_snapshot, dict):
+        raise ValueError("A broker bridge snapshot is required.")
+    if bridge_snapshot.get("connected") is not True:
+        raise ValueError("Broker bridge is disconnected or stale.")
+    if bridge_snapshot.get("account_snapshot_usable") is not True:
+        raise ValueError("Fresh broker account margin and leverage telemetry is required.")
+
+    canonical_symbol = str(symbol or "").upper()
+    side = str(direction or "").upper()
+    if canonical_symbol not in {"EURUSD", "XAUUSD"}:
+        raise ValueError("Only EURUSD and XAUUSD are supported.")
+    if side not in {"BUY", "SELL"}:
+        raise ValueError("Direction must be BUY or SELL.")
+
+    instrument = next(
+        (item for item in bridge_snapshot.get("instruments", [])
+         if isinstance(item, dict) and item.get("symbol") == canonical_symbol),
+        None,
+    )
+    if instrument is None:
+        raise ValueError(f"No broker instrument snapshot is available for {canonical_symbol}.")
+    if instrument.get("quote_usable") is not True:
+        raise ValueError(f"{canonical_symbol} quote is stale or unusable.")
+
+    trade_mode = instrument.get("trade_mode")
+    if isinstance(trade_mode, bool) or not isinstance(trade_mode, int):
+        raise ValueError("Broker trade mode metadata is invalid.")
+    allowed_modes = {1, 4} if side == "BUY" else {2, 4}
+    if trade_mode not in allowed_modes:
+        raise ValueError(f"Broker currently does not permit {side} orders on {canonical_symbol}.")
+
+    entry_price = instrument.get("ask") if side == "BUY" else instrument.get("bid")
+    result = calculate_quick_trade_volume(
+        equity=bridge_snapshot.get("equity"),
+        free_margin=bridge_snapshot.get("free_margin"),
+        risk_budget_percent=risk_budget_percent,
+        entry_price=entry_price,
+        stop_loss=stop_loss,
+        direction=side,
+        leverage=bridge_snapshot.get("leverage"),
+        account_currency=bridge_snapshot.get("account_currency"),
+        instrument=instrument,
+        existing_risk=existing_risk,
+    )
+    return {
+        **result,
+        "account_id": bridge_snapshot.get("account_id"),
+        "broker": bridge_snapshot.get("broker"),
+        "quote_time_msc": instrument.get("tick_time_msc"),
+        "order_submission_enabled": False,
+    }
