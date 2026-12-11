@@ -3,7 +3,10 @@ from pydantic import BaseModel, Field, ConfigDict, model_validator
 from typing import Literal
 import math
 from app.core.config import settings
-from app.live.broker import get_live_integration_status
+from app.live.broker import (
+    BrokerOrderRequest, get_live_integration_status,
+    validate_live_order_against_market,
+)
 from app.live.bridge import (BridgeAuthenticationError, consume_bridge_nonce, get_bridge_deal_history,
                              get_bridge_market_status, get_bridge_status, record_bridge_heartbeat,
                              verify_bridge_signature)
@@ -18,6 +21,14 @@ class BrokerBindingRequest(BaseModel):
     account_id: str = Field(min_length=1, max_length=120)
     server_name: str | None = Field(default=None, max_length=120)
     replace_existing: bool = False
+
+
+class LiveOrderPreflightRequest(BaseModel):
+    symbol: Literal["EURUSD", "XAUUSD"]
+    side: Literal["BUY", "SELL"]
+    quantity: float = Field(gt=0, allow_inf_nan=False)
+    stop_loss: float = Field(gt=0, allow_inf_nan=False)
+    take_profit: float | None = Field(default=None, gt=0, allow_inf_nan=False)
 
 class InstrumentSnapshot(BaseModel):
     model_config = ConfigDict(extra="forbid")
@@ -270,6 +281,53 @@ async def bridge_heartbeat(profile_id: str, payload: BridgeHeartbeatRequest, req
     return {"status": "accepted", "bridge": bridge, "market_sync": candle_sync,
             "order_submission_enabled": False,
             "message": "Signed bridge telemetry accepted. Closed candles are imported for research; this endpoint cannot submit or authorize LIVE orders."}
+
+
+@router.post("/profiles/{profile_id}/preflight/order")
+def preflight_live_order(profile_id: str, payload: LiveOrderPreflightRequest):
+    """Validate a proposed order against fresh broker telemetry; never submit it."""
+    binding = get_profile_broker(profile_id)
+    if not binding.get("broker") or not binding.get("account_id") or not binding.get("server_name"):
+        raise HTTPException(status_code=409, detail="A complete broker account and MT5 server binding is required.")
+    bridge = get_bridge_status(profile_id)
+    if bridge.get("connected") is not True or bridge.get("authenticated") is not True:
+        raise HTTPException(status_code=409, detail="Fresh authenticated MT5 bridge telemetry is required.")
+    if (
+        bridge.get("broker") != binding["broker"]
+        or str(bridge.get("account_id") or "") != str(binding["account_id"])
+        or str(bridge.get("server") or "").casefold() != str(binding["server_name"]).casefold()
+    ):
+        raise HTTPException(status_code=409, detail="Bridge identity does not match the selected broker account.")
+    instrument = next(
+        (item for item in bridge.get("instruments", []) if item.get("symbol") == payload.symbol),
+        None,
+    )
+    if instrument is None or instrument.get("quote_usable") is not True:
+        raise HTTPException(status_code=409, detail="A fresh usable quote for the selected instrument is required.")
+    order = BrokerOrderRequest(
+        client_order_id="kitt-preflight-only",
+        symbol=payload.symbol,
+        side=payload.side,
+        quantity=payload.quantity,
+        stop_loss=payload.stop_loss,
+        take_profit=payload.take_profit,
+    )
+    try:
+        validation = validate_live_order_against_market(order, instrument)
+    except ValueError as error:
+        raise HTTPException(status_code=422, detail=str(error)) from error
+    return {
+        "status": "preflight_passed",
+        "profile_id": profile_id,
+        "broker": binding["broker"],
+        "account_id": binding["account_id"],
+        "validation": validation,
+        "execution_ready": False,
+        "order_submission_enabled": False,
+        "position_closure_enabled": False,
+        "message": "Market and broker contract checks passed only. This endpoint does not submit, reserve, modify or close an order.",
+    }
+
 
 @router.post("/orders")
 def submit_live_order():
