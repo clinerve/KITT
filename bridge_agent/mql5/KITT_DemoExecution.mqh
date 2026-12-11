@@ -164,10 +164,12 @@ bool KITT_ExecuteDemoCommand(const string json)
    double rounded_tp=NormalizeDouble(MathRound(tp/tick_size)*tick_size,(int)digits);
    double min_distance=stops*point;
    string reject="";
+   long quote_age_seconds=(long)TimeTradeServer()-(long)tick.time;
    if(!IsFinitePositive(tick.bid)||!IsFinitePositive(tick.ask)||tick.ask<tick.bid||
       !IsFinitePositive(tick_size)||!IsFinitePositive(point)||!IsFinitePositive(step)||
-      !IsFinitePositive(tick_value_loss))
-      reject="Broker quote or symbol specifications invalid.";
+      !IsFinitePositive(tick_value_loss)||tick.time<=0||
+      quote_age_seconds < -5 || quote_age_seconds > 15)
+      reject="Broker quote is stale or symbol specifications are invalid.";
    else if(trade_mode==SYMBOL_TRADE_MODE_DISABLED||trade_mode==SYMBOL_TRADE_MODE_CLOSEONLY||
       (trade_mode==SYMBOL_TRADE_MODE_LONGONLY&&side=="SELL")||
       (trade_mode==SYMBOL_TRADE_MODE_SHORTONLY&&side=="BUY"))
