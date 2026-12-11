@@ -12,7 +12,8 @@ from app.db.database import get_connection
 from app.live.accounts import get_profile_broker
 from app.live.bridge import get_bridge_deal_history, get_bridge_status
 from app.services.quick_trading import (
-    complete_quick_session, evaluate_quick_session, get_quick_session,
+    calculate_bridge_aware_volume, complete_quick_session,
+    derive_broker_sizing_inputs, evaluate_quick_session, get_quick_session,
     refresh_closing_quick_session_pnl,
 )
 
@@ -312,6 +313,91 @@ def confirm_quick_session_closure(session_id: str) -> dict[str, Any]:
         "ownership_verified": reconciliation.get("ownership_verified") is True,
         "final_reconciliation": reconciliation,
         "all_session_positions_closed": True,
+        "execution_enabled": False,
+        "order_submission_enabled": False,
+        "position_closure_enabled": False,
+    }
+
+
+
+def calculate_quick_session_sizing_preflight(
+    session_id: str, *, symbol: str, direction: str, stop_loss: float,
+    risk_budget_percent: float,
+) -> dict[str, Any]:
+    """Calculate a candidate size after accounting for all visible account risk.
+
+    Manual positions are never claimed or managed. They are included in the
+    account risk budget; an open position without a broker-side stop blocks
+    additional sizing because its downside cannot be bounded safely.
+    """
+    session = get_quick_session(session_id)
+    if session is None:
+        raise ValueError("Quick Trading session was not found.")
+    if session.get("status") != "RUNNING":
+        raise ValueError("Sizing preflight requires a RUNNING Quick Trading session.")
+    ownership = get_quick_session_ownership(session_id)
+    if ownership is None:
+        raise ValueError("Quick Trading session has no persisted broker ownership identity.")
+
+    bridge = get_bridge_status(ownership["profile_id"])
+    ownership_result = identify_session_positions(session_id, bridge)
+    positions = bridge.get("positions")
+    if not isinstance(positions, list):
+        raise ValueError("Broker open-position snapshot is malformed.")
+    existing_risk = 0.0
+    for position in positions:
+        if not isinstance(position, dict):
+            raise ValueError("Broker open-position snapshot contains a malformed position.")
+        symbol_name = str(position.get("symbol") or "").upper()
+        instrument = next(
+            (item for item in bridge.get("instruments", [])
+             if isinstance(item, dict) and item.get("symbol") == symbol_name),
+            None,
+        )
+        if instrument is None or instrument.get("quote_usable") is not True:
+            raise ValueError("A fresh broker instrument snapshot is required for every open position.")
+        try:
+            volume = float(position["volume"])
+            entry = float(position["price_open"])
+            stop = float(position["stop_loss"])
+            side = str(position["direction"]).upper()
+        except (KeyError, TypeError, ValueError, OverflowError):
+            raise ValueError("Every open account position must have a valid broker-side stop loss.")
+        if not all(math.isfinite(value) for value in (volume, entry, stop)) or volume <= 0 or entry <= 0 or stop <= 0:
+            raise ValueError("Every open account position must have a valid broker-side stop loss.")
+        if (side == "BUY" and stop >= entry) or (side == "SELL" and stop <= entry):
+            # A stop at or beyond entry protects principal; it contributes no
+            # remaining downside risk to this conservative preflight estimate.
+            continue
+        inputs = derive_broker_sizing_inputs(
+            entry_price=entry,
+            stop_loss=stop,
+            direction=side,
+            leverage=bridge.get("leverage"),
+            account_currency=bridge.get("account_currency"),
+            instrument=instrument,
+        )
+        existing_risk += volume * inputs["loss_per_lot"]
+        if not math.isfinite(existing_risk):
+            raise ValueError("Existing account risk calculation is non-finite.")
+
+    sizing = calculate_bridge_aware_volume(
+        bridge_snapshot=bridge,
+        symbol=symbol,
+        direction=direction,
+        stop_loss=stop_loss,
+        risk_budget_percent=risk_budget_percent,
+        existing_risk=existing_risk,
+    )
+    return {
+        "session_id": session_id,
+        "broker": ownership_result["broker"],
+        "account_id": ownership_result["account_id"],
+        "existing_account_risk": round(existing_risk, 8),
+        "account_position_count": len(positions),
+        "session_owned_position_count": ownership_result["owned_position_count"],
+        "sizing": sizing,
+        "preflight_only": True,
         "execution_enabled": False,
         "order_submission_enabled": False,
         "position_closure_enabled": False,
