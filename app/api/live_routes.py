@@ -4,8 +4,9 @@ from typing import Literal
 import math
 from app.core.config import settings
 from app.live.broker import get_live_integration_status
-from app.live.bridge import (BridgeAuthenticationError, consume_bridge_nonce, get_bridge_market_status,
-                             get_bridge_status, record_bridge_heartbeat, verify_bridge_signature)
+from app.live.bridge import (BridgeAuthenticationError, consume_bridge_nonce, get_bridge_deal_history,
+                             get_bridge_market_status, get_bridge_status, record_bridge_heartbeat,
+                             verify_bridge_signature)
 from app.live.accounts import (DEFAULT_PROFILE_ID, bind_profile_broker, get_profile_broker,
                                list_broker_options, unbind_profile_broker)
 from app.services.mt5_candle_sync import sync_mt5_candle_batches
@@ -221,6 +222,14 @@ def read_bridge_status(profile_id: str):
 @router.get("/profiles/{profile_id}/market")
 def read_bridge_market_status(profile_id: str):
     return {"status": "success", "market": get_bridge_market_status(profile_id)}
+
+
+@router.get("/profiles/{profile_id}/bridge/deals")
+def read_bridge_deal_history(profile_id: str, limit: int = 500):
+    try:
+        return {"status": "success", "history": get_bridge_deal_history(profile_id, limit)}
+    except ValueError as error:
+        raise HTTPException(status_code=422, detail=str(error)) from error
 
 
 @router.post("/profiles/{profile_id}/bridge/heartbeat")
