@@ -1,0 +1,350 @@
+"""Persistent, isolated Long Trading broker ownership and authorization.
+
+Long Trading deliberately has its own identity, risk controls and Live permission.
+The module fails closed: it never infers ownership from the currently selected UI mode.
+"""
+from __future__ import annotations
+
+import hashlib
+import math
+import sqlite3
+from datetime import datetime, timezone
+from typing import Any
+
+from app.db.database import get_connection
+from app.live.accounts import get_profile_broker
+from app.live.bridge import get_bridge_status
+
+MAX_MT5_MAGIC = 2_147_483_647
+DEFAULT_RISK_PERCENT = 0.25
+MAX_RISK_PERCENT = 0.50
+DEFAULT_MAX_POSITIONS = 3
+MAX_ALLOWED_POSITIONS = 10
+
+
+def _now() -> str:
+    return datetime.now(timezone.utc).isoformat()
+
+
+def initialise_long_trading_schema() -> None:
+    with get_connection() as db:
+        db.executescript("""
+        CREATE TABLE IF NOT EXISTS long_trading_account_ownership (
+            profile_id TEXT NOT NULL,
+            broker TEXT NOT NULL CHECK (broker IN ('EXNESS','HEADWAY')),
+            broker_account_id TEXT NOT NULL,
+            server_name TEXT NOT NULL,
+            magic_number INTEGER NOT NULL CHECK (magic_number BETWEEN 1 AND 2147483647),
+            comment_tag TEXT NOT NULL CHECK (comment_tag LIKE 'KL%'),
+            created_at TEXT NOT NULL,
+            updated_at TEXT NOT NULL,
+            PRIMARY KEY(profile_id, broker, broker_account_id, server_name),
+            UNIQUE(profile_id, broker, broker_account_id, magic_number),
+            UNIQUE(profile_id, broker, broker_account_id, comment_tag)
+        );
+        CREATE TABLE IF NOT EXISTS long_trading_risk_limits (
+            profile_id TEXT NOT NULL,
+            broker TEXT NOT NULL,
+            broker_account_id TEXT NOT NULL,
+            server_name TEXT NOT NULL,
+            risk_percent REAL NOT NULL DEFAULT 0.25 CHECK(risk_percent >= 0.01 AND risk_percent <= 0.50),
+            max_positions INTEGER NOT NULL DEFAULT 3 CHECK(max_positions BETWEEN 1 AND 10),
+            max_total_risk_percent REAL NOT NULL DEFAULT 1.00 CHECK(max_total_risk_percent >= 0.01 AND max_total_risk_percent <= 2.00),
+            updated_at TEXT NOT NULL,
+            PRIMARY KEY(profile_id, broker, broker_account_id, server_name)
+        );
+        CREATE TABLE IF NOT EXISTS live_long_execution_permissions (
+            profile_id TEXT PRIMARY KEY,
+            broker TEXT NOT NULL,
+            account_id TEXT NOT NULL,
+            server_name TEXT NOT NULL,
+            armed INTEGER NOT NULL DEFAULT 0 CHECK(armed IN (0,1)),
+            risk_percent REAL NOT NULL DEFAULT 0.25 CHECK(risk_percent >= 0.01 AND risk_percent <= 0.25),
+            armed_at TEXT,
+            updated_at TEXT NOT NULL
+        );
+        CREATE TABLE IF NOT EXISTS long_trading_position_ledger (
+            profile_id TEXT NOT NULL,
+            broker TEXT NOT NULL,
+            broker_account_id TEXT NOT NULL,
+            server_name TEXT NOT NULL,
+            position_ticket TEXT NOT NULL,
+            symbol TEXT NOT NULL CHECK(symbol IN ('EURUSD','XAUUSD')),
+            direction TEXT NOT NULL CHECK(direction IN ('BUY','SELL')),
+            volume REAL NOT NULL CHECK(volume > 0),
+            entry_price REAL NOT NULL CHECK(entry_price > 0),
+            status TEXT NOT NULL CHECK(status IN ('OPEN','CLOSED')),
+            gross_pnl REAL NOT NULL DEFAULT 0,
+            commission REAL NOT NULL DEFAULT 0,
+            swap REAL NOT NULL DEFAULT 0,
+            fees REAL NOT NULL DEFAULT 0,
+            net_pnl REAL NOT NULL DEFAULT 0,
+            opened_at TEXT NOT NULL,
+            closed_at TEXT,
+            last_reconciled_at TEXT NOT NULL,
+            PRIMARY KEY(profile_id, broker, broker_account_id, server_name, position_ticket)
+        );
+        CREATE INDEX IF NOT EXISTS idx_long_ledger_status
+        ON long_trading_position_ledger(profile_id, broker_account_id, status);
+        """)
+
+
+def _identity(profile_id: str, binding: dict[str, Any], bridge: dict[str, Any]) -> dict[str, str]:
+    if not profile_id or not isinstance(binding, dict) or not isinstance(bridge, dict):
+        raise ValueError("A broker profile and authenticated bridge identity are required.")
+    broker = str(binding.get("broker") or "").upper()
+    account_id = str(binding.get("account_id") or "")
+    server = str(binding.get("server_name") or "")
+    if broker not in {"EXNESS", "HEADWAY"} or not account_id or not server:
+        raise ValueError("A complete broker, account ID and server binding is required.")
+    if bridge.get("connected") is not True or bridge.get("authenticated") is not True:
+        raise ValueError("A fresh authenticated MT5 bridge is required.")
+    if (bridge.get("profile_id") != profile_id or bridge.get("broker") != broker
+        or str(bridge.get("account_id") or "") != account_id
+        or str(bridge.get("server") or "").casefold() != server.casefold()):
+        raise ValueError("MT5 bridge identity does not match the selected Long Trading account.")
+    return {"profile_id": profile_id, "broker": broker, "broker_account_id": account_id,
+            "server_name": server}
+
+
+def bind_long_trading_account(profile_id: str) -> dict[str, Any]:
+    """Create/retrieve an immutable Long identity for the currently selected broker account."""
+    initialise_long_trading_schema()
+    binding = get_profile_broker(profile_id)
+    bridge = get_bridge_status(profile_id)
+    identity = _identity(profile_id, binding, bridge)
+    digest = hashlib.sha256(("KITT-LONG:" + ":".join(identity.values())).encode()).hexdigest()
+    magic = int(digest[:8], 16) % MAX_MT5_MAGIC + 1
+    tag = "KL" + digest[:10].upper()
+    now = _now()
+    with get_connection() as db:
+        db.execute("BEGIN IMMEDIATE")
+        row = db.execute("""SELECT * FROM long_trading_account_ownership
+            WHERE profile_id=? AND broker=? AND broker_account_id=? AND lower(server_name)=lower(?)""",
+            tuple(identity.values())).fetchone()
+        if row is None:
+            try:
+                db.execute("""INSERT INTO long_trading_account_ownership
+                    (profile_id,broker,broker_account_id,server_name,magic_number,comment_tag,created_at,updated_at)
+                    VALUES (?,?,?,?,?,?,?,?)""",
+                    (*identity.values(), magic, tag, now, now))
+            except sqlite3.IntegrityError as error:
+                raise ValueError("Long Trading ownership identity conflicts with an existing binding.") from error
+            row = db.execute("""SELECT * FROM long_trading_account_ownership
+                WHERE profile_id=? AND broker=? AND broker_account_id=? AND lower(server_name)=lower(?)""",
+                tuple(identity.values())).fetchone()
+        db.execute("""INSERT OR IGNORE INTO long_trading_risk_limits
+            (profile_id,broker,broker_account_id,server_name,updated_at) VALUES (?,?,?,?,?)""",
+            (*identity.values(), now))
+        return dict(row)
+
+
+def read_long_trading_risk_limits(profile_id: str) -> dict[str, Any]:
+    initialise_long_trading_schema()
+    ownership = get_long_trading_ownership(profile_id)
+    if ownership is None:
+        raise ValueError("Long Trading must be bound to an MT5 account before risk limits can be read.")
+    with get_connection() as db:
+        row = db.execute("""SELECT * FROM long_trading_risk_limits
+            WHERE profile_id=? AND broker=? AND broker_account_id=? AND lower(server_name)=lower(?)""",
+            (profile_id, ownership["broker"], ownership["broker_account_id"], ownership["server_name"])).fetchone()
+    return dict(row)
+
+
+def get_long_trading_ownership(profile_id: str) -> dict[str, Any] | None:
+    initialise_long_trading_schema()
+    binding = get_profile_broker(profile_id)
+    if not binding:
+        return None
+    with get_connection() as db:
+        row = db.execute("""SELECT * FROM long_trading_account_ownership
+            WHERE profile_id=? AND broker=? AND broker_account_id=? AND lower(server_name)=lower(?)""",
+            (profile_id, binding.get("broker"), str(binding.get("account_id") or ""),
+             str(binding.get("server_name") or "")).fetchone()
+    return dict(row) if row else None
+
+
+def set_long_trading_risk_limits(profile_id: str, *, risk_percent: float,
+                                 max_positions: int, max_total_risk_percent: float = 1.0) -> dict[str, Any]:
+    ownership = get_long_trading_ownership(profile_id)
+    if ownership is None:
+        raise ValueError("Bind Long Trading ownership before configuring its risk limits.")
+    values = (risk_percent, max_total_risk_percent)
+    if any(isinstance(v, bool) or not math.isfinite(float(v)) for v in values):
+        raise ValueError("Risk limits must be finite numbers.")
+    if not 0.01 <= float(risk_percent) <= MAX_RISK_PERCENT:
+        raise ValueError("Long per-position risk must be between 0.01% and 0.50%.")
+    if not isinstance(max_positions, int) or isinstance(max_positions, bool) or not 1 <= max_positions <= MAX_ALLOWED_POSITIONS:
+        raise ValueError("Long maximum positions must be between 1 and 10.")
+    if not float(risk_percent) <= float(max_total_risk_percent) <= 2.0:
+        raise ValueError("Long total risk must be at least per-position risk and no more than 2.00%.")
+    now = _now()
+    with get_connection() as db:
+        db.execute("""UPDATE long_trading_risk_limits SET risk_percent=?,max_positions=?,
+            max_total_risk_percent=?,updated_at=? WHERE profile_id=? AND broker=?
+            AND broker_account_id=? AND lower(server_name)=lower(?)""",
+            (float(risk_percent), max_positions, float(max_total_risk_percent), now,
+             profile_id, ownership["broker"], ownership["broker_account_id"], ownership["server_name"]))
+    return read_long_trading_risk_limits(profile_id)
+
+
+def read_live_long_execution_permission(profile_id: str) -> dict[str, Any]:
+    initialise_long_trading_schema()
+    binding = get_profile_broker(profile_id)
+    bridge = get_bridge_status(profile_id)
+    with get_connection() as db:
+        row = db.execute("SELECT * FROM live_long_execution_permissions WHERE profile_id=?",
+                         (profile_id,)).fetchone()
+    identity_ok = bool(binding and row and row["broker"] == binding.get("broker")
+        and str(row["account_id"]) == str(binding.get("account_id") or "")
+        and str(row["server_name"]).casefold() == str(binding.get("server_name") or "").casefold())
+    real_terminal = (identity_ok and bridge.get("connected") is True
+        and bridge.get("authenticated") is True and bridge.get("account_trade_mode") == "REAL"
+        and bridge.get("account_snapshot_usable") is True and bridge.get("trading_allowed") is True
+        and bridge.get("broker") == row["broker"]
+        and str(bridge.get("account_id") or "") == row["account_id"]
+        and str(bridge.get("server") or "").casefold() == row["server_name"].casefold())
+    armed = bool(row and row["armed"] and real_terminal)
+    if row and row["armed"] and not identity_ok:
+        with get_connection() as db:
+            db.execute("UPDATE live_long_execution_permissions SET armed=0,updated_at=? WHERE profile_id=?",
+                       (_now(), profile_id))
+    return {"profile_id": profile_id, "armed": armed,
+            "configured_armed": bool(row and row["armed"] and identity_ok),
+            "terminal_ready": bool(real_terminal),
+            "risk_percent": float(row["risk_percent"]) if row else DEFAULT_RISK_PERCENT,
+            "account_mode": bridge.get("account_trade_mode", "UNKNOWN")}
+
+
+def arm_live_long_execution(profile_id: str, *, armed: bool, risk_percent: float = 0.25) -> dict[str, Any]:
+    initialise_long_trading_schema()
+    if not armed:
+        with get_connection() as db:
+            db.execute("UPDATE live_long_execution_permissions SET armed=0,updated_at=? WHERE profile_id=?",
+                       (_now(), profile_id))
+            table = db.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='mt5_execution_commands'").fetchone()
+            if table:
+                db.execute("""UPDATE mt5_execution_commands SET state='EXPIRED',updated_at=?,
+                    result_json='{"reason":"Long Live permission disarmed"}'
+                    WHERE profile_id=? AND long_account_id IS NOT NULL AND command_type='OPEN' AND state='QUEUED'""",
+                    (_now(), profile_id))
+        return read_live_long_execution_permission(profile_id)
+    if isinstance(risk_percent, bool) or not math.isfinite(float(risk_percent)) or not 0.01 <= float(risk_percent) <= 0.25:
+        raise ValueError("Live Long risk must be between 0.01% and 0.25% per position.")
+    binding = get_profile_broker(profile_id)
+    bridge = get_bridge_status(profile_id)
+    ownership = get_long_trading_ownership(profile_id)
+    if not ownership or bridge.get("account_trade_mode") != "REAL" or bridge.get("connected") is not True or bridge.get("authenticated") is not True or bridge.get("account_snapshot_usable") is not True or bridge.get("trading_allowed") is not True:
+        raise ValueError("A fresh authenticated, trading-enabled REAL MT5 account bound to Long Trading is required.")
+    identity = _identity(profile_id, binding, bridge)
+    now = _now()
+    with get_connection() as db:
+        db.execute("""INSERT INTO live_long_execution_permissions
+            (profile_id,broker,account_id,server_name,armed,risk_percent,armed_at,updated_at)
+            VALUES (?,?,?,?,1,?,?,?) ON CONFLICT(profile_id) DO UPDATE SET
+            broker=excluded.broker,account_id=excluded.account_id,server_name=excluded.server_name,
+            armed=1,risk_percent=excluded.risk_percent,armed_at=excluded.armed_at,updated_at=excluded.updated_at""",
+            (profile_id, identity["broker"], identity["broker_account_id"], identity["server_name"],
+             float(risk_percent), now, now))
+    return read_live_long_execution_permission(profile_id)
+
+
+def identify_long_positions(profile_id: str, bridge_snapshot: dict[str, Any]) -> dict[str, Any]:
+    ownership = get_long_trading_ownership(profile_id)
+    if ownership is None:
+        raise ValueError("Long Trading has no persisted MT5 ownership binding.")
+    identity = _identity(profile_id, get_profile_broker(profile_id), bridge_snapshot)
+    if any(str(identity[k]) != str(ownership[k]) for k in identity):
+        raise ValueError("Bridge identity does not match Long Trading ownership.")
+    positions = bridge_snapshot.get("positions")
+    if not isinstance(positions, list):
+        raise ValueError("Broker position snapshot is malformed.")
+    owned, ambiguous = [], 0
+    seen = set()
+    for p in positions:
+        if not isinstance(p, dict):
+            raise ValueError("Broker position snapshot contains malformed data.")
+        ticket = str(p.get("ticket") or "")
+        if not ticket or ticket in seen:
+            raise ValueError("Broker position snapshot contains missing or duplicate tickets.")
+        seen.add(ticket)
+        magic_match = p.get("magic") == ownership["magic_number"]
+        comment = str(p.get("comment") or "")
+        comment_match = comment == ownership["comment_tag"] or comment.startswith(ownership["comment_tag"] + ":")
+        if magic_match and comment_match:
+            owned.append(p)
+        elif magic_match or comment_match:
+            ambiguous += 1
+    if ambiguous:
+        raise ValueError("A broker position partially matches Long ownership; reconciliation is blocked.")
+    return {"ownership": ownership, "owned_positions": owned,
+            "owned_position_count": len(owned), "ownership_verified": True}
+
+
+def reconcile_long_position_ledger(profile_id: str, bridge_snapshot: dict[str, Any],
+                                   deals: list[dict[str, Any]]) -> dict[str, Any]:
+    """Persist broker-confirmed open/closed positions and deal costs; reject incomplete snapshots."""
+    if not isinstance(deals, list):
+        raise ValueError("A complete broker deal-history list is required.")
+    matched = identify_long_positions(profile_id, bridge_snapshot)
+    ownership = matched["ownership"]
+    now = _now()
+    open_tickets = {str(p["ticket"]) for p in matched["owned_positions"]}
+    # Deals must carry both ownership tags; never attribute account-wide P/L by symbol alone.
+    totals: dict[str, dict[str, float]] = {}
+    for d in deals:
+        if not isinstance(d, dict):
+            raise ValueError("Broker deal history contains malformed data.")
+        magic_ok = d.get("magic") == ownership["magic_number"]
+        comment = str(d.get("comment") or "")
+        comment_ok = comment == ownership["comment_tag"] or comment.startswith(ownership["comment_tag"] + ":")
+        if magic_ok != comment_ok:
+            raise ValueError("Broker deal has ambiguous Long ownership tags.")
+        if not (magic_ok and comment_ok):
+            continue
+        ticket = str(d.get("position_id") or d.get("position_ticket") or "")
+        if not ticket:
+            raise ValueError("Owned broker deal is missing its position identifier.")
+        bucket = totals.setdefault(ticket, {"gross": 0.0, "commission": 0.0, "swap": 0.0, "fees": 0.0})
+        for key, field in (("gross","profit"),("commission","commission"),("swap","swap"),("fees","fee")):
+            value = float(d.get(field) or 0.0)
+            if not math.isfinite(value):
+                raise ValueError("Broker deal contains a non-finite P/L or cost value.")
+            bucket[key] += value
+    with get_connection() as db:
+        for p in matched["owned_positions"]:
+            ticket = str(p["ticket"])
+            symbol = str(p.get("symbol") or "")
+            direction = str(p.get("type") or p.get("direction") or "").upper()
+            direction = "BUY" if direction in {"BUY","0"} else "SELL" if direction in {"SELL","1"} else ""
+            volume, price = float(p.get("volume") or 0), float(p.get("price_open") or p.get("open_price") or 0)
+            if symbol not in {"EURUSD","XAUUSD"} or direction not in {"BUY","SELL"} or volume <= 0 or price <= 0:
+                raise ValueError("Owned open position is missing valid instrument, direction, volume or entry price.")
+            costs = totals.get(ticket, {})
+            gross = float(costs.get("gross", 0))
+            commission, swap, fees = (float(costs.get(k, 0)) for k in ("commission","swap","fees"))
+            db.execute("""INSERT INTO long_trading_position_ledger
+                (profile_id,broker,broker_account_id,server_name,position_ticket,symbol,direction,volume,
+                 entry_price,status,gross_pnl,commission,swap,fees,net_pnl,opened_at,last_reconciled_at)
+                VALUES (?,?,?,?,?,?,?,?,?,'OPEN',?,?,?,?,?,?,?)
+                ON CONFLICT(profile_id,broker,broker_account_id,server_name,position_ticket) DO UPDATE SET
+                volume=excluded.volume,gross_pnl=excluded.gross_pnl,commission=excluded.commission,
+                swap=excluded.swap,fees=excluded.fees,net_pnl=excluded.net_pnl,last_reconciled_at=excluded.last_reconciled_at""",
+                (profile_id,ownership["broker"],ownership["broker_account_id"],ownership["server_name"],
+                 ticket,symbol,direction,volume,price,gross,commission,swap,fees,gross+commission+swap+fees,
+                 str(p.get("time") or now),now))
+        if open_tickets:
+            placeholders = ",".join("?" for _ in open_tickets)
+            db.execute(f"""UPDATE long_trading_position_ledger SET status='CLOSED',closed_at=?,last_reconciled_at=?
+                WHERE profile_id=? AND broker=? AND broker_account_id=? AND lower(server_name)=lower(?)
+                AND status='OPEN' AND position_ticket NOT IN ({placeholders})""",
+                (now,now,profile_id,ownership["broker"],ownership["broker_account_id"],ownership["server_name"],*open_tickets))
+        else:
+            db.execute("""UPDATE long_trading_position_ledger SET status='CLOSED',closed_at=?,last_reconciled_at=?
+                WHERE profile_id=? AND broker=? AND broker_account_id=? AND lower(server_name)=lower(?) AND status='OPEN'""",
+                (now,now,profile_id,ownership["broker"],ownership["broker_account_id"],ownership["server_name"]))
+        rows = db.execute("""SELECT status,COUNT(*) AS count,COALESCE(SUM(net_pnl),0) AS net_pnl
+            FROM long_trading_position_ledger WHERE profile_id=? AND broker=? AND broker_account_id=?
+            GROUP BY status""",(profile_id,ownership["broker"],ownership["broker_account_id"])).fetchall()
+    return {"ownership_verified": True, "open_position_count": len(open_tickets),
+            "position_ledger": [dict(r) for r in rows]}
