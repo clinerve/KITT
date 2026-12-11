@@ -180,3 +180,29 @@ def test_read_quick_session_ownership_fails_closed_on_bridge_reconciliation_erro
     with pytest.raises(HTTPException) as error:
         quick_routes.read_quick_session_broker_ownership("session-1")
     assert error.value.status_code == 409
+
+
+def test_reconcile_quick_session_pnl_route_uses_server_side_result(monkeypatch):
+    expected = {
+        "session": {"id": "session-1", "status": "RUNNING"},
+        "net_session_pnl": 12.5,
+        "order_submission_enabled": False,
+    }
+    monkeypatch.setattr(
+        quick_routes, "reconcile_quick_session_pnl", lambda session_id: expected
+    )
+    result = quick_routes.reconcile_quick_session_broker_pnl("session-1")
+    assert result["reconciliation"] == expected
+    assert result["execution_enabled"] is False
+    assert result["order_submission_enabled"] is False
+    assert result["position_closure_enabled"] is False
+
+
+def test_reconcile_quick_session_pnl_route_maps_unsafe_snapshot_to_conflict(monkeypatch):
+    def reject(session_id):
+        raise ValueError("Broker deal history is incomplete.")
+
+    monkeypatch.setattr(quick_routes, "reconcile_quick_session_pnl", reject)
+    with pytest.raises(HTTPException) as error:
+        quick_routes.reconcile_quick_session_broker_pnl("session-1")
+    assert error.value.status_code == 409
