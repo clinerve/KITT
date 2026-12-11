@@ -94,7 +94,7 @@ def test_live_terminal_cannot_poll_demo_execution_commands(command_db, demo_acco
     original = commands.get_bridge_status
     monkeypatch.setattr(
         commands, "get_bridge_status",
-        lambda profile_id: {**original(profile_id), "server": "Headway-Live"},
+        lambda profile_id: {**original(profile_id), "server": "Headway-Live", "account_trade_mode": "REAL"},
     )
     with pytest.raises(ValueError, match="matching authenticated Demo or Real MT5 terminal"):
         commands.poll_demo_execution_commands("profile-a", terminal_id="terminal-a")
