@@ -34,6 +34,7 @@ def initialise_signal_delivery_schema() -> None:
                 account_id TEXT NOT NULL,
                 setup_id TEXT NOT NULL,
                 approval_ref TEXT NOT NULL,
+                risk_assessment_json TEXT NOT NULL DEFAULT '{}',
                 symbol TEXT NOT NULL CHECK(symbol IN ('EURUSD','XAUUSD')),
                 direction TEXT NOT NULL CHECK(direction IN ('BUY','SELL')),
                 timeframe TEXT NOT NULL,
@@ -55,6 +56,9 @@ def initialise_signal_delivery_schema() -> None:
                 UNIQUE(profile_id, setup_id)
             )
         """)
+        columns = {row["name"] for row in db.execute("PRAGMA table_info(live_bridge_signals)").fetchall()}
+        if "risk_assessment_json" not in columns:
+            db.execute("ALTER TABLE live_bridge_signals ADD COLUMN risk_assessment_json TEXT NOT NULL DEFAULT '{}'")
         db.execute("""CREATE INDEX IF NOT EXISTS idx_live_bridge_signals_poll
             ON live_bridge_signals(profile_id, state, expires_at, created_at)""")
 
@@ -125,14 +129,15 @@ def publish_approved_signal(
         db.execute("""
             INSERT OR IGNORE INTO live_bridge_signals (
                 signal_id, profile_id, broker, account_id, setup_id, approval_ref,
-                symbol, direction, timeframe, entry_price, stop_loss,
+                risk_assessment_json, symbol, direction, timeframe, entry_price, stop_loss,
                 target_1, target_2, target_3, score, strategy_name,
                 strategy_version, candle_timestamp, expires_at, state,
                 created_at, updated_at
-            ) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)
+            ) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)
         """, (
             signal_id, profile_id, binding["broker"], str(binding["account_id"]),
-            str(setup["id"]), approval_ref, setup["symbol"], direction,
+            str(setup["id"]), approval_ref, json.dumps(risk_assessment, sort_keys=True),
+            setup["symbol"], direction,
             str(setup["timeframe"]), numeric["entry_price"], numeric["stop_loss"],
             setup.get("target_1"), setup.get("target_2"), setup.get("target_3"),
             int(setup.get("score") or 0), str(setup.get("strategy_name") or ""),
@@ -202,6 +207,7 @@ def publish_research_scan_if_eligible(
         "checks": checks,
         "execution_enabled": False,
         "research_only": True,
+        "context_status": context.get("status"),
         "feed_age_seconds": freshness.get("age_seconds"),
         "risk_model": "ATR volatility, stop geometry and entry-drift gate; no position sizing or broker execution.",
     }
