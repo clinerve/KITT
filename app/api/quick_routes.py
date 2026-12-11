@@ -14,6 +14,7 @@ from app.services.quick_session_ownership import (
 )
 from app.services.quick_trading import (
     get_active_quick_session,
+    get_latest_quick_session,
     get_quick_session,
     start_quick_session,
 )
@@ -65,6 +66,20 @@ def create_quick_session(account_id: str, payload: QuickSessionStartRequest):
             if session.get("execution_mode") == "VIRTUAL_DEMO"
             else "Broker-monitor session created; it can reconcile telemetry but cannot submit or close broker orders."
         ),
+    }
+
+
+@router.get("/accounts/{account_id}/sessions/latest")
+def read_latest_quick_session(account_id: str):
+    account = get_account(account_id)
+    if not account:
+        raise HTTPException(status_code=404, detail="KITT demo account was not found.")
+    return {
+        "status": "success",
+        "session": get_latest_quick_session(account_id),
+        "execution_enabled": False,
+        "order_submission_enabled": False,
+        "position_closure_enabled": False,
     }
 
 
