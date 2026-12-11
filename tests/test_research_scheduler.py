@@ -290,7 +290,10 @@ def test_worker_dispatches_only_the_persisted_replacement_from_research(monkeypa
     result = ResearchScheduleWorker().poll_once()
 
     assert calls == [(
-        {"id": "setup-3", "status": "PENDING"},
+        {
+            "id": "setup-3", "status": "PENDING",
+            "source": "mt5_bridge:headway:6475712",
+        },
         "mt5_bridge:headway:6475712",
     )]
     assert result["attempts"][0]["quick_demo_dispatch"]["status"] == "dispatched"
