@@ -429,3 +429,41 @@ def test_worker_marks_unpinned_position_monitoring_as_failed_poll(monkeypatch):
     assert status["position_monitor_failures"] == 1
     assert status["last_successful_poll_at"] is None
     assert "fresh authenticated feed" in status["last_error"]
+
+
+
+def test_worker_blocks_research_and_setup_state_changes_without_authenticated_source(monkeypatch):
+    monkeypatch.setattr(
+        "app.services.research_schedule_worker._quick_demo_market_source",
+        lambda: None,
+    )
+    monkeypatch.setattr(
+        "app.services.quick_demo_runtime.process_active_quick_demo_sessions",
+        lambda *, source: {
+            "status": "completed", "sessions_considered": 0,
+            "results": [], "broker_orders_enabled": False,
+        },
+    )
+    monkeypatch.setattr(
+        "app.services.research_schedule_worker.get_schedules",
+        lambda: [{"symbol": "EURUSD", "timeframe": "M5", "enabled": 1}],
+    )
+    monkeypatch.setattr(
+        "app.services.research_schedule_worker.run_scheduled_research",
+        lambda *_args, **_kwargs: pytest.fail(
+            "Research must not read mixed or unspecified market sources."
+        ),
+    )
+    monkeypatch.setattr(
+        "app.services.demo_position_monitor.monitor_current_demo_account_positions",
+        lambda **kwargs: {
+            "status": "no_open_positions", "positions_checked": 0,
+        },
+    )
+
+    worker = ResearchScheduleWorker()
+    result = worker.poll_once()
+
+    assert result["attempts"][0]["status"] == "blocked"
+    assert "authenticated MT5 market source is unavailable" in result["attempts"][0]["reason"]
+    assert worker.status()["cycles_started"] == 0
