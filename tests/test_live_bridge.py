@@ -502,3 +502,42 @@ def test_live_bridge_schema_migrates_legacy_account_snapshot_columns(tmp_path, m
     with sqlite3.connect(path) as db:
         columns = {row[1] for row in db.execute("PRAGMA table_info(live_bridge_heartbeats)")}
     assert {"leverage", "used_margin", "free_margin"}.issubset(columns)
+
+
+
+def test_bridge_deal_history_filters_and_counts_only_session_window(tmp_path, monkeypatch):
+    import json
+    from app.db import database
+    from app.live import bridge as bridge_module
+
+    monkeypatch.setattr(database, "DATABASE_PATH", tmp_path / "deal-history.db")
+    bridge_module.initialise_live_bridge_schema()
+    monkeypatch.setattr(bridge_module, "get_bridge_status", lambda profile_id: {
+        "status": "CONNECTED", "connected": True, "broker": "HEADWAY",
+        "account_id": "account-1", "deal_count": 1200,
+        "deal_history_truncated": False,
+    })
+    with database.get_connection() as db:
+        for index, timestamp in enumerate((1000, 2000, 3000, 4000)):
+            deal = {"ticket": str(index + 1), "time_msc": timestamp}
+            db.execute("""INSERT INTO live_bridge_deals (
+                profile_id, broker, account_id, ticket, position_id, symbol,
+                time_msc, payload_json, first_seen_at, last_seen_at
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""", (
+                "default", "HEADWAY", "account-1", str(index + 1), "position-1",
+                "XAUUSD", timestamp, json.dumps(deal), "now", "now",
+            ))
+
+    result = bridge_module.get_bridge_deal_history(
+        "default", limit=1000, since_time_msc=2500,
+    )
+    assert result["deal_count"] == 2
+    assert [deal["ticket"] for deal in result["deals"]] == ["3", "4"]
+    assert result["connected"] is True
+
+
+def test_bridge_deal_history_rejects_invalid_session_start_timestamp():
+    from app.live.bridge import get_bridge_deal_history
+
+    with pytest.raises(ValueError, match="positive millisecond timestamp"):
+        get_bridge_deal_history("default", since_time_msc=0)
