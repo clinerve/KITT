@@ -1,11 +1,11 @@
 //+------------------------------------------------------------------+
 //| KITT_Telemetry_Bridge.mq5                                        |
 //| MT5 -> KITT authenticated telemetry and Demo execution connector |
-//| Market orders are opt-in and hard-restricted to Demo accounts.     |
+//| Demo orders enabled by default; Real accounts are hard-blocked.     |
 //+------------------------------------------------------------------+
 #property strict
 #property version   "1.00"
-#property description "KITT telemetry and opt-in Demo-only execution connector."
+#property description "KITT telemetry and guarded Demo-only execution connector."
 
 input string ApiBaseUrl = "http://127.0.0.1:8000";
 input string ProfileId = "default";
@@ -1036,7 +1036,7 @@ int OnInit()
    g_signal_poll_path = "/live-api/profiles/" + ProfileId + "/bridge/signals/poll";
    // One-second scheduler keeps command/signal polling independent from telemetry cadence.
    EventSetTimer(1);
-   Print("KITT MQL5 connector initialized. Demo order execution is opt-in and Real accounts are hard-blocked.");
+   Print("KITT MQL5 connector initialized. Demo order execution is enabled with independent Demo checks; Real accounts are hard-blocked.");
    return INIT_SUCCEEDED;
 }
 
