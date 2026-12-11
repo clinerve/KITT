@@ -128,7 +128,7 @@ def test_mt5_candle_sync_triggers_source_pinned_research_after_history_threshold
     monkeypatch.setattr(mt5_candle_sync, "scan_live_market", fake_scan)
     dispatched = []
     monkeypatch.setattr(mt5_candle_sync, "dispatch_research_setup_to_demo_if_enabled",
-                        lambda setup: dispatched.append(setup) or {"status": "permission_disabled"})
+                        lambda setup, **kwargs: dispatched.append(setup) or {"status": "permission_disabled"})
     def completed_scan(**kwargs):
         captured.update(kwargs)
         return {"status": "completed", "scan": {"scan_id": "scan-1"},
@@ -171,7 +171,7 @@ def test_quick_session_management_runs_before_same_cycle_setup_dispatch(monkeypa
     )
     monkeypatch.setattr(
         mt5_candle_sync, "dispatch_research_setup_to_demo_if_enabled",
-        lambda setup: events.append("dispatch") or {"status": "permission_disabled"},
+        lambda setup, **kwargs: events.append("dispatch") or {"status": "permission_disabled"},
     )
 
     batch = MT5CandleBatch(symbol="EURUSD", timeframe="M1", candles=_rows(100))
