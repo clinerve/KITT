@@ -94,3 +94,89 @@ def test_session_detail_returns_not_found(monkeypatch):
         quick_routes.read_quick_session("missing")
 
     assert error.value.status_code == 404
+
+
+def test_bind_quick_session_ownership_is_monitoring_only(monkeypatch):
+    expected = {"session_id": "session-1", "magic_number": 123, "comment_tag": "KQABC"}
+    monkeypatch.setattr(
+        quick_routes, "bind_quick_session_ownership", lambda session_id, profile_id: expected
+    )
+    result = quick_routes.bind_quick_session_broker_ownership(
+        "session-1",
+        quick_routes.QuickSessionOwnershipRequest(profile_id="default"),
+    )
+    assert result["ownership"] == expected
+    assert result["execution_enabled"] is False
+    assert result["order_submission_enabled"] is False
+    assert result["position_closure_enabled"] is False
+
+
+def test_bind_quick_session_ownership_maps_invalid_binding_to_conflict(monkeypatch):
+    def reject(session_id, profile_id):
+        raise ValueError("A fresh authenticated MT5 bridge is required.")
+
+    monkeypatch.setattr(quick_routes, "bind_quick_session_ownership", reject)
+    with pytest.raises(HTTPException) as error:
+        quick_routes.bind_quick_session_broker_ownership(
+            "session-1",
+            quick_routes.QuickSessionOwnershipRequest(profile_id="default"),
+        )
+    assert error.value.status_code == 409
+
+
+def test_read_quick_session_ownership_reconciles_server_side(monkeypatch):
+    session = {"id": "session-1", "status": "RUNNING"}
+    ownership = {"session_id": "session-1", "profile_id": "default"}
+    bridge = {"connected": True, "authenticated": True}
+    reconciliation = {"owned_position_count": 1, "ownership_verified": True}
+    monkeypatch.setattr(quick_routes, "get_quick_session", lambda session_id: session)
+    monkeypatch.setattr(quick_routes, "get_quick_session_ownership", lambda session_id: ownership)
+    monkeypatch.setattr(quick_routes, "get_bridge_status", lambda profile_id: bridge)
+
+    def identify(session_id, snapshot):
+        assert session_id == "session-1"
+        assert snapshot is bridge
+        return reconciliation
+
+    monkeypatch.setattr(quick_routes, "identify_session_positions", identify)
+    result = quick_routes.read_quick_session_broker_ownership("session-1")
+    assert result["ownership"] == ownership
+    assert result["reconciliation"] == reconciliation
+    assert result["execution_enabled"] is False
+    assert result["order_submission_enabled"] is False
+    assert result["position_closure_enabled"] is False
+
+
+def test_read_quick_session_ownership_requires_existing_session(monkeypatch):
+    monkeypatch.setattr(quick_routes, "get_quick_session", lambda session_id: None)
+    with pytest.raises(HTTPException) as error:
+        quick_routes.read_quick_session_broker_ownership("missing")
+    assert error.value.status_code == 404
+
+
+def test_read_quick_session_ownership_requires_binding(monkeypatch):
+    monkeypatch.setattr(
+        quick_routes, "get_quick_session", lambda session_id: {"id": session_id, "status": "RUNNING"}
+    )
+    monkeypatch.setattr(quick_routes, "get_quick_session_ownership", lambda session_id: None)
+    with pytest.raises(HTTPException) as error:
+        quick_routes.read_quick_session_broker_ownership("session-1")
+    assert error.value.status_code == 409
+
+
+def test_read_quick_session_ownership_fails_closed_on_bridge_reconciliation_error(monkeypatch):
+    monkeypatch.setattr(
+        quick_routes, "get_quick_session", lambda session_id: {"id": session_id, "status": "RUNNING"}
+    )
+    monkeypatch.setattr(
+        quick_routes, "get_quick_session_ownership",
+        lambda session_id: {"session_id": session_id, "profile_id": "default"},
+    )
+    monkeypatch.setattr(quick_routes, "get_bridge_status", lambda profile_id: {})
+    monkeypatch.setattr(
+        quick_routes, "identify_session_positions",
+        lambda session_id, snapshot: (_ for _ in ()).throw(ValueError("Bridge is stale.")),
+    )
+    with pytest.raises(HTTPException) as error:
+        quick_routes.read_quick_session_broker_ownership("session-1")
+    assert error.value.status_code == 409
