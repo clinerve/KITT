@@ -190,6 +190,24 @@ class ResearchScheduleWorker:
         except Exception as exc:
             market_source = None
             logger.warning("Authenticated Quick Demo market source unavailable: %s", str(exc)[:200])
+        quick_demo_failed = False
+        try:
+            from app.services.quick_demo_runtime import process_active_quick_demo_sessions
+
+            self._last_quick_demo_result = process_active_quick_demo_sessions(source=market_source)
+            self._quick_demo_cycles += 1
+            self._last_quick_demo_at = datetime.now(timezone.utc).isoformat()
+            if any(item.get("status") == "error"
+                   for item in self._last_quick_demo_result.get("results", [])):
+                quick_demo_failed = True
+                self._quick_demo_failures += 1
+                self._last_error = "One or more Quick Demo sessions failed to process."
+        except Exception as exc:
+            quick_demo_failed = True
+            self._quick_demo_failures += 1
+            self._last_error = str(exc)[:300]
+            logger.exception("Scheduled Quick Demo session processing failed")
+
         due_attempts = []
         for schedule in schedules:
             if not schedule.get("enabled"):
@@ -203,8 +221,14 @@ class ResearchScheduleWorker:
                 )
                 setup_monitor = result.get("setup_monitor") if isinstance(result, dict) else None
                 replacement = setup_monitor.get("replacement") if isinstance(setup_monitor, dict) else None
-                dispatch_result = _dispatch_quick_demo_setup(
-                    replacement, source=market_source,
+                dispatch_result = (
+                    {
+                        "status": "blocked",
+                        "reason": "Quick Demo session management failed; new entries are paused.",
+                        "broker_orders_enabled": False,
+                    }
+                    if quick_demo_failed
+                    else _dispatch_quick_demo_setup(replacement, source=market_source)
                 )
                 self._cycles_started += 1
                 due_attempts.append({
@@ -236,24 +260,6 @@ class ResearchScheduleWorker:
                     "status": "failed",
                     "reason": str(exc)[:200],
                 })
-
-        quick_demo_failed = False
-        try:
-            from app.services.quick_demo_runtime import process_active_quick_demo_sessions
-
-            self._last_quick_demo_result = process_active_quick_demo_sessions(source=market_source)
-            self._quick_demo_cycles += 1
-            self._last_quick_demo_at = datetime.now(timezone.utc).isoformat()
-            if any(item.get("status") == "error"
-                   for item in self._last_quick_demo_result.get("results", [])):
-                quick_demo_failed = True
-                self._quick_demo_failures += 1
-                self._last_error = "One or more Quick Demo sessions failed to process."
-        except Exception as exc:
-            quick_demo_failed = True
-            self._quick_demo_failures += 1
-            self._last_error = str(exc)[:300]
-            logger.exception("Scheduled Quick Demo session processing failed")
 
         position_monitor_failed = False
         try:
