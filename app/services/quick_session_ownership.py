@@ -190,7 +190,14 @@ def reconcile_quick_session_pnl(session_id: str) -> dict[str, Any]:
     if str(bridge.get("account_currency") or "").upper() != "USD":
         raise ValueError("Quick Trading P/L reconciliation requires a USD broker account.")
 
-    history = get_bridge_deal_history(ownership["profile_id"], limit=1000)
+    started = datetime.fromisoformat(str(session["started_at"]).replace("Z", "+00:00"))
+    if started.tzinfo is None:
+        raise ValueError("Quick Trading session start time is missing its timezone.")
+    started_msc = int(started.timestamp() * 1000)
+
+    history = get_bridge_deal_history(
+        ownership["profile_id"], limit=1000, since_time_msc=started_msc
+    )
     if history.get("connected") is not True:
         raise ValueError("Authenticated bridge deal history is unavailable.")
     if history.get("deal_history_truncated") is True:
@@ -203,11 +210,6 @@ def reconcile_quick_session_pnl(session_id: str) -> dict[str, Any]:
         raise ValueError("Broker deal history count is invalid.")
     if reported_count != len(deals):
         raise ValueError("Broker deal history is incomplete; session P/L cannot be reconciled safely.")
-
-    started = datetime.fromisoformat(str(session["started_at"]).replace("Z", "+00:00"))
-    if started.tzinfo is None:
-        raise ValueError("Quick Trading session start time is missing its timezone.")
-    started_msc = int(started.timestamp() * 1000)
 
     realised_profit = 0.0
     commission_and_fees = 0.0
