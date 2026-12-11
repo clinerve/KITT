@@ -661,7 +661,7 @@ def test_live_quick_session_binding_requires_explicit_execution_permission(isola
         "broker":"HEADWAY","account_id":"6475712","server_name":"Headway-Live",
     })
     monkeypatch.setattr(ownership,"_execution_terminal",lambda *args:False)
-    with pytest.raises(ValueError,match="explicitly armed Live terminal"):
+    with pytest.raises(ValueError,match="explicitly armed matching REAL terminal"):
         ownership.bind_quick_session_ownership(session_id,"default")
     monkeypatch.setattr(ownership,"_execution_terminal",lambda *args:True)
     bound=ownership.bind_quick_session_ownership(session_id,"default")
