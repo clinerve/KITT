@@ -37,14 +37,6 @@ def _demo_terminal(binding: dict[str, Any], bridge: dict[str, Any]) -> bool:
     )
 
 
-def _trading_terminal(binding: dict[str, Any], bridge: dict[str, Any]) -> bool:
-    """Accept Demo, or Live only after the dedicated Quick permission is armed."""
-    profile_id = str(binding.get("profile_id") or "")
-    if not profile_id:
-        return False
-    return _execution_terminal(profile_id, binding, bridge)
-
-
 def _live_terminal(binding: dict[str, Any], bridge: dict[str, Any]) -> bool:
     server = str(bridge.get("server") or "").strip().casefold()
     return (
