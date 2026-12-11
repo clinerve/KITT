@@ -349,6 +349,43 @@ bool SendHeartbeat()
    return true;
 }
 
+bool IsSafeApiBaseUrl(const string url)
+{
+   if(StringFind(url, "https://") == 0)
+      return StringLen(url) > 8;
+
+   string local_hosts[2] = {"http://127.0.0.1", "http://localhost"};
+   for(int i = 0; i < 2; i++)
+   {
+      int prefix_length = StringLen(local_hosts[i]);
+      if(StringFind(url, local_hosts[i]) != 0)
+         continue;
+      if(StringLen(url) == prefix_length)
+         return true;
+      ushort boundary = StringGetCharacter(url, prefix_length);
+      if(boundary == ':' || boundary == '/')
+         return true;
+   }
+   return false;
+}
+
+bool IsSafeProfileId(const string value)
+{
+   if(value == "")
+      return false;
+   for(int i = 0; i < StringLen(value); i++)
+   {
+      ushort c = StringGetCharacter(value, i);
+      bool allowed = (c >= 'a' && c <= 'z') ||
+                     (c >= 'A' && c <= 'Z') ||
+                     (c >= '0' && c <= '9') ||
+                     c == '_' || c == '-';
+      if(!allowed)
+         return false;
+   }
+   return true;
+}
+
 int OnInit()
 {
    if(StringLen(SharedSecret) < 32)
@@ -361,15 +398,20 @@ int OnInit()
       Print("KITT bridge: BrokerCode must be HEADWAY or EXNESS.");
       return INIT_PARAMETERS_INCORRECT;
    }
-   if(ExpectedAccountLogin == "" || ExpectedServerName == "" || ProfileId == "")
+   if(ExpectedAccountLogin == "" || ExpectedServerName == "" ||
+      !IsSafeProfileId(ProfileId))
    {
-      Print("KITT bridge: expected account login, server and profile are required.");
+      Print("KITT bridge: expected account login/server and a safe profile ID are required.");
       return INIT_PARAMETERS_INCORRECT;
    }
-   if(StringFind(ProfileId, "/") >= 0 || StringFind(ProfileId, "\\") >= 0)
+   for(int login_char = 0; login_char < StringLen(ExpectedAccountLogin); login_char++)
    {
-      Print("KITT bridge: ProfileId cannot contain path separators.");
-      return INIT_PARAMETERS_INCORRECT;
+      ushort c = StringGetCharacter(ExpectedAccountLogin, login_char);
+      if(c < '0' || c > '9')
+      {
+         Print("KITT bridge: ExpectedAccountLogin must contain digits only.");
+         return INIT_PARAMETERS_INCORRECT;
+      }
    }
    if(HeartbeatSeconds < 5 || CandleSyncSeconds < 30 ||
       CandleHistoryBars < 30 || CandleHistoryBars > 500 ||
@@ -379,9 +421,7 @@ int OnInit()
       Print("KITT bridge: one or more timing/history/UTC offset inputs are invalid.");
       return INIT_PARAMETERS_INCORRECT;
    }
-   if(StringFind(ApiBaseUrl, "https://") != 0 &&
-      StringFind(ApiBaseUrl, "http://127.0.0.1") != 0 &&
-      StringFind(ApiBaseUrl, "http://localhost") != 0)
+   if(!IsSafeApiBaseUrl(ApiBaseUrl))
    {
       Print("KITT bridge: use HTTPS remotely; HTTP is allowed only for localhost.");
       return INIT_PARAMETERS_INCORRECT;
