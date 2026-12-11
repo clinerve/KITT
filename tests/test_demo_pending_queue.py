@@ -414,8 +414,10 @@ def test_autonomous_dispatch_binds_new_virtual_demo_position_to_active_quick_ses
     monkeypatch.setattr(queue, "submit_demo_setup", submit)
     result = queue.dispatch_research_setup_to_demo_if_enabled({
         "id": "setup-1", "status": "PENDING",
-    })
+        "source": "mt5_bridge:headway:6475712",
+    }, source="mt5_bridge:headway:6475712")
     assert captured["quick_session_id"] == "quick-1"
+    assert captured["expected_source"] == "mt5_bridge:headway:6475712"
     assert result["quick_session_id"] == "quick-1"
     assert result["execution_mode"] == "VIRTUAL_DEMO_ONLY"
     assert result["broker_orders_enabled"] is False
@@ -482,6 +484,7 @@ def test_autonomous_dispatch_pauses_when_existing_quick_positions_have_stale_fee
 
     result = queue.dispatch_research_setup_to_demo_if_enabled({
         "id": "setup-stale", "status": "PENDING",
+        "source": "mt5_bridge:headway:6475712",
     }, source="mt5_bridge:headway:6475712")
     assert result["status"] == "session_positions_unmonitored"
     assert result["feeds"]["EURUSD"]["status"] == "stale"
