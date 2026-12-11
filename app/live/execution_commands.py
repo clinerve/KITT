@@ -460,6 +460,8 @@ def queue_demo_position_management(
                     if str(p.get("ticket")) == position_ticket), None)
     if not isinstance(position, dict):
         raise ValueError("The selected position is not present in the latest authenticated MT5 snapshot.")
+    if not str(position.get("comment") or "").startswith("KITT:") or int(position.get("magic") or 0) <= 0:
+        raise ValueError("Only positions opened by the KITT execution engine can be managed.")
     symbol = position.get("symbol")
     direction = position.get("direction")
     instrument = next((x for x in bridge.get("instruments", []) if x.get("symbol") == symbol), None)
