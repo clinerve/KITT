@@ -225,6 +225,8 @@ def test_demo_execution_module_is_opt_in_and_hard_restricted_to_demo_accounts():
     assert "TERMINAL_DATA_PATH" in source
     assert "terminal_id" in source
     assert "risk_cash" in source
+    assert "TimeTradeServer()" in source
+    assert "quote_age_seconds > 15" in source
     assert "SYMBOL_TRADE_TICK_VALUE_LOSS" in source
     assert 'KITT_SendExecutionAck(id,"UNKNOWN"' in source
     assert "PositionClose(" not in source
