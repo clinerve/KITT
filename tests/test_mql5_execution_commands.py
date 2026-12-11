@@ -568,3 +568,22 @@ def test_close_reconciliation_does_not_accept_insufficient_partial_fill(command_
     with command_db() as db:
         row=db.execute("SELECT state FROM mt5_execution_commands WHERE command_id=?",(close_id,)).fetchone()
     assert row["state"]=="UNKNOWN"
+
+
+def test_live_quick_disarm_quarantines_delivered_entries_without_blocking_management(command_db, demo_account, monkeypatch):
+    session, owner, bridge = _prepare_quick_entry(monkeypatch, live=True)
+    commands.arm_live_quick_execution("profile-a", risk_percent=0.15)
+    queued = commands.queue_quick_session_entry("profile-a", session["id"], "signal-a")
+    delivered = commands.poll_demo_execution_commands("profile-a", terminal_id="terminal-live")
+    assert delivered["count"] == 1
+    commands.arm_live_quick_execution("profile-a", armed=False)
+    with command_db() as db:
+        row = db.execute(
+            "SELECT state,result_json FROM mt5_execution_commands WHERE command_id=?",
+            (queued["command_id"],),
+        ).fetchone()
+    assert row["state"] == "UNKNOWN"
+    assert json.loads(row["result_json"])["reconciliation_required"] is True
+    after_disarm = commands.poll_demo_execution_commands("profile-a", terminal_id="terminal-live")
+    assert after_disarm["count"] == 0
+    assert after_disarm["live_order_submission_enabled"] is False
