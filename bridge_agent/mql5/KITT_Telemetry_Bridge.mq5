@@ -1,0 +1,415 @@
+//+------------------------------------------------------------------+
+//| KITT_Telemetry_Bridge.mq5                                        |
+//| Read-only MT5 -> KITT authenticated telemetry bridge             |
+//| No order placement, modification, or closure functions exist.     |
+//+------------------------------------------------------------------+
+#property strict
+#property version   "1.00"
+#property description "KITT read-only telemetry bridge. Does not trade."
+
+input string ApiBaseUrl = "http://127.0.0.1:8000";
+input string ProfileId = "default";
+input string SharedSecret = "";
+input string BrokerCode = "HEADWAY";
+input string ExpectedAccountLogin = "";
+input string ExpectedServerName = "";
+input string EurUsdSymbol = "EURUSD";
+input string XauUsdSymbol = "XAUUSD";
+input double ServerUtcOffsetHours = 2.0;
+input int HeartbeatSeconds = 15;
+input int CandleSyncSeconds = 60;
+input int CandleHistoryBars = 300;
+input int HttpTimeoutMilliseconds = 10000;
+
+long g_nonce_counter = 0;
+datetime g_last_candle_sync = 0;
+string g_api_url = "";
+string g_endpoint_path = "";
+
+// Convert UTF-8 text to bytes without the trailing NUL.
+bool StringToUtf8Bytes(const string value, uchar &bytes[])
+{
+   int copied = StringToCharArray(value, bytes, 0, WHOLE_ARRAY, CP_UTF8);
+   if(copied <= 0)
+      return false;
+   ArrayResize(bytes, copied - 1);
+   return true;
+}
+
+string JsonEscape(const string value)
+{
+   string escaped = value;
+   StringReplace(escaped, "\\", "\\\\");
+   StringReplace(escaped, "\"", "\\\"");
+   StringReplace(escaped, "\r", "\\r");
+   StringReplace(escaped, "\n", "\\n");
+   StringReplace(escaped, "\t", "\\t");
+   return escaped;
+}
+
+string HexEncode(const uchar &bytes[])
+{
+   string output = "";
+   for(int i = 0; i < ArraySize(bytes); i++)
+      output += StringFormat("%02x", (int)bytes[i]);
+   return output;
+}
+
+// HMAC-SHA256 compatible with Python's hmac.new(key, message, sha256).
+bool HmacSha256(const string secret, const string message, string &hex_digest)
+{
+   uchar key[];
+   uchar message_bytes[];
+   if(!StringToUtf8Bytes(secret, key) || !StringToUtf8Bytes(message, message_bytes))
+      return false;
+
+   uchar empty_key[];
+   ArrayResize(empty_key, 0);
+
+   if(ArraySize(key) > 64)
+   {
+      uchar reduced_key[];
+      if(CryptEncode(CRYPT_HASH_SHA256, key, empty_key, reduced_key) <= 0)
+         return false;
+      ArrayCopy(key, reduced_key);
+   }
+
+   uchar inner_pad[];
+   uchar outer_pad[];
+   ArrayResize(inner_pad, 64);
+   ArrayResize(outer_pad, 64);
+
+   for(int i = 0; i < 64; i++)
+   {
+      int key_byte = (i < ArraySize(key)) ? (int)key[i] : 0;
+      inner_pad[i] = (uchar)(key_byte ^ 0x36);
+      outer_pad[i] = (uchar)(key_byte ^ 0x5c);
+   }
+
+   uchar inner_data[];
+   ArrayResize(inner_data, 64 + ArraySize(message_bytes));
+   ArrayCopy(inner_data, inner_pad, 0, 0, 64);
+   if(ArraySize(message_bytes) > 0)
+      ArrayCopy(inner_data, message_bytes, 64, 0, ArraySize(message_bytes));
+
+   uchar inner_hash[];
+   if(CryptEncode(CRYPT_HASH_SHA256, inner_data, empty_key, inner_hash) <= 0)
+      return false;
+
+   uchar outer_data[];
+   ArrayResize(outer_data, 64 + ArraySize(inner_hash));
+   ArrayCopy(outer_data, outer_pad, 0, 0, 64);
+   ArrayCopy(outer_data, inner_hash, 64, 0, ArraySize(inner_hash));
+
+   uchar final_hash[];
+   if(CryptEncode(CRYPT_HASH_SHA256, outer_data, empty_key, final_hash) <= 0)
+      return false;
+
+   hex_digest = HexEncode(final_hash);
+   return (StringLen(hex_digest) == 64);
+}
+
+bool IsFinitePositive(const double value)
+{
+   return MathIsValidNumber(value) && value > 0.0;
+}
+
+string BuildInstrumentSnapshot(const string canonical_symbol, const string broker_symbol)
+{
+   if(broker_symbol == "" || !SymbolSelect(broker_symbol, true))
+      return "";
+
+   MqlTick tick;
+   if(!SymbolInfoTick(broker_symbol, tick))
+      return "";
+
+   double point = SymbolInfoDouble(broker_symbol, SYMBOL_POINT);
+   double tick_size = SymbolInfoDouble(broker_symbol, SYMBOL_TRADE_TICK_SIZE);
+   double tick_value = SymbolInfoDouble(broker_symbol, SYMBOL_TRADE_TICK_VALUE);
+   double volume_min = SymbolInfoDouble(broker_symbol, SYMBOL_VOLUME_MIN);
+   double volume_max = SymbolInfoDouble(broker_symbol, SYMBOL_VOLUME_MAX);
+   double volume_step = SymbolInfoDouble(broker_symbol, SYMBOL_VOLUME_STEP);
+
+   if(!IsFinitePositive(tick.bid) || !IsFinitePositive(tick.ask) || tick.ask < tick.bid ||
+      !IsFinitePositive(point) || !IsFinitePositive(tick_size) ||
+      !IsFinitePositive(tick_value) || !IsFinitePositive(volume_min) ||
+      !IsFinitePositive(volume_max) || !IsFinitePositive(volume_step) ||
+      tick.time_msc <= 0 || volume_min > volume_max || volume_step > volume_max)
+      return "";
+
+   long digits = 0;
+   long trade_mode = 0;
+   long visible = 0;
+   SymbolInfoInteger(broker_symbol, SYMBOL_DIGITS, digits);
+   SymbolInfoInteger(broker_symbol, SYMBOL_TRADE_MODE, trade_mode);
+   SymbolInfoInteger(broker_symbol, SYMBOL_VISIBLE, visible);
+
+   long utc_tick_time_msc = tick.time_msc - (long)(ServerUtcOffsetHours * 3600000.0);
+
+   return "{"
+      "\"symbol\":\"" + JsonEscape(canonical_symbol) + "\","
+      "\"broker_symbol\":\"" + JsonEscape(broker_symbol) + "\","
+      "\"bid\":" + DoubleToString(tick.bid, (int)digits) + ","
+      "\"ask\":" + DoubleToString(tick.ask, (int)digits) + ","
+      "\"tick_time_msc\":" + IntegerToString(utc_tick_time_msc) + ","
+      "\"digits\":" + IntegerToString(digits) + ","
+      "\"point\":" + DoubleToString(point, 10) + ","
+      "\"trade_tick_size\":" + DoubleToString(tick_size, 10) + ","
+      "\"trade_tick_value\":" + DoubleToString(tick_value, 10) + ","
+      "\"volume_min\":" + DoubleToString(volume_min, 8) + ","
+      "\"volume_max\":" + DoubleToString(volume_max, 8) + ","
+      "\"volume_step\":" + DoubleToString(volume_step, 8) + ","
+      "\"trade_mode\":" + IntegerToString(trade_mode) + ","
+      "\"visible\":" + (visible != 0 ? "true" : "false")
+      "}";
+}
+
+string BuildCandleBatch(const string canonical_symbol,
+                        const string broker_symbol,
+                        const ENUM_TIMEFRAMES timeframe,
+                        const string timeframe_name)
+{
+   if(broker_symbol == "" || !SymbolSelect(broker_symbol, true))
+      return "";
+
+   MqlRates rates[];
+   ArraySetAsSeries(rates, false);
+   int copied = CopyRates(broker_symbol, timeframe, 1, CandleHistoryBars, rates);
+   if(copied < 30)
+      return "";
+
+   string candles = "[";
+   int emitted = 0;
+   for(int i = 0; i < copied; i++)
+   {
+      long utc_timestamp = (long)rates[i].time - (long)(ServerUtcOffsetHours * 3600.0);
+      if(utc_timestamp <= 0 ||
+         !IsFinitePositive(rates[i].open) ||
+         !IsFinitePositive(rates[i].high) ||
+         !IsFinitePositive(rates[i].low) ||
+         !IsFinitePositive(rates[i].close) ||
+         !MathIsValidNumber((double)rates[i].tick_volume) ||
+         rates[i].high < MathMax(MathMax(rates[i].open, rates[i].close), rates[i].low) ||
+         rates[i].low > MathMin(MathMin(rates[i].open, rates[i].close), rates[i].high))
+         continue;
+
+      if(emitted > 0)
+         candles += ",";
+      candles += "{"
+         "\"timestamp\":" + IntegerToString(utc_timestamp) + ","
+         "\"open\":" + DoubleToString(rates[i].open, 10) + ","
+         "\"high\":" + DoubleToString(rates[i].high, 10) + ","
+         "\"low\":" + DoubleToString(rates[i].low, 10) + ","
+         "\"close\":" + DoubleToString(rates[i].close, 10) + ","
+         "\"volume\":" + DoubleToString((double)rates[i].tick_volume, 0)
+         "}";
+      emitted++;
+   }
+   candles += "]";
+
+   if(emitted < 30)
+      return "";
+
+   return "{"
+      "\"symbol\":\"" + canonical_symbol + "\","
+      "\"timeframe\":\"" + timeframe_name + "\","
+      "\"candles\":" + candles
+      "}";
+}
+
+void AppendJsonItem(string &array_json, const string item, int &count)
+{
+   if(item == "")
+      return;
+   if(count > 0)
+      array_json += ",";
+   array_json += item;
+   count++;
+}
+
+string BuildHeartbeatPayload(const bool include_candles)
+{
+   bool terminal_connected = (bool)TerminalInfoInteger(TERMINAL_CONNECTED);
+   long actual_login = AccountInfoInteger(ACCOUNT_LOGIN);
+   string actual_server = AccountInfoString(ACCOUNT_SERVER);
+   bool identity_matches = terminal_connected &&
+      actual_login > 0 &&
+      IntegerToString(actual_login) == ExpectedAccountLogin &&
+      StringCompare(actual_server, ExpectedServerName, false) == 0;
+
+   string instruments = "[";
+   int instrument_count = 0;
+   if(identity_matches)
+   {
+      AppendJsonItem(instruments, BuildInstrumentSnapshot("EURUSD", EurUsdSymbol), instrument_count);
+      AppendJsonItem(instruments, BuildInstrumentSnapshot("XAUUSD", XauUsdSymbol), instrument_count);
+   }
+   instruments += "]";
+
+   string candle_batches = "[";
+   int candle_count = 0;
+   if(identity_matches && include_candles)
+   {
+      ENUM_TIMEFRAMES timeframes[8] = {
+         PERIOD_M1, PERIOD_M5, PERIOD_M15, PERIOD_M30,
+         PERIOD_H1, PERIOD_H4, PERIOD_D1, PERIOD_W1
+      };
+      string timeframe_names[8] = {"M1","M5","M15","M30","H1","H4","D1","W1"};
+      for(int symbol_index = 0; symbol_index < 2; symbol_index++)
+      {
+         string canonical = (symbol_index == 0 ? "EURUSD" : "XAUUSD");
+         string broker_symbol = (symbol_index == 0 ? EurUsdSymbol : XauUsdSymbol);
+         for(int tf = 0; tf < 8; tf++)
+         {
+            string batch = BuildCandleBatch(canonical, broker_symbol, timeframes[tf], timeframe_names[tf]);
+            AppendJsonItem(candle_batches, batch, candle_count);
+         }
+      }
+   }
+   candle_batches += "]";
+
+   bool trading_allowed = identity_matches &&
+      (bool)AccountInfoInteger(ACCOUNT_TRADE_ALLOWED) &&
+      (bool)AccountInfoInteger(ACCOUNT_TRADE_EXPERT) &&
+      (bool)TerminalInfoInteger(TERMINAL_TRADE_ALLOWED) &&
+      (bool)MQLInfoInteger(MQL_TRADE_ALLOWED);
+
+   string currency = identity_matches ? AccountInfoString(ACCOUNT_CURRENCY) : "";
+   string balance = identity_matches ? DoubleToString(AccountInfoDouble(ACCOUNT_BALANCE), 2) : "null";
+   string equity = identity_matches ? DoubleToString(AccountInfoDouble(ACCOUNT_EQUITY), 2) : "null";
+
+   return "{"
+      "\"broker\":\"" + JsonEscape(BrokerCode) + "\","
+      "\"account_id\":\"" + JsonEscape(ExpectedAccountLogin) + "\","
+      "\"terminal_connected\":" + (terminal_connected ? "true" : "false") + ","
+      "\"authenticated\":" + (identity_matches ? "true" : "false") + ","
+      "\"trading_allowed\":" + (trading_allowed ? "true" : "false") + ","
+      "\"account_currency\":" + (identity_matches ? "\"" + JsonEscape(currency) + "\"" : "null") + ","
+      "\"balance\":" + balance + ","
+      "\"equity\":" + equity + ","
+      "\"server\":" + (actual_server != "" ? "\"" + JsonEscape(actual_server) + "\"" : "null") + ","
+      "\"platform\":\"MT5\","
+      "\"instruments\":" + instruments + ","
+      "\"instrument_errors\":{},"
+      "\"candle_batches\":" + candle_batches
+      "}";
+}
+
+bool SendHeartbeat()
+{
+   long timestamp = (long)TimeGMT();
+   g_nonce_counter++;
+   string nonce = IntegerToString(timestamp) + "-" +
+                  IntegerToString((long)GetTickCount64()) + "-" +
+                  IntegerToString(g_nonce_counter);
+
+   string payload = BuildHeartbeatPayload(false);
+   bool include_candles = (g_last_candle_sync == 0 ||
+      (TimeLocal() - g_last_candle_sync) >= CandleSyncSeconds);
+   if(include_candles)
+      payload = BuildHeartbeatPayload(true);
+
+   string canonical = IntegerToString(timestamp) + "\n" + nonce + "\nPOST\n" +
+                      g_endpoint_path + "\n" + payload;
+   string signature = "";
+   if(!HmacSha256(SharedSecret, canonical, signature))
+   {
+      Print("KITT bridge: HMAC-SHA256 signing failed; heartbeat not sent.");
+      return false;
+   }
+
+   char request_body[];
+   int copied = StringToCharArray(payload, request_body, 0, WHOLE_ARRAY, CP_UTF8);
+   if(copied <= 0)
+      return false;
+   ArrayResize(request_body, copied - 1);
+
+   char response_body[];
+   string response_headers;
+   string headers = "Content-Type: application/json\r\n" +
+      "X-KITT-Timestamp: " + IntegerToString(timestamp) + "\r\n" +
+      "X-KITT-Nonce: " + nonce + "\r\n" +
+      "X-KITT-Signature: " + signature + "\r\n";
+
+   ResetLastError();
+   int status = WebRequest("POST", g_api_url + g_endpoint_path, headers,
+                           HttpTimeoutMilliseconds, request_body,
+                           response_body, response_headers);
+   if(status < 200 || status >= 300)
+   {
+      PrintFormat("KITT bridge: heartbeat failed; HTTP=%d error=%d", status, GetLastError());
+      return false;
+   }
+
+   if(include_candles)
+      g_last_candle_sync = TimeLocal();
+
+   PrintFormat("KITT bridge: telemetry accepted; HTTP=%d; candles=%s",
+               status, include_candles ? "included" : "not due");
+   return true;
+}
+
+int OnInit()
+{
+   if(StringLen(SharedSecret) < 32)
+   {
+      Print("KITT bridge: SharedSecret must contain at least 32 characters.");
+      return INIT_PARAMETERS_INCORRECT;
+   }
+   if(BrokerCode != "HEADWAY" && BrokerCode != "EXNESS")
+   {
+      Print("KITT bridge: BrokerCode must be HEADWAY or EXNESS.");
+      return INIT_PARAMETERS_INCORRECT;
+   }
+   if(ExpectedAccountLogin == "" || ExpectedServerName == "" || ProfileId == "")
+   {
+      Print("KITT bridge: expected account login, server and profile are required.");
+      return INIT_PARAMETERS_INCORRECT;
+   }
+   if(StringFind(ProfileId, "/") >= 0 || StringFind(ProfileId, "\\") >= 0)
+   {
+      Print("KITT bridge: ProfileId cannot contain path separators.");
+      return INIT_PARAMETERS_INCORRECT;
+   }
+   if(HeartbeatSeconds < 5 || CandleSyncSeconds < 30 ||
+      CandleHistoryBars < 30 || CandleHistoryBars > 500 ||
+      !MathIsValidNumber(ServerUtcOffsetHours) ||
+      MathAbs(ServerUtcOffsetHours) > 14.0)
+   {
+      Print("KITT bridge: one or more timing/history/UTC offset inputs are invalid.");
+      return INIT_PARAMETERS_INCORRECT;
+   }
+   if(StringFind(ApiBaseUrl, "https://") != 0 &&
+      StringFind(ApiBaseUrl, "http://127.0.0.1") != 0 &&
+      StringFind(ApiBaseUrl, "http://localhost") != 0)
+   {
+      Print("KITT bridge: use HTTPS remotely; HTTP is allowed only for localhost.");
+      return INIT_PARAMETERS_INCORRECT;
+   }
+
+   g_api_url = ApiBaseUrl;
+   while(StringLen(g_api_url) > 0 &&
+         StringSubstr(g_api_url, StringLen(g_api_url) - 1, 1) == "/")
+      g_api_url = StringSubstr(g_api_url, 0, StringLen(g_api_url) - 1);
+
+   g_endpoint_path = "/live-api/profiles/" + ProfileId + "/bridge/heartbeat";
+   EventSetTimer(HeartbeatSeconds);
+   Print("KITT telemetry bridge initialized in READ-ONLY mode. No trade operations are available.");
+   return INIT_SUCCEEDED;
+}
+
+void OnDeinit(const int reason)
+{
+   EventKillTimer();
+}
+
+void OnTimer()
+{
+   SendHeartbeat();
+}
+
+void OnTick()
+{
+   // Intentionally empty. This EA does not trade or react to price ticks.
+}
+//+------------------------------------------------------------------+
