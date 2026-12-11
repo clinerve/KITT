@@ -580,6 +580,276 @@ bool SendHeartbeat()
    return true;
 }
 
+bool JsonReadString(const string json, const string key, string &value)
+{
+   string token = "\"" + key + "\"";
+   int position = StringFind(json, token);
+   if(position < 0)
+      return false;
+   position = StringFind(json, ":", position + StringLen(token));
+   if(position < 0)
+      return false;
+   position++;
+   while(position < StringLen(json) &&
+         (StringGetCharacter(json, position) == ' ' ||
+          StringGetCharacter(json, position) == '\t'))
+      position++;
+   if(position >= StringLen(json) || StringGetCharacter(json, position) != '"')
+      return false;
+   position++;
+   value = "";
+   bool escaped = false;
+   for(int i = position; i < StringLen(json); i++)
+   {
+      ushort ch = StringGetCharacter(json, i);
+      if(escaped)
+      {
+         if(ch == '"' || ch == '\\')
+            value += ShortToString(ch);
+         else if(ch == 'n')
+            value += "\n";
+         else if(ch == 'r')
+            value += "\r";
+         else if(ch == 't')
+            value += "\t";
+         else
+            return false;
+         escaped = false;
+         continue;
+      }
+      if(ch == '\\')
+      {
+         escaped = true;
+         continue;
+      }
+      if(ch == '"')
+         return true;
+      value += ShortToString(ch);
+   }
+   return false;
+}
+
+bool JsonReadNumber(const string json, const string key, double &value)
+{
+   string token = "\"" + key + "\"";
+   int position = StringFind(json, token);
+   if(position < 0)
+      return false;
+   position = StringFind(json, ":", position + StringLen(token));
+   if(position < 0)
+      return false;
+   position++;
+   while(position < StringLen(json) &&
+         (StringGetCharacter(json, position) == ' ' ||
+          StringGetCharacter(json, position) == '\t'))
+      position++;
+   int finish = position;
+   while(finish < StringLen(json))
+   {
+      ushort ch = StringGetCharacter(json, finish);
+      if(ch == ',' || ch == '}' || ch == ' ' || ch == '\r' || ch == '\n')
+         break;
+      finish++;
+   }
+   if(finish <= position)
+      return false;
+   value = StringToDouble(StringSubstr(json, position, finish - position));
+   return MathIsValidNumber(value);
+}
+
+bool JsonReadBoolean(const string json, const string key, bool &value)
+{
+   string token = "\"" + key + "\"";
+   int position = StringFind(json, token);
+   if(position < 0)
+      return false;
+   position = StringFind(json, ":", position + StringLen(token));
+   if(position < 0)
+      return false;
+   position++;
+   while(position < StringLen(json) && StringGetCharacter(json, position) == ' ')
+      position++;
+   string raw = StringSubstr(json, position, 5);
+   if(StringFind(raw, "true") == 0)
+   {
+      value = true;
+      return true;
+   }
+   if(StringFind(raw, "false") == 0)
+   {
+      value = false;
+      return true;
+   }
+   return false;
+}
+
+bool ExtractFirstSignal(const string response, string &signal_json)
+{
+   int array_start = StringFind(response, "\"signals\"");
+   if(array_start < 0)
+      return false;
+   array_start = StringFind(response, "[", array_start);
+   if(array_start < 0)
+      return false;
+   int start = array_start + 1;
+   while(start < StringLen(response) &&
+         (StringGetCharacter(response, start) == ' ' ||
+          StringGetCharacter(response, start) == '\r' ||
+          StringGetCharacter(response, start) == '\n'))
+      start++;
+   if(start >= StringLen(response) || StringGetCharacter(response, start) == ']')
+   {
+      signal_json = "";
+      return true;
+   }
+   if(StringGetCharacter(response, start) != '{')
+      return false;
+
+   int depth = 0;
+   bool in_string = false;
+   bool escaped = false;
+   for(int i = start; i < StringLen(response); i++)
+   {
+      ushort ch = StringGetCharacter(response, i);
+      if(in_string)
+      {
+         if(escaped)
+            escaped = false;
+         else if(ch == '\\')
+            escaped = true;
+         else if(ch == '"')
+            in_string = false;
+         continue;
+      }
+      if(ch == '"')
+         in_string = true;
+      else if(ch == '{')
+         depth++;
+      else if(ch == '}')
+      {
+         depth--;
+         if(depth == 0)
+         {
+            signal_json = StringSubstr(response, start, i - start + 1);
+            return true;
+         }
+      }
+   }
+   return false;
+}
+
+bool SendSignalAcknowledgement(const string signal_id, const string outcome,
+                               const string reason)
+{
+   string path = "/live-api/profiles/" + ProfileId + "/bridge/signals/ack";
+   string payload = "{\"signal_id\":\"" + JsonEscape(signal_id) +
+                    "\",\"outcome\":\"" + outcome +
+                    "\",\"reason\":\"" + JsonEscape(reason) + "\"}";
+   long timestamp = (long)TimeGMT();
+   g_nonce_counter++;
+   string nonce = IntegerToString(timestamp) + "-" +
+                  IntegerToString((long)GetTickCount64()) + "-" +
+                  IntegerToString(g_nonce_counter);
+   string canonical = IntegerToString(timestamp) + "\n" + nonce + "\nPOST\n" +
+                      path + "\n" + payload;
+   string signature = "";
+   if(!HmacSha256(SharedSecret, canonical, signature))
+      return false;
+
+   char request_body[];
+   int copied = StringToCharArray(payload, request_body, 0, WHOLE_ARRAY, CP_UTF8);
+   if(copied <= 0)
+      return false;
+   ArrayResize(request_body, copied - 1);
+   char response_body[];
+   string response_headers;
+   string headers = "Content-Type: application/json\r\n" +
+      "X-KITT-Timestamp: " + IntegerToString(timestamp) + "\r\n" +
+      "X-KITT-Nonce: " + nonce + "\r\n" +
+      "X-KITT-Signature: " + signature + "\r\n";
+   ResetLastError();
+   int status = WebRequest("POST", g_api_url + path, headers,
+                           HttpTimeoutMilliseconds, request_body,
+                           response_body, response_headers);
+   if(status < 200 || status >= 300)
+   {
+      PrintFormat("KITT bridge: signal acknowledgement failed; HTTP=%d error=%d",
+                  status, GetLastError());
+      return false;
+   }
+   return true;
+}
+
+bool ValidateAndAcknowledgeSignal(const string signal_json)
+{
+   string signal_id = "";
+   string broker = "";
+   string account_id = "";
+   string symbol = "";
+   string direction = "";
+   string expires_at = "";
+   double entry = 0.0;
+   double stop_loss = 0.0;
+   bool risk_approved = false;
+
+   if(!JsonReadString(signal_json, "signal_id", signal_id) ||
+      !JsonReadString(signal_json, "broker", broker) ||
+      !JsonReadString(signal_json, "account_id", account_id) ||
+      !JsonReadString(signal_json, "symbol", symbol) ||
+      !JsonReadString(signal_json, "direction", direction) ||
+      !JsonReadString(signal_json, "expires_at", expires_at) ||
+      !JsonReadNumber(signal_json, "entry_price", entry) ||
+      !JsonReadNumber(signal_json, "stop_loss", stop_loss) ||
+      !JsonReadBoolean(signal_json, "risk_approved", risk_approved))
+   {
+      Print("KITT bridge: signal failed required-field parsing; not acknowledged.");
+      return false;
+   }
+
+   string rejection = "";
+   if(broker != BrokerCode || account_id != ExpectedAccountLogin)
+      rejection = "Signal account identity does not match this MT5 terminal.";
+   else if(symbol != "EURUSD" && symbol != "XAUUSD")
+      rejection = "Signal symbol is outside the KITT allowlist.";
+   else if(direction != "BUY" && direction != "SELL")
+      rejection = "Signal direction is invalid.";
+   else if(!risk_approved)
+      rejection = "Signal is not marked risk-approved by KITT.";
+   else if(!IsFinitePositive(entry) || !IsFinitePositive(stop_loss))
+      rejection = "Signal entry or stop-loss price is invalid.";
+   else if((direction == "BUY" && stop_loss >= entry) ||
+           (direction == "SELL" && stop_loss <= entry))
+      rejection = "Signal stop-loss is on the wrong side of entry.";
+   else
+   {
+      string expiry = StringSubstr(expires_at, 0, 10);
+      StringReplace(expiry, "-", ".");
+      string expiry_time = StringSubstr(expires_at, 11, 8);
+      datetime expiry_utc = StringToTime(expiry + " " + expiry_time);
+      if(expiry_utc <= 0 || TimeGMT() >= expiry_utc)
+         rejection = "Signal is expired or has an invalid expiry timestamp.";
+   }
+
+   if(rejection != "")
+   {
+      if(signal_id != "")
+         SendSignalAcknowledgement(signal_id, "REJECTED", rejection);
+      Print("KITT bridge: signal rejected: ", rejection);
+      return false;
+   }
+
+   if(!SendSignalAcknowledgement(signal_id, "RECEIVED", ""))
+   {
+      Print("KITT bridge: valid signal was not acknowledged; it will be retried.");
+      return false;
+   }
+
+   Comment("KITT approved signal received (no trade submitted):\n",
+           signal_json);
+   Print("KITT bridge: approved signal validated and acknowledged. No order action taken.");
+   return true;
+}
+
 bool SendSignalPoll()
 {
    if(g_last_signal_poll > 0 &&
@@ -591,7 +861,7 @@ bool SendSignalPoll()
    string nonce = IntegerToString(timestamp) + "-" +
                   IntegerToString((long)GetTickCount64()) + "-" +
                   IntegerToString(g_nonce_counter);
-   string payload = "{\"limit\":10}";
+   string payload = "{\"limit\":1}";
    string canonical = IntegerToString(timestamp) + "\n" + nonce + "\nPOST\n" +
                       g_signal_poll_path + "\n" + payload;
    string signature = "";
@@ -626,17 +896,25 @@ bool SendSignalPoll()
    }
 
    string response = CharArrayToString(response_body, 0, WHOLE_ARRAY, CP_UTF8);
-   if(StringFind(response, "\"status\":\"success\"") < 0 ||
-      StringFind(response, "\"signals\":[") < 0)
+   if(StringFind(response, "\"status\":\"success\"") < 0)
    {
       Print("KITT bridge: signal poll returned an unexpected response; not acknowledged.");
       return false;
    }
 
+   string signal_json = "";
+   if(!ExtractFirstSignal(response, signal_json))
+   {
+      Print("KITT bridge: malformed signal array; not acknowledged.");
+      return false;
+   }
    g_last_signal_poll = TimeLocal();
-   Comment("KITT approved signals (read-only):\n", response);
-   Print("KITT bridge: authenticated signal response received. No order action taken.");
-   return true;
+   if(signal_json == "")
+   {
+      Comment("KITT: no approved signals available. No trade submitted.");
+      return true;
+   }
+   return ValidateAndAcknowledgeSignal(signal_json);
 }
 
 bool IsSafeApiBaseUrl(const string url)
