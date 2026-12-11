@@ -497,3 +497,37 @@ def calculate_bridge_aware_volume(*, bridge_snapshot: dict[str, Any], symbol: st
         "quote_time_msc": instrument.get("tick_time_msc"),
         "order_submission_enabled": False,
     }
+
+
+
+def refresh_closing_quick_session_pnl(
+    session_id: str, *, realised_pnl: float, floating_pnl: float,
+    costs: float = 0.0, now: datetime | None = None,
+) -> dict[str, Any]:
+    """Refresh reconciled P/L for a CLOSING session without changing its state."""
+    values = (realised_pnl, floating_pnl, costs)
+    try:
+        parsed = [float(value) for value in values]
+    except (TypeError, ValueError, OverflowError):
+        raise ValueError("Session P/L values must be finite numbers.")
+    if any(isinstance(value, bool) or not math.isfinite(value) for value in parsed):
+        raise ValueError("Session P/L values must be finite numbers.")
+    realised, floating, charges = parsed
+    if charges < 0:
+        raise ValueError("Costs cannot be negative.")
+    timestamp = _iso(now or _now())
+    initialise_quick_session_schema()
+    with get_connection() as db:
+        db.execute("BEGIN IMMEDIATE")
+        row = db.execute("SELECT * FROM quick_trading_sessions WHERE id = ?", (session_id,)).fetchone()
+        if row is None:
+            raise ValueError("Quick Trading session was not found.")
+        if row["status"] != "CLOSING":
+            raise ValueError("Only a CLOSING Quick Trading session can refresh final P/L.")
+        net = realised + floating - charges
+        db.execute("""UPDATE quick_trading_sessions
+            SET realised_pnl = ?, floating_pnl = ?, costs = ?, net_session_pnl = ?, updated_at = ?
+            WHERE id = ? AND status = 'CLOSING'""",
+            (realised, floating, charges, net, timestamp, session_id))
+        updated = db.execute("SELECT * FROM quick_trading_sessions WHERE id = ?", (session_id,)).fetchone()
+    return _session_dict(updated)
