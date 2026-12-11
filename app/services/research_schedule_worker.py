@@ -199,6 +199,7 @@ class ResearchScheduleWorker:
                     schedule["symbol"],
                     schedule["timeframe"],
                     self.candle_limit,
+                    source=market_source,
                 )
                 setup_monitor = result.get("setup_monitor") if isinstance(result, dict) else None
                 replacement = setup_monitor.get("replacement") if isinstance(setup_monitor, dict) else None
