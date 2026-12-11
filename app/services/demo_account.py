@@ -406,8 +406,6 @@ def open_simulated_position(
         not isinstance(setup_id, str) or not setup_id.strip() or len(setup_id) > 128
     ):
         raise ValueError("A valid research setup ID is required for session ownership.")
-    if setup_id is not None and quick_session_id is None:
-        raise ValueError("A research setup ID can only be attached to a Quick Trading session.")
 
     account = get_account(account_id)
 
