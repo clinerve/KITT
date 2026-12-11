@@ -15,6 +15,7 @@ from app.db.database import get_connection
 from app.live.accounts import get_profile_broker
 from app.live.bridge import get_bridge_status
 from app.services.setup_engine import market_data_freshness, MIN_SETUP_SCORE
+from app.services.setup_lifecycle import get_setup as get_setup_lifecycle
 
 SIGNAL_STATES = {"QUEUED", "DELIVERED", "ACKNOWLEDGED", "REJECTED", "EXPIRED"}
 ACK_STATES = {"RECEIVED", "REJECTED"}
@@ -212,6 +213,7 @@ def publish_research_scan_if_eligible(
         "research_only": True,
         "context_status": context.get("status"),
         "feed_age_seconds": freshness.get("age_seconds"),
+        "atr": atr,
         "risk_model": "ATR volatility, stop geometry and entry-drift gate; no position sizing or broker execution.",
     }
     if assessment["decision"] != "approved_for_delivery":
@@ -244,48 +246,106 @@ def poll_signals(profile_id: str, *, limit: int = 10) -> dict[str, Any]:
         or str(bridge.get("account_id") or "") != str(binding["account_id"])
     ):
         raise ValueError("A fresh authenticated MT5 connection matching this profile is required.")
+
     now = _now().isoformat()
     with get_connection() as db:
         db.execute("""
             UPDATE live_bridge_signals SET state='EXPIRED', updated_at=?
             WHERE profile_id=? AND state IN ('QUEUED','DELIVERED') AND expires_at<=?
         """, (now, profile_id, now))
-        rows = db.execute("""
+        candidates = db.execute("""
             SELECT * FROM live_bridge_signals
             WHERE profile_id=? AND state IN ('QUEUED','DELIVERED')
               AND expires_at>? ORDER BY created_at ASC LIMIT ?
         """, (profile_id, now, limit)).fetchall()
-        for row in rows:
-            db.execute("""
+
+    signals = []
+    for row in candidates:
+        item = dict(row)
+        lifecycle = get_setup_lifecycle(item["setup_id"])
+        lifecycle_status = str((lifecycle or {}).get("status") or "").upper()
+        rejection_reason = ""
+        if lifecycle_status not in {"PENDING", "ACTIVE"}:
+            rejection_reason = (
+                "KITT setup lifecycle is missing or no longer eligible "
+                f"(status={lifecycle_status or 'MISSING'})."
+            )
+
+        instrument = next(
+            (value for value in bridge.get("instruments", [])
+             if value.get("symbol") == item["symbol"]),
+            None,
+        )
+        if not rejection_reason and isinstance(instrument, dict) and instrument.get("quote_usable") is True:
+            bid = float(instrument.get("bid") or 0)
+            ask = float(instrument.get("ask") or 0)
+            if bid > 0 and ask >= bid:
+                if item["direction"] == "BUY" and bid <= float(item["stop_loss"]):
+                    rejection_reason = "Current bid has crossed the BUY setup stop-loss."
+                elif item["direction"] == "SELL" and ask >= float(item["stop_loss"]):
+                    rejection_reason = "Current ask has crossed the SELL setup stop-loss."
+                else:
+                    try:
+                        atr = float(json.loads(item["risk_assessment_json"]).get("atr") or 0)
+                    except (TypeError, ValueError, json.JSONDecodeError):
+                        atr = 0
+                    midpoint = (bid + ask) / 2
+                    if atr <= 0 or abs(midpoint - float(item["entry_price"])) > atr * 0.5:
+                        rejection_reason = "Current market price has moved beyond the approved entry-drift limit."
+
+        if rejection_reason:
+            with get_connection() as db:
+                db.execute("""
+                    UPDATE live_bridge_signals
+                    SET state='REJECTED', acknowledgement=?, updated_at=?
+                    WHERE signal_id=? AND profile_id=? AND state IN ('QUEUED','DELIVERED')
+                """, (
+                    json.dumps({
+                        "outcome": "REJECTED",
+                        "reason": rejection_reason,
+                        "source": "KITT_PRE_DELIVERY_GUARD",
+                    }),
+                    now, item["signal_id"], profile_id,
+                ))
+            continue
+
+        # A missing/stale quote is a temporary delivery blocker, not a permanent rejection.
+        if not isinstance(instrument, dict) or instrument.get("quote_usable") is not True:
+            continue
+
+        with get_connection() as db:
+            updated = db.execute("""
                 UPDATE live_bridge_signals
                 SET state='DELIVERED', delivery_count=delivery_count+1, updated_at=?
-                WHERE signal_id=? AND state IN ('QUEUED','DELIVERED')
-            """, (now, row["signal_id"]))
-        signals = []
-        for row in rows:
-            item = dict(row)
-            signals.append({
-                "signal_id": item["signal_id"],
-                "setup_id": item["setup_id"],
-                "broker": item["broker"],
-                "account_id": item["account_id"],
-                "risk_approved": True,
-                "symbol": item["symbol"],
-                "direction": item["direction"],
-                "timeframe": item["timeframe"],
-                "entry_price": item["entry_price"],
-                "stop_loss": item["stop_loss"],
-                "target_1": item["target_1"],
-                "target_2": item["target_2"],
-                "target_3": item["target_3"],
-                "score": item["score"],
-                "strategy_name": item["strategy_name"],
-                "strategy_version": item["strategy_version"],
-                "candle_timestamp": item["candle_timestamp"],
-                "expires_at": item["expires_at"],
-                "state": "DELIVERED",
-                "delivery_count": int(item["delivery_count"]) + 1,
-            })
+                WHERE signal_id=? AND profile_id=? AND state IN ('QUEUED','DELIVERED')
+                  AND expires_at>?
+            """, (now, item["signal_id"], profile_id, now)).rowcount
+        if not updated:
+            continue
+
+        signals.append({
+            "signal_id": item["signal_id"],
+            "setup_id": item["setup_id"],
+            "broker": item["broker"],
+            "account_id": item["account_id"],
+            "risk_approved": True,
+            "symbol": item["symbol"],
+            "direction": item["direction"],
+            "timeframe": item["timeframe"],
+            "entry_price": item["entry_price"],
+            "stop_loss": item["stop_loss"],
+            "target_1": item["target_1"],
+            "target_2": item["target_2"],
+            "target_3": item["target_3"],
+            "score": item["score"],
+            "strategy_name": item["strategy_name"],
+            "strategy_version": item["strategy_version"],
+            "candle_timestamp": item["candle_timestamp"],
+            "expires_at": item["expires_at"],
+            "state": "DELIVERED",
+            "delivery_count": int(item["delivery_count"]) + 1,
+        })
+
     return {
         "status": "success",
         "profile_id": profile_id,
