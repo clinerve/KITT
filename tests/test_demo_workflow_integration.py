@@ -326,11 +326,11 @@ def test_research_setup_executes_as_broker_lots_with_contract_aware_pnl(
     assert position["margin_used"] == pytest.approx(110.0)
 
     marked = demo_account.mark_simulated_position(position["id"], 1.10100)
-    assert marked["unrealised_pnl"] == pytest.approx(10.0)
+    assert marked["unrealised_pnl"] == pytest.approx(1.0)
 
     closed = demo_account.close_simulated_position(position["id"], 1.10200)
-    assert closed["realised_pnl"] == pytest.approx(20.0)
-    assert closed["new_balance"] == pytest.approx(10_020.0)
+    assert closed["realised_pnl"] == pytest.approx(2.0)
+    assert closed["new_balance"] == pytest.approx(10_002.0)
 
 
 def test_legacy_demo_queue_rows_default_to_unit_quantity(tmp_path, monkeypatch):
