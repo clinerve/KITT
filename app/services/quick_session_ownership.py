@@ -11,7 +11,7 @@ from typing import Any
 from app.db.database import get_connection
 from app.live.accounts import get_profile_broker
 from app.live.bridge import get_bridge_deal_history, get_bridge_status
-from app.live.execution_commands import queue_demo_position_management
+from app.live.execution_commands import _demo_terminal, queue_demo_position_management
 from app.services.quick_trading import (
     calculate_bridge_aware_volume, complete_quick_session,
     derive_broker_sizing_inputs, evaluate_quick_session, get_quick_session,
@@ -58,8 +58,8 @@ def _resolve_identity(session_id: str, profile_id: str) -> dict[str, str]:
     if broker not in {"EXNESS", "HEADWAY"} or not account_id or not server:
         raise ValueError("A complete broker, account ID and MT5 server binding is required.")
     bridge = get_bridge_status(profile_id)
-    if bridge.get("connected") is not True or bridge.get("authenticated") is not True:
-        raise ValueError("A fresh authenticated MT5 bridge is required before session ownership can be bound.")
+    if not _demo_terminal(binding, bridge):
+        raise ValueError("A fresh, trading-enabled matching Demo/Trial MT5 terminal is required before session ownership can be bound.")
     if bridge.get("broker") != broker or str(bridge.get("account_id") or "") != account_id:
         raise ValueError("Bridge identity does not match the selected broker account.")
     if str(bridge.get("server") or "").casefold() != server.casefold():
