@@ -31,6 +31,7 @@ def _demo_terminal(binding: dict[str, Any], bridge: dict[str, Any]) -> bool:
     server = str(bridge.get("server") or "").strip().casefold()
     return (
         _matching_terminal(binding, bridge)
+        and bridge.get("account_trade_mode") == "DEMO"
         and ("demo" in server or "trial" in server)
         and bridge.get("account_snapshot_usable") is True
         and bridge.get("trading_allowed") is True
