@@ -201,5 +201,6 @@ def test_mql5_signal_parser_validates_account_risk_and_acknowledges_without_trad
     assert "else if(!risk_approved)" in source
     assert 'SendSignalAcknowledgement(signal_id, "RECEIVED", "")' in source
     assert 'SendSignalAcknowledgement(signal_id, "REJECTED", rejection)' in source
+    assert 'SendSignalAcknowledgement(signal_id, "REJECTED", "Signal is missing required or correctly typed fields.")' in source
     assert "OrderSend(" not in source
     assert "PositionClose(" not in source
