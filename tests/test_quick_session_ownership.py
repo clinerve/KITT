@@ -336,3 +336,59 @@ def test_reconcile_quick_session_pnl_refreshes_closing_session_without_reopening
     assert result["session"]["status"] == "CLOSING"
     assert result["order_submission_enabled"] is False
     assert result["position_closure_enabled"] is False
+
+
+
+def test_confirm_closure_requires_fresh_reconciliation_and_flat_owned_positions(monkeypatch):
+    session = {"id": "session-1", "status": "CLOSING"}
+    reconciliation = {
+        "ownership_verified": True, "owned_position_count": 0,
+        "net_session_pnl": 12.0, "order_submission_enabled": False,
+    }
+    completed = {"id": "session-1", "status": "COMPLETED"}
+    calls = {}
+    monkeypatch.setattr(ownership, "get_quick_session", lambda session_id: session)
+    monkeypatch.setattr(ownership, "reconcile_quick_session_pnl", lambda session_id: reconciliation)
+
+    def complete(session_id, *, all_session_positions_closed):
+        calls["confirmed_flat"] = all_session_positions_closed
+        return completed
+
+    monkeypatch.setattr(ownership, "complete_quick_session", complete)
+    result = ownership.confirm_quick_session_closure("session-1")
+    assert calls["confirmed_flat"] is True
+    assert result["session"] == completed
+    assert result["all_session_positions_closed"] is True
+    assert result["order_submission_enabled"] is False
+    assert result["position_closure_enabled"] is False
+
+
+def test_confirm_closure_refuses_when_session_positions_remain(monkeypatch):
+    monkeypatch.setattr(
+        ownership, "get_quick_session",
+        lambda session_id: {"id": session_id, "status": "CLOSING"},
+    )
+    monkeypatch.setattr(
+        ownership, "reconcile_quick_session_pnl",
+        lambda session_id: {"ownership_verified": True, "owned_position_count": 1},
+    )
+    monkeypatch.setattr(
+        ownership, "complete_quick_session",
+        lambda *args, **kwargs: pytest.fail("Completion must not run while positions remain."),
+    )
+    with pytest.raises(ValueError, match="still owns open broker positions"):
+        ownership.confirm_quick_session_closure("session-1")
+
+
+@pytest.mark.parametrize("status", ["RUNNING", "COMPLETED", "FAILED"])
+def test_confirm_closure_requires_closing_session(monkeypatch, status):
+    monkeypatch.setattr(
+        ownership, "get_quick_session",
+        lambda session_id: {"id": session_id, "status": status},
+    )
+    monkeypatch.setattr(
+        ownership, "reconcile_quick_session_pnl",
+        lambda session_id: pytest.fail("Reconciliation must not run for a non-closing session."),
+    )
+    with pytest.raises(ValueError, match="Only a CLOSING"):
+        ownership.confirm_quick_session_closure("session-1")
