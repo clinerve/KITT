@@ -399,3 +399,90 @@ def reconcile_demo_execution_commands(
             )).rowcount
             updated += int(bool(changed))
     return {"matched": matched, "updated": updated}
+
+
+def queue_demo_position_management(
+    profile_id: str, *, action: str, position_ticket: str,
+    stop_loss: float | None = None, take_profit: float | None = None,
+    close_volume: float | None = None,
+) -> dict[str, Any]:
+    """Queue a tightly validated Demo position modify/close command."""
+    if action not in {"MODIFY", "CLOSE"}:
+        raise ValueError("Position action must be MODIFY or CLOSE.")
+    if not isinstance(position_ticket, str) or not position_ticket.isdigit() or len(position_ticket) > 32:
+        raise ValueError("A numeric MT5 position ticket is required.")
+    binding = get_profile_broker(profile_id)
+    bridge = get_bridge_status(profile_id)
+    if not _demo_terminal(binding, bridge):
+        raise ValueError("Position management is available only on the matching Demo/Trial terminal.")
+    position = next((p for p in bridge.get("positions", [])
+                    if str(p.get("ticket")) == position_ticket), None)
+    if not isinstance(position, dict):
+        raise ValueError("The selected position is not present in the latest authenticated MT5 snapshot.")
+    symbol = position.get("symbol")
+    direction = position.get("direction")
+    instrument = next((x for x in bridge.get("instruments", []) if x.get("symbol") == symbol), None)
+    if symbol not in {"EURUSD", "XAUUSD"} or direction not in {"BUY", "SELL"} or not instrument:
+        raise ValueError("Position symbol or broker contract is outside the KITT allowlist.")
+    current = float(position.get("price_current") or 0)
+    old_sl = float(position.get("stop_loss") or 0)
+    old_tp = float(position.get("take_profit") or 0)
+    current_volume = float(position.get("volume") or 0)
+    if not all(math.isfinite(v) and v > 0 for v in (current, current_volume)):
+        raise ValueError("Current position snapshot is invalid.")
+    if action == "MODIFY":
+        if stop_loss is None or not math.isfinite(float(stop_loss)) or float(stop_loss) <= 0:
+            raise ValueError("A finite positive stop-loss is mandatory for modification.")
+        new_sl = float(stop_loss)
+        if direction == "BUY":
+            if new_sl >= current or (old_sl > 0 and new_sl <= old_sl):
+                raise ValueError("BUY stop modification must tighten protection without moving it backwards.")
+        else:
+            if new_sl <= current or (old_sl > 0 and new_sl >= old_sl):
+                raise ValueError("SELL stop modification must tighten protection without moving it backwards.")
+        new_tp = old_tp if take_profit is None else float(take_profit)
+        if not math.isfinite(new_tp) or new_tp <= 0:
+            raise ValueError("A valid existing or replacement take-profit is required.")
+        if (direction == "BUY" and new_tp <= current) or (direction == "SELL" and new_tp >= current):
+            raise ValueError("Take-profit must remain on the profitable side of the market.")
+        command_volume = current_volume
+    else:
+        if close_volume is None or not math.isfinite(float(close_volume)) or float(close_volume) <= 0:
+            raise ValueError("A positive close volume is required.")
+        command_volume = float(close_volume)
+        step = float(instrument.get("volume_step") or 0)
+        minimum = float(instrument.get("volume_min") or 0)
+        if step <= 0 or minimum <= 0:
+            raise ValueError("Fresh broker volume constraints are required.")
+        if command_volume > current_volume + 1e-9 or command_volume < minimum:
+            raise ValueError("Close volume must be within the current position and broker minimum.")
+        if abs(round(command_volume / step) * step - command_volume) > step * 0.01:
+            raise ValueError("Close volume does not match the broker volume step.")
+        new_sl, new_tp = old_sl, old_tp
+
+    now = _now()
+    command_id = uuid.uuid4().hex
+    expires = (now + __import__("datetime").timedelta(minutes=2)).isoformat()
+    with get_connection() as db:
+        db.execute("""
+            INSERT INTO mt5_execution_commands (
+                command_id, profile_id, signal_id, broker, account_id, server_name,
+                command_type, position_ticket, close_volume, symbol, direction, volume,
+                entry_price, max_entry_deviation, stop_loss, take_profit,
+                risk_percent, risk_cash, estimated_margin, state, expires_at,
+                created_at, updated_at
+            ) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)
+        """, (
+            command_id, profile_id, "position:" + position_ticket + ":" + command_id,
+            binding["broker"], str(binding["account_id"]), str(bridge["server"]),
+            action, position_ticket, command_volume if action == "CLOSE" else None,
+            symbol, direction, command_volume, current, 0.0, new_sl, new_tp,
+            0.0, 0.0, 0.0, "QUEUED", expires, now.isoformat(), now.isoformat(),
+        ))
+        row = db.execute(
+            "SELECT * FROM mt5_execution_commands WHERE command_id=?", (command_id,)
+        ).fetchone()
+    return {"command_id": command_id, "command_type": action,
+            "position_ticket": position_ticket, "state": "QUEUED",
+            "expires_at": expires, "position_volume": current_volume,
+            "requested_volume": command_volume}
