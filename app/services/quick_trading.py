@@ -302,6 +302,13 @@ def derive_broker_sizing_inputs(*, entry_price: float, stop_loss: float,
         / Decimal(str(tick_size))
     )
     risk_ticks = int(exact_risk_ticks.to_integral_value(rounding=ROUND_CEILING))
+    tick_decimal = Decimal(str(tick_size))
+    entry_decimal = Decimal(str(entry_price))
+    normalized_stop = (
+        entry_decimal - risk_ticks * tick_decimal
+        if side == "BUY"
+        else entry_decimal + risk_ticks * tick_decimal
+    )
     loss_per_lot = risk_ticks * tick_value_loss
     if not math.isfinite(loss_per_lot) or loss_per_lot <= 0:
         raise ValueError("Entry and stop must produce a positive broker-derived risk.")
@@ -312,7 +319,8 @@ def derive_broker_sizing_inputs(*, entry_price: float, stop_loss: float,
         "symbol": symbol,
         "direction": side,
         "risk_ticks": risk_ticks,
-        "risk_distance_price": risk_ticks * tick_size,
+        "risk_distance_price": float(risk_ticks * tick_decimal),
+        "normalized_stop_loss": float(normalized_stop),
         "loss_per_lot": loss_per_lot,
         "margin_per_lot": margin_per_lot,
         "tick_size": tick_size,
