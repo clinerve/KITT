@@ -292,7 +292,7 @@ def test_poll_rejects_signal_if_live_quote_has_crossed_stop(signal_db, monkeypat
         delivery, "get_bridge_status",
         lambda profile_id: {
             "connected": True, "authenticated": True,
-            "broker": "HEADWAY", "account_id": "demo-123",
+            "broker": "HEADWAY", "account_id": "demo-123", "server": "Headway-Demo",
             "instruments": [{
                 "symbol": "EURUSD", "quote_usable": True,
                 "bid": 1.0940, "ask": 1.0941,
