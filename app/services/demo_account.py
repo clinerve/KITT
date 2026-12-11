@@ -104,6 +104,27 @@ def initialise_demo_schema():
             """
         )
 
+        db.execute("""
+            CREATE TABLE IF NOT EXISTS kitt_quick_demo_positions (
+                session_id TEXT NOT NULL,
+                position_id TEXT PRIMARY KEY,
+                account_id TEXT NOT NULL,
+                setup_id TEXT,
+                created_at TEXT NOT NULL,
+                FOREIGN KEY(position_id) REFERENCES kitt_demo_positions(id),
+                FOREIGN KEY(account_id) REFERENCES kitt_demo_accounts(id)
+            )
+        """)
+        db.execute("""
+            CREATE INDEX IF NOT EXISTS idx_quick_demo_positions_session
+            ON kitt_quick_demo_positions(session_id, created_at)
+        """)
+        db.execute("""
+            CREATE UNIQUE INDEX IF NOT EXISTS idx_quick_demo_setup_session
+            ON kitt_quick_demo_positions(session_id, setup_id)
+            WHERE setup_id IS NOT NULL
+        """)
+
         db.execute(
             """
             CREATE INDEX IF NOT EXISTS
@@ -358,6 +379,8 @@ def open_simulated_position(
     stop_loss: float | None = None,
     target_price: float | None = None,
     max_open_positions: int | None = None,
+    quick_session_id: str | None = None,
+    setup_id: str | None = None,
 ):
     initialise_demo_schema()
 
@@ -375,6 +398,16 @@ def open_simulated_position(
 
     if not isinstance(leverage, int) or leverage < 1:
         raise ValueError("Leverage must be a positive integer.")
+    if quick_session_id is not None and (
+        not isinstance(quick_session_id, str) or not quick_session_id.strip()
+    ):
+        raise ValueError("A valid Quick Trading session ID is required.")
+    if setup_id is not None and (
+        not isinstance(setup_id, str) or not setup_id.strip() or len(setup_id) > 128
+    ):
+        raise ValueError("A valid research setup ID is required for session ownership.")
+    if setup_id is not None and quick_session_id is None:
+        raise ValueError("A research setup ID can only be attached to a Quick Trading session.")
 
     account = get_account(account_id)
 
@@ -442,6 +475,18 @@ def open_simulated_position(
         # Serialize the cap check and insert so concurrent requests cannot
         # both observe the same remaining slot.
         db.execute("BEGIN IMMEDIATE")
+        if quick_session_id is not None:
+            session = db.execute(
+                """SELECT account_id, status, execution_mode
+                   FROM quick_trading_sessions WHERE id = ?""",
+                (quick_session_id,),
+            ).fetchone()
+            if session is None:
+                raise ValueError("Quick Trading session was not found.")
+            if session["status"] != "RUNNING" or session["execution_mode"] != "VIRTUAL_DEMO":
+                raise ValueError("Virtual Demo positions can only be opened for a RUNNING VIRTUAL_DEMO session.")
+            if session["account_id"] != account_id:
+                raise ValueError("Quick Trading session and virtual demo account do not match.")
         if max_open_positions is not None:
             open_count = db.execute(
                 """
@@ -482,6 +527,14 @@ def open_simulated_position(
                 timestamp,
             ),
         )
+
+        if quick_session_id is not None:
+            db.execute(
+                """INSERT INTO kitt_quick_demo_positions (
+                    session_id, position_id, account_id, setup_id, created_at
+                ) VALUES (?, ?, ?, ?, ?)""",
+                (quick_session_id, position_id, account_id, setup_id, timestamp),
+            )
 
         db.execute(
             """
