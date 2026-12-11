@@ -151,3 +151,85 @@ def test_session_rejects_negative_costs(session_db):
         quick_trading.evaluate_quick_session(
             session["id"], realised_pnl=0, floating_pnl=0, costs=-1
         )
+
+
+
+@pytest.mark.parametrize(
+    ("instrument", "entry", "stop", "expected_loss", "expected_margin"),
+    [
+        ({
+            "symbol": "XAUUSD",
+            "trade_tick_size": 0.01,
+            "trade_tick_value_loss": 1.0,
+            "contract_size": 100,
+            "currency_profit": "USD",
+            "currency_margin": "USD",
+            "volume_min": 0.01,
+            "volume_max": 100,
+            "volume_step": 0.01,
+        }, 2300.0, 2295.0, 500.0, 230.0),
+        ({
+            "symbol": "EURUSD",
+            "trade_tick_size": 0.00001,
+            "trade_tick_value_loss": 1.0,
+            "contract_size": 100000,
+            "currency_profit": "USD",
+            "currency_margin": "EUR",
+            "volume_min": 0.01,
+            "volume_max": 100,
+            "volume_step": 0.01,
+        }, 1.08, 1.079, 100.0, 108.0),
+    ],
+)
+def test_broker_sizing_inputs_use_symbol_tick_and_contract_metadata(
+    instrument, entry, stop, expected_loss, expected_margin
+):
+    result = quick_trading.derive_broker_sizing_inputs(
+        entry_price=entry,
+        stop_loss=stop,
+        leverage=1000,
+        account_currency="USD",
+        instrument=instrument,
+    )
+    assert result["loss_per_lot"] == pytest.approx(expected_loss)
+    assert result["margin_per_lot"] == pytest.approx(expected_margin)
+
+
+def test_broker_sizing_rejects_missing_contract_metadata():
+    with pytest.raises(ValueError, match="trade_tick_value_loss"):
+        quick_trading.derive_broker_sizing_inputs(
+            entry_price=2300,
+            stop_loss=2295,
+            leverage=1000,
+            account_currency="USD",
+            instrument={
+                "symbol": "XAUUSD",
+                "trade_tick_size": 0.01,
+                "volume_min": 0.01,
+                "volume_max": 100,
+                "volume_step": 0.01,
+                "currency_profit": "USD",
+                "currency_margin": "USD",
+            },
+        )
+
+
+def test_broker_sizing_rejects_currency_mismatch():
+    with pytest.raises(ValueError, match="USD account and profit currencies"):
+        quick_trading.derive_broker_sizing_inputs(
+            entry_price=1.08,
+            stop_loss=1.079,
+            leverage=1000,
+            account_currency="EUR",
+            instrument={
+                "symbol": "EURUSD",
+                "trade_tick_size": 0.00001,
+                "trade_tick_value_loss": 1.0,
+                "contract_size": 100000,
+                "currency_profit": "USD",
+                "currency_margin": "EUR",
+                "volume_min": 0.01,
+                "volume_max": 100,
+                "volume_step": 0.01,
+            },
+        )
