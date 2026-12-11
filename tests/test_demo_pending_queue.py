@@ -544,3 +544,23 @@ def test_quick_session_dispatch_requires_enabled_demo_sizing_profile(monkeypatch
             quick_session_id="quick-1",
             expected_source="mt5_bridge:headway:6475712",
         )
+
+
+
+def test_quick_session_dispatch_does_not_infer_selected_source_from_setup(monkeypatch):
+    from app.services import demo_account, quick_trading
+
+    monkeypatch.setattr(queue, "autonomous_demo_allowed", lambda: True)
+    monkeypatch.setattr(demo_account, "get_account", lambda _id=None: {
+        "id": "demo-1", "enabled": True,
+    })
+    monkeypatch.setattr(quick_trading, "get_active_quick_session", lambda _id: {
+        "id": "quick-1", "account_id": "demo-1",
+        "status": "RUNNING", "execution_mode": "VIRTUAL_DEMO",
+    })
+    result = queue.dispatch_research_setup_to_demo_if_enabled({
+        "id": "setup-no-source", "status": "PENDING",
+        "source": "mt5_bridge:headway:6475712",
+    })
+    assert result["status"] == "market_source_mismatch"
+    assert result["selected_source"] is None
