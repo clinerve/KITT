@@ -462,7 +462,8 @@ async def manage_demo_position(profile_id: str, payload: PositionManagementReque
         )
     except ValueError as error:
         raise HTTPException(status_code=409, detail=str(error)) from error
-    return {"status": "accepted", **result, "demo_only": True}
+    return {"status": "accepted", **result, "demo_only": get_bridge_status(profile_id).get("account_trade_mode") == "DEMO",
+            "live_quick_execution_armed": read_live_quick_execution_permission(profile_id).get("armed") is True}
 
 
 @router.post("/profiles/{profile_id}/bridge/execution/poll")
@@ -476,8 +477,8 @@ async def poll_demo_execution(profile_id: str, payload: ExecutionCommandPollRequ
     return {
         **result,
         "command_delivery_enabled": True,
-        "demo_order_submission_enabled": True,
-        "live_order_submission_enabled": False,
+        "demo_order_submission_enabled": result.get("demo_order_submission_enabled", False),
+        "live_order_submission_enabled": result.get("live_order_submission_enabled", False),
     }
 
 
@@ -499,8 +500,11 @@ async def acknowledge_demo_execution(
         "status": "accepted",
         **result,
         "command_delivery_enabled": True,
-        "demo_order_submission_enabled": True,
-        "live_order_submission_enabled": False,
+        "demo_order_submission_enabled": get_bridge_status(profile_id).get("account_trade_mode") == "DEMO",
+        "live_order_submission_enabled": (
+            get_bridge_status(profile_id).get("account_trade_mode") == "REAL"
+            and read_live_quick_execution_permission(profile_id).get("armed") is True
+        ),
     }
 
 
