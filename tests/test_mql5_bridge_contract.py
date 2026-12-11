@@ -249,7 +249,8 @@ def test_execution_module_separately_gates_demo_and_live_account_modes():
     assert 'StringLen(position_comment)>31' in source
     assert 'position_magic>2147483647.0' in source
     assert 'owner_tag+":"+StringSubstr(id,0,12)' in source
-    assert 'StringFind(owner_tag,"KQ")==0' in source
+    assert 'StringFind(owner_tag,"KQ")==0||StringFind(owner_tag,"KL")==0' in source
+    assert 'StringFind(position_comment,"KQ")==0 || StringFind(position_comment,"KL")==0' in source
     assert "Position-management command expired." in source
     assert "expires-=(TimeLocal()-TimeGMT())" in source
     assert "expires -= (TimeLocal()-TimeGMT())" in source
