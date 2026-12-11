@@ -378,8 +378,11 @@ def reconcile_demo_execution_commands(
     management_deals: dict[str, dict[str, Any]] = {}
     for deal in deals:
         comment = str(deal.get("comment") or "")
-        if comment.startswith("KITT-MGMT:") and deal.get("entry") in {"OUT", "OUT_BY", "INOUT"}:
-            management_deals[comment[10:22]] = {
+        if ":" in comment and deal.get("entry") in {"OUT", "OUT_BY", "INOUT"}:
+            command_suffix = comment.rsplit(":", 1)[-1]
+            if len(command_suffix) != 12:
+                continue
+            management_deals[command_suffix] = {
                 "ticket": str(deal.get("ticket") or ""),
                 "price": deal.get("price"),
                 "volume": deal.get("volume"),
