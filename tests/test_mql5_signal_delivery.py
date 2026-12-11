@@ -242,7 +242,7 @@ def test_research_scan_delivery_gate_rejects_conflicting_context(signal_db, monk
         delivery, "get_bridge_status",
         lambda profile_id: {
             "connected": True, "authenticated": True,
-            "broker": "HEADWAY", "account_id": "demo-123",
+            "broker": "HEADWAY", "account_id": "demo-123", "server": "Headway-Demo",
             "instruments": [{
                 "symbol": "EURUSD", "quote_usable": True,
                 "bid": 1.0999, "ask": 1.1001,
