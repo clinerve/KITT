@@ -358,7 +358,7 @@
         `;
     }
 
-    async async function configurationView() {
+    async function configurationView() {
         const mode = state.control?.mode || "MONITOR_ONLY";
         let activeSession = null;
         if (state.account) {
