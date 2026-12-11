@@ -359,6 +359,25 @@ def dispatch_research_setup_to_demo_if_enabled(setup: dict[str, Any] | None) -> 
     account = get_account()
     if not account or not account.get("enabled"):
         return {"status": "no_active_demo_account", "broker_orders_enabled": False}
+
+    quick_session_id = None
+    from app.services.quick_trading import get_active_quick_session
+    active_session = get_active_quick_session(account["id"])
+    if active_session:
+        if active_session.get("execution_mode") == "BROKER_MONITOR_ONLY":
+            return {
+                "status": "broker_monitor_session_active",
+                "session_id": active_session["id"],
+                "broker_orders_enabled": False,
+            }
+        if active_session.get("status") != "RUNNING":
+            return {
+                "status": "quick_session_closing",
+                "session_id": active_session["id"],
+                "broker_orders_enabled": False,
+            }
+        quick_session_id = active_session["id"]
+
     try:
         profile = get_profile(account["id"])
     except ValueError as error:
@@ -371,6 +390,7 @@ def dispatch_research_setup_to_demo_if_enabled(setup: dict[str, Any] | None) -> 
         quantity=float(profile["quantity"]),
         leverage=int(profile["leverage"]),
         account_id=account["id"],
+        quick_session_id=quick_session_id,
     )
     return {
         "status": "dispatched" if result.get("status") in {"PROCESSED", "RECEIVED"} else "rejected",
@@ -378,6 +398,7 @@ def dispatch_research_setup_to_demo_if_enabled(setup: dict[str, Any] | None) -> 
         "account_id": account["id"],
         "result": result,
         "execution_mode": "VIRTUAL_DEMO_ONLY",
+        "quick_session_id": quick_session_id,
         "broker_orders_enabled": False,
     }
 
