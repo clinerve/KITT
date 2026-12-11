@@ -277,15 +277,15 @@ def test_uncertain_demo_partial_close_reconciles_from_management_deal(command_db
     close_id = "abcdef0123456789abcdef0123456789"
     with command_db() as db:
         db.execute(
-            "INSERT INTO mt5_execution_commands (command_id,profile_id,signal_id,broker,account_id,server_name,command_type,position_ticket,close_volume,symbol,direction,volume,entry_price,max_entry_deviation,stop_loss,take_profit,risk_percent,risk_cash,estimated_margin,state,expires_at,created_at,updated_at) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
-            (close_id,"profile-a","position:90001:"+close_id,"HEADWAY","12345","Headway-Demo","CLOSE","90001",0.10,"EURUSD","BUY",0.10,1.1010,0,1.0990,1.1030,0,0,0,"UNKNOWN",(datetime.now(timezone.utc)+timedelta(minutes=1)).isoformat(),datetime.now(timezone.utc).isoformat(),datetime.now(timezone.utc).isoformat()),
+            "INSERT INTO mt5_execution_commands (command_id,profile_id,signal_id,broker,account_id,server_name,command_type,position_ticket,close_volume,position_magic,position_comment,symbol,direction,volume,entry_price,max_entry_deviation,stop_loss,take_profit,risk_percent,risk_cash,estimated_margin,state,expires_at,created_at,updated_at) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
+            (close_id,"profile-a","position:90001:"+close_id,"HEADWAY","12345","Headway-Demo","CLOSE","90001",0.10,123456,"KITT:abcdef0123456789","EURUSD","BUY",0.10,1.1010,0,1.0990,1.1030,0,0,0,"UNKNOWN",(datetime.now(timezone.utc)+timedelta(minutes=1)).isoformat(),datetime.now(timezone.utc).isoformat(),datetime.now(timezone.utc).isoformat()),
         )
     result = commands.reconcile_demo_execution_commands(
         "profile-a", broker="HEADWAY", account_id="12345",
         server_name="Headway-Demo", positions=[],
         deals=[{
             "ticket": "deal-close-1", "comment": "KITT-MGMT:" + close_id[:12],
-            "entry": "OUT", "price": 1.1012, "volume": 0.10,
+            "entry": "OUT", "price": 1.1012, "volume": 0.10, "magic": 123456,
         }],
     )
     assert result == {"matched": 1, "updated": 1}
