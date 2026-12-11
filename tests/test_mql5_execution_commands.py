@@ -96,8 +96,9 @@ def test_live_terminal_cannot_poll_demo_execution_commands(command_db, demo_acco
         commands, "get_bridge_status",
         lambda profile_id: {**original(profile_id), "server": "Headway-Live"},
     )
-    with pytest.raises(ValueError, match="matching Demo terminal"):
-        commands.poll_demo_execution_commands("profile-a", terminal_id="terminal-a")
+    result = commands.poll_demo_execution_commands("profile-a", terminal_id="terminal-a")
+    assert result["count"] == 0
+    assert result["live_order_submission_enabled"] is False
 
 
 def test_demo_execution_rejects_risk_below_broker_minimum(command_db, demo_account, monkeypatch):
@@ -380,8 +381,9 @@ def test_live_quick_permission_rejects_demo_or_unverified_terminals(command_db, 
 
 def test_live_execution_poll_is_blocked_until_live_quick_is_armed(command_db, monkeypatch):
     _configure_live_terminal(monkeypatch)
-    with pytest.raises(ValueError, match="explicitly armed Live terminal"):
-        commands.poll_demo_execution_commands("profile-a", terminal_id="terminal-live")
+    unarmed = commands.poll_demo_execution_commands("profile-a", terminal_id="terminal-live")
+    assert unarmed["count"] == 0
+    assert unarmed["live_order_submission_enabled"] is False
     commands.arm_live_quick_execution("profile-a", risk_percent=0.15)
     result = commands.poll_demo_execution_commands("profile-a", terminal_id="terminal-live")
     assert result["account_trade_mode"] == "REAL"
@@ -397,8 +399,9 @@ def test_live_permission_is_invalidated_when_broker_server_changes(command_db, m
         "broker":"HEADWAY","account_id":"12345","server_name":"Headway-Live-2",
     })
     assert commands.read_live_quick_execution_permission("profile-a")["armed"] is False
-    with pytest.raises(ValueError, match="explicitly armed Live terminal"):
-        commands.poll_demo_execution_commands("profile-a", terminal_id="terminal-live")
+    unarmed = commands.poll_demo_execution_commands("profile-a", terminal_id="terminal-live")
+    assert unarmed["count"] == 0
+    assert unarmed["live_order_submission_enabled"] is False
 
 
 def _prepare_quick_entry(monkeypatch, *, live=False):
@@ -454,7 +457,7 @@ def test_quick_entry_is_session_tagged_and_delivered_on_demo(command_db, demo_ac
 
 def test_quick_entry_is_delivered_on_live_only_after_explicit_arm(command_db, demo_account, monkeypatch):
     session, owner, bridge = _prepare_quick_entry(monkeypatch, live=True)
-    with pytest.raises(ValueError, match="explicitly armed Live terminal"):
+    with pytest.raises(ValueError, match="explicitly armed matching Live terminal"):
         commands.queue_quick_session_entry("profile-a", session["id"], "signal-a")
     commands.arm_live_quick_execution("profile-a", risk_percent=0.15)
     command = commands.queue_quick_session_entry("profile-a", session["id"], "signal-a")
