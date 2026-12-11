@@ -308,3 +308,79 @@ def acknowledge_demo_execution_command(
             now, command_id, profile_id,
         ))
     return {"command_id": command_id, "state": outcome, "idempotent": False}
+
+
+def reconcile_demo_execution_commands(
+    profile_id: str, *, broker: str, account_id: str, server_name: str,
+    positions: list[dict[str, Any]], deals: list[dict[str, Any]],
+) -> dict[str, int]:
+    """Resolve uncertain/late command acknowledgements from broker-side evidence."""
+    server = str(server_name or "").casefold()
+    if "demo" not in server and "trial" not in server:
+        return {"matched": 0, "updated": 0}
+    binding = get_profile_broker(profile_id)
+    if broker != binding.get("broker") or str(account_id) != str(binding.get("account_id") or ""):
+        return {"matched": 0, "updated": 0}
+
+    evidence: dict[str, dict[str, Any]] = {}
+    for deal in deals:
+        comment = str(deal.get("comment") or "")
+        if not comment.startswith("KITT:"):
+            continue
+        short_id = comment[5:21]
+        if len(short_id) != 16 or deal.get("entry") not in {"IN", "INOUT"}:
+            continue
+        evidence[short_id] = {
+            "ticket": str(deal.get("ticket") or ""),
+            "price": deal.get("price"),
+            "volume": deal.get("volume"),
+            "source": "DEAL_HISTORY",
+        }
+    for position in positions:
+        comment = str(position.get("comment") or "")
+        if not comment.startswith("KITT:"):
+            continue
+        short_id = comment[5:21]
+        if len(short_id) != 16 or short_id in evidence:
+            continue
+        evidence[short_id] = {
+            "ticket": str(position.get("ticket") or ""),
+            "price": position.get("price_open"),
+            "volume": position.get("volume"),
+            "source": "OPEN_POSITION",
+        }
+
+    matched = updated = 0
+    now = _now().isoformat()
+    with get_connection() as db:
+        rows = db.execute("""
+            SELECT command_id, state FROM mt5_execution_commands
+            WHERE profile_id=? AND broker=? AND account_id=?
+              AND state IN ('QUEUED','DELIVERED','UNKNOWN')
+        """, (profile_id, broker, str(account_id))).fetchall()
+        for row in rows:
+            item = evidence.get(str(row["command_id"])[:16])
+            if item is None:
+                continue
+            matched += 1
+            try:
+                price = float(item["price"])
+                volume = float(item["volume"])
+                if not math.isfinite(price) or price <= 0 or not math.isfinite(volume) or volume <= 0:
+                    continue
+            except (TypeError, ValueError, OverflowError):
+                continue
+            changed = db.execute("""
+                UPDATE mt5_execution_commands
+                SET state='EXECUTED', terminal_ticket=?, fill_price=?,
+                    filled_volume=?, result_json=?, updated_at=?
+                WHERE command_id=? AND profile_id=?
+                  AND state IN ('QUEUED','DELIVERED','UNKNOWN')
+            """, (
+                item["ticket"] or None, price, volume,
+                json.dumps({"source": "BROKER_HEARTBEAT_RECONCILIATION",
+                            "evidence": item["source"]}, sort_keys=True),
+                now, row["command_id"], profile_id,
+            )).rowcount
+            updated += int(bool(changed))
+    return {"matched": matched, "updated": updated}
