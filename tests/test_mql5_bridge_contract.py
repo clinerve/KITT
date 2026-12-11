@@ -116,6 +116,10 @@ def test_mql5_bridge_matches_authenticated_heartbeat_contract():
         "POSITION_TIME_MSC",
         "PERIOD_M1",
         "PERIOD_W1",
+        "TimeTradeServer()",
+        "TimeGMT()",
+        "RefreshServerUtcOffset()",
+        "g_server_utc_offset_seconds",
     )
     for token in required:
         assert token in source
@@ -143,3 +147,14 @@ def test_mql5_compile_helper_requires_zero_errors_and_ignores_binary_artifacts()
     assert "Do not attach this EA" in script
     ignore = (SOURCE.parents[2] / ".gitignore").read_text(encoding="utf-8")
     assert "*.ex5" in ignore
+
+
+def test_mql5_bridge_uses_dynamic_server_utc_offset_and_builds_one_payload():
+    source = SOURCE.read_text(encoding="utf-8")
+    assert "ServerUtcOffsetHours" not in source
+    assert "TimeTradeServer()" in source
+    assert "TimeGMT()" in source
+    assert "RefreshServerUtcOffset()" in source
+    assert "BuildHeartbeatPayload(include_candles)" in source
+    assert "BuildHeartbeatPayload(false)" not in source
+    assert "BuildHeartbeatPayload(true)" not in source
