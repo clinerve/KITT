@@ -237,19 +237,22 @@ string DealEntryName(const long entry_type)
    return "";
 }
 
-string BuildDealHistorySnapshot()
+string BuildDealHistorySnapshot(bool &truncated)
 {
+   truncated = false;
    string deals = "[";
    int deal_count = 0;
    datetime to_time = TimeCurrent();
    datetime from_time = to_time - DealHistoryLookbackHours * 3600;
    if(to_time <= 0 || !HistorySelect(from_time, to_time))
    {
+      truncated = true;
       deals += "]";
       return deals;
    }
 
    int total = HistoryDealsTotal();
+   truncated = (total > 500);
    int start_index = (total > 500 ? total - 500 : 0);
    for(int i = start_index; i < total && deal_count < 500; i++)
    {
@@ -459,9 +462,27 @@ string BuildHeartbeatPayload(const bool include_candles)
       "\"platform\":\"MT5\"," +
       "\"instruments\":" + instruments + "," +
       "\"instrument_errors\":{}," +
+   bool deal_history_truncated = false;
+   string positions_json = (identity_matches ? BuildPositionSnapshot() : "[]");
+   string deals_json = (identity_matches ? BuildDealHistorySnapshot(deal_history_truncated) : "[]");
+
+   return "{" +
+      "\"broker\":\"" + JsonEscape(BrokerCode) + "\"," +
+      "\"account_id\":\"" + JsonEscape(ExpectedAccountLogin) + "\"," +
+      "\"terminal_connected\":" + (terminal_connected ? "true" : "false") + "," +
+      "\"authenticated\":" + (identity_matches ? "true" : "false") + "," +
+      "\"trading_allowed\":" + (trading_allowed ? "true" : "false") + "," +
+      "\"account_currency\":" + (identity_matches ? "\"" + JsonEscape(currency) + "\"" : "null") + "," +
+      "\"balance\":" + balance + "," +
+      "\"equity\":" + equity + "," +
+      "\"server\":" + (actual_server != "" ? "\"" + JsonEscape(actual_server) + "\"" : "null") + "," +
+      "\"platform\":\"MT5\"," +
+      "\"instruments\":" + instruments + "," +
+      "\"instrument_errors\":{}," +
       "\"candle_batches\":" + candle_batches + "," +
-      "\"positions\":" + (identity_matches ? BuildPositionSnapshot() : "[]") + "," +
-      "\"deals\":" + (identity_matches ? BuildDealHistorySnapshot() : "[]") +
+      "\"positions\":" + positions_json + "," +
+      "\"deals\":" + deals_json + "," +
+      "\"deal_history_truncated\":" + (deal_history_truncated ? "true" : "false") +
       "}";
 }
 
