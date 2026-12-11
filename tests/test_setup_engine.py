@@ -93,6 +93,10 @@ def test_monitor_preserves_setups_when_feed_is_stale(monkeypatch):
         setup_engine, "get_market_data",
         lambda *args, **kwargs: [{"timestamp": stale, "close": 1.08}],
     )
+    monkeypatch.setattr(
+        setup_engine, "market_data_freshness",
+        lambda *args, **kwargs: {"status": "stale_feed", "age_seconds": 10800},
+    )
     transitions = []
     monkeypatch.setattr(
         "app.services.setup_lifecycle.list_setups",
