@@ -105,6 +105,13 @@ def test_signal_poll_and_ack_are_idempotent_and_read_only(signal_db):
     assert first["signals"][0]["signal_id"] == published["signal_id"]
     assert second["signals"][0]["delivery_count"] == 2
     assert first["order_submission_enabled"] is False
+    delivered = first["signals"][0]
+    assert delivered["risk_approved"] is True
+    assert delivered["account_id"] == "demo-123"
+    assert delivered["broker"] == "HEADWAY"
+    assert "approval_ref" not in delivered
+    assert "acknowledgement" not in delivered
+    assert "created_at" not in delivered
 
     ack = delivery.acknowledge_signal(
         "profile-a", published["signal_id"], outcome="RECEIVED",
