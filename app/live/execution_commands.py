@@ -727,14 +727,34 @@ def reconcile_demo_execution_commands(
     management_deals: dict[str, dict[str, Any]] = {}
     for deal in deals:
         comment = str(deal.get("comment") or "")
-        if ":" in comment and deal.get("entry") in {"OUT", "OUT_BY", "INOUT"}:
-            command_suffix = comment.rsplit(":", 1)[-1]
-            if len(command_suffix) != 12:
+        if ":" not in comment or deal.get("entry") not in {"OUT", "OUT_BY", "INOUT"}:
+            continue
+        command_suffix = comment.rsplit(":", 1)[-1]
+        if len(command_suffix) != 12:
+            continue
+        try:
+            deal_price = float(deal.get("price"))
+            deal_volume = float(deal.get("volume"))
+            if not math.isfinite(deal_price) or deal_price <= 0 or not math.isfinite(deal_volume) or deal_volume <= 0:
                 continue
+        except (TypeError, ValueError, OverflowError):
+            continue
+        existing_deal = management_deals.get(command_suffix)
+        if existing_deal is not None:
+            if existing_deal.get("magic") != deal.get("magic"):
+                continue
+            prior_volume = float(existing_deal["volume"])
+            total_volume = prior_volume + deal_volume
+            existing_deal["price"] = (
+                float(existing_deal["price"]) * prior_volume + deal_price * deal_volume
+            ) / total_volume
+            existing_deal["volume"] = total_volume
+            existing_deal["ticket"] = str(deal.get("ticket") or existing_deal["ticket"])
+        else:
             management_deals[command_suffix] = {
                 "ticket": str(deal.get("ticket") or ""),
-                "price": deal.get("price"),
-                "volume": deal.get("volume"),
+                "price": deal_price,
+                "volume": deal_volume,
                 "magic": deal.get("magic"),
             }
     positions_by_ticket = {str(p.get("ticket")): p for p in positions}
@@ -802,8 +822,14 @@ def reconcile_demo_execution_commands(
                 item = evidence.get(str(row["command_id"])[:16])
             if item is None:
                 continue
-            if row["command_type"] == "CLOSE" and item.get("magic") != row["position_magic"]:
-                continue
+            if row["command_type"] == "CLOSE":
+                if item.get("magic") != row["position_magic"]:
+                    continue
+                try:
+                    if float(item["volume"]) + 1e-8 < float(row["close_volume"] or 0):
+                        continue
+                except (TypeError, ValueError, OverflowError):
+                    continue
             matched += 1
             try:
                 price = float(item["price"])
