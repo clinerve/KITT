@@ -116,7 +116,7 @@ def _dispatch_quick_demo_setup(setup: dict | None, *, source: str | None) -> dic
 class ResearchScheduleWorker:
     """Persistent poller for research, Quick Demo sessions and virtual positions."""
 
-    def __init__(self, poll_interval_seconds: float = 15.0, candle_limit: int = 500):
+    def __init__(self, poll_interval_seconds: float = 5.0, candle_limit: int = 500):
         if not 5 <= float(poll_interval_seconds) <= 300:
             raise ValueError("poll interval must be between 5 and 300 seconds.")
         if not 100 <= int(candle_limit) <= 2000:
@@ -221,6 +221,7 @@ class ResearchScheduleWorker:
             self._last_error = str(exc)[:300]
             logger.exception("Scheduled Quick Demo session processing failed")
 
+        broker_quick_failed = False
         try:
             from app.services.quick_session_ownership import process_active_quick_broker_sessions
 
@@ -228,9 +229,11 @@ class ResearchScheduleWorker:
             self._broker_quick_cycles += 1
             self._last_broker_quick_at = datetime.now(timezone.utc).isoformat()
             if any(item.get("status") == "error" for item in self._last_broker_quick_result.get("results", [])):
+                broker_quick_failed = True
                 self._broker_quick_failures += 1
                 self._last_error = "One or more broker-bound Quick sessions could not be reconciled or managed."
         except Exception as exc:
+            broker_quick_failed = True
             self._broker_quick_failures += 1
             self._last_error = str(exc)[:300]
             self._last_broker_quick_result = {"status": "error", "error": str(exc)[:250]}
@@ -332,6 +335,7 @@ class ResearchScheduleWorker:
             not any(item.get("status") == "failed" for item in due_attempts)
             and not position_monitor_failed
             and not quick_demo_failed
+            and not broker_quick_failed
             and not schedule_blocked
         ):
             self._last_successful_poll_at = self._last_poll_at
@@ -340,6 +344,7 @@ class ResearchScheduleWorker:
             "checked": len(schedules),
             "attempts": due_attempts,
             "quick_demo": self._last_quick_demo_result,
+            "broker_quick": self._last_broker_quick_result,
             "position_monitor": self._last_position_monitor_result,
         }
 
