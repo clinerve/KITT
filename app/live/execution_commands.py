@@ -551,6 +551,14 @@ def poll_demo_execution_commands(profile_id: str, *, terminal_id: str, limit: in
                     OR (?=1 AND command_type IN ('MODIFY','CLOSE'))
                     OR (?=1 AND command_type='OPEN' AND quick_session_id IS NOT NULL)
                   )
+              AND (
+                    command_type!='OPEN' OR quick_session_id IS NULL
+                    OR EXISTS (
+                        SELECT 1 FROM quick_trading_sessions q
+                        WHERE q.id=mt5_execution_commands.quick_session_id
+                          AND q.status='RUNNING'
+                    )
+                  )
             ORDER BY CASE WHEN command_type='OPEN' THEN 1 ELSE 0 END ASC,
                      created_at ASC LIMIT ?
         """, (profile_id, now, terminal_id, int(not is_live), int(is_live), int(live_armed), limit)).fetchall()
