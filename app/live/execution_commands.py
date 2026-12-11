@@ -528,8 +528,22 @@ def queue_demo_position_management(
         new_sl, new_tp = old_sl, old_tp
 
     now = _now()
-    command_id = uuid.uuid4().hex
     expires = (now + timedelta(minutes=2)).isoformat()
+    with get_connection() as db:
+        existing = db.execute("""
+            SELECT command_id, state, expires_at FROM mt5_execution_commands
+            WHERE profile_id=? AND command_type=? AND position_ticket=?
+              AND state IN ('QUEUED','DELIVERED','UNKNOWN')
+            ORDER BY created_at DESC LIMIT 1
+        """, (profile_id, action, position_ticket)).fetchone()
+        if existing is not None:
+            return {
+                "command_id": existing["command_id"], "command_type": action,
+                "position_ticket": position_ticket, "state": existing["state"],
+                "expires_at": existing["expires_at"], "position_volume": current_volume,
+                "requested_volume": command_volume, "already_queued": True,
+            }
+    command_id = uuid.uuid4().hex
     with get_connection() as db:
         db.execute("""
             INSERT INTO mt5_execution_commands (
