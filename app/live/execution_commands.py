@@ -246,6 +246,7 @@ def poll_demo_execution_commands(profile_id: str, *, terminal_id: str, limit: in
                     "stop_loss": item["stop_loss"],
                     "take_profit": item["take_profit"],
                     "risk_percent": item["risk_percent"],
+                    "risk_cash": item["risk_cash"],
                     "expires_at": item["expires_at"],
                 })
     return {
