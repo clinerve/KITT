@@ -96,14 +96,22 @@ def create_quick_session(account_id: str, payload: QuickSessionStartRequest):
             except Exception:
                 pass
         raise HTTPException(status_code=409, detail=str(error)) from error
+    broker_session = payload.execution_mode == "BROKER_MONITOR_ONLY"
+    live_armed = (
+        broker_session and bridge.get("account_trade_mode") == "REAL"
+        and read_live_quick_execution_permission(profile_id).get("armed") is True
+    )
     return {
         "status": "success",
         "session": session,
         "ownership": ownership,
-        "account_mode": (bridge.get("account_trade_mode") if payload.execution_mode == "BROKER_MONITOR_ONLY" else "VIRTUAL_DEMO"),
-        "execution_enabled": False,
-        "order_submission_enabled": False,
-        "position_closure_enabled": False,
+        "account_mode": (bridge.get("account_trade_mode") if broker_session else "VIRTUAL_DEMO"),
+        "execution_enabled": broker_session,
+        "order_submission_enabled": broker_session and (
+            bridge.get("account_trade_mode") == "DEMO" or live_armed
+        ),
+        "position_closure_enabled": broker_session,
+        "live_quick_execution_armed": live_armed,
         "message": (
             "Virtual Demo Quick Trading session created."
             if session.get("execution_mode") == "VIRTUAL_DEMO"
@@ -294,7 +302,7 @@ def execute_quick_session_signal(session_id: str, payload: QuickSessionEntryRequ
 
 @router.post("/sessions/{session_id}/process")
 def process_broker_quick_session(session_id: str):
-    """Reconcile target/deadline P/L and queue closures for this session's Demo positions."""
+    """Reconcile target/deadline P/L and queue entries or closures for Demo/Live Quick positions."""
     try:
         result = process_quick_broker_session(session_id)
     except ValueError as error:
