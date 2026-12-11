@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import math
 import os
 import secrets
 import time
@@ -50,6 +51,19 @@ def _validate_api_url(base_url: str) -> None:
         raise RuntimeError("KITT_API_URL must be an absolute HTTP(S) URL.")
 
 
+def _margin_per_lot(action: int, broker_symbol: str, volume: float, price: float) -> float | None:
+    try:
+        calculated = mt5.order_calc_margin(action, broker_symbol, volume, price)
+        if calculated is None:
+            return None
+        amount = float(calculated)
+        if not math.isfinite(amount) or amount <= 0 or volume <= 0:
+            return None
+        return amount / volume
+    except Exception:
+        return None
+
+
 def _instrument_snapshot(canonical_symbol: str, broker_symbol: str, server_utc_offset_hours: float = 0.0) -> dict[str, Any] | None:
     if not mt5.symbol_select(broker_symbol, True):
         return None
@@ -68,15 +82,11 @@ def _instrument_snapshot(canonical_symbol: str, broker_symbol: str, server_utc_o
     volume_min = float(info.volume_min)
     volume_max = float(info.volume_max)
     reference_volume = min(max(1.0, volume_min), volume_max)
-    margin_buy = mt5.order_calc_margin(mt5.ORDER_TYPE_BUY, broker_symbol, reference_volume, float(tick.ask))
-    margin_sell = mt5.order_calc_margin(mt5.ORDER_TYPE_SELL, broker_symbol, reference_volume, float(tick.bid))
-    margin_per_lot_buy = (
-        float(margin_buy) / reference_volume
-        if margin_buy is not None and float(margin_buy) > 0 else None
+    margin_per_lot_buy = _margin_per_lot(
+        mt5.ORDER_TYPE_BUY, broker_symbol, reference_volume, float(tick.ask)
     )
-    margin_per_lot_sell = (
-        float(margin_sell) / reference_volume
-        if margin_sell is not None and float(margin_sell) > 0 else None
+    margin_per_lot_sell = _margin_per_lot(
+        mt5.ORDER_TYPE_SELL, broker_symbol, reference_volume, float(tick.bid)
     )
     tick_value_profit = getattr(info, "trade_tick_value_profit", None)
     tick_value_loss = getattr(info, "trade_tick_value_loss", None)
