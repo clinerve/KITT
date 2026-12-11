@@ -649,18 +649,23 @@ def test_session_pnl_includes_close_deals_with_management_suffix(monkeypatch):
     assert result["net_session_pnl"]==pytest.approx(11.5)
 
 
-def test_live_terminal_cannot_be_bound_for_quick_broker_management(isolated_db, monkeypatch):
+def test_live_quick_session_binding_requires_explicit_execution_permission(isolated_db, monkeypatch):
     snapshot={
         "profile_id":"default","broker":"HEADWAY","account_id":"6475712",
-        "server":"Headway-Live","connected":True,"authenticated":True,
+        "server":"Headway-Live","account_trade_mode":"REAL",
+        "connected":True,"authenticated":True,
         "account_snapshot_usable":True,"trading_allowed":True,
     }
     session_id=_dependencies(monkeypatch,bridge=snapshot)
     monkeypatch.setattr(ownership,"get_profile_broker",lambda profile_id:{
         "broker":"HEADWAY","account_id":"6475712","server_name":"Headway-Live",
     })
-    with pytest.raises(ValueError,match="Demo/Trial"):
+    monkeypatch.setattr(ownership,"_execution_terminal",lambda *args:False)
+    with pytest.raises(ValueError,match="explicitly armed Live terminal"):
         ownership.bind_quick_session_ownership(session_id,"default")
+    monkeypatch.setattr(ownership,"_execution_terminal",lambda *args:True)
+    bound=ownership.bind_quick_session_ownership(session_id,"default")
+    assert bound["server_name"]=="Headway-Live"
 
 
 def test_session_position_identity_accepts_origin_command_suffix(isolated_db, monkeypatch):
