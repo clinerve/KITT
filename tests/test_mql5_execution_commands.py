@@ -505,7 +505,7 @@ def test_active_broker_quick_session_blocks_generic_untagged_signal_orders(comma
     with command_db() as db:
         db.execute("""
             CREATE TABLE quick_trading_sessions (
-                id TEXT PRIMARY KEY, execution_mode TEXT, status TEXT
+                id TEXT PRIMARY KEY, account_id TEXT, execution_mode TEXT, status TEXT
             )
         """)
         db.execute("""
@@ -514,8 +514,8 @@ def test_active_broker_quick_session_blocks_generic_untagged_signal_orders(comma
             )
         """)
         db.execute(
-            "INSERT INTO quick_trading_sessions VALUES (?,?,?)",
-            ("quick-session-1", "BROKER_MONITOR_ONLY", "RUNNING"),
+            "INSERT INTO quick_trading_sessions VALUES (?,?,?,?)",
+            ("quick-session-1", "broker:profile-a:12345", "BROKER_MONITOR_ONLY", "RUNNING"),
         )
         db.execute(
             "INSERT INTO quick_session_execution_ownership VALUES (?,?)",
