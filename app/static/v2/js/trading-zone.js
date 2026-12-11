@@ -328,7 +328,7 @@
                     <div><span>Realised P/L</span><strong>USD ${Number(session.realised_pnl || 0).toFixed(2)}</strong></div>
                     <div><span>Floating P/L</span><strong>USD ${Number(session.floating_pnl || 0).toFixed(2)}</strong></div>
                     <div><span>Costs</span><strong>USD ${Number(session.costs || 0).toFixed(2)}</strong></div>
-                    <div><span>Time remaining</span><strong id="kittQuickRemaining" data-remaining="${Number(session.remaining_seconds || 0)}">${Math.floor(Number(session.remaining_seconds || 0) / 60).toString().padStart(2, "0")}:${(Number(session.remaining_seconds || 0) % 60).toString().padStart(2, "0")}</strong></div>
+                    <div><span>Time remaining</span><strong id="kittQuickRemaining" data-status="${escapeHTML(session.status)}" data-remaining="${Number(session.remaining_seconds || 0)}">${Math.floor(Number(session.remaining_seconds || 0) / 60).toString().padStart(2, "0")}:${(Number(session.remaining_seconds || 0) % 60).toString().padStart(2, "0")}</strong></div>
                     <div><span>Deadline</span><strong>${escapeHTML(new Date(session.deadline_at).toLocaleString())}</strong></div>
                 </div>
                 <p class="kitt-small-note">Session record is persisted. Trusted live P/L ingestion, automatic entry blocking, position closure and deadline enforcement are not connected yet.</p>
@@ -729,9 +729,16 @@ async function historyView() {
                 const minutes = Math.floor(remaining / 60).toString().padStart(2, "0");
                 const seconds = (remaining % 60).toString().padStart(2, "0");
                 quickRemaining.textContent = minutes + ":" + seconds;
-                if (remaining <= 0 && state.quickCountdownTimer) {
-                    window.clearInterval(state.quickCountdownTimer);
-                    state.quickCountdownTimer = null;
+                if (remaining <= 0) {
+                    if (state.quickCountdownTimer) {
+                        window.clearInterval(state.quickCountdownTimer);
+                        state.quickCountdownTimer = null;
+                    }
+                    if (quickRemaining.dataset.status === "RUNNING") {
+                        quickRemaining.dataset.status = "REFRESHING";
+                        window.setTimeout(() => renderTab(), 0);
+                    }
+                    return;
                 }
                 remaining = Math.max(0, remaining - 1);
             };
