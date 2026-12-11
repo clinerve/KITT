@@ -336,6 +336,17 @@ def test_signal_is_rejected_after_profile_account_binding_changes(signal_db, mon
         delivery, "get_profile_broker",
         lambda profile_id: {"broker": "HEADWAY", "account_id": "new-demo-account"},
     )
+    monkeypatch.setattr(
+        delivery, "get_bridge_status",
+        lambda profile_id: {
+            "connected": True, "authenticated": True,
+            "broker": "HEADWAY", "account_id": "new-demo-account",
+            "instruments": [{
+                "symbol": "EURUSD", "quote_usable": True,
+                "bid": 1.1000, "ask": 1.1001,
+            }],
+        },
+    )
     result = delivery.poll_signals("profile-a")
     assert result["count"] == 0
     with delivery.get_connection() as db:
