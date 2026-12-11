@@ -218,6 +218,9 @@ def test_demo_execution_module_is_opt_in_and_hard_restricted_to_demo_accounts():
     assert "OrderCheck(request,check)" in source
     assert "OrderSend(request,result)" in source
     assert "GlobalVariableSet(marker" in source
+    assert "GlobalVariablesFlush()" in source
+    assert "ACCOUNT_MARGIN_MODE_RETAIL_NETTING" in source
+    assert "ACCOUNT_MARGIN_MODE_EXCHANGE" in source
     assert "KITT_TerminalInstanceId()" in source
     assert "TERMINAL_DATA_PATH" in source
     assert "terminal_id" in source
