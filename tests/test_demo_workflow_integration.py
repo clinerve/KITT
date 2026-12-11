@@ -264,3 +264,98 @@ def test_quick_demo_queue_rejects_session_account_mismatch(tmp_path, monkeypatch
             quick_session_id=session["id"],
             setup_id="setup-mismatch",
         )
+
+
+
+def test_research_setup_executes_as_broker_lots_with_contract_aware_pnl(
+    tmp_path, monkeypatch
+):
+    from app.services import demo_risk, demo_sizing_profile, setup_engine
+
+    shared_db = tmp_path / "contract-aware-demo.db"
+    monkeypatch.setattr(demo_account, "DATABASE_PATH", shared_db)
+    monkeypatch.setattr(demo_pending_queue, "DATABASE_PATH", shared_db)
+    monkeypatch.setattr(demo_pending_queue, "autonomous_demo_allowed", lambda: True)
+    monkeypatch.setattr(demo_pending_queue, "record_activity", lambda **_kwargs: None)
+    monkeypatch.setattr(
+        demo_sizing_profile, "get_profile",
+        lambda _account_id: (_ for _ in ()).throw(ValueError("No saved sizing profile.")),
+    )
+    monkeypatch.setattr(
+        demo_account, "resolve_demo_contract_size",
+        lambda symbol: (100_000.0, "TEST_BROKER_METADATA"),
+    )
+    monkeypatch.setattr(
+        demo_risk, "resolve_demo_contract_size",
+        lambda symbol: (100_000.0, "TEST_BROKER_METADATA"),
+    )
+
+    account = demo_account.create_demo_account(
+        name="Contract Aware Demo",
+        starting_balance=10_000,
+        leverage_ceiling=100,
+    )
+    setup = {
+        "id": "contract-aware-setup",
+        "status": "PENDING",
+        "symbol": "EURUSD",
+        "direction": "BUY",
+        "entry_price": 1.10000,
+        "stop_loss": 1.09000,
+        "target_1": 1.12000,
+    }
+    monkeypatch.setattr(setup_engine, "get_setup", lambda _setup_id: setup)
+
+    result = demo_pending_queue.submit_demo_setup(
+        setup_id=setup["id"],
+        quantity=0.01,
+        leverage=10,
+        account_id=account["id"],
+    )
+
+    assert result["status"] == "PROCESSED"
+    assert result["risk_assessment"]["metrics"]["quantity_unit"] == "LOTS"
+    assert result["risk_assessment"]["metrics"]["contract_size"] == 100_000.0
+    assert result["risk_assessment"]["metrics"]["estimated_stop_exposure"] == pytest.approx(10.0)
+
+    position = demo_account.list_demo_positions(account["id"], "OPEN")[0]
+    assert position["quantity"] == pytest.approx(0.01)
+    assert position["quantity_unit"] == "LOTS"
+    assert position["contract_size"] == pytest.approx(100_000.0)
+    assert position["contract_size_source"] == "TEST_BROKER_METADATA"
+    assert position["margin_used"] == pytest.approx(110.0)
+
+    marked = demo_account.mark_simulated_position(position["id"], 1.10100)
+    assert marked["unrealised_pnl"] == pytest.approx(10.0)
+
+    closed = demo_account.close_simulated_position(position["id"], 1.10200)
+    assert closed["realised_pnl"] == pytest.approx(20.0)
+    assert closed["new_balance"] == pytest.approx(10_020.0)
+
+
+def test_legacy_demo_queue_rows_default_to_unit_quantity(tmp_path, monkeypatch):
+    import sqlite3
+
+    path = tmp_path / "legacy-demo-queue.db"
+    monkeypatch.setattr(demo_pending_queue, "DATABASE_PATH", path)
+    with sqlite3.connect(path) as db:
+        db.execute("""CREATE TABLE kitt_demo_queue (
+            id TEXT PRIMARY KEY, account_id TEXT NOT NULL, symbol TEXT NOT NULL,
+            direction TEXT NOT NULL, quantity REAL NOT NULL, entry_price REAL NOT NULL,
+            stop_loss REAL NOT NULL, target_price REAL, leverage INTEGER NOT NULL,
+            status TEXT NOT NULL, rejection_reason TEXT, position_id TEXT,
+            request_data TEXT NOT NULL, created_at TEXT NOT NULL, updated_at TEXT NOT NULL
+        )""")
+        db.execute("""INSERT INTO kitt_demo_queue (
+            id, account_id, symbol, direction, quantity, entry_price, stop_loss,
+            target_price, leverage, status, request_data, created_at, updated_at
+        ) VALUES ('legacy-queue-1', 'demo-1', 'EURUSD', 'BUY', 1000, 1.1, 1.09,
+                  1.12, 10, 'PROCESSED', '{}', '2026-12-11T10:00:00+00:00',
+                  '2026-12-11T10:00:00+00:00')""")
+
+    demo_pending_queue.initialise_queue_schema()
+    with sqlite3.connect(path) as db:
+        row = db.execute(
+            "SELECT quantity_unit FROM kitt_demo_queue WHERE id = 'legacy-queue-1'"
+        ).fetchone()
+    assert row[0] == "UNITS"
