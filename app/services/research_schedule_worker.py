@@ -211,10 +211,12 @@ class ResearchScheduleWorker:
             logger.exception("Scheduled Quick Demo session processing failed")
 
         due_attempts = []
+        schedule_blocked = False
         for schedule in schedules:
             if not schedule.get("enabled"):
                 continue
             if not market_source:
+                schedule_blocked = True
                 due_attempts.append({
                     "symbol": schedule["symbol"],
                     "timeframe": schedule["timeframe"],
@@ -275,6 +277,10 @@ class ResearchScheduleWorker:
                     "reason": str(exc)[:200],
                 })
 
+        if schedule_blocked:
+            self._cycles_failed += 1
+            self._last_error = "Scheduled research was blocked because the authenticated MT5 market source is unavailable."
+
         position_monitor_failed = False
         try:
             from app.services.demo_position_monitor import monitor_current_demo_account_positions
@@ -300,6 +306,7 @@ class ResearchScheduleWorker:
             not any(item.get("status") == "failed" for item in due_attempts)
             and not position_monitor_failed
             and not quick_demo_failed
+            and not schedule_blocked
         ):
             self._last_successful_poll_at = self._last_poll_at
             self._last_error = None
