@@ -14,6 +14,9 @@ from app.live.accounts import (DEFAULT_PROFILE_ID, bind_profile_broker, get_prof
                                list_broker_options, unbind_profile_broker)
 from app.services.mt5_candle_sync import sync_mt5_candle_batches
 from app.live.signal_delivery import acknowledge_signal, poll_signals
+from app.live.execution_commands import (
+    acknowledge_demo_execution_command, poll_demo_execution_commands,
+)
 
 router = APIRouter(prefix="/live-api", tags=["KITT LIVE Integration"])
 
@@ -174,6 +177,21 @@ class SignalAcknowledgementRequest(BaseModel):
     model_config = ConfigDict(extra="forbid")
     signal_id: str = Field(min_length=1, max_length=64)
     outcome: Literal["RECEIVED", "REJECTED"]
+    reason: str = Field(default="", max_length=240)
+
+class ExecutionCommandPollRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    limit: int = Field(default=1, ge=1, le=5)
+
+
+class ExecutionCommandAcknowledgementRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    command_id: str = Field(min_length=1, max_length=64)
+    outcome: Literal["EXECUTED", "REJECTED", "UNKNOWN"]
+    terminal_ticket: str = Field(default="", max_length=32)
+    fill_price: float | None = Field(default=None, gt=0, allow_inf_nan=False)
+    filled_volume: float | None = Field(default=None, gt=0, allow_inf_nan=False)
+    retcode: int | None = None
     reason: str = Field(default="", max_length=240)
 
 
@@ -355,6 +373,43 @@ async def acknowledge_bridge_signal(
         "status": "accepted",
         **result,
         "order_submission_enabled": False,
+    }
+
+
+@router.post("/profiles/{profile_id}/bridge/execution/poll")
+async def poll_demo_execution(profile_id: str, payload: ExecutionCommandPollRequest, request: Request):
+    """Deliver idempotent, risk-sized commands to a matching Demo/Trial MT5 terminal."""
+    await _authenticate_signal_request(profile_id, request)
+    try:
+        result = poll_demo_execution_commands(profile_id, limit=payload.limit)
+    except ValueError as error:
+        raise HTTPException(status_code=409, detail=str(error)) from error
+    return {
+        **result,
+        "command_delivery_enabled": True,
+        "broker_order_submission_enabled": False,
+    }
+
+
+@router.post("/profiles/{profile_id}/bridge/execution/ack")
+async def acknowledge_demo_execution(
+    profile_id: str, payload: ExecutionCommandAcknowledgementRequest, request: Request
+):
+    await _authenticate_signal_request(profile_id, request)
+    try:
+        result = acknowledge_demo_execution_command(
+            profile_id, payload.command_id, outcome=payload.outcome,
+            terminal_ticket=payload.terminal_ticket, fill_price=payload.fill_price,
+            filled_volume=payload.filled_volume, retcode=payload.retcode,
+            reason=payload.reason,
+        )
+    except ValueError as error:
+        raise HTTPException(status_code=409, detail=str(error)) from error
+    return {
+        "status": "accepted",
+        **result,
+        "command_delivery_enabled": True,
+        "broker_order_submission_enabled": False,
     }
 
 
