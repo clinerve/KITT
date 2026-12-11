@@ -91,6 +91,37 @@ Do not expose a local HTTP API to the public internet. Use HTTPS for remote
 connectivity, a unique secret per profile/installation, firewall restrictions,
 and secret rotation after any suspected disclosure.
 
+## Signal delivery API (server side implemented; EA polling pending)
+
+The API now exposes two additional signed POST routes:
+
+- `/live-api/profiles/{profile_id}/bridge/signals/poll` with JSON
+  `{"limit":10}`. The limit is 1–20. The response contains account-scoped
+  signals and a delivery count. A delivered signal is returned again until it
+  is acknowledged, so a transient lost response does not silently lose it.
+- `/live-api/profiles/{profile_id}/bridge/signals/ack` with JSON
+  `{"signal_id":"...","outcome":"RECEIVED","reason":""}`. Outcomes are
+  `RECEIVED` or `REJECTED`; acknowledgements are idempotent and scoped to
+  the same profile.
+
+Both routes use the existing timestamp, one-use nonce and HMAC-SHA256 request
+signature headers. The signature canonical string includes the exact HTTP
+method, URL path and raw JSON request body. The API refuses polling and
+acknowledgement unless the profile has a fresh authenticated MT5 connection
+whose broker/account identity matches its selected binding.
+
+Signal publication is an internal operation, not a public HTTP endpoint. The
+publisher requires an explicit upstream risk-approval flag and approval
+reference, a non-expired setup, a valid stop-loss side, and the matching
+`mt5_ea:{broker}:{account_id}` market-data source. Duplicate publication for
+the same profile/setup returns the original signal. This is a delivery
+contract only: receiving or acknowledging a signal does not authorize or
+submit a broker order.
+
+The current EA does not yet poll or acknowledge these routes. Until its
+response parsing, validation and acknowledgement implementation is complete,
+signals remain server-side only.
+
 ## Important execution boundary
 
 This EA is **telemetry-only**. It has no order-send, order-modify, or
