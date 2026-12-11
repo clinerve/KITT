@@ -108,8 +108,9 @@ The API now exposes two additional signed POST routes:
 Both routes use the existing timestamp, one-use nonce and HMAC-SHA256 request
 signature headers. The signature canonical string includes the exact HTTP
 method, URL path and raw JSON request body. The API refuses polling and
-acknowledgement unless the profile has a fresh authenticated MT5 connection
-whose broker/account identity matches its selected binding.
+acknowledgement unless the profile has a fresh authenticated MT5 Demo/Trial
+connection whose broker, account and configured server identity match its
+selected binding. Live/Real server names are blocked from signal delivery.
 
 Signal publication is an internal operation, not a public HTTP endpoint. The
 publisher requires an explicit upstream risk-approval flag and approval
