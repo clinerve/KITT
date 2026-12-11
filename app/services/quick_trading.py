@@ -241,6 +241,11 @@ def derive_broker_sizing_inputs(*, entry_price: float, stop_loss: float,
     if margin_currency not in {symbol[:3], symbol[3:], "USD"}:
         raise ValueError("Broker margin currency requires an unsupported conversion path.")
 
+    if side == "BUY" and stop >= entry:
+        raise ValueError("A BUY stop loss must be below the entry price.")
+    if side == "SELL" and stop <= entry:
+        raise ValueError("A SELL stop loss must be above the entry price.")
+
     tick_size = finite_positive("trade_tick_size", instrument.get("trade_tick_size"))
     tick_value_loss = finite_positive(
         "trade_tick_value_loss", instrument.get("trade_tick_value_loss")
@@ -254,7 +259,10 @@ def derive_broker_sizing_inputs(*, entry_price: float, stop_loss: float,
     if volume_max < volume_min or volume_step > volume_max:
         raise ValueError("Broker volume constraints are inconsistent.")
 
-    risk_ticks = abs(entry - stop) / tick_size
+    # Round risk distance UP to a whole broker tick so sizing cannot understate
+    # exposure when a strategy price is not aligned to the symbol's tick grid.
+    raw_risk_ticks = abs(entry - stop) / tick_size
+    risk_ticks = math.ceil(raw_risk_ticks - 1e-12)
     loss_per_lot = risk_ticks * tick_value_loss
     if not math.isfinite(loss_per_lot) or loss_per_lot <= 0:
         raise ValueError("Entry and stop must produce a positive broker-derived risk.")
@@ -265,6 +273,7 @@ def derive_broker_sizing_inputs(*, entry_price: float, stop_loss: float,
         "symbol": symbol,
         "direction": side,
         "risk_ticks": risk_ticks,
+        "risk_distance_price": risk_ticks * tick_size,
         "loss_per_lot": loss_per_lot,
         "margin_per_lot": margin_per_lot,
         "tick_size": tick_size,
@@ -326,14 +335,6 @@ def calculate_dynamic_volume(*, equity: float, free_margin: float, risk_budget_p
     steps = min(math.floor((raw - volume_min) / volume_step), max_steps) if raw >= volume_min else -1
     volume = round(volume_min + steps * volume_step, 8) if steps >= 0 else 0.0
     approved = volume >= volume_min
-    return {
-        "approved": approved, "volume": volume if approved else 0.0,
-        "risk_cap": round(risk_cap, 8), "remaining_risk": round(remaining_risk, 8),
-        "remaining_margin": round(remaining_margin, 8),
-        "estimated_risk": round(volume * loss_per_lot, 8),
-        "estimated_margin": round(volume * margin_per_lot, 8),
-        "reason": "SIZED_WITHIN_RISK_AND_MARGIN" if approved else "INSUFFICIENT_RISK_OR_MARGIN",
-    }
     return {
         "approved": approved, "volume": volume if approved else 0.0,
         "risk_cap": round(risk_cap, 8), "remaining_risk": round(remaining_risk, 8),
