@@ -58,12 +58,14 @@ def _resolve_identity(session_id: str, profile_id: str) -> dict[str, str]:
     if broker not in {"EXNESS", "HEADWAY"} or not account_id or not server:
         raise ValueError("A complete broker, account ID and MT5 server binding is required.")
     bridge = get_bridge_status(profile_id)
-    if not _demo_terminal(binding, bridge):
-        raise ValueError("A fresh, trading-enabled matching Demo/Trial MT5 terminal is required before session ownership can be bound.")
+    if bridge.get("connected") is not True or bridge.get("authenticated") is not True:
+        raise ValueError("A fresh authenticated MT5 bridge is required before session ownership can be bound.")
     if bridge.get("broker") != broker or str(bridge.get("account_id") or "") != account_id:
         raise ValueError("Bridge identity does not match the selected broker account.")
     if str(bridge.get("server") or "").casefold() != server.casefold():
         raise ValueError("Bridge server does not match the selected broker account.")
+    if not _demo_terminal(binding, bridge):
+        raise ValueError("A fresh, trading-enabled matching Demo/Trial MT5 terminal is required before session ownership can be bound.")
     return {
         "profile_id": profile_id, "broker": broker,
         "broker_account_id": account_id, "server_name": server,
