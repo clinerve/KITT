@@ -171,9 +171,13 @@ def publish_research_scan_if_eligible(
     freshness = market_data_freshness(
         setup.get("candle_timestamp"), str(setup.get("timeframe") or "")
     )
-    entry = float(setup.get("entry_price") or 0)
-    atr = float(setup.get("atr") or 0)
-    score = int(setup.get("score") or 0)
+    try:
+        entry = float(setup.get("entry_price") or 0)
+        atr = float(setup.get("atr") or 0)
+        score = int(setup.get("score") or 0)
+        stop = float(setup.get("stop_loss") or 0)
+    except (TypeError, ValueError, OverflowError):
+        return {"status": "not_eligible", "reason": "Setup prices, ATR or quality score are malformed."}
     checks = {
         "pending_directional_setup": setup.get("status") == "PENDING" and setup.get("direction") in {"BUY", "SELL"},
         "context_aligned": context.get("status") == "context_aligned",
@@ -194,7 +198,6 @@ def publish_research_scan_if_eligible(
     else:
         checks["entry_drift_within_half_atr"] = False
 
-    stop = float(setup.get("stop_loss") or 0)
     risk_distance = abs(entry - stop)
     checks["stop_geometry_within_atr_limit"] = (
         math.isfinite(stop) and stop > 0 and risk_distance > 0 and atr > 0
