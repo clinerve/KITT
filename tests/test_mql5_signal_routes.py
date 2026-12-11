@@ -131,3 +131,49 @@ def test_mql5_signal_ack_route_requires_matching_authenticated_account(monkeypat
     ))
     assert result["status"] == "accepted"
     assert result["order_submission_enabled"] is False
+
+
+def test_demo_execution_poll_route_is_signed_and_terminal_bound(monkeypatch):
+    path = "/live-api/profiles/profile-a/bridge/execution/poll"
+    body = b'{"terminal_id":"terminal-a","limit":1}'
+    monkeypatch.setattr(live_routes.settings, "LIVE_BRIDGE_SHARED_SECRET", SECRET)
+    monkeypatch.setattr(live_routes, "consume_bridge_nonce", lambda nonce: None)
+    monkeypatch.setattr(
+        live_routes, "poll_demo_execution_commands",
+        lambda profile_id, terminal_id, limit: {
+            "status": "success", "commands": [], "count": 0,
+            "received_terminal_id": terminal_id,
+        },
+    )
+    result = asyncio.run(live_routes.poll_demo_execution(
+        "profile-a",
+        live_routes.ExecutionCommandPollRequest(terminal_id="terminal-a", limit=1),
+        signed_request(path, body),
+    ))
+    assert result["received_terminal_id"] == "terminal-a"
+    assert result["command_delivery_enabled"] is True
+    assert result["broker_order_submission_enabled"] is False
+
+
+def test_demo_execution_ack_route_requires_signed_terminal_identity(monkeypatch):
+    path = "/live-api/profiles/profile-a/bridge/execution/ack"
+    body = b'{"command_id":"command-a","terminal_id":"terminal-a","outcome":"UNKNOWN","reason":"uncertain"}'
+    monkeypatch.setattr(live_routes.settings, "LIVE_BRIDGE_SHARED_SECRET", SECRET)
+    monkeypatch.setattr(live_routes, "consume_bridge_nonce", lambda nonce: None)
+    monkeypatch.setattr(
+        live_routes, "acknowledge_demo_execution_command",
+        lambda profile_id, command_id, terminal_id, **kwargs: {
+            "command_id": command_id, "state": kwargs["outcome"],
+            "terminal_id": terminal_id, "idempotent": False,
+        },
+    )
+    result = asyncio.run(live_routes.acknowledge_demo_execution(
+        "profile-a",
+        live_routes.ExecutionCommandAcknowledgementRequest(
+            command_id="command-a", terminal_id="terminal-a",
+            outcome="UNKNOWN", reason="uncertain",
+        ),
+        signed_request(path, body),
+    ))
+    assert result["terminal_id"] == "terminal-a"
+    assert result["broker_order_submission_enabled"] is False
