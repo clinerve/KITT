@@ -246,9 +246,14 @@ def test_quick_demo_queue_rejects_session_account_mismatch(tmp_path, monkeypatch
         name="Quick Demo Account A", starting_balance=10_000, leverage_ceiling=10,
     )
     session = quick_trading.start_quick_session(account_a["id"], 25)
+    with demo_account.connect() as db:
+        db.execute(
+            "UPDATE quick_trading_sessions SET account_id = ? WHERE id = ?",
+            ("another-account", session["id"]),
+        )
     with pytest.raises(ValueError, match="do not match"):
         demo_account.open_simulated_position(
-            account_id="another-account",
+            account_id=account_a["id"],
             symbol="EURUSD",
             direction="BUY",
             quantity=100,
