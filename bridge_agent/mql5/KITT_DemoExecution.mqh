@@ -28,6 +28,25 @@ bool KITT_DemoExecutionAllowed()
       KITT_ExecutionAllowed();
 }
 
+bool KITT_PositionManagementAllowed()
+{
+   long mode=AccountInfoInteger(ACCOUNT_TRADE_MODE);
+   string server=AccountInfoString(ACCOUNT_SERVER);
+   StringToLower(server);
+   bool account_identity=(IntegerToString(AccountInfoInteger(ACCOUNT_LOGIN))==ExpectedAccountLogin &&
+      AccountInfoString(ACCOUNT_SERVER)==ExpectedServerName && server!="");
+   bool terminal_ready=TerminalInfoInteger(TERMINAL_CONNECTED) &&
+      TerminalInfoInteger(TERMINAL_TRADE_ALLOWED) && MQLInfoInteger(MQL_TRADE_ALLOWED) &&
+      AccountInfoInteger(ACCOUNT_TRADE_ALLOWED) && AccountInfoInteger(ACCOUNT_TRADE_EXPERT);
+   if(mode==ACCOUNT_TRADE_MODE_DEMO)
+      return EnableDemoOrderExecution && account_identity && terminal_ready &&
+         (StringFind(server,"demo")>=0 || StringFind(server,"trial")>=0);
+   if(mode==ACCOUNT_TRADE_MODE_REAL)
+      return account_identity && terminal_ready &&
+         StringFind(server,"demo")<0 && StringFind(server,"trial")<0;
+   return false;
+}
+
 string KITT_TerminalInstanceId()
 {
    string fingerprint = "";
@@ -135,7 +154,7 @@ bool KITT_ManageDemoPosition(const string json,const string action)
       KITT_SendExecutionAck(id,"REJECTED","",0,0,0,"Position-management command expired.");
       return false;
    }
-   if(id==""||ticket==0||!KITT_ExecutionAllowed()||
+   if(id==""||ticket==0||!KITT_PositionManagementAllowed()||
       broker!=BrokerCode||account!=ExpectedAccountLogin||server!=ExpectedServerName||
       (symbol!="EURUSD"&&symbol!="XAUUSD")||
       (direction!="BUY"&&direction!="SELL")||
@@ -449,7 +468,7 @@ bool KITT_ExecuteDemoCommand(const string json)
 
 bool KITT_PollDemoExecution()
 {
-   if(!KITT_ExecutionAllowed()) return true;
+   if(!KITT_ExecutionAllowed()&&!KITT_PositionManagementAllowed()) return true;
    if(g_last_execution_poll>0&&TimeLocal()-g_last_execution_poll<ExecutionPollSeconds)
       return true;
    string path="/live-api/profiles/"+ProfileId+"/bridge/execution/poll";
