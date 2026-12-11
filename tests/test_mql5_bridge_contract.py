@@ -97,6 +97,7 @@ def test_mql5_bridge_matches_authenticated_heartbeat_contract():
         "DEAL_COMMISSION",
         "DEAL_SWAP",
         "DEAL_FEE",
+        "deal_history_truncated",
         "POSITION_IDENTIFIER",
         "POSITION_MAGIC",
         "POSITION_TIME_MSC",
