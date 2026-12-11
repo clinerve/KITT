@@ -224,7 +224,7 @@ def test_quick_demo_dispatch_requires_active_virtual_session_and_uses_risk_check
     )
 
     result = worker_module._dispatch_quick_demo_setup(
-        {"id": "setup-1", "status": "PENDING"},
+        {"id": "setup-1", "status": "PENDING", "source": "mt5_bridge:headway:6475712"},
         source="mt5_bridge:headway:6475712",
     )
 
@@ -270,7 +270,10 @@ def test_worker_dispatches_only_the_persisted_replacement_from_research(monkeypa
         lambda *_args: {
             "status": "completed",
             "setup_monitor": {
-                "replacement": {"id": "setup-3", "status": "PENDING"},
+                "replacement": {
+                    "id": "setup-3", "status": "PENDING",
+                    "source": "mt5_bridge:headway:6475712",
+                },
             },
         },
     )
@@ -290,3 +293,25 @@ def test_worker_dispatches_only_the_persisted_replacement_from_research(monkeypa
         "mt5_bridge:headway:6475712",
     )]
     assert result["attempts"][0]["quick_demo_dispatch"]["status"] == "dispatched"
+
+
+
+def test_quick_demo_dispatch_rejects_unavailable_or_mismatched_market_source(monkeypatch):
+    from app.services import demo_account
+
+    monkeypatch.setattr(
+        demo_account, "get_account",
+        lambda: pytest.fail("Must reject before resolving an account."),
+    )
+    setup = {
+        "id": "setup-4", "status": "PENDING",
+        "source": "mt5_bridge:headway:6475712",
+    }
+
+    unavailable = worker_module._dispatch_quick_demo_setup(setup, source=None)
+    mismatch = worker_module._dispatch_quick_demo_setup(
+        setup, source="mt5_bridge:exness:12345",
+    )
+
+    assert unavailable["status"] == "market_source_unavailable"
+    assert mismatch["status"] == "market_source_mismatch"
