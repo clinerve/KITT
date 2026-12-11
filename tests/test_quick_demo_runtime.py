@@ -1,0 +1,162 @@
+from datetime import datetime, timezone
+
+import pytest
+
+from app.services import demo_account, quick_demo_runtime, quick_trading, trading_control
+
+
+@pytest.fixture
+def runtime_db(tmp_path, monkeypatch):
+    from app.db import database
+
+    path = tmp_path / "quick-demo-runtime.db"
+    monkeypatch.setattr(database, "DATABASE_PATH", path)
+    monkeypatch.setattr(demo_account, "DATABASE_PATH", path)
+    monkeypatch.setattr(trading_control, "DATABASE_PATH", path)
+    demo_account.initialise_demo_schema()
+    quick_trading.initialise_quick_session_schema()
+    trading_control.initialise_control_schema()
+    return path
+
+
+def _create_runtime_position(account, session, *, quantity=1000.0):
+    return demo_account.open_simulated_position(
+        account_id=account["id"],
+        symbol="EURUSD",
+        direction="BUY",
+        quantity=quantity,
+        entry_price=1.10000,
+        leverage=10,
+        stop_loss=1.09000,
+        target_price=1.20000,
+        quick_session_id=session["id"],
+        setup_id="quick-setup-1",
+    )
+
+
+def _fresh_feed(monkeypatch, close_price=1.12000):
+    from app.services import market_data, setup_engine
+
+    monkeypatch.setattr(
+        market_data, "get_market_data",
+        lambda *args, **kwargs: [{
+            "timestamp": "2026-12-11T18:00:00+00:00",
+            "close": close_price,
+        }],
+    )
+    monkeypatch.setattr(
+        setup_engine, "market_data_freshness",
+        lambda timestamp, timeframe: {"status": "fresh", "age_seconds": 1},
+    )
+
+
+def test_quick_demo_runtime_closes_only_session_owned_positions_after_target(
+    runtime_db, monkeypatch
+):
+    monkeypatch.setattr(
+        "app.services.learning.record_demo_learning_observation",
+        lambda position_id: {"status": "recorded"},
+    )
+    account = demo_account.create_demo_account(
+        name="Quick Demo Runtime",
+        starting_balance=10_000,
+        leverage_ceiling=10,
+    )
+    session = quick_trading.start_quick_session(account["id"], 10)
+    owned = _create_runtime_position(account, session)
+    manual = demo_account.open_simulated_position(
+        account_id=account["id"],
+        symbol="EURUSD",
+        direction="BUY",
+        quantity=10.0,
+        entry_price=1.10000,
+        leverage=10,
+        stop_loss=1.09000,
+        target_price=1.20000,
+    )
+    demo_account.mark_simulated_position(owned["position_id"], 1.12000)
+    demo_account.mark_simulated_position(manual["position_id"], 1.11000)
+    trading_control.set_control("AUTONOMOUS_DEMO")
+    _fresh_feed(monkeypatch, 1.12000)
+
+    result = quick_demo_runtime.process_quick_demo_session(
+        session["id"], source="mt5_bridge:headway:6475712",
+    )
+
+    assert result["status"] == "completed"
+    assert result["session"]["status"] == "COMPLETED"
+    assert result["session"]["net_session_pnl"] == pytest.approx(20.0)
+    assert result["broker_orders_enabled"] is False
+    assert result["order_submission_enabled"] is False
+    owned_after = demo_account.list_demo_positions(account["id"], "CLOSED")
+    assert [item["id"] for item in owned_after] == [owned["position_id"]]
+    manual_open = demo_account.list_demo_positions(account["id"], "OPEN")
+    assert [item["id"] for item in manual_open] == [manual["position_id"]]
+    assert trading_control.get_control()["mode"] == "MONITOR_ONLY"
+
+
+def test_quick_demo_runtime_waits_for_fresh_price_before_closing(
+    runtime_db, monkeypatch
+):
+    account = demo_account.create_demo_account(
+        name="Quick Demo Stale Feed",
+        starting_balance=10_000,
+        leverage_ceiling=10,
+    )
+    session = quick_trading.start_quick_session(account["id"], 10)
+    position = _create_runtime_position(account, session)
+    quick_trading.evaluate_quick_session(
+        session["id"], realised_pnl=10, floating_pnl=0,
+    )
+    from app.services import market_data, setup_engine
+    monkeypatch.setattr(market_data, "get_market_data", lambda *args, **kwargs: [])
+    monkeypatch.setattr(
+        setup_engine, "market_data_freshness",
+        lambda timestamp, timeframe: {"status": "stale"},
+    )
+
+    result = quick_demo_runtime.process_quick_demo_session(
+        session["id"], source="mt5_bridge:headway:6475712",
+    )
+
+    assert result["status"] == "closing_waiting_for_fresh_price"
+    assert result["session"]["status"] == "CLOSING"
+    assert result["open_session_position_count"] == 1
+    assert demo_account.list_demo_positions(account["id"], "OPEN")[0]["id"] == position["position_id"]
+
+
+def test_quick_demo_runtime_refuses_broker_monitor_session(runtime_db):
+    account = demo_account.create_demo_account(
+        name="Broker Monitor Session",
+        starting_balance=10_000,
+        leverage_ceiling=10,
+    )
+    session = quick_trading.start_quick_session(
+        account["id"], 10, execution_mode="BROKER_MONITOR_ONLY",
+    )
+    with pytest.raises(ValueError, match="VIRTUAL_DEMO"):
+        quick_demo_runtime.process_quick_demo_session(session["id"], source=None)
+
+
+def test_quick_demo_position_open_requires_running_virtual_session(runtime_db):
+    account = demo_account.create_demo_account(
+        name="Quick Demo Session Guard",
+        starting_balance=10_000,
+        leverage_ceiling=10,
+    )
+    session = quick_trading.start_quick_session(account["id"], 10)
+    quick_trading.evaluate_quick_session(
+        session["id"], realised_pnl=10, floating_pnl=0,
+    )
+    with pytest.raises(ValueError, match="RUNNING VIRTUAL_DEMO"):
+        demo_account.open_simulated_position(
+            account_id=account["id"],
+            symbol="EURUSD",
+            direction="BUY",
+            quantity=1000,
+            entry_price=1.1,
+            leverage=10,
+            stop_loss=1.09,
+            quick_session_id=session["id"],
+            setup_id="quick-setup-closed",
+        )
