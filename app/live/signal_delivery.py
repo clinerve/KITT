@@ -271,7 +271,9 @@ def poll_signals(profile_id: str, *, limit: int = 10) -> dict[str, Any]:
         lifecycle = get_setup_lifecycle(item["setup_id"])
         lifecycle_status = str((lifecycle or {}).get("status") or "").upper()
         rejection_reason = ""
-        if lifecycle_status not in {"PENDING", "ACTIVE"}:
+        if item["broker"] != binding["broker"] or str(item["account_id"]) != str(binding["account_id"]):
+            rejection_reason = "Profile broker/account binding changed after this signal was created."
+        elif lifecycle_status not in {"PENDING", "ACTIVE"}:
             rejection_reason = (
                 "KITT setup lifecycle is missing or no longer eligible "
                 f"(status={lifecycle_status or 'MISSING'})."
@@ -377,6 +379,12 @@ def acknowledge_signal(
         ).fetchone()
         if row is None:
             raise ValueError("Signal does not exist for this profile.")
+        binding = get_profile_broker(profile_id)
+        if (
+            row["broker"] != binding.get("broker")
+            or str(row["account_id"]) != str(binding.get("account_id") or "")
+        ):
+            raise ValueError("Signal belongs to a different broker/account binding.")
         if row["state"] in {"ACKNOWLEDGED", "REJECTED", "EXPIRED"}:
             if row["state"] == state:
                 return {"signal_id": signal_id, "state": row["state"], "idempotent": True}
