@@ -433,11 +433,12 @@
     };
     const feedback = document.getElementById("liveBrokerFeedback");
     try {
-      const [options, bindingData, integration, bridgeData] = await Promise.all([
+      const [options, bindingData, integration, bridgeData, quickPermission] = await Promise.all([
         getJson("/live-api/brokers"),
         getJson("/live-api/profiles/default/broker"),
         getJson("/live-api/status"),
-        getJson("/live-api/profiles/default/bridge/status")
+        getJson("/live-api/profiles/default/bridge/status"),
+        getJson("/live-api/profiles/default/quick-execution/permission")
       ]);
       const binding = bindingData.binding || {};
       const brokerSelect = document.getElementById("liveBrokerSelect");
@@ -454,15 +455,18 @@
       updateBridgeSetupCommands();
       setText("liveEnvironmentStatus", "LIVE mode enabled and selectable");
       setText("liveAdapterStatus", binding.broker
-        ? `${binding.broker} selected; adapter not implemented`
+        ? `${binding.broker} selected; direct MT5 EA connector`
         : "No broker selected");
       setText("liveBridgeStatus", bridgeData.bridge?.connected
-        ? "Bridge connected for telemetry; execution still unavailable"
+        ? `Bridge connected · ${bridgeData.bridge?.account_trade_mode || "Unknown"} account`
         : bridgeData.bridge?.blocked_reason || "No bridge paired");
-      setText("liveExecutionStatus", integration.integration?.execution_ready ? "Ready" : "Not ready");
-      setText("liveOrderStatus", integration.integration?.order_submission_enabled
-        ? "Execution gate reports enabled"
-        : "Blocked; no broker orders can be submitted");
+      const liveQuickReady = quickPermission.armed === true &&
+        bridgeData.bridge?.account_trade_mode === "REAL" &&
+        bridgeData.bridge?.connected === true;
+      setText("liveExecutionStatus", liveQuickReady ? "Quick Ready" : "Quick Not Armed");
+      setText("liveOrderStatus", liveQuickReady
+        ? "Live Quick permission armed; generic Live orders remain blocked"
+        : "Live Quick requires verified REAL account and explicit arming");
       if (feedback) {
         feedback.textContent = binding.broker
           ? `Selected ${binding.broker} account ${binding.account_id}. Connection: ${binding.connection_status || "NOT_CONNECTED"}.`
