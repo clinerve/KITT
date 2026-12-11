@@ -283,3 +283,71 @@ def test_quick_demo_deadline_stops_session_when_position_feed_is_stale(runtime_d
     assert result["session"]["close_reason"] == "MAXIMUM_DURATION_REACHED"
     assert result["session"]["net_session_pnl"] == pytest.approx(0.0)
     assert result["open_session_position_count"] == 1
+
+def test_quick_demo_end_to_end_dispatch_monitor_and_confirmed_close(runtime_db, monkeypatch):
+    from app.services import (
+        activity_log, demo_pending_queue, demo_sizing_profile, setup_engine,
+    )
+
+    # All persistent services in this integration path share the isolated test DB.
+    monkeypatch.setattr(demo_pending_queue, "DATABASE_PATH", runtime_db)
+    monkeypatch.setattr(demo_sizing_profile, "DATABASE_PATH", runtime_db)
+    monkeypatch.setattr(setup_engine, "DATABASE_PATH", runtime_db)
+    monkeypatch.setattr(activity_log, "DATABASE_PATH", runtime_db)
+    monkeypatch.setattr(
+        "app.services.learning.record_demo_learning_observation",
+        lambda position_id: {"status": "recorded"},
+    )
+
+    account = demo_account.create_demo_account(
+        name="Quick Demo End-to-End",
+        starting_balance=10_000,
+        leverage_ceiling=10,
+    )
+    demo_sizing_profile.save_profile(
+        account["id"], quantity=0.01, leverage=1,
+        max_concurrent_positions=1, enabled=True,
+    )
+    session = quick_trading.start_quick_session(account["id"], 10)
+    trading_control.set_control("AUTONOMOUS_DEMO")
+
+    setup = {
+        "id": "e2e-quick-setup",
+        "status": "PENDING",
+        "source": "mt5_bridge:headway:test",
+        "symbol": "EURUSD",
+        "direction": "BUY",
+        "entry_price": 1.10000,
+        "stop_loss": 1.09000,
+        "target_1": 1.12000,
+    }
+    monkeypatch.setattr(setup_engine, "get_setup", lambda setup_id: setup)
+    dispatched = demo_pending_queue.dispatch_research_setup_to_demo_if_enabled(
+        setup, source="mt5_bridge:headway:test",
+    )
+
+    assert dispatched["status"] == "dispatched"
+    assert dispatched["quick_session_id"] == session["id"]
+    assert dispatched["broker_orders_enabled"] is False
+    position_id = dispatched["result"]["position_id"]
+    opened = demo_account.list_demo_positions(account["id"], "OPEN")
+    assert [item["id"] for item in opened] == [position_id]
+    assert opened[0]["quick_session_id"] == session["id"]
+    assert opened[0]["setup_id"] == setup["id"]
+
+    _fresh_feed(monkeypatch, close_price=1.12000)
+    managed = quick_demo_runtime.process_quick_demo_session(
+        session["id"], source="mt5_bridge:headway:test",
+    )
+
+    assert managed["status"] == "completed"
+    assert managed["session"]["status"] == "COMPLETED"
+    assert managed["open_session_position_count"] == 0
+    assert managed["positions_closed"][0]["id"] == position_id
+    assert managed["broker_orders_enabled"] is False
+    assert managed["broker_position_closure_enabled"] is False
+    closed = demo_account.list_demo_positions(account["id"], "CLOSED")
+    assert [item["id"] for item in closed] == [position_id]
+    assert closed[0]["close_price"] == pytest.approx(1.12000)
+    assert managed["session"]["net_session_pnl"] >= 10
+
