@@ -131,15 +131,24 @@ string BuildInstrumentSnapshot(const string canonical_symbol, const string broke
    double tick_value_profit = SymbolInfoDouble(broker_symbol, SYMBOL_TRADE_TICK_VALUE_PROFIT);
    double tick_value_loss = SymbolInfoDouble(broker_symbol, SYMBOL_TRADE_TICK_VALUE_LOSS);
    double contract_size = SymbolInfoDouble(broker_symbol, SYMBOL_TRADE_CONTRACT_SIZE);
-   double margin_per_lot_buy = 0.0;
-   double margin_per_lot_sell = 0.0;
-   bool margin_buy_ok = OrderCalcMargin(ORDER_TYPE_BUY, broker_symbol, 1.0, tick.ask, margin_per_lot_buy);
-   bool margin_sell_ok = OrderCalcMargin(ORDER_TYPE_SELL, broker_symbol, 1.0, tick.bid, margin_per_lot_sell);
    string currency_profit = SymbolInfoString(broker_symbol, SYMBOL_CURRENCY_PROFIT);
    string currency_margin = SymbolInfoString(broker_symbol, SYMBOL_CURRENCY_MARGIN);
    double volume_min = SymbolInfoDouble(broker_symbol, SYMBOL_VOLUME_MIN);
    double volume_max = SymbolInfoDouble(broker_symbol, SYMBOL_VOLUME_MAX);
    double volume_step = SymbolInfoDouble(broker_symbol, SYMBOL_VOLUME_STEP);
+   double reference_volume = MathMax(1.0, volume_min);
+   if(reference_volume > volume_max)
+      reference_volume = volume_max;
+   double margin_per_lot_buy = 0.0;
+   double margin_per_lot_sell = 0.0;
+   bool margin_buy_ok = reference_volume > 0.0 &&
+      OrderCalcMargin(ORDER_TYPE_BUY, broker_symbol, reference_volume, tick.ask, margin_per_lot_buy);
+   bool margin_sell_ok = reference_volume > 0.0 &&
+      OrderCalcMargin(ORDER_TYPE_SELL, broker_symbol, reference_volume, tick.bid, margin_per_lot_sell);
+   if(margin_buy_ok)
+      margin_per_lot_buy /= reference_volume;
+   if(margin_sell_ok)
+      margin_per_lot_sell /= reference_volume;
 
    if(!IsFinitePositive(tick.bid) || !IsFinitePositive(tick.ask) || tick.ask < tick.bid ||
       !IsFinitePositive(point) || !IsFinitePositive(tick_size) ||
