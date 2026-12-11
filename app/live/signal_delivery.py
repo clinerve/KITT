@@ -122,12 +122,16 @@ def publish_approved_signal(
         target = float(target)
         if not math.isfinite(target) or target <= 0:
             raise ValueError(f"{field} must be finite and positive.")
+        if (direction == "BUY" and target <= numeric["entry_price"]) or (
+            direction == "SELL" and target >= numeric["entry_price"]
+        ):
+            raise ValueError(f"{field} is on the wrong side of entry.")
         if (direction == "BUY" and target <= previous_target) or (
             direction == "SELL" and target >= previous_target
         ):
             raise ValueError(f"{field} is not progressively beyond the previous target.")
         reward_distance = abs(target - numeric["entry_price"])
-        if reward_distance < risk_distance:
+        if reward_distance + max(1e-12, risk_distance * 1e-9) < risk_distance:
             raise ValueError(f"{field} offers less than 1R reward.")
         previous_target = target
     now = _now().isoformat()
