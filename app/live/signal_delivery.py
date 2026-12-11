@@ -215,7 +215,7 @@ def publish_research_scan_if_eligible(
         "quality_threshold": score >= MIN_SETUP_SCORE,
         "approved_instrument": setup.get("symbol") in {"EURUSD", "XAUUSD"},
         "matching_mql5_market_source": setup.get("source") == source and bool(binding.get("account_id")),
-        "fresh_authenticated_demo_terminal": _matching_demo_terminal(binding, bridge),
+        "fresh_authenticated_matching_terminal": _matching_terminal(binding, bridge),
         "fresh_usable_symbol_quote": isinstance(instrument, dict) and instrument.get("quote_usable") is True,
         "fresh_closed_candle": freshness.get("status") == "fresh",
         "finite_entry_and_atr": math.isfinite(entry) and entry > 0 and math.isfinite(atr) and atr > 0,
@@ -405,7 +405,7 @@ def acknowledge_signal(
         ):
             raise ValueError("Signal belongs to a different broker/account binding.")
         if not _matching_demo_terminal(binding, bridge):
-            raise ValueError("A fresh, matching Demo/Trial MT5 terminal is required to acknowledge signals.")
+            raise ValueError("A fresh authenticated MT5 terminal matching the selected broker account is required to acknowledge signals.")
         if row["state"] in {"ACKNOWLEDGED", "REJECTED", "EXPIRED"}:
             if row["state"] == state:
                 return {"signal_id": signal_id, "state": row["state"], "idempotent": True}
