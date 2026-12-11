@@ -67,7 +67,7 @@ def initialise_live_bridge_schema() -> None:
             leverage INTEGER,
             used_margin REAL,
             free_margin REAL,
-            account_trade_mode INTEGER NOT NULL DEFAULT -1,
+            account_trade_mode TEXT NOT NULL DEFAULT 'UNKNOWN',
             server TEXT,
             platform TEXT NOT NULL DEFAULT 'MT5',
             last_seen_at TEXT NOT NULL,
@@ -79,7 +79,7 @@ def initialise_live_bridge_schema() -> None:
             ("leverage", "INTEGER"),
             ("used_margin", "REAL"),
             ("free_margin", "REAL"),
-            ("account_trade_mode", "INTEGER NOT NULL DEFAULT -1"),
+            ("account_trade_mode", "TEXT NOT NULL DEFAULT 'UNKNOWN'"),
         ):
             if column not in columns:
                 db.execute(f"ALTER TABLE live_bridge_heartbeats ADD COLUMN {column} {sql_type}")
@@ -270,9 +270,9 @@ def get_bridge_status(profile_id: str) -> dict[str, Any]:
         instrument["quote_usable"] = bool(instrument["quote_fresh"] and connected)
     result["blocked_reason"] = ("Profile broker/account selection changed; pair the matching bridge again."
                                 if not identity_matches else
-                                "Bridge heartbeat is stale; LIVE operations remain disabled."
+                                "Bridge heartbeat is stale; MT5 trading operations are blocked."
                                 if not fresh else
-                                "Bridge pairing is telemetry-only; LIVE order submission is not implemented.")
+                                "Telemetry is current; order execution still requires the account-mode and Quick permission gates.")
     if not identity_matches:
         result["status"] = "PROFILE_BINDING_MISMATCH"
         result["authenticated"] = False
