@@ -15,7 +15,6 @@ input string ExpectedAccountLogin = "";
 input string ExpectedServerName = "";
 input string EurUsdSymbol = "EURUSD";
 input string XauUsdSymbol = "XAUUSD";
-input double ServerUtcOffsetHours = 2.0;
 input int HeartbeatSeconds = 15;
 input int CandleSyncSeconds = 60;
 input int CandleHistoryBars = 300;
@@ -23,6 +22,7 @@ input int DealHistoryLookbackHours = 2;
 input int HttpTimeoutMilliseconds = 10000;
 
 long g_nonce_counter = 0;
+long g_server_utc_offset_seconds = 0;
 datetime g_last_candle_sync = 0;
 string g_api_url = "";
 string g_endpoint_path = "";
@@ -164,7 +164,7 @@ string BuildInstrumentSnapshot(const string canonical_symbol, const string broke
    SymbolInfoInteger(broker_symbol, SYMBOL_TRADE_MODE, trade_mode);
    SymbolInfoInteger(broker_symbol, SYMBOL_VISIBLE, visible);
 
-   long utc_tick_time_msc = tick.time_msc - (long)(ServerUtcOffsetHours * 3600000.0);
+   long utc_tick_time_msc = tick.time_msc - (g_server_utc_offset_seconds * 1000);
 
    return "{" +
       "\"symbol\":\"" + JsonEscape(canonical_symbol) + "\"," +
@@ -210,7 +210,7 @@ string BuildCandleBatch(const string canonical_symbol,
    long previous_timestamp = 0;
    for(int i = 0; i < copied; i++)
    {
-      long utc_timestamp = (long)rates[i].time - (long)(ServerUtcOffsetHours * 3600.0);
+      long utc_timestamp = (long)rates[i].time - g_server_utc_offset_seconds;
       if(utc_timestamp <= previous_timestamp ||
          !IsFinitePositive(rates[i].open) ||
          !IsFinitePositive(rates[i].high) ||
@@ -315,7 +315,7 @@ string BuildDealHistorySnapshot(bool &truncated)
          position_id <= 0 || time_msc <= 0)
          continue;
 
-      long utc_time_msc = time_msc - (long)(ServerUtcOffsetHours * 3600000.0);
+      long utc_time_msc = time_msc - (g_server_utc_offset_seconds * 1000);
       string item = "{" +
          "\"ticket\":\"" + IntegerToString((long)ticket) + "\"," +
          "\"position_id\":\"" + IntegerToString(position_id) + "\"," +
@@ -386,7 +386,7 @@ string BuildPositionSnapshot()
          !MathIsValidNumber(swap) || opened_at <= 0 || position_id <= 0)
          continue;
 
-      long utc_opened_at = opened_at - (long)(ServerUtcOffsetHours * 3600000.0);
+      long utc_opened_at = opened_at - (g_server_utc_offset_seconds * 1000);
       string direction = (position_type == POSITION_TYPE_BUY ? "BUY" : "SELL");
       string sl_json = (stop_loss > 0.0 ? DoubleToString(stop_loss, (int)digits) : "null");
       string tp_json = (take_profit > 0.0 ? DoubleToString(take_profit, (int)digits) : "null");
@@ -504,19 +504,38 @@ string BuildHeartbeatPayload(const bool include_candles)
       "}";
 }
 
+bool RefreshServerUtcOffset()
+{
+   datetime server_time = TimeTradeServer();
+   datetime utc_time = TimeGMT();
+   if(server_time <= 0 || utc_time <= 0)
+      return false;
+
+   long offset_seconds = (long)server_time - (long)utc_time;
+   if(MathAbs((double)offset_seconds) > 14.0 * 3600.0)
+      return false;
+
+   g_server_utc_offset_seconds = offset_seconds;
+   return true;
+}
+
 bool SendHeartbeat()
 {
+   if(!RefreshServerUtcOffset())
+   {
+      Print("KITT bridge: unable to determine broker-server UTC offset; telemetry not sent.");
+      return false;
+   }
+
    long timestamp = (long)TimeGMT();
    g_nonce_counter++;
    string nonce = IntegerToString(timestamp) + "-" +
                   IntegerToString((long)GetTickCount64()) + "-" +
                   IntegerToString(g_nonce_counter);
 
-   string payload = BuildHeartbeatPayload(false);
    bool include_candles = (g_last_candle_sync == 0 ||
       (TimeLocal() - g_last_candle_sync) >= CandleSyncSeconds);
-   if(include_candles)
-      payload = BuildHeartbeatPayload(true);
+   string payload = BuildHeartbeatPayload(include_candles);
 
    string canonical = IntegerToString(timestamp) + "\n" + nonce + "\nPOST\n" +
                       g_endpoint_path + "\n" + payload;
@@ -632,8 +651,7 @@ int OnInit()
       HttpTimeoutMilliseconds < 1000 || HttpTimeoutMilliseconds > 60000 ||
       CandleHistoryBars < 30 || CandleHistoryBars > 500 ||
       DealHistoryLookbackHours < 1 || DealHistoryLookbackHours > 24 ||
-      !MathIsValidNumber(ServerUtcOffsetHours) ||
-      MathAbs(ServerUtcOffsetHours) > 14.0)
+      false)
    {
       Print("KITT bridge: one or more timing/history/UTC offset inputs are invalid.");
       return INIT_PARAMETERS_INCORRECT;
