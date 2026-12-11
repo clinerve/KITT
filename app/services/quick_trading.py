@@ -304,14 +304,12 @@ def derive_broker_sizing_inputs(*, entry_price: float, stop_loss: float,
 
 def calculate_dynamic_volume(*, equity: float, free_margin: float, risk_budget_percent: float,
                              loss_per_lot: float, margin_per_lot: float, volume_min: float,
-                             volume_max: float, volume_step: float, existing_risk: float = 0.0,
-                             existing_margin: float = 0.0) -> dict[str, Any]:
+                             volume_max: float, volume_step: float, existing_risk: float = 0.0) -> dict[str, Any]:
     """Size from broker-derived loss/margin per lot; never infer leverage or contract values."""
     values = {
         "equity": equity, "free_margin": free_margin, "risk_budget_percent": risk_budget_percent,
         "loss_per_lot": loss_per_lot, "margin_per_lot": margin_per_lot, "volume_min": volume_min,
         "volume_max": volume_max, "volume_step": volume_step, "existing_risk": existing_risk,
-        "existing_margin": existing_margin,
     }
     numeric: dict[str, float] = {}
     for name, value in values.items():
@@ -334,17 +332,18 @@ def calculate_dynamic_volume(*, equity: float, free_margin: float, risk_budget_p
     volume_max = numeric["volume_max"]
     volume_step = numeric["volume_step"]
     existing_risk = numeric["existing_risk"]
-    existing_margin = numeric["existing_margin"]
 
     if equity <= 0 or free_margin < 0 or not 0 < risk_budget_percent <= 2:
         raise ValueError("Equity, free margin or risk budget is outside safe bounds.")
     if min(loss_per_lot, margin_per_lot, volume_min, volume_step) <= 0:
         raise ValueError("Broker loss, margin and volume metadata must be positive.")
-    if volume_max < volume_min or min(existing_risk, existing_margin) < 0:
-        raise ValueError("Broker volume bounds or existing exposure are invalid.")
+    if volume_max < volume_min or existing_risk < 0:
+        raise ValueError("Broker volume bounds or existing risk are invalid.")
     risk_cap = equity * risk_budget_percent / 100.0
     remaining_risk = max(0.0, risk_cap - existing_risk)
-    remaining_margin = max(0.0, free_margin - existing_margin)
+    # Broker free margin is already net of currently used margin; subtracting
+    # existing margin again would double-count current exposure.
+    remaining_margin = free_margin
     raw = min(remaining_risk / loss_per_lot, remaining_margin / margin_per_lot, volume_max)
     max_steps = math.floor((volume_max - volume_min) / volume_step)
     steps = min(math.floor((raw - volume_min) / volume_step), max_steps) if raw >= volume_min else -1
@@ -363,8 +362,7 @@ def calculate_dynamic_volume(*, equity: float, free_margin: float, risk_budget_p
 def calculate_quick_trade_volume(*, equity: float, free_margin: float,
                                   risk_budget_percent: float, entry_price: float,
                                   stop_loss: float, direction: str, leverage: int, account_currency: str,
-                                  instrument: dict[str, Any], existing_risk: float = 0.0,
-                                  existing_margin: float = 0.0) -> dict[str, Any]:
+                                  instrument: dict[str, Any], existing_risk: float = 0.0) -> dict[str, Any]:
     broker_inputs = derive_broker_sizing_inputs(
         entry_price=entry_price,
         stop_loss=stop_loss,
@@ -383,6 +381,5 @@ def calculate_quick_trade_volume(*, equity: float, free_margin: float,
         volume_max=broker_inputs["volume_max"],
         volume_step=broker_inputs["volume_step"],
         existing_risk=existing_risk,
-        existing_margin=existing_margin,
     )
     return {"sizing": sizing, "broker_inputs": broker_inputs}
