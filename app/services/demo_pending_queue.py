@@ -377,6 +377,17 @@ def dispatch_research_setup_to_demo_if_enabled(setup: dict[str, Any] | None) -> 
                 "broker_orders_enabled": False,
             }
         quick_session_id = active_session["id"]
+        from app.services.quick_demo_runtime import quick_demo_session_feed_ready
+        feed_ready, feed_report = quick_demo_session_feed_ready(
+            quick_session_id, source=setup.get("source"),
+        )
+        if not feed_ready:
+            return {
+                "status": "session_positions_unmonitored",
+                "session_id": quick_session_id,
+                "feeds": feed_report,
+                "broker_orders_enabled": False,
+            }
 
     try:
         profile = get_profile(account["id"])
