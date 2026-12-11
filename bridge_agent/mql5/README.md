@@ -1,6 +1,6 @@
 # KITT MQL5 Connector
 
-This Expert Advisor sends authenticated MT5 telemetry and approved signals directly from the MetaTrader 5 terminal to KITT. It includes an opt-in Demo-only market-order executor. Real-account order submission is hard-blocked in the EA and separately disabled on the server.
+This Expert Advisor sends authenticated MT5 telemetry and approved signals directly from the MetaTrader 5 terminal to KITT. It includes an enabled-by-default Demo-only market-order and position-management executor. Real-account order submission is hard-blocked in the EA and separately disabled on the server.
 
 ## What it sends
 
@@ -128,7 +128,7 @@ the same profile/setup returns the original signal. This is a delivery
 contract only: receiving or acknowledging a signal does not authorize or
 submit a broker order.
 
-The EA polls one approved signal after a successful heartbeat, validates its account identity, instrument, direction, risk approval, stop geometry and expiry, then sends a signed `RECEIVED` or `REJECTED` acknowledgement. Demo and Live terminals use this same signal contract. After the signal is acknowledged, a separate Demo-only command queue may deliver a risk-sized order command to the selected Demo terminal. The EA's order executor remains opt-in and refuses Real accounts.
+The EA polls one approved signal after a successful heartbeat, validates its account identity, instrument, direction, risk approval, stop geometry and expiry, then sends a signed `RECEIVED` or `REJECTED` acknowledgement. Demo and Live terminals use this same signal contract. After the signal is acknowledged, a separate Demo-only command queue delivers a risk-sized order command to the selected Demo terminal. The EA executor is enabled by default but refuses Real accounts.
 
 ## Demo execution channel
 
@@ -173,3 +173,8 @@ against a local KITT instance before replacing the existing Python bridge.
 This repository's automated CI cannot compile an MQL5 Expert Advisor; a
 successful Python test suite is not evidence that MetaEditor compilation or
 broker-terminal integration has passed.
+
+
+## Demo position management
+
+The authenticated `/bridge/positions/manage` endpoint queues `MODIFY` or `CLOSE` commands against an open KITT-managed position on the selected Demo account. `MODIFY` requires a tighter stop-loss and preserves the existing take-profit unless a valid replacement is supplied. `CLOSE` supports partial or full volume subject to the broker minimum and volume step. The EA rechecks the position ticket, KITT magic number/comment, direction, fresh quote, stop geometry, close volume and broker `OrderCheck` before sending the request. Commands are write-ahead marked to prevent blind retries. Uncertain stop modifications are reconciled against the next position snapshot; uncertain closes are reconciled against MT5 deal history. Real accounts cannot poll or acknowledge these commands.
