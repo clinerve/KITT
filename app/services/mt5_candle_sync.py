@@ -145,7 +145,7 @@ def sync_mt5_candle_batches(
                     )
                     if research_scan.get("status") in {"completed", "completed_with_warnings"}:
                         research_scan["demo_dispatch"] = dispatch_research_setup_to_demo_if_enabled(
-                            research_scan.get("setup")
+                            research_scan.get("setup"), source=source,
                         )
                     if research_scan.get("status") == "already_processed":
                         previous = research_scan.pop("original_result", None) or {}
