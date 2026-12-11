@@ -185,6 +185,30 @@ bool KITT_ExecuteDemoCommand(const string json)
       rounded_sl-tick.ask<min_distance||tick.bid-rounded_tp<min_distance)))
       reject="Stop-loss or take-profit violates current broker stop geometry.";
 
+   if(reject=="")
+   {
+      long margin_mode=AccountInfoInteger(ACCOUNT_MARGIN_MODE);
+      if(margin_mode==ACCOUNT_MARGIN_MODE_RETAIL_NETTING ||
+         margin_mode==ACCOUNT_MARGIN_MODE_EXCHANGE)
+      {
+         for(int position_index=0; position_index<PositionsTotal(); position_index++)
+         {
+            ulong existing_ticket=PositionGetTicket(position_index);
+            if(existing_ticket>0 && PositionSelectByTicket(existing_ticket) &&
+               PositionGetString(POSITION_SYMBOL)==broker_symbol)
+            {
+               reject="Netting account already has a position on this symbol; reconcile it before another entry.";
+               break;
+            }
+         }
+      }
+   }
+   if(reject!="")
+   {
+      KITT_SendExecutionAck(id,"REJECTED","",0,0,0,reject);
+      return false;
+   }
+
    ENUM_ORDER_TYPE type=(side=="BUY"?ORDER_TYPE_BUY:ORDER_TYPE_SELL);
    double margin=0;
    if(reject==""&&(!OrderCalcMargin(type,broker_symbol,actual_volume,price,margin)||
@@ -223,6 +247,7 @@ bool KITT_ExecuteDemoCommand(const string json)
 
    // Write-ahead marker prevents duplicate market orders after a lost HTTP reply or terminal restart.
    GlobalVariableSet(marker,(double)TimeGMT());
+   GlobalVariablesFlush();
    ResetLastError();
    bool sent=OrderSend(request,result);
    if(!sent)
