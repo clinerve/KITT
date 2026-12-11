@@ -125,6 +125,21 @@ def record_bridge_heartbeat(profile_id: str, payload: Any) -> dict[str, Any]:
         raise ValueError("Bridge payload contains duplicate position tickets.")
     if positions and not payload.authenticated:
         raise ValueError("Unauthenticated bridge heartbeats cannot report positions.")
+    deals = []
+    for item in payload.deals:
+        if item.symbol not in SUPPORTED_MARKET_SYMBOLS:
+            raise ValueError("Bridge deal history may contain only EURUSD and XAUUSD.")
+        if not item.ticket or not item.position_id or item.volume <= 0:
+            raise ValueError("Bridge deal identity and volume are required.")
+        if not all(math.isfinite(value) for value in (
+            item.volume, item.price, item.profit, item.commission, item.swap, item.fee
+        )):
+            raise ValueError("Bridge deal values must be finite.")
+        deals.append(item.model_dump())
+    if len({item["ticket"] for item in deals}) != len(deals):
+        raise ValueError("Bridge payload contains duplicate deal tickets.")
+    if deals and not payload.authenticated:
+        raise ValueError("Unauthenticated bridge heartbeats cannot report deal history.")
     seen_at = datetime.now(timezone.utc).isoformat()
     with get_connection() as db:
         db.execute("""INSERT INTO live_bridge_heartbeats (
@@ -142,7 +157,7 @@ def record_bridge_heartbeat(profile_id: str, payload: Any) -> dict[str, Any]:
              int(payload.authenticated), int(payload.trading_allowed), payload.account_currency,
              payload.balance, payload.equity, payload.server, payload.platform, seen_at,
              json.dumps({"instruments": instruments, "errors": payload.instrument_errors,
-                         "positions": positions},
+                         "positions": positions, "deals": deals},
                         separators=(",", ":"), allow_nan=False)))
     return get_bridge_status(profile_id)
 
@@ -159,6 +174,7 @@ def get_bridge_status(profile_id: str) -> dict[str, Any]:
     result["instruments"] = market_snapshot.get("instruments", [])
     result["instrument_errors"] = market_snapshot.get("errors", {})
     result["positions"] = market_snapshot.get("positions", [])
+    result["deals"] = market_snapshot.get("deals", [])
     binding = get_profile_broker(profile_id)
     identity_matches = (binding.get("broker") == result["broker"] and binding.get("account_id") == result["account_id"])
     last_seen = datetime.fromisoformat(result["last_seen_at"])
@@ -198,6 +214,7 @@ def get_bridge_market_status(profile_id: str) -> dict[str, Any]:
         "instruments": instruments,
         "instrument_errors": bridge.get("instrument_errors", {}),
         "positions": bridge.get("positions", []),
+        "deals": bridge.get("deals", []),
         "market_data_only": True,
         "order_submission_enabled": False,
     }
