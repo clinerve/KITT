@@ -78,7 +78,7 @@ def test_schedule_worker_polls_enabled_schedules(monkeypatch):
     )
     monkeypatch.setattr(
         "app.services.research_schedule_worker.run_scheduled_research",
-        lambda symbol, timeframe, limit: calls.append((symbol, timeframe, limit))
+        lambda symbol, timeframe, limit, source=None: calls.append((symbol, timeframe, limit, source))
         or {"status": "completed"},
     )
     monkeypatch.setattr(
@@ -90,6 +90,7 @@ def test_schedule_worker_polls_enabled_schedules(monkeypatch):
     assert result["checked"] == 2
     assert len(calls) == 1
     assert calls[0][:2] == ("EURUSD", "H1")
+    assert calls[0][3] == "mt5_bridge:headway:6475712"
     assert worker.status()["cycles_started"] == 1
 
 
@@ -267,7 +268,7 @@ def test_worker_dispatches_only_the_persisted_replacement_from_research(monkeypa
     )
     monkeypatch.setattr(
         "app.services.research_schedule_worker.run_scheduled_research",
-        lambda *_args: {
+        lambda *_args, **_kwargs: {
             "status": "completed",
             "setup_monitor": {
                 "replacement": {
@@ -315,3 +316,27 @@ def test_quick_demo_dispatch_rejects_unavailable_or_mismatched_market_source(mon
 
     assert unavailable["status"] == "market_source_unavailable"
     assert mismatch["status"] == "market_source_mismatch"
+
+
+
+def test_scheduled_research_uses_one_explicit_source_for_analysis_and_setup_refresh(tmp_path, monkeypatch):
+    setup_db(tmp_path, monkeypatch)
+    research_scheduler.configure_schedule("XAUUSD", "M15", True, 5)
+    calls = []
+    monkeypatch.setattr(
+        research_scheduler, "run_research_cycle",
+        lambda **kwargs: calls.append(("research", kwargs)) or {"status": "completed"},
+    )
+    monkeypatch.setattr(
+        "app.services.setup_engine.monitor_and_refresh_setups",
+        lambda *args, **kwargs: calls.append(("setups", {"args": args, **kwargs}))
+        or {"status": "completed"},
+    )
+
+    result = research_scheduler.run_scheduled_research(
+        "XAUUSD", "M15", 300, source="mt5_bridge:headway:6475712",
+    )
+
+    assert result["status"] == "completed"
+    assert calls[0][1]["source"] == "mt5_bridge:headway:6475712"
+    assert calls[1][1]["source"] == "mt5_bridge:headway:6475712"
