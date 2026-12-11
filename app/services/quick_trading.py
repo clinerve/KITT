@@ -96,6 +96,7 @@ def start_quick_session(account_id: str, profit_target: float, *, now: datetime 
     timestamp = _iso(started)
     deadline = started.astimezone(timezone.utc) + timedelta(seconds=MAX_SESSION_SECONDS)
     session_id = str(uuid.uuid4())
+    expire_quick_sessions(now=started)
     initialise_quick_session_schema()
     try:
         with get_connection() as db:
@@ -113,7 +114,25 @@ def start_quick_session(account_id: str, profit_target: float, *, now: datetime 
     return _session_dict(row)
 
 
+def expire_quick_sessions(*, now: datetime | None = None) -> int:
+    """Move elapsed RUNNING sessions into CLOSING; never assume positions are flat."""
+    current = _iso(now or _now())
+    initialise_quick_session_schema()
+    with get_connection() as db:
+        cursor = db.execute("""
+            UPDATE quick_trading_sessions
+            SET status = 'CLOSING',
+                close_reason = 'MAXIMUM_DURATION_REACHED',
+                close_requested_at = COALESCE(close_requested_at, ?),
+                updated_at = ?
+            WHERE status = 'RUNNING'
+              AND julianday(deadline_at) <= julianday(?)
+        """, (current, current, current))
+        return int(cursor.rowcount)
+
+
 def get_quick_session(session_id: str) -> dict[str, Any] | None:
+    expire_quick_sessions()
     initialise_quick_session_schema()
     with get_connection() as db:
         row = db.execute("SELECT * FROM quick_trading_sessions WHERE id = ?", (session_id,)).fetchone()
@@ -121,6 +140,7 @@ def get_quick_session(session_id: str) -> dict[str, Any] | None:
 
 
 def get_active_quick_session(account_id: str) -> dict[str, Any] | None:
+    expire_quick_sessions()
     initialise_quick_session_schema()
     with get_connection() as db:
         row = db.execute("""
