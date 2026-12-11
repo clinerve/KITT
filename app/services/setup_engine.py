@@ -678,7 +678,11 @@ def monitor_and_refresh_setups(
     symbol = symbol.strip().upper()
     timeframe = timeframe.strip().upper()
     candles = get_market_data(
-        symbol, timeframe, min(max(int(limit), 100), 5000), source=source,
+        symbol,
+        timeframe,
+        min(max(int(limit), 100), 5000),
+        closed_only=True,
+        source=source,
     )
     if not candles:
         return {
@@ -722,7 +726,9 @@ def monitor_and_refresh_setups(
             )
             invalidated.append(setup["setup_id"])
 
-    replacement = generate_setup(symbol, timeframe, limit, source=source)
+    replacement = generate_setup(
+        symbol, timeframe, limit, closed_only=True, source=source,
+    )
     return {
         "status": "completed",
         "latest_close": latest_close,
