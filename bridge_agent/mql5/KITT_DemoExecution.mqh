@@ -17,6 +17,14 @@ bool KITT_DemoExecutionAllowed()
       AccountInfoString(ACCOUNT_SERVER) != "";
 }
 
+string KITT_TerminalInstanceId()
+{
+   string fingerprint = "";
+   if(!HmacSha256(SharedSecret, TerminalInfoString(TERMINAL_DATA_PATH), fingerprint))
+      return "";
+   return StringSubstr(fingerprint, 0, 32);
+}
+
 bool KITT_SendExecutionAck(const string command_id, const string outcome,
                            const string ticket, const double price,
                            const double volume, const long retcode,
