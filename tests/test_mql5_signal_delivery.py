@@ -53,6 +53,7 @@ def approved_risk_assessment():
         "decision": "approved_for_delivery",
         "checks": {"test_gate": True},
         "execution_enabled": False,
+        "atr": 0.001,
     }
 
 
