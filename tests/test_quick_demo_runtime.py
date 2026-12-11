@@ -105,6 +105,7 @@ def test_quick_demo_runtime_waits_for_fresh_price_before_closing(
     )
     session = quick_trading.start_quick_session(account["id"], 10)
     position = _create_runtime_position(account, session)
+    demo_account.mark_simulated_position(position["position_id"], 1.12000)
     quick_trading.evaluate_quick_session(
         session["id"], realised_pnl=10, floating_pnl=0,
     )
@@ -122,6 +123,7 @@ def test_quick_demo_runtime_waits_for_fresh_price_before_closing(
     assert result["status"] == "closing_waiting_for_fresh_price"
     assert result["session"]["status"] == "CLOSING"
     assert result["open_session_position_count"] == 1
+    assert result["session"]["net_session_pnl"] == pytest.approx(10.0)
     assert demo_account.list_demo_positions(account["id"], "OPEN")[0]["id"] == position["position_id"]
 
 
@@ -218,3 +220,29 @@ def test_quick_demo_position_open_rechecks_deadline_inside_account_transaction(r
             setup_id="setup-expired",
         )
     assert demo_account.list_demo_positions(account["id"], "OPEN") == []
+
+
+
+def test_quick_demo_runtime_does_not_trigger_target_from_stale_floating_pnl(
+    runtime_db, monkeypatch
+):
+    account = demo_account.create_demo_account(
+        name="Quick Demo Stale PnL",
+        starting_balance=10_000,
+        leverage_ceiling=10,
+    )
+    session = quick_trading.start_quick_session(account["id"], 10)
+    position = _create_runtime_position(account, session)
+    demo_account.mark_simulated_position(position["position_id"], 1.12000)
+    from app.services import market_data
+    monkeypatch.setattr(market_data, "get_market_data", lambda *args, **kwargs: [])
+
+    result = quick_demo_runtime.process_quick_demo_session(
+        session["id"], source="mt5_bridge:headway:6475712",
+    )
+
+    assert result["status"] == "running"
+    assert result["session"]["status"] == "RUNNING"
+    assert result["session"]["net_session_pnl"] == pytest.approx(0.0)
+    assert result["blocked_symbols"] == ["EURUSD"]
+    assert demo_account.list_demo_positions(account["id"], "OPEN")[0]["id"] == position["position_id"]
