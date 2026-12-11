@@ -346,7 +346,9 @@ def submit_demo_setup(
 
 
 
-def dispatch_research_setup_to_demo_if_enabled(setup: dict[str, Any] | None) -> dict[str, Any]:
+def dispatch_research_setup_to_demo_if_enabled(
+    setup: dict[str, Any] | None, *, source: str | None = None,
+) -> dict[str, Any]:
     """Dispatch one new setup only under explicit autonomous DEMO controls."""
     if not isinstance(setup, dict) or not setup.get("id") or setup.get("status") != "PENDING":
         return {"status": "skipped", "reason": "Only a persisted PENDING setup is eligible."}
@@ -379,7 +381,7 @@ def dispatch_research_setup_to_demo_if_enabled(setup: dict[str, Any] | None) -> 
         quick_session_id = active_session["id"]
         from app.services.quick_demo_runtime import quick_demo_session_feed_ready
         feed_ready, feed_report = quick_demo_session_feed_ready(
-            quick_session_id, source=setup.get("source"),
+            quick_session_id, source=source or setup.get("source"),
         )
         if not feed_ready:
             return {
