@@ -52,16 +52,16 @@
             <header class="kitt-zone-header">
                 <div>
                     <span class="kitt-zone-eyebrow">
-                        SIMULATION CONTROL CENTRE
+                        TRADING CONTROL CENTRE
                     </span>
                     <h2>Trading Zone</h2>
                     <p>
-                        Configure and inspect KITT's virtual demo environment.
+                        Configure KITT's virtual Demo and broker-connected MT5 trading modes.
                     </p>
                 </div>
 
                 <span class="kitt-demo-tag">
-                    VIRTUAL DEMO
+                    DEMO / LIVE QUICK
                 </span>
             </header>
 
@@ -484,7 +484,7 @@
         const sessionNotice = quickActive
             ? `<p class="kitt-small-note">Quick Trading session ${escapeHTML(activeSession.status)} is active. Eligible setups are assigned to that session; Long Trading does not create separate positions until the Quick session ends.</p>`
             : brokerMonitorActive
-                ? `<p class="kitt-small-note">A broker-monitor session is active and blocks virtual setup dispatch. It remains read-only; no broker orders or position closures are available.</p>`
+                ? `<p class="kitt-small-note">A broker-bound Quick session is active. Session-scoped MT5 entries and protective closures are managed separately from virtual Long Trading.</p>`
                 : activeSession?.status === "UNKNOWN"
                     ? `<p class="kitt-small-note">Active session status could not be verified. New setup dispatch remains subject to the server-side session guard.</p>`
                     : "";
