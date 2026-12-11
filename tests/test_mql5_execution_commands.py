@@ -95,7 +95,7 @@ def test_live_terminal_cannot_poll_demo_execution_commands(command_db, demo_acco
         commands, "get_bridge_status",
         lambda profile_id: {**original(profile_id), "server": "Headway-Live"},
     )
-    with pytest.raises(ValueError, match="Demo/Trial"):
+    with pytest.raises(ValueError, match="matching Demo terminal"):
         commands.poll_demo_execution_commands("profile-a", terminal_id="terminal-a")
 
 
