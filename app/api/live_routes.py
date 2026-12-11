@@ -11,7 +11,8 @@ from app.live.bridge import (BridgeAuthenticationError, consume_bridge_nonce, ge
                              get_bridge_market_status, get_bridge_status, record_bridge_heartbeat,
                              verify_bridge_signature)
 from app.live.accounts import (DEFAULT_PROFILE_ID, bind_profile_broker, get_profile_broker,
-                               list_broker_options, unbind_profile_broker)
+                               list_broker_options, unbind_profile_broker,
+                               set_profile_live_execution)
 from app.services.mt5_candle_sync import sync_mt5_candle_batches
 from app.live.signal_delivery import acknowledge_signal, poll_signals
 from app.live.execution_commands import (
@@ -27,6 +28,10 @@ class BrokerBindingRequest(BaseModel):
     account_id: str = Field(min_length=1, max_length=120)
     server_name: str | None = Field(default=None, max_length=120)
     replace_existing: bool = False
+
+
+class LiveExecutionArmRequest(BaseModel):
+    enabled: bool
 
 
 class LiveOrderPreflightRequest(BaseModel):
@@ -214,6 +219,7 @@ class BridgeHeartbeatRequest(BaseModel):
     terminal_connected: bool
     authenticated: bool
     trading_allowed: bool = False
+    account_trade_mode: Literal["DEMO", "CONTEST", "REAL"] = "CONTEST"
     account_currency: str | None = Field(default=None, max_length=12)
     balance: float | None = Field(default=None, ge=0, allow_inf_nan=False)
     equity: float | None = Field(default=None, ge=0, allow_inf_nan=False)
@@ -287,6 +293,23 @@ def select_profile_broker(profile_id: str, payload: BrokerBindingRequest):
 @router.delete("/profiles/{profile_id}/broker")
 def clear_profile_broker(profile_id: str):
     return {"status": "success", "binding": unbind_profile_broker(profile_id)}
+
+
+@router.put("/profiles/{profile_id}/live-execution")
+def configure_profile_live_execution(profile_id: str, payload: LiveExecutionArmRequest):
+    try:
+        binding = set_profile_live_execution(profile_id, payload.enabled)
+    except ValueError as error:
+        raise HTTPException(status_code=409, detail=str(error)) from error
+    return {
+        "status": "success",
+        "binding": binding,
+        "live_execution_enabled": binding["live_execution_enabled"],
+        "message": (
+            "Live execution explicitly armed for this matching REAL MT5 account."
+            if payload.enabled else "Live execution disarmed; new Live order commands are blocked."
+        ),
+    }
 
 @router.get("/profiles/{profile_id}/bridge/status")
 def read_bridge_status(profile_id: str):
