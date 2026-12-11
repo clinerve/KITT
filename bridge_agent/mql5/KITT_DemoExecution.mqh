@@ -31,13 +31,16 @@ bool KITT_SendExecutionAck(const string command_id, const string outcome,
                            const string reason)
 {
    string path = "/live-api/profiles/" + ProfileId + "/bridge/execution/ack";
-   string payload = "{\"command_id\":\"" + JsonEscape(command_id) +
-      "\",\"outcome\":\"" + outcome +
-      "\",\"terminal_ticket\":\"" + JsonEscape(ticket) +
-      "\",\"fill_price\":" + (IsFinitePositive(price) ? DoubleToString(price, 10) : "null") +
-      ",\"filled_volume\":" + (IsFinitePositive(volume) ? DoubleToString(volume, 8) : "null") +
-      ",\"retcode\":" + IntegerToString(retcode) +
-      ",\"reason\":\"" + JsonEscape(reason) + "\"}";
+   string terminal_id = KITT_TerminalInstanceId();
+   if(terminal_id == "") return false;
+   string payload = "{\\"command_id\\":\\"" + JsonEscape(command_id) +
+      "\\",\\"terminal_id\\":\\"" + terminal_id +
+      "\\",\\"outcome\\":\\"" + outcome +
+      "\\",\\"terminal_ticket\\":\\"" + JsonEscape(ticket) +
+      "\\",\\"fill_price\\":" + (IsFinitePositive(price) ? DoubleToString(price, 10) : "null") +
+      ",\\"filled_volume\\":" + (IsFinitePositive(volume) ? DoubleToString(volume, 8) : "null") +
+      ",\\"retcode\\":" + IntegerToString(retcode) +
+      ",\\"reason\\":\\"" + JsonEscape(reason) + "\\"}";
    long timestamp = (long)TimeGMT();
    g_nonce_counter++;
    string nonce = IntegerToString(timestamp) + "-" +
@@ -241,7 +244,9 @@ bool KITT_PollDemoExecution()
    if(g_last_execution_poll>0&&TimeLocal()-g_last_execution_poll<ExecutionPollSeconds)
       return true;
    string path="/live-api/profiles/"+ProfileId+"/bridge/execution/poll";
-   string payload="{\"limit\":1}";
+   string terminal_id=KITT_TerminalInstanceId();
+   if(terminal_id=="") return false;
+   string payload="{\\"limit\\":1,\\"terminal_id\\":\\""+terminal_id+"\\"}";
    long timestamp=(long)TimeGMT();
    g_nonce_counter++;
    string nonce=IntegerToString(timestamp)+"-"+IntegerToString((long)GetTickCount64())+"-"+IntegerToString(g_nonce_counter);
