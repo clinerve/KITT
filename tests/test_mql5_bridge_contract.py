@@ -246,6 +246,8 @@ def test_execution_module_separately_gates_demo_and_live_account_modes():
     assert 'JsonReadString(json,"position_comment",position_comment)' in source
     assert 'JsonReadNumber(json,"position_magic",position_magic)' in source
     assert 'request.magic=(ulong)position_magic' in source
+    assert 'StringLen(position_comment)>31' in source
+    assert 'position_magic>2147483647.0' in source
     assert 'owner_tag+":"+StringSubstr(id,0,12)' in source
     assert 'StringFind(owner_tag,"KQ")==0' in source
     assert "Position-management command expired." in source
