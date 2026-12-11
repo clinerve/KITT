@@ -120,8 +120,7 @@ acknowledgement unless the profile has a fresh authenticated MT5 connection
 whose broker, account and configured server identity match its selected
 binding. The same approved signal pipeline serves Demo and Live accounts.
 This does not grant either terminal permission to trade: order commands have
-a separate environment-specific execution gate, and Live order submission
-remains disabled until Demo validation is complete.
+a separate environment-specific execution gate. Live Quick entries require a matching Real account, explicit server-side arming and the EA's Live input switch.
 
 Signal publication is an internal operation, not a public HTTP endpoint. The
 publisher requires an explicit upstream risk-approval flag and approval
@@ -180,7 +179,7 @@ broker-terminal integration has passed.
 
 ## Demo position management
 
-The authenticated `/bridge/positions/manage` endpoint queues `MODIFY` or `CLOSE` commands against an open KITT-managed position on the selected Demo account or explicitly armed Live Quick account. `MODIFY` requires a tighter stop-loss and preserves the existing take-profit unless a valid replacement is supplied. `CLOSE` supports partial or full volume subject to the broker minimum and volume step. The EA rechecks the position ticket, KITT magic number/comment, direction, fresh quote, stop geometry, close volume and broker `OrderCheck` before sending the request. Commands are write-ahead marked to prevent blind retries. Uncertain stop modifications are reconciled against the next position snapshot; uncertain closes are reconciled against MT5 deal history. Live accounts can poll or acknowledge management commands only while the account-bound Quick permission remains armed.
+The authenticated `/bridge/positions/manage` endpoint queues `MODIFY` or `CLOSE` commands against an open KITT-managed position on the selected Demo account or explicitly armed Live Quick account. `MODIFY` requires a tighter stop-loss and preserves the existing take-profit unless a valid replacement is supplied. `CLOSE` supports partial or full volume subject to the broker minimum and volume step. The EA rechecks the position ticket, KITT magic number/comment, direction, fresh quote, stop geometry, close volume and broker `OrderCheck` before sending the request. Commands are write-ahead marked to prevent blind retries. Uncertain stop modifications are reconciled against the next position snapshot; uncertain closes are reconciled against MT5 deal history. Live accounts can poll and acknowledge protective management commands while the exact Real terminal remains connected and trade-enabled, even after new-entry permission is disarmed. New Live OPEN commands still require the account-bound permission.
 
 
 ## Quick broker-session lifecycle
