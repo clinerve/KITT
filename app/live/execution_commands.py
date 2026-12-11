@@ -38,25 +38,11 @@ def _demo_terminal(binding: dict[str, Any], bridge: dict[str, Any]) -> bool:
 
 
 def _trading_terminal(binding: dict[str, Any], bridge: dict[str, Any]) -> bool:
-    """Accept matching Demo terminals, or explicitly armed matching REAL terminals."""
-    if not _matching_terminal(binding, bridge):
+    """Accept Demo, or Live only after the dedicated Quick permission is armed."""
+    profile_id = str(binding.get("profile_id") or "")
+    if not profile_id:
         return False
-    server = str(bridge.get("server") or "").strip().casefold()
-    mode = str(bridge.get("account_trade_mode") or "").upper()
-    common = (
-        bridge.get("account_snapshot_usable") is True
-        and bridge.get("trading_allowed") is True
-    )
-    if not common:
-        return False
-    if mode == "DEMO":
-        return "demo" in server or "trial" in server
-    if mode == "REAL":
-        return (
-            binding.get("live_execution_enabled") is True
-            and "demo" not in server and "trial" not in server
-        )
-    return False
+    return _execution_terminal(profile_id, binding, bridge)
 
 
 def _live_terminal(binding: dict[str, Any], bridge: dict[str, Any]) -> bool:
