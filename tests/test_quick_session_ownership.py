@@ -83,14 +83,14 @@ def test_session_cannot_be_rebound_to_another_broker_account(isolated_db, monkey
     monkeypatch.setattr(
         ownership, "get_profile_broker",
         lambda requested: {
-            "broker": "EXNESS", "account_id": "998877", "server_name": "Exness-MT5"
+            "broker": "EXNESS", "account_id": "998877", "server_name": "Exness-Demo"
         },
     )
     monkeypatch.setattr(
         ownership, "get_bridge_status",
         lambda requested: {
             "profile_id": requested, "broker": "EXNESS", "account_id": "998877",
-            "server": "Exness-MT5", "connected": True, "authenticated": True,
+            "server": "Exness-Demo", "connected": True, "authenticated": True,
             "account_snapshot_usable": True, "trading_allowed": True,
         },
     )
