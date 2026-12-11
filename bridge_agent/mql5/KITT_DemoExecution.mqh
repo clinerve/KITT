@@ -1,0 +1,235 @@
+// KITT Demo-only execution transport. Included by KITT_Telemetry_Bridge.mq5.
+// This module deliberately refuses every real-account terminal.
+bool KITT_DemoExecutionAllowed()
+{
+   string server = AccountInfoString(ACCOUNT_SERVER);
+   StringToLower(server);
+   return EnableDemoOrderExecution &&
+      AccountInfoInteger(ACCOUNT_TRADE_MODE) == ACCOUNT_TRADE_MODE_DEMO &&
+      (StringFind(server, "demo") >= 0 || StringFind(server, "trial") >= 0) &&
+      TerminalInfoInteger(TERMINAL_CONNECTED) &&
+      TerminalInfoInteger(TERMINAL_TRADE_ALLOWED) &&
+      MQLInfoInteger(MQL_TRADE_ALLOWED) &&
+      AccountInfoInteger(ACCOUNT_TRADE_ALLOWED) &&
+      AccountInfoInteger(ACCOUNT_TRADE_EXPERT) &&
+      IntegerToString(AccountInfoInteger(ACCOUNT_LOGIN)) == ExpectedAccountLogin &&
+      AccountInfoString(ACCOUNT_SERVER) == ExpectedServerName &&
+      AccountInfoString(ACCOUNT_SERVER) != "";
+}
+
+bool KITT_SendExecutionAck(const string command_id, const string outcome,
+                           const string ticket, const double price,
+                           const double volume, const long retcode,
+                           const string reason)
+{
+   string path = "/live-api/profiles/" + ProfileId + "/bridge/execution/ack";
+   string payload = "{\"command_id\":\"" + JsonEscape(command_id) +
+      "\",\"outcome\":\"" + outcome +
+      "\",\"terminal_ticket\":\"" + JsonEscape(ticket) +
+      "\",\"fill_price\":" + (IsFinitePositive(price) ? DoubleToString(price, 10) : "null") +
+      ",\"filled_volume\":" + (IsFinitePositive(volume) ? DoubleToString(volume, 8) : "null") +
+      ",\"retcode\":" + IntegerToString(retcode) +
+      ",\"reason\":\"" + JsonEscape(reason) + "\"}";
+   long timestamp = (long)TimeGMT();
+   g_nonce_counter++;
+   string nonce = IntegerToString(timestamp) + "-" +
+      IntegerToString((long)GetTickCount64()) + "-" + IntegerToString(g_nonce_counter);
+   string canonical = IntegerToString(timestamp) + "\n" + nonce + "\nPOST\n" + path + "\n" + payload;
+   string signature = "";
+   if(!HmacSha256(SharedSecret, canonical, signature))
+      return false;
+   char body[];
+   int copied = StringToCharArray(payload, body, 0, WHOLE_ARRAY, CP_UTF8);
+   if(copied <= 0) return false;
+   ArrayResize(body, copied - 1);
+   char response[];
+   string response_headers;
+   string headers = "Content-Type: application/json\r\n" +
+      "X-KITT-Timestamp: " + IntegerToString(timestamp) + "\r\n" +
+      "X-KITT-Nonce: " + nonce + "\r\n" +
+      "X-KITT-Signature: " + signature + "\r\n";
+   int status = WebRequest("POST", g_api_url + path, headers,
+      HttpTimeoutMilliseconds, body, response, response_headers);
+   if(status < 200 || status >= 300) return false;
+   string answer = CharArrayToString(response, 0, WHOLE_ARRAY, CP_UTF8);
+   return StringFind(answer, "\"status\":\"accepted\"") >= 0 &&
+      StringFind(answer, "\"command_id\":\"" + command_id + "\"") >= 0;
+}
+
+bool KITT_ExecuteDemoCommand(const string json)
+{
+   string id="", broker="", account="", server="", symbol="", side="", expiry="";
+   double volume=0, entry=0, max_deviation=0, sl=0, tp=0;
+   if(!JsonReadString(json,"command_id",id) ||
+      !JsonReadString(json,"broker",broker) ||
+      !JsonReadString(json,"account_id",account) ||
+      !JsonReadString(json,"server_name",server) ||
+      !JsonReadString(json,"symbol",symbol) ||
+      !JsonReadString(json,"direction",side) ||
+      !JsonReadString(json,"expires_at",expiry) ||
+      !JsonReadNumber(json,"volume",volume) ||
+      !JsonReadNumber(json,"entry_price",entry) ||
+      !JsonReadNumber(json,"max_entry_deviation",max_deviation) ||
+      !JsonReadNumber(json,"stop_loss",sl) ||
+      !JsonReadNumber(json,"take_profit",tp))
+      return false;
+
+   if(!KITT_DemoExecutionAllowed()) return false;
+   if(broker != BrokerCode || account != ExpectedAccountLogin || server != ExpectedServerName ||
+      (symbol != "EURUSD" && symbol != "XAUUSD") || (side != "BUY" && side != "SELL") ||
+      !IsFinitePositive(volume) || !IsFinitePositive(entry) ||
+      !IsFinitePositive(max_deviation) || !IsFinitePositive(sl) || !IsFinitePositive(tp))
+   {
+      KITT_SendExecutionAck(id,"REJECTED","",0,0,0,"Command identity or numeric validation failed.");
+      return false;
+   }
+
+   string date_part = StringSubstr(expiry,0,10);
+   StringReplace(date_part,"-",".");
+   datetime expires = StringToTime(date_part+" "+StringSubstr(expiry,11,5));
+   if(expires <= 0 || TimeGMT() >= expires)
+   {
+      KITT_SendExecutionAck(id,"REJECTED","",0,0,0,"Execution command expired.");
+      return false;
+   }
+
+   string marker = "KITT_EXEC_" + StringSubstr(id,0,24);
+   if(GlobalVariableCheck(marker))
+   {
+      KITT_SendExecutionAck(id,"UNKNOWN","",0,0,0,"Prior submission marker exists; reconcile before retry.");
+      return false;
+   }
+
+   string broker_symbol = (symbol=="EURUSD" ? EurUsdSymbol : XauUsdSymbol);
+   if(!SymbolSelect(broker_symbol,true)) return false;
+   MqlTick tick;
+   if(!SymbolInfoTick(broker_symbol,tick)) return false;
+   double tick_size=SymbolInfoDouble(broker_symbol,SYMBOL_TRADE_TICK_SIZE);
+   double point=SymbolInfoDouble(broker_symbol,SYMBOL_POINT);
+   double min_volume=SymbolInfoDouble(broker_symbol,SYMBOL_VOLUME_MIN);
+   double max_volume=SymbolInfoDouble(broker_symbol,SYMBOL_VOLUME_MAX);
+   double step=SymbolInfoDouble(broker_symbol,SYMBOL_VOLUME_STEP);
+   long digits=0, trade_mode=0, stops=0, filling=0;
+   SymbolInfoInteger(broker_symbol,SYMBOL_DIGITS,digits);
+   SymbolInfoInteger(broker_symbol,SYMBOL_TRADE_MODE,trade_mode);
+   SymbolInfoInteger(broker_symbol,SYMBOL_TRADE_STOPS_LEVEL,stops);
+   SymbolInfoInteger(broker_symbol,SYMBOL_FILLING_MODE,filling);
+   double price=(side=="BUY" ? tick.ask : tick.bid);
+   double actual_volume=NormalizeDouble(MathFloor((volume+1e-10)/step)*step,8);
+   double rounded_sl=NormalizeDouble(MathRound(sl/tick_size)*tick_size,(int)digits);
+   double rounded_tp=NormalizeDouble(MathRound(tp/tick_size)*tick_size,(int)digits);
+   double min_distance=stops*point;
+   string reject="";
+   if(!IsFinitePositive(tick.bid)||!IsFinitePositive(tick.ask)||tick.ask<tick.bid||
+      !IsFinitePositive(tick_size)||!IsFinitePositive(point)||!IsFinitePositive(step))
+      reject="Broker quote or symbol specifications invalid.";
+   else if(trade_mode==SYMBOL_TRADE_MODE_DISABLED||trade_mode==SYMBOL_TRADE_MODE_CLOSEONLY||
+      (trade_mode==SYMBOL_TRADE_MODE_LONGONLY&&side=="SELL")||
+      (trade_mode==SYMBOL_TRADE_MODE_SHORTONLY&&side=="BUY"))
+      reject="Broker symbol trading mode blocks this direction.";
+   else if(MathAbs(price-entry)>max_deviation)
+      reject="Price moved beyond the approved entry-deviation bound.";
+   else if(actual_volume<min_volume||actual_volume>max_volume||
+      MathAbs(actual_volume-volume)>step*0.51)
+      reject="Order volume violates broker min/max/step.";
+   else if((side=="BUY"&&(rounded_sl>=tick.bid||rounded_tp<=tick.ask||
+      tick.bid-rounded_sl<min_distance||rounded_tp-tick.ask<min_distance))||
+      (side=="SELL"&&(rounded_sl<=tick.ask||rounded_tp>=tick.bid||
+      rounded_sl-tick.ask<min_distance||tick.bid-rounded_tp<min_distance)))
+      reject="Stop-loss or take-profit violates current broker stop geometry.";
+
+   ENUM_ORDER_TYPE type=(side=="BUY"?ORDER_TYPE_BUY:ORDER_TYPE_SELL);
+   double margin=0;
+   if(reject==""&&(!OrderCalcMargin(type,broker_symbol,actual_volume,price,margin)||
+      !IsFinitePositive(margin)||margin>AccountInfoDouble(ACCOUNT_MARGIN_FREE)*0.50))
+      reject="MT5 margin precheck failed or exceeds half of free margin.";
+   if(reject!="")
+   {
+      KITT_SendExecutionAck(id,"REJECTED","",0,0,0,reject);
+      return false;
+   }
+
+   MqlTradeRequest request;
+   MqlTradeCheckResult check;
+   MqlTradeResult result;
+   ZeroMemory(request); ZeroMemory(check); ZeroMemory(result);
+   request.action=TRADE_ACTION_DEAL;
+   request.symbol=broker_symbol;
+   request.volume=actual_volume;
+   request.type=type;
+   request.price=price;
+   request.sl=rounded_sl;
+   request.tp=rounded_tp;
+   request.deviation=(ulong)MaxExecutionSlippagePoints;
+   request.magic=(ulong)KittMagicNumber;
+   request.comment="KITT:"+StringSubstr(id,0,16);
+   request.type_time=ORDER_TIME_GTC;
+   request.type_filling=((filling&SYMBOL_FILLING_IOC)==SYMBOL_FILLING_IOC?
+      ORDER_FILLING_IOC:ORDER_FILLING_FOK);
+
+   if(!OrderCheck(request,check)||check.retcode!=0)
+   {
+      KITT_SendExecutionAck(id,"REJECTED","",0,0,check.retcode,
+         "OrderCheck rejected: "+check.comment);
+      return false;
+   }
+
+   // Write-ahead marker prevents duplicate market orders after a lost HTTP reply or terminal restart.
+   GlobalVariableSet(marker,(double)TimeGMT());
+   ResetLastError();
+   bool sent=OrderSend(request,result);
+   if(!sent)
+   {
+      KITT_SendExecutionAck(id,"UNKNOWN","",0,0,result.retcode,
+         "OrderSend outcome uncertain; broker reconciliation required. Error="+IntegerToString(GetLastError()));
+      return false;
+   }
+   if(result.retcode==TRADE_RETCODE_DONE||result.retcode==TRADE_RETCODE_DONE_PARTIAL)
+   {
+      string ticket=IntegerToString((long)(result.deal>0?result.deal:result.order));
+      if(!KITT_SendExecutionAck(id,"EXECUTED",ticket,result.price,result.volume,
+         result.retcode,result.comment))
+         Print("KITT: fill acknowledged unsuccessfully; write-ahead marker retained.");
+      return true;
+   }
+   KITT_SendExecutionAck(id,"UNKNOWN","",result.price,result.volume,result.retcode,
+      "Non-final broker response; reconcile before any retry.");
+   return false;
+}
+
+bool KITT_PollDemoExecution()
+{
+   if(!EnableDemoOrderExecution||!KITT_DemoExecutionAllowed()) return true;
+   if(g_last_execution_poll>0&&TimeLocal()-g_last_execution_poll<ExecutionPollSeconds)
+      return true;
+   string path="/live-api/profiles/"+ProfileId+"/bridge/execution/poll";
+   string payload="{\"limit\":1}";
+   long timestamp=(long)TimeGMT();
+   g_nonce_counter++;
+   string nonce=IntegerToString(timestamp)+"-"+IntegerToString((long)GetTickCount64())+"-"+IntegerToString(g_nonce_counter);
+   string canonical=IntegerToString(timestamp)+"\n"+nonce+"\nPOST\n"+path+"\n"+payload;
+   string signature="";
+   if(!HmacSha256(SharedSecret,canonical,signature)) return false;
+   char body[];
+   int copied=StringToCharArray(payload,body,0,WHOLE_ARRAY,CP_UTF8);
+   if(copied<=0) return false;
+   ArrayResize(body,copied-1);
+   char response[];
+   string response_headers;
+   string headers="Content-Type: application/json\r\n"+
+      "X-KITT-Timestamp: "+IntegerToString(timestamp)+"\r\n"+
+      "X-KITT-Nonce: "+nonce+"\r\n"+
+      "X-KITT-Signature: "+signature+"\r\n";
+   int status=WebRequest("POST",g_api_url+path,headers,HttpTimeoutMilliseconds,
+      body,response,response_headers);
+   if(status<200||status>=300) return false;
+   string answer=CharArrayToString(response,0,WHOLE_ARRAY,CP_UTF8);
+   if(StringFind(answer,"\"status\":\"success\"")<0) return false;
+   string command_json="";
+   string normalized=answer;
+   StringReplace(normalized,"\"commands\"","\"signals\"");
+   if(!ExtractFirstSignal(normalized,command_json)) return false;
+   g_last_execution_poll=TimeLocal();
+   if(command_json=="") return true;
+   return KITT_ExecuteDemoCommand(command_json);
+}
