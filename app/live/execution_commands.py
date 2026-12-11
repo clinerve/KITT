@@ -533,9 +533,9 @@ def queue_demo_position_management(
         existing = db.execute("""
             SELECT command_id, state, expires_at FROM mt5_execution_commands
             WHERE profile_id=? AND command_type=? AND position_ticket=?
-              AND state IN ('QUEUED','DELIVERED','UNKNOWN')
+              AND state IN ('QUEUED','DELIVERED','UNKNOWN') AND expires_at>?
             ORDER BY created_at DESC LIMIT 1
-        """, (profile_id, action, position_ticket)).fetchone()
+        """, (profile_id, action, position_ticket, now.isoformat())).fetchone()
         if existing is not None:
             return {
                 "command_id": existing["command_id"], "command_type": action,
