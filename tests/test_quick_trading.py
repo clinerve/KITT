@@ -162,6 +162,8 @@ def test_session_rejects_negative_costs(session_db):
             "trade_tick_size": 0.01,
             "trade_tick_value_loss": 1.0,
             "contract_size": 100,
+            "margin_per_lot_buy": 230.0,
+            "margin_per_lot_sell": 230.0,
             "currency_profit": "USD",
             "currency_margin": "USD",
             "volume_min": 0.01,
@@ -173,6 +175,8 @@ def test_session_rejects_negative_costs(session_db):
             "trade_tick_size": 0.00001,
             "trade_tick_value_loss": 1.0,
             "contract_size": 100000,
+            "margin_per_lot_buy": 108.0,
+            "margin_per_lot_sell": 108.0,
             "currency_profit": "USD",
             "currency_margin": "EUR",
             "volume_min": 0.01,
@@ -187,6 +191,7 @@ def test_broker_sizing_inputs_use_symbol_tick_and_contract_metadata(
     result = quick_trading.derive_broker_sizing_inputs(
         entry_price=entry,
         stop_loss=stop,
+        direction="BUY",
         leverage=1000,
         account_currency="USD",
         instrument=instrument,
@@ -200,6 +205,7 @@ def test_broker_sizing_rejects_missing_contract_metadata():
         quick_trading.derive_broker_sizing_inputs(
             entry_price=2300,
             stop_loss=2295,
+            direction="BUY",
             leverage=1000,
             account_currency="USD",
             instrument={
@@ -219,6 +225,7 @@ def test_broker_sizing_rejects_currency_mismatch():
         quick_trading.derive_broker_sizing_inputs(
             entry_price=1.08,
             stop_loss=1.079,
+            direction="BUY",
             leverage=1000,
             account_currency="EUR",
             instrument={
@@ -243,6 +250,7 @@ def test_quick_trade_volume_combines_broker_metadata_and_risk_limits():
         risk_budget_percent=0.1,
         entry_price=2300,
         stop_loss=2295,
+        direction="BUY",
         leverage=1000,
         account_currency="USD",
         instrument={
@@ -250,6 +258,8 @@ def test_quick_trade_volume_combines_broker_metadata_and_risk_limits():
             "trade_tick_size": 0.01,
             "trade_tick_value_loss": 1.0,
             "contract_size": 100,
+            "margin_per_lot_buy": 230.0,
+            "margin_per_lot_sell": 230.0,
             "currency_profit": "USD",
             "currency_margin": "USD",
             "volume_min": 0.01,
