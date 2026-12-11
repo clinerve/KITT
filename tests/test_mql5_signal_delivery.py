@@ -324,3 +324,40 @@ def test_signal_rejects_targets_below_one_r_or_out_of_order(signal_db):
             "profile-a", out_of_order,
             risk_assessment=approved_risk_assessment(), approval_ref="risk-012",
         )
+
+
+
+def test_signal_is_rejected_after_profile_account_binding_changes(signal_db, monkeypatch):
+    published = delivery.publish_approved_signal(
+        "profile-a", approved_setup(),
+        risk_assessment=approved_risk_assessment(), approval_ref="risk-013",
+    )
+    monkeypatch.setattr(
+        delivery, "get_profile_broker",
+        lambda profile_id: {"broker": "HEADWAY", "account_id": "new-demo-account"},
+    )
+    result = delivery.poll_signals("profile-a")
+    assert result["count"] == 0
+    with delivery.get_connection() as db:
+        row = db.execute(
+            "SELECT state, acknowledgement FROM live_bridge_signals WHERE signal_id=?",
+            (published["signal_id"],),
+        ).fetchone()
+    assert row["state"] == "REJECTED"
+    assert "binding changed" in json.loads(row["acknowledgement"])["reason"]
+
+
+def test_acknowledgement_rejects_signal_from_previous_account_binding(signal_db, monkeypatch):
+    published = delivery.publish_approved_signal(
+        "profile-a", approved_setup(),
+        risk_assessment=approved_risk_assessment(), approval_ref="risk-014",
+    )
+    delivery.poll_signals("profile-a")
+    monkeypatch.setattr(
+        delivery, "get_profile_broker",
+        lambda profile_id: {"broker": "HEADWAY", "account_id": "new-demo-account"},
+    )
+    with pytest.raises(ValueError, match="different broker/account binding"):
+        delivery.acknowledge_signal(
+            "profile-a", published["signal_id"], outcome="RECEIVED",
+        )
