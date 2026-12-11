@@ -117,6 +117,7 @@ bool KITT_ManageDemoPosition(const string json,const string action)
    string expiry_date=StringSubstr(expiry,0,10);
    StringReplace(expiry_date,"-",".");
    datetime expires=StringToTime(expiry_date+" "+StringSubstr(expiry,11,5));
+   expires-=(TimeLocal()-TimeGMT());
    ulong ticket=(ulong)StringToInteger(ticket_text);
    if(expires<=0||TimeGMT()>=expires)
    {
@@ -286,6 +287,7 @@ bool KITT_ExecuteDemoCommand(const string json)
    string date_part = StringSubstr(expiry,0,10);
    StringReplace(date_part,"-",".");
    datetime expires = StringToTime(date_part+" "+StringSubstr(expiry,11,5));
+   expires -= (TimeLocal()-TimeGMT());
    if(expires <= 0 || TimeGMT() >= expires)
    {
       KITT_SendExecutionAck(id,"REJECTED","",0,0,0,"Execution command expired.");
