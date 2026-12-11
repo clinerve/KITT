@@ -1,0 +1,111 @@
+import re
+from pathlib import Path
+
+
+SOURCE = (
+    Path(__file__).resolve().parents[1]
+    / "bridge_agent"
+    / "mql5"
+    / "KITT_Telemetry_Bridge.mq5"
+)
+
+
+def _strip_comments_and_strings(source: str) -> str:
+    output = []
+    index = 0
+    state = "code"
+    while index < len(source):
+        char = source[index]
+        following = source[index + 1] if index + 1 < len(source) else ""
+        if state == "code":
+            if char == "/" and following == "/":
+                state = "line_comment"
+                output.extend("  ")
+                index += 2
+                continue
+            if char == "/" and following == "*":
+                state = "block_comment"
+                output.extend("  ")
+                index += 2
+                continue
+            if char == '"':
+                state = "string"
+                output.append(" ")
+                index += 1
+                continue
+            output.append(char)
+            index += 1
+            continue
+        if state == "line_comment":
+            if char == "\n":
+                state = "code"
+                output.append("\n")
+            else:
+                output.append(" ")
+            index += 1
+            continue
+        if state == "block_comment":
+            if char == "*" and following == "/":
+                state = "code"
+                output.extend("  ")
+                index += 2
+            else:
+                output.append("\n" if char == "\n" else " ")
+                index += 1
+            continue
+        if state == "string":
+            if char == "\\":
+                output.extend("  ")
+                index += 2
+            elif char == '"':
+                state = "code"
+                output.append(" ")
+                index += 1
+            else:
+                output.append("\n" if char == "\n" else " ")
+                index += 1
+    return "".join(output)
+
+
+def test_mql5_bridge_is_read_only():
+    source = SOURCE.read_text(encoding="utf-8")
+    forbidden = re.compile(
+        r"\b(?:OrderSend|OrderSendAsync|OrderModify|OrderDelete|"
+        r"PositionClose|PositionModify|PositionOpen)\s*\("
+    )
+    assert forbidden.search(source) is None
+    assert "void OnTick()" in source
+    assert "void OnTimer()" in source
+    assert "WebRequest(" in source
+
+
+def test_mql5_bridge_matches_authenticated_heartbeat_contract():
+    source = SOURCE.read_text(encoding="utf-8")
+    required = (
+        "CryptEncode(CRYPT_HASH_SHA256",
+        "X-KITT-Timestamp:",
+        "X-KITT-Nonce:",
+        "X-KITT-Signature:",
+        "/bridge/heartbeat",
+        "\"candle_batches\"",
+        "\"instruments\"",
+        "\"account_currency\"",
+        "\"trade_tick_value\"",
+        "PERIOD_M1",
+        "PERIOD_W1",
+    )
+    for token in required:
+        assert token in source
+
+
+def test_mql5_bridge_source_has_balanced_delimiters():
+    source = _strip_comments_and_strings(SOURCE.read_text(encoding="utf-8"))
+    stack = []
+    pairs = {")": "(", "]": "[", "}": "{"}
+    for char in source:
+        if char in "([{":
+            stack.append(char)
+        elif char in ")]}":
+            assert stack, f"Unexpected closing delimiter: {char}"
+            assert stack.pop() == pairs[char]
+    assert not stack
