@@ -37,6 +37,28 @@ def _demo_terminal(binding: dict[str, Any], bridge: dict[str, Any]) -> bool:
     )
 
 
+def _trading_terminal(binding: dict[str, Any], bridge: dict[str, Any]) -> bool:
+    """Accept matching Demo terminals, or explicitly armed matching REAL terminals."""
+    if not _matching_terminal(binding, bridge):
+        return False
+    server = str(bridge.get("server") or "").strip().casefold()
+    mode = str(bridge.get("account_trade_mode") or "").upper()
+    common = (
+        bridge.get("account_snapshot_usable") is True
+        and bridge.get("trading_allowed") is True
+    )
+    if not common:
+        return False
+    if mode == "DEMO":
+        return "demo" in server or "trial" in server
+    if mode == "REAL":
+        return (
+            binding.get("live_execution_enabled") is True
+            and "demo" not in server and "trial" not in server
+        )
+    return False
+
+
 def initialise_execution_command_schema() -> None:
     with get_connection() as db:
         db.execute("""
@@ -479,8 +501,8 @@ def queue_demo_position_management(
         raise ValueError("A numeric MT5 position ticket is required.")
     binding = get_profile_broker(profile_id)
     bridge = get_bridge_status(profile_id)
-    if not _demo_terminal(binding, bridge):
-        raise ValueError("Position management is available only on the matching Demo/Trial terminal.")
+    if not _trading_terminal(binding, bridge):
+        raise ValueError("Position management requires a matching Demo terminal or an explicitly armed matching REAL terminal.")
     position = next((p for p in bridge.get("positions", [])
                     if str(p.get("ticket")) == position_ticket), None)
     if not isinstance(position, dict):
