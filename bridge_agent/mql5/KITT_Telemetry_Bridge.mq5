@@ -1,11 +1,11 @@
 //+------------------------------------------------------------------+
 //| KITT_Telemetry_Bridge.mq5                                        |
-//| Read-only MT5 -> KITT authenticated telemetry bridge             |
-//| No order placement, modification, or closure functions exist.     |
+//| MT5 -> KITT authenticated telemetry and Demo execution connector |
+//| Market orders are opt-in and hard-restricted to Demo accounts.     |
 //+------------------------------------------------------------------+
 #property strict
 #property version   "1.00"
-#property description "KITT read-only telemetry bridge. Does not trade."
+#property description "KITT telemetry and opt-in Demo-only execution connector."
 
 input string ApiBaseUrl = "http://127.0.0.1:8000";
 input string ProfileId = "default";
