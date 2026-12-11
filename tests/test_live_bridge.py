@@ -182,6 +182,7 @@ def test_bridge_persists_authenticated_open_positions_without_enabling_orders():
     from app.db.database import get_connection
     from app.live.accounts import bind_profile_broker, initialise_broker_profile_schema
     from app.live.bridge import (
+        get_bridge_deal_history,
         get_bridge_market_status,
         initialise_live_bridge_schema,
         record_bridge_heartbeat,
@@ -244,9 +245,12 @@ def test_bridge_persists_authenticated_open_positions_without_enabling_orders():
         record_bridge_heartbeat(profile_id, payload.model_copy(update={"deals": []}))
         market = get_bridge_market_status(profile_id)
         assert market["positions"][0]["profit"] == 10.0
-        assert market["deals"][0]["ticket"] == "2002002"
-        assert market["deals"][0]["commission"] == -0.5
-        assert market["deal_history_truncated"] is False
+        history = get_bridge_deal_history(profile_id, limit=10)
+        assert history["deals"][0]["ticket"] == "2002002"
+        assert history["deals"][0]["commission"] == -0.5
+        assert history["deal_count"] == 1
+        assert history["deal_history_truncated"] is False
+        assert market["deal_count"] == 1
         assert market["market_data_only"] is True
         assert market["order_submission_enabled"] is False
     finally:
