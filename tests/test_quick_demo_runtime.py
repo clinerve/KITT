@@ -160,3 +160,33 @@ def test_quick_demo_position_open_requires_running_virtual_session(runtime_db):
             quick_session_id=session["id"],
             setup_id="quick-setup-closed",
         )
+
+
+
+def test_quick_demo_feed_gate_blocks_new_entries_when_open_positions_are_unmonitored(
+    runtime_db, monkeypatch
+):
+    account = demo_account.create_demo_account(
+        name="Quick Demo Feed Gate", starting_balance=10_000, leverage_ceiling=10,
+    )
+    session = quick_trading.start_quick_session(account["id"], 25)
+    _create_runtime_position(account, session)
+    from app.services import market_data, setup_engine
+    monkeypatch.setattr(market_data, "get_market_data", lambda *args, **kwargs: [])
+    monkeypatch.setattr(
+        setup_engine, "market_data_freshness",
+        lambda timestamp, timeframe: {"status": "stale"},
+    )
+
+    ready, feeds = quick_demo_runtime.quick_demo_session_feed_ready(
+        session["id"], source="mt5_bridge:headway:6475712",
+    )
+    assert ready is False
+    assert feeds["EURUSD"]["status"] == "feed_unavailable"
+
+    _fresh_feed(monkeypatch, 1.10100)
+    ready, feeds = quick_demo_runtime.quick_demo_session_feed_ready(
+        session["id"], source="mt5_bridge:headway:6475712",
+    )
+    assert ready is True
+    assert feeds["EURUSD"]["status"] == "fresh"
