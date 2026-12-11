@@ -91,6 +91,7 @@ def _dispatch_quick_demo_setup(setup: dict | None, *, source: str | None) -> dic
             leverage=int(profile["leverage"]),
             account_id=account["id"],
             quick_session_id=session["id"],
+            expected_source=source,
         )
     except ValueError as error:
         return {
