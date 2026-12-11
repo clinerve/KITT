@@ -445,3 +445,19 @@ def test_bridge_deal_history_endpoint_rejects_invalid_limit():
     with pytest.raises(HTTPException) as error:
         read_bridge_deal_history("default", limit=0)
     assert error.value.status_code == 422
+
+
+
+def test_bridge_rejects_negative_account_margin():
+    from pydantic import ValidationError
+    from app.api.live_routes import BridgeHeartbeatRequest
+
+    with pytest.raises(ValidationError):
+        BridgeHeartbeatRequest(
+            broker="HEADWAY",
+            account_id="headway-margin-account",
+            terminal_connected=True,
+            authenticated=True,
+            used_margin=-1,
+            free_margin=100,
+        )
