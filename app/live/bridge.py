@@ -115,6 +115,14 @@ def record_bridge_heartbeat(profile_id: str, payload: Any) -> dict[str, Any]:
             value = getattr(item, field)
             if not math.isfinite(value) or value <= 0:
                 raise ValueError(f"Instrument {item.symbol} {field} must be finite and positive.")
+        for field in ("trade_tick_value_profit", "trade_tick_value_loss", "contract_size"):
+            value = getattr(item, field)
+            if value is not None and (not math.isfinite(value) or value <= 0):
+                raise ValueError(f"Instrument {item.symbol} {field} must be finite and positive.")
+        for field in ("currency_profit", "currency_margin"):
+            value = getattr(item, field)
+            if value is not None and (len(value) != 3 or not value.isalpha()):
+                raise ValueError(f"Instrument {item.symbol} {field} must be a three-letter currency code.")
         if item.ask < item.bid:
             raise ValueError(f"Instrument {item.symbol} ask cannot be below bid.")
         if item.volume_min > item.volume_max or item.volume_step > item.volume_max:
