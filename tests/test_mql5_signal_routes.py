@@ -152,7 +152,8 @@ def test_demo_execution_poll_route_is_signed_and_terminal_bound(monkeypatch):
     ))
     assert result["received_terminal_id"] == "terminal-a"
     assert result["command_delivery_enabled"] is True
-    assert result["broker_order_submission_enabled"] is False
+    assert result["demo_order_submission_enabled"] is True
+    assert result["live_order_submission_enabled"] is False
 
 
 def test_demo_execution_ack_route_requires_signed_terminal_identity(monkeypatch):
@@ -177,3 +178,27 @@ def test_demo_execution_ack_route_requires_signed_terminal_identity(monkeypatch)
     ))
     assert result["terminal_id"] == "terminal-a"
     assert result["broker_order_submission_enabled"] is False
+
+
+def test_demo_position_management_route_requires_signed_request(monkeypatch):
+    path = "/live-api/profiles/profile-a/bridge/positions/manage"
+    body = b'{"action":"MODIFY","position_ticket":"90001","stop_loss":1.1005}'
+    monkeypatch.setattr(live_routes.settings, "LIVE_BRIDGE_SHARED_SECRET", SECRET)
+    monkeypatch.setattr(live_routes, "consume_bridge_nonce", lambda nonce: None)
+    monkeypatch.setattr(
+        live_routes, "queue_demo_position_management",
+        lambda profile_id, **kwargs: {
+            "command_id": "command-management", "command_type": kwargs["action"],
+            "position_ticket": kwargs["position_ticket"], "state": "QUEUED",
+        },
+    )
+    result = asyncio.run(live_routes.manage_demo_position(
+        "profile-a",
+        live_routes.PositionManagementRequest(
+            action="MODIFY", position_ticket="90001", stop_loss=1.1005,
+        ),
+        signed_request(path, body),
+    ))
+    assert result["demo_only"] is True
+    assert result["command_type"] == "MODIFY"
+    assert result["state"] == "QUEUED"
