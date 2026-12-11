@@ -308,3 +308,19 @@ def test_poll_rejects_signal_if_live_quote_has_crossed_stop(signal_db, monkeypat
         ).fetchone()
     assert row["state"] == "REJECTED"
     assert "crossed" in json.loads(row["acknowledgement"])["reason"]
+
+
+
+def test_signal_rejects_targets_below_one_r_or_out_of_order(signal_db):
+    weak_reward = approved_setup(target_1=1.1049)
+    with pytest.raises(ValueError, match="less than 1R"):
+        delivery.publish_approved_signal(
+            "profile-a", weak_reward,
+            risk_assessment=approved_risk_assessment(), approval_ref="risk-011",
+        )
+    out_of_order = approved_setup(target_2=1.1040)
+    with pytest.raises(ValueError, match="progressively"):
+        delivery.publish_approved_signal(
+            "profile-a", out_of_order,
+            risk_assessment=approved_risk_assessment(), approval_ref="risk-012",
+        )
