@@ -201,7 +201,10 @@ bool KITT_ManageDemoPosition(const string json,const string action)
       request.type=(position_type==POSITION_TYPE_BUY?ORDER_TYPE_SELL:ORDER_TYPE_BUY);
       request.price=(request.type==ORDER_TYPE_BUY?tick.ask:tick.bid);
       request.deviation=(ulong)MaxExecutionSlippagePoints;
-      request.type_filling=ORDER_FILLING_IOC;
+      long filling_mode=0;
+      SymbolInfoInteger(broker_symbol,SYMBOL_FILLING_MODE,filling_mode);
+      request.type_filling=((filling_mode&SYMBOL_FILLING_IOC)==SYMBOL_FILLING_IOC?
+         ORDER_FILLING_IOC:ORDER_FILLING_FOK);
    }
    else return false;
 
