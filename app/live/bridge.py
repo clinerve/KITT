@@ -115,7 +115,8 @@ def record_bridge_heartbeat(profile_id: str, payload: Any) -> dict[str, Any]:
             value = getattr(item, field)
             if not math.isfinite(value) or value <= 0:
                 raise ValueError(f"Instrument {item.symbol} {field} must be finite and positive.")
-        for field in ("trade_tick_value_profit", "trade_tick_value_loss", "contract_size"):
+        for field in ("trade_tick_value_profit", "trade_tick_value_loss", "contract_size",
+                      "margin_per_lot_buy", "margin_per_lot_sell"):
             value = getattr(item, field)
             if value is not None and (not math.isfinite(value) or value <= 0):
                 raise ValueError(f"Instrument {item.symbol} {field} must be finite and positive.")
