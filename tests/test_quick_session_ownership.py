@@ -524,3 +524,29 @@ def test_quick_session_sizing_preflight_requires_running_session(monkeypatch):
             "session-1", symbol="EURUSD", direction="BUY",
             stop_loss=1.09910, risk_budget_percent=1.0,
         )
+
+
+
+def test_virtual_demo_session_cannot_be_bound_to_broker(isolated_db, monkeypatch):
+    session_id = _dependencies(monkeypatch)
+    monkeypatch.setattr(
+        ownership, "get_quick_session",
+        lambda requested: {
+            "id": requested, "status": "RUNNING", "execution_mode": "VIRTUAL_DEMO",
+        },
+    )
+    with pytest.raises(ValueError, match="BROKER_MONITOR_ONLY"):
+        ownership.bind_quick_session_ownership(session_id, "default")
+
+
+def test_virtual_demo_session_cannot_reconcile_broker_pnl(monkeypatch):
+    _pnl_dependencies(monkeypatch)
+    monkeypatch.setattr(
+        ownership, "get_quick_session",
+        lambda session_id: {
+            "id": session_id, "status": "RUNNING", "execution_mode": "VIRTUAL_DEMO",
+            "started_at": "2026-12-11T10:00:00+00:00",
+        },
+    )
+    with pytest.raises(ValueError, match="BROKER_MONITOR_ONLY"):
+        ownership.reconcile_quick_session_pnl("session-1")
