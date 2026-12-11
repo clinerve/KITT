@@ -550,3 +550,96 @@ def test_virtual_demo_session_cannot_reconcile_broker_pnl(monkeypatch):
     )
     with pytest.raises(ValueError, match="BROKER_MONITOR_ONLY"):
         ownership.reconcile_quick_session_pnl("session-1")
+
+
+def test_process_quick_broker_session_queues_closure_only_for_owned_demo_positions(monkeypatch):
+    session = {"id":"session-1","status":"CLOSING","execution_mode":"BROKER_MONITOR_ONLY"}
+    ownership_record = {
+        "profile_id":"default","magic_number":12345,"comment_tag":"KQSESSION01",
+    }
+    owned = [{
+        "ticket":"1001","volume":0.10,"symbol":"EURUSD",
+        "magic":12345,"comment":"KQSESSION01",
+    }]
+    monkeypatch.setattr(ownership,"get_quick_session",lambda session_id:session)
+    monkeypatch.setattr(ownership,"reconcile_quick_session_pnl",lambda session_id:{
+        "session":session,"owned_position_count":1,"net_session_pnl":15.0,
+    })
+    monkeypatch.setattr(ownership,"get_quick_session_ownership",lambda session_id:ownership_record)
+    monkeypatch.setattr(ownership,"get_bridge_status",lambda profile_id:{"positions":owned})
+    monkeypatch.setattr(ownership,"identify_session_positions",lambda session_id,bridge:{
+        "owned_positions":owned,"owned_position_count":1,
+    })
+    calls=[]
+    monkeypatch.setattr(ownership,"queue_demo_position_management",lambda *args,**kwargs:{
+        calls.append((args,kwargs)) or {"command_id":"close-1","state":"QUEUED"}
+    })
+    result=ownership.process_quick_broker_session("session-1")
+    assert result["status"]=="closing_commands_queued"
+    assert result["session"] is session
+    assert result["owned_positions_remaining"]==1
+    assert calls[0][1]["action"]=="CLOSE"
+    assert calls[0][1]["position_ticket"]=="1001"
+    assert calls[0][1]["close_volume"]==pytest.approx(0.10)
+    assert calls[0][1]["owner_magic"]==12345
+    assert calls[0][1]["owner_comment"]=="KQSESSION01"
+    assert result["order_submission_enabled"] is False
+
+
+def test_process_quick_broker_session_completes_only_after_broker_reports_flat(monkeypatch):
+    session = {"id":"session-1","status":"CLOSING","execution_mode":"BROKER_MONITOR_ONLY"}
+    completed={"id":"session-1","status":"COMPLETED"}
+    monkeypatch.setattr(ownership,"get_quick_session",lambda session_id:session)
+    monkeypatch.setattr(ownership,"reconcile_quick_session_pnl",lambda session_id:{
+        "session":session,"owned_position_count":0,"net_session_pnl":12.0,
+    })
+    monkeypatch.setattr(ownership,"get_quick_session_ownership",lambda session_id:{
+        "profile_id":"default","magic_number":12345,"comment_tag":"KQSESSION01",
+    })
+    monkeypatch.setattr(ownership,"get_bridge_status",lambda profile_id:{"positions":[]})
+    monkeypatch.setattr(ownership,"identify_session_positions",lambda session_id,bridge:{
+        "owned_positions":[],"owned_position_count":0,
+    })
+    monkeypatch.setattr(ownership,"confirm_quick_session_closure",lambda session_id:{
+        "session":completed,"final_reconciliation":{"owned_position_count":0},
+    })
+    result=ownership.process_quick_broker_session("session-1")
+    assert result["status"]=="completed"
+    assert result["session"] is completed
+    assert result["all_session_positions_closed"] is True
+    assert result["order_submission_enabled"] is False
+
+
+def test_session_pnl_includes_close_deals_with_management_suffix(monkeypatch):
+    _pnl_dependencies(monkeypatch)
+    session={"id":"session-1","status":"CLOSING","execution_mode":"BROKER_MONITOR_ONLY",
+             "started_at":"2026-12-11T10:00:00+00:00"}
+    ownership_record={"profile_id":"default","broker":"HEADWAY","broker_account_id":"6475712",
+                      "server_name":"Headway-Demo","magic_number":12345,"comment_tag":"KQSESSION01"}
+    bridge={
+        "profile_id":"default","broker":"HEADWAY","account_id":"6475712","server":"Headway-Demo",
+        "connected":True,"authenticated":True,"account_currency":"USD","positions":[],
+    }
+    deal={
+        "ticket":"deal-1","position_id":"9001","magic":12345,
+        "comment":"KQSESSION01:abcdef012345","time_msc":int(datetime(2026,12,11,10,1,tzinfo=timezone.utc).timestamp()*1000),
+        "profit":12.0,"commission":-0.5,"swap":0.0,"fee":0.0,
+    }
+    monkeypatch.setattr(ownership,"get_quick_session",lambda session_id:session)
+    monkeypatch.setattr(ownership,"get_quick_session_ownership",lambda session_id:ownership_record)
+    monkeypatch.setattr(ownership,"get_bridge_status",lambda profile_id:bridge)
+    monkeypatch.setattr(ownership,"identify_session_positions",lambda session_id,snapshot:{
+        "owned_positions":[],"owned_position_count":0,
+    })
+    monkeypatch.setattr(ownership,"get_bridge_deal_history",lambda *args,**kwargs:{
+        "connected":True,"deal_history_truncated":False,"deals":[deal],"deal_count":1,
+    })
+    persisted={}
+    def refresh(session_id,**kwargs):
+        persisted.update(kwargs)
+        return {**session,**kwargs,"status":"CLOSING"}
+    monkeypatch.setattr(ownership,"refresh_closing_quick_session_pnl",refresh)
+    result=ownership.reconcile_quick_session_pnl("session-1")
+    assert result["realised_pnl"]==pytest.approx(11.5)
+    assert result["costs"]==pytest.approx(0.0)
+    assert result["net_session_pnl"]==pytest.approx(11.5)
