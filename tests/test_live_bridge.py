@@ -218,6 +218,22 @@ def test_bridge_persists_authenticated_open_positions_without_enabling_orders():
                 "comment": "manual terminal position",
                 "opened_at_msc": int(time.time() * 1000),
             }],
+            deals=[{
+                "ticket": "2002002",
+                "position_id": "9009001",
+                "symbol": "XAUUSD",
+                "direction": "BUY",
+                "entry": "OUT",
+                "volume": 0.01,
+                "price": 2301.0,
+                "profit": 10.0,
+                "commission": -0.5,
+                "swap": -0.2,
+                "fee": 0.0,
+                "magic": 0,
+                "comment": "manual terminal deal",
+                "time_msc": int(time.time() * 1000),
+            }],
         )
 
         result = record_bridge_heartbeat(profile_id, payload)
@@ -227,6 +243,8 @@ def test_bridge_persists_authenticated_open_positions_without_enabling_orders():
 
         market = get_bridge_market_status(profile_id)
         assert market["positions"][0]["profit"] == 10.0
+        assert market["deals"][0]["ticket"] == "2002002"
+        assert market["deals"][0]["commission"] == -0.5
         assert market["market_data_only"] is True
         assert market["order_submission_enabled"] is False
     finally:
@@ -285,4 +303,62 @@ def test_bridge_rejects_duplicate_position_tickets():
             terminal_connected=True,
             authenticated=True,
             positions=[position, position],
+        )
+
+
+
+def test_bridge_rejects_deal_history_from_unauthenticated_heartbeat():
+    from pydantic import ValidationError
+    from app.api.live_routes import BridgeHeartbeatRequest
+
+    with pytest.raises(ValidationError, match="cannot report deal history"):
+        BridgeHeartbeatRequest(
+            broker="HEADWAY",
+            account_id="headway-position-account",
+            terminal_connected=True,
+            authenticated=False,
+            deals=[{
+                "ticket": "2002002",
+                "position_id": "9009001",
+                "symbol": "XAUUSD",
+                "direction": "BUY",
+                "entry": "OUT",
+                "volume": 0.01,
+                "price": 2301.0,
+                "profit": 10.0,
+                "commission": -0.5,
+                "swap": -0.2,
+                "fee": 0.0,
+                "magic": 0,
+                "time_msc": 1765380000000,
+            }],
+        )
+
+
+def test_bridge_rejects_duplicate_deal_tickets():
+    from pydantic import ValidationError
+    from app.api.live_routes import BridgeHeartbeatRequest
+
+    deal = {
+        "ticket": "2002002",
+        "position_id": "9009001",
+        "symbol": "EURUSD",
+        "direction": "SELL",
+        "entry": "OUT",
+        "volume": 0.02,
+        "price": 1.099,
+        "profit": 2.0,
+        "commission": -0.1,
+        "swap": 0.0,
+        "fee": 0.0,
+        "magic": 0,
+        "time_msc": 1765380000000,
+    }
+    with pytest.raises(ValidationError, match="duplicate deal tickets"):
+        BridgeHeartbeatRequest(
+            broker="HEADWAY",
+            account_id="headway-position-account",
+            terminal_connected=True,
+            authenticated=True,
+            deals=[deal, deal],
         )
