@@ -69,7 +69,7 @@ def demo_account(monkeypatch):
 
 
 def test_demo_execution_queue_risk_sizes_and_redelivers_idempotently(command_db, demo_account):
-    result = commands.poll_demo_execution_commands("profile-a")
+    result = commands.poll_demo_execution_commands("profile-a", terminal_id="terminal-a")
     assert result["count"] == 1
     command = result["commands"][0]
     assert command["volume"] == pytest.approx(0.25)
@@ -122,7 +122,7 @@ def test_demo_execution_rejects_risk_below_broker_minimum(command_db, demo_accou
 def test_execution_acknowledgement_is_idempotent_and_requires_fill_evidence(command_db, demo_account):
     command = commands.poll_demo_execution_commands("profile-a")["commands"][0]
     first = commands.acknowledge_demo_execution_command(
-        "profile-a", command["command_id"], outcome="EXECUTED",
+        "profile-a", command["command_id"], terminal_id="terminal-a", outcome="EXECUTED",
         terminal_ticket="90001", fill_price=1.1001, filled_volume=0.25,
         retcode=10009,
     )
@@ -139,5 +139,18 @@ def test_execution_acknowledgement_rejects_missing_fill_evidence(command_db, dem
     command = commands.poll_demo_execution_commands("profile-a")["commands"][0]
     with pytest.raises(ValueError, match="broker ticket"):
         commands.acknowledge_demo_execution_command(
-            "profile-a", command["command_id"], outcome="EXECUTED",
+            "profile-a", command["command_id"], terminal_id="terminal-a", outcome="EXECUTED",
+        )
+
+
+def test_demo_execution_command_is_leased_to_first_terminal(command_db, demo_account):
+    first = commands.poll_demo_execution_commands("profile-a", terminal_id="terminal-a")
+    assert first["count"] == 1
+    second = commands.poll_demo_execution_commands("profile-a", terminal_id="terminal-b")
+    assert second["count"] == 0
+    command_id = first["commands"][0]["command_id"]
+    with pytest.raises(ValueError, match="leased to a different"):
+        commands.acknowledge_demo_execution_command(
+            "profile-a", command_id, terminal_id="terminal-b", outcome="UNKNOWN",
+            reason="wrong terminal",
         )
