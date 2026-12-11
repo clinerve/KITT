@@ -329,7 +329,7 @@
         const brokerReady = Boolean(
             binding?.broker && binding?.account_id && binding?.server_name &&
             bridge?.connected === true && bridge?.authenticated === true &&
-            bridge?.trading_allowed === true &&
+            bridge?.trading_allowed === true && bridge?.account_snapshot_usable === true &&
             String(bridge?.account_currency || "").toUpperCase() === "USD"
         );
         const bridgeMode = String(bridge?.account_trade_mode || "UNKNOWN").toUpperCase();
@@ -363,6 +363,9 @@
         let displaySession = session;
         if (!displaySession && state.quickSource === "VIRTUAL_DEMO" && state.account) {
             const latest = await api(`/quick-api/accounts/${encodeURIComponent(state.account.id)}/sessions/latest`);
+            displaySession = latest.session || null;
+        } else if (!displaySession && state.quickSource === "BROKER_MONITOR_ONLY" && brokerAvailable) {
+            const latest = await api("/quick-api/profiles/default/sessions/latest");
             displaySession = latest.session || null;
         }
         const sessionPanel = displaySession ? `
