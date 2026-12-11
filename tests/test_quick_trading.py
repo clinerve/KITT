@@ -526,3 +526,37 @@ def test_bridge_aware_sizing_rejects_disabled_terminal_trading_permission():
             risk_budget_percent=0.1,
             existing_risk=0,
         )
+
+
+
+def test_closing_session_pnl_refresh_preserves_closing_state_and_reason(session_db):
+    session = quick_trading.start_quick_session("demo", 10)
+    closing = quick_trading.evaluate_quick_session(
+        session["id"], realised_pnl=0, floating_pnl=0,
+        now=datetime.fromisoformat(session["deadline_at"]),
+    )
+    assert closing["status"] == "CLOSING"
+    reason = closing["close_reason"]
+    refreshed = quick_trading.refresh_closing_quick_session_pnl(
+        session["id"], realised_pnl=7.5, floating_pnl=-1.0, costs=0.5,
+    )
+    assert refreshed["status"] == "CLOSING"
+    assert refreshed["close_reason"] == reason
+    assert refreshed["net_session_pnl"] == pytest.approx(6.0)
+    assert refreshed["realised_pnl"] == pytest.approx(7.5)
+    assert refreshed["floating_pnl"] == pytest.approx(-1.0)
+    assert refreshed["costs"] == pytest.approx(0.5)
+
+
+def test_closing_pnl_refresh_rejects_running_or_completed_sessions(session_db):
+    running = quick_trading.start_quick_session("demo", 10)
+    with pytest.raises(ValueError, match="Only a CLOSING"):
+        quick_trading.refresh_closing_quick_session_pnl(
+            running["id"], realised_pnl=0, floating_pnl=0,
+        )
+    quick_trading.evaluate_quick_session(running["id"], realised_pnl=10, floating_pnl=0)
+    quick_trading.complete_quick_session(running["id"], all_session_positions_closed=True)
+    with pytest.raises(ValueError, match="Only a CLOSING"):
+        quick_trading.refresh_closing_quick_session_pnl(
+            running["id"], realised_pnl=99, floating_pnl=0,
+        )
