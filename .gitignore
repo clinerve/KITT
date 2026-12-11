@@ -6,3 +6,6 @@ __pycache__/
 .coverage
 storage/*
 !storage/.gitkeep
+
+# MetaTrader compiled Expert Advisor artifacts
+*.ex5
