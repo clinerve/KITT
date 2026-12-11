@@ -205,7 +205,7 @@ def fail_quick_session(session_id: str, reason: str) -> dict[str, Any]:
 
 
 def derive_broker_sizing_inputs(*, entry_price: float, stop_loss: float,
-                                  leverage: int, account_currency: str,
+                                  direction: str, leverage: int, account_currency: str,
                                   instrument: dict[str, Any]) -> dict[str, Any]:
     """Derive per-lot risk and margin only from live broker contract metadata."""
     def finite_positive(name: str, value: Any) -> float:
@@ -228,6 +228,9 @@ def derive_broker_sizing_inputs(*, entry_price: float, stop_loss: float,
         raise ValueError("A broker instrument metadata object is required.")
 
     symbol = str(instrument.get("symbol", "")).upper()
+    side = str(direction or "").upper()
+    if side not in {"BUY", "SELL"}:
+        raise ValueError("Direction must be BUY or SELL.")
     currency = str(account_currency or "").upper()
     profit_currency = str(instrument.get("currency_profit") or "").upper()
     margin_currency = str(instrument.get("currency_margin") or "").upper()
@@ -243,6 +246,8 @@ def derive_broker_sizing_inputs(*, entry_price: float, stop_loss: float,
         "trade_tick_value_loss", instrument.get("trade_tick_value_loss")
     )
     contract_size = finite_positive("contract_size", instrument.get("contract_size"))
+    margin_field = "margin_per_lot_buy" if side == "BUY" else "margin_per_lot_sell"
+    margin_per_lot = finite_positive(margin_field, instrument.get(margin_field))
     volume_min = finite_positive("volume_min", instrument.get("volume_min"))
     volume_max = finite_positive("volume_max", instrument.get("volume_max"))
     volume_step = finite_positive("volume_step", instrument.get("volume_step"))
@@ -251,7 +256,6 @@ def derive_broker_sizing_inputs(*, entry_price: float, stop_loss: float,
 
     risk_ticks = abs(entry - stop) / tick_size
     loss_per_lot = risk_ticks * tick_value_loss
-    margin_per_lot = contract_size * entry / leverage_value
     if not math.isfinite(loss_per_lot) or loss_per_lot <= 0:
         raise ValueError("Entry and stop must produce a positive broker-derived risk.")
     if not math.isfinite(margin_per_lot) or margin_per_lot <= 0:
@@ -259,6 +263,7 @@ def derive_broker_sizing_inputs(*, entry_price: float, stop_loss: float,
 
     return {
         "symbol": symbol,
+        "direction": side,
         "risk_ticks": risk_ticks,
         "loss_per_lot": loss_per_lot,
         "margin_per_lot": margin_per_lot,
@@ -346,6 +351,7 @@ def calculate_quick_trade_volume(*, equity: float, free_margin: float,
     broker_inputs = derive_broker_sizing_inputs(
         entry_price=entry_price,
         stop_loss=stop_loss,
+        direction=direction,
         leverage=leverage,
         account_currency=account_currency,
         instrument=instrument,
