@@ -17,7 +17,7 @@ def _dependencies(monkeypatch, status="RUNNING", bridge=None):
     session_id = str(uuid.uuid4())
     monkeypatch.setattr(
         ownership, "get_quick_session",
-        lambda requested: {"id": requested, "status": status},
+        lambda requested: {"id": requested, "status": status, "execution_mode": "BROKER_MONITOR_ONLY"},
     )
     monkeypatch.setattr(
         ownership, "get_profile_broker",
@@ -178,6 +178,7 @@ def _pnl_dependencies(monkeypatch, *, status="RUNNING", bridge=None, history=Non
     session = {
         "id": "session-1",
         "status": status,
+        "execution_mode": "BROKER_MONITOR_ONLY",
         "started_at": "2026-12-11T10:00:00+00:00",
     }
     binding = {
@@ -366,7 +367,7 @@ def test_confirm_closure_requires_fresh_reconciliation_and_flat_owned_positions(
 def test_confirm_closure_refuses_when_session_positions_remain(monkeypatch):
     monkeypatch.setattr(
         ownership, "get_quick_session",
-        lambda session_id: {"id": session_id, "status": "CLOSING"},
+        lambda session_id: {"id": session_id, "status": "CLOSING", "execution_mode": "BROKER_MONITOR_ONLY"},
     )
     monkeypatch.setattr(
         ownership, "reconcile_quick_session_pnl",
@@ -384,7 +385,7 @@ def test_confirm_closure_refuses_when_session_positions_remain(monkeypatch):
 def test_confirm_closure_requires_closing_session(monkeypatch, status):
     monkeypatch.setattr(
         ownership, "get_quick_session",
-        lambda session_id: {"id": session_id, "status": status},
+        lambda session_id: {"id": session_id, "status": status, "execution_mode": "BROKER_MONITOR_ONLY"},
     )
     monkeypatch.setattr(
         ownership, "reconcile_quick_session_pnl",
@@ -435,7 +436,7 @@ def _sizing_bridge(positions=None):
 def _sizing_dependencies(monkeypatch, bridge):
     monkeypatch.setattr(
         ownership, "get_quick_session",
-        lambda session_id: {"id": session_id, "status": "RUNNING"},
+        lambda session_id: {"id": session_id, "status": "RUNNING", "execution_mode": "BROKER_MONITOR_ONLY"},
     )
     monkeypatch.setattr(
         ownership, "get_quick_session_ownership",
