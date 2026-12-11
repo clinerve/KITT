@@ -430,7 +430,7 @@ async def acknowledge_bridge_signal(
 
 
 @router.post("/profiles/{profile_id}/bridge/positions/manage")
-async def manage_mt5_position(profile_id: str, payload: PositionManagementRequest, request: Request):
+async def manage_demo_position(profile_id: str, payload: PositionManagementRequest, request: Request):
     """Queue a guarded stop modification or partial/full close for a KITT-managed Demo or Live Quick position."""
     await _authenticate_signal_request(profile_id, request)
     try:
@@ -446,7 +446,7 @@ async def manage_mt5_position(profile_id: str, payload: PositionManagementReques
 
 
 @router.post("/profiles/{profile_id}/bridge/execution/poll")
-async def poll_mt5_execution(profile_id: str, payload: ExecutionCommandPollRequest, request: Request):
+async def poll_demo_execution(profile_id: str, payload: ExecutionCommandPollRequest, request: Request):
     """Deliver idempotent, risk-sized commands to a matching Demo or explicitly armed Live Quick terminal."""
     await _authenticate_signal_request(profile_id, request)
     try:
@@ -462,7 +462,7 @@ async def poll_mt5_execution(profile_id: str, payload: ExecutionCommandPollReque
 
 
 @router.post("/profiles/{profile_id}/bridge/execution/ack")
-async def acknowledge_mt5_execution(
+async def acknowledge_demo_execution(
     profile_id: str, payload: ExecutionCommandAcknowledgementRequest, request: Request
 ):
     await _authenticate_signal_request(profile_id, request)
