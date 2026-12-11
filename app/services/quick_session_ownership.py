@@ -394,8 +394,14 @@ def calculate_quick_session_sizing_preflight(
         "session_id": session_id,
         "broker": ownership_result["broker"],
         "account_id": ownership_result["account_id"],
-        "existing_account_risk": round(existing_risk, 8),
+        "existing_supported_symbol_risk": round(existing_risk, 8),
         "supported_symbol_position_count": len(positions),
+        "risk_scope_symbols": ["EURUSD", "XAUUSD"],
+        "account_wide_risk_verified": False,
+        "risk_scope_notice": (
+            "This estimate includes visible EURUSD and XAUUSD positions only; "
+            "exposure in other instruments is outside KITT telemetry."
+        ),
         "session_owned_position_count": ownership_result["owned_position_count"],
         "sizing": sizing,
         "preflight_only": True,
