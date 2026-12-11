@@ -217,6 +217,7 @@ def test_demo_position_management_queues_tightening_stop_and_partial_close(comma
     assert closed["requested_volume"] == pytest.approx(0.10)
     delivered = commands.poll_demo_execution_commands("profile-a", terminal_id="terminal-a", limit=5)
     by_type = {item["command_type"]: item for item in delivered["commands"]}
+    assert delivered["commands"][0]["command_type"] == "MODIFY"
     assert by_type["MODIFY"]["position_ticket"] == "90001"
     assert by_type["CLOSE"]["close_volume"] == pytest.approx(0.10)
 
