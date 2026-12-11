@@ -398,13 +398,8 @@
             }
             if (!sourceOptions) sourceOptions = `<option value="" disabled selected>No Demo account available</option>`;
         }
-        const liveArmPanel = environment === "REAL" && brokerAvailable ? (livePermission.armed === true ? `
-            <div class="kitt-zone-card">
-                <h3>Live Quick permission: ARMED</h3>
-                <p>New entries are enabled only for this exact Real account, at ${Number(livePermission.risk_percent || 0.25).toFixed(2)}% risk per position. Protective position management remains available if you disarm new entries.</p>
-                <button type="button" id="kittDisarmLiveQuick">Disarm new Live entries</button>
-            </div>
-        ` : `
+        const liveArmPanel = environment === "REAL" && brokerAvailable &&
+            livePermission.configured_armed !== true ? `
             <div class="kitt-zone-card">
                 <h3>Arm Live Quick Trading</h3>
                 <p>Live entries require a separate explicit permission. Risk is capped at 0.25% of equity per position. The MT5 EA must also have EnableLiveOrderExecution set to true.</p>
@@ -414,7 +409,7 @@
                 <label class="kitt-quick-confirm"><input id="kittLiveQuickConfirm" type="checkbox"> I understand this authorizes real-money Quick Trading orders on the selected account.</label>
                 <button type="button" id="kittArmLiveQuick">Arm Live Quick Trading</button>
             </div>
-        `) : "";
+        ` : "";
         const liveDisarmPanel = environment === "REAL" && livePermission.configured_armed === true ? `
             <div class="kitt-zone-card">
                 <h3>Live Quick permission is configured</h3>
@@ -1006,7 +1001,7 @@ async function historyView() {
             });
         }
 
-        const disarmLiveQuick = $("kittDisarmLiveQuick");
+        const disarmLiveQuick = $("kittLiveQuickDisarm");
         if (disarmLiveQuick) {
             disarmLiveQuick.addEventListener("click", async () => {
                 disarmLiveQuick.disabled = true;
