@@ -385,7 +385,7 @@ def test_automatic_setup_dispatch_ignores_non_pending_setups():
 
 
 def test_autonomous_dispatch_binds_new_virtual_demo_position_to_active_quick_session(monkeypatch):
-    from app.services import demo_account, demo_sizing_profile, quick_trading
+    from app.services import demo_account, demo_sizing_profile, quick_demo_runtime, quick_trading
 
     account = {"id": "demo-1", "enabled": 1}
     session = {
@@ -399,6 +399,10 @@ def test_autonomous_dispatch_binds_new_virtual_demo_position_to_active_quick_ses
         "enabled": True, "quantity": 0.1, "leverage": 10,
     })
     monkeypatch.setattr(quick_trading, "get_active_quick_session", lambda account_id: session)
+    monkeypatch.setattr(
+        quick_demo_runtime, "quick_demo_session_feed_ready",
+        lambda session_id, source: (True, {}),
+    )
 
     def submit(**kwargs):
         captured.update(kwargs)
