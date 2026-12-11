@@ -12,7 +12,9 @@ def command_db(tmp_path, monkeypatch):
     path = tmp_path / "commands.sqlite3"
 
     def connection():
-        return sqlite3.connect(path, timeout=10)
+        db = sqlite3.connect(path, timeout=10)
+        db.row_factory = sqlite3.Row
+        return db
 
     monkeypatch.setattr(commands, "get_connection", connection)
     with connection() as db:
@@ -83,7 +85,8 @@ def test_demo_execution_queue_risk_sizes_and_redelivers_idempotently(command_db,
             "SELECT state, delivery_count FROM mt5_execution_commands WHERE command_id=?",
             (command["command_id"],),
         ).fetchone()
-    assert row == ("DELIVERED", 2)
+    assert row["state"] == "DELIVERED"
+    assert row["delivery_count"] == 2
 
 
 def test_live_terminal_cannot_poll_demo_execution_commands(command_db, demo_account, monkeypatch):
