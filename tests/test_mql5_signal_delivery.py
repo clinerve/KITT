@@ -108,7 +108,7 @@ def test_signal_delivery_requires_matching_live_authenticated_terminal(signal_db
             "broker": "HEADWAY", "account_id": "demo-123",
         },
     )
-    with pytest.raises(ValueError, match="fresh, matching Demo/Trial MT5 terminal"):
+    with pytest.raises(ValueError, match="fresh authenticated MT5 terminal matching"):
         delivery.poll_signals("profile-a")
 
 
