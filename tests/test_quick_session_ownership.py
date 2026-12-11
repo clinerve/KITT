@@ -571,9 +571,10 @@ def test_process_quick_broker_session_queues_closure_only_for_owned_demo_positio
         "owned_positions":owned,"owned_position_count":1,
     })
     calls=[]
-    monkeypatch.setattr(ownership,"queue_demo_position_management",lambda *args,**kwargs:{
-        calls.append((args,kwargs)) or {"command_id":"close-1","state":"QUEUED"}
-    })
+    monkeypatch.setattr(
+        ownership,"queue_demo_position_management",
+        lambda *args,**kwargs: (calls.append((args,kwargs)) or {"command_id":"close-1","state":"QUEUED"}),
+    )
     result=ownership.process_quick_broker_session("session-1")
     assert result["status"]=="closing_commands_queued"
     assert result["session"] is session
@@ -640,6 +641,6 @@ def test_session_pnl_includes_close_deals_with_management_suffix(monkeypatch):
         return {**session,**kwargs,"status":"CLOSING"}
     monkeypatch.setattr(ownership,"refresh_closing_quick_session_pnl",refresh)
     result=ownership.reconcile_quick_session_pnl("session-1")
-    assert result["realised_pnl"]==pytest.approx(11.5)
-    assert result["costs"]==pytest.approx(0.0)
+    assert result["realised_pnl"]==pytest.approx(12.0)
+    assert result["costs"]==pytest.approx(0.5)
     assert result["net_session_pnl"]==pytest.approx(11.5)
