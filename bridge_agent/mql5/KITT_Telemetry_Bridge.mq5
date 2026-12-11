@@ -17,6 +17,7 @@ input string EurUsdSymbol = "EURUSD";
 input string XauUsdSymbol = "XAUUSD";
 input int HeartbeatSeconds = 15;
 input int CandleSyncSeconds = 60;
+input int SignalPollSeconds = 15;
 input int CandleHistoryBars = 300;
 input int DealHistoryLookbackHours = 2;
 input int HttpTimeoutMilliseconds = 10000;
@@ -24,8 +25,10 @@ input int HttpTimeoutMilliseconds = 10000;
 long g_nonce_counter = 0;
 long g_server_utc_offset_seconds = 0;
 datetime g_last_candle_sync = 0;
+datetime g_last_signal_poll = 0;
 string g_api_url = "";
 string g_endpoint_path = "";
+string g_signal_poll_path = "";
 
 // Convert UTF-8 text to bytes without the trailing NUL.
 bool StringToUtf8Bytes(const string value, uchar &bytes[])
@@ -577,6 +580,65 @@ bool SendHeartbeat()
    return true;
 }
 
+bool SendSignalPoll()
+{
+   if(g_last_signal_poll > 0 &&
+      (TimeLocal() - g_last_signal_poll) < SignalPollSeconds)
+      return true;
+
+   long timestamp = (long)TimeGMT();
+   g_nonce_counter++;
+   string nonce = IntegerToString(timestamp) + "-" +
+                  IntegerToString((long)GetTickCount64()) + "-" +
+                  IntegerToString(g_nonce_counter);
+   string payload = "{\"limit\":10}";
+   string canonical = IntegerToString(timestamp) + "\n" + nonce + "\nPOST\n" +
+                      g_signal_poll_path + "\n" + payload;
+   string signature = "";
+   if(!HmacSha256(SharedSecret, canonical, signature))
+   {
+      Print("KITT bridge: signal poll signing failed.");
+      return false;
+   }
+
+   char request_body[];
+   int copied = StringToCharArray(payload, request_body, 0, WHOLE_ARRAY, CP_UTF8);
+   if(copied <= 0)
+      return false;
+   ArrayResize(request_body, copied - 1);
+
+   char response_body[];
+   string response_headers;
+   string headers = "Content-Type: application/json\r\n" +
+      "X-KITT-Timestamp: " + IntegerToString(timestamp) + "\r\n" +
+      "X-KITT-Nonce: " + nonce + "\r\n" +
+      "X-KITT-Signature: " + signature + "\r\n";
+
+   ResetLastError();
+   int status = WebRequest("POST", g_api_url + g_signal_poll_path, headers,
+                           HttpTimeoutMilliseconds, request_body,
+                           response_body, response_headers);
+   if(status < 200 || status >= 300)
+   {
+      PrintFormat("KITT bridge: signal poll failed; HTTP=%d error=%d",
+                  status, GetLastError());
+      return false;
+   }
+
+   string response = CharArrayToString(response_body, 0, WHOLE_ARRAY, CP_UTF8);
+   if(StringFind(response, "\"status\":\"success\"") < 0 ||
+      StringFind(response, "\"signals\":[") < 0)
+   {
+      Print("KITT bridge: signal poll returned an unexpected response; not acknowledged.");
+      return false;
+   }
+
+   g_last_signal_poll = TimeLocal();
+   Comment("KITT approved signals (read-only):\n", response);
+   Print("KITT bridge: authenticated signal response received. No order action taken.");
+   return true;
+}
+
 bool IsSafeApiBaseUrl(const string url)
 {
    if(StringFind(url, "https://") == 0)
@@ -667,6 +729,7 @@ int OnInit()
       g_api_url = StringSubstr(g_api_url, 0, StringLen(g_api_url) - 1);
 
    g_endpoint_path = "/live-api/profiles/" + ProfileId + "/bridge/heartbeat";
+   g_signal_poll_path = "/live-api/profiles/" + ProfileId + "/bridge/signals/poll";
    EventSetTimer(HeartbeatSeconds);
    Print("KITT telemetry bridge initialized in READ-ONLY mode. No trade operations are available.");
    return INIT_SUCCEEDED;
@@ -679,7 +742,8 @@ void OnDeinit(const int reason)
 
 void OnTimer()
 {
-   SendHeartbeat();
+   if(SendHeartbeat())
+      SendSignalPoll();
 }
 
 void OnTick()
