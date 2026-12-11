@@ -80,7 +80,7 @@ def test_completed_session_is_immutable(session_db):
 
 def test_dynamic_volume_respects_risk_margin_and_step():
     result = quick_trading.calculate_dynamic_volume(
-        equity=10000, free_margin=500, risk_budget_percent=1,
+        equity=10000, free_margin=500, risk_budget_percent=0.05,
         loss_per_lot=100, margin_per_lot=200,
         volume_min=0.01, volume_max=10, volume_step=0.01,
     )
