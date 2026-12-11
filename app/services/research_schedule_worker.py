@@ -139,6 +139,10 @@ class ResearchScheduleWorker:
         self._quick_demo_failures = 0
         self._last_quick_demo_at: str | None = None
         self._last_quick_demo_result: dict | None = None
+        self._broker_quick_cycles = 0
+        self._broker_quick_failures = 0
+        self._last_broker_quick_at: str | None = None
+        self._last_broker_quick_result: dict | None = None
 
     def start(self) -> dict:
         with self._lock:
@@ -177,6 +181,12 @@ class ResearchScheduleWorker:
             "last_position_monitor_result": self._last_position_monitor_result,
             "quick_demo_cycles": self._quick_demo_cycles,
             "quick_demo_failures": self._quick_demo_failures,
+            "broker_quick_cycles": self._broker_quick_cycles,
+            "broker_quick_failures": self._broker_quick_failures,
+            "last_broker_quick_at": self._last_broker_quick_at,
+            "last_broker_quick_result": self._last_broker_quick_result,
+            "broker_quick_session_management_enabled": True,
+            "broker_position_closure_enabled": True,
             "last_quick_demo_at": self._last_quick_demo_at,
             "last_quick_demo_result": self._last_quick_demo_result,
             "research_only": True,
@@ -210,6 +220,21 @@ class ResearchScheduleWorker:
             self._quick_demo_failures += 1
             self._last_error = str(exc)[:300]
             logger.exception("Scheduled Quick Demo session processing failed")
+
+        try:
+            from app.services.quick_session_ownership import process_active_quick_broker_sessions
+
+            self._last_broker_quick_result = process_active_quick_broker_sessions()
+            self._broker_quick_cycles += 1
+            self._last_broker_quick_at = datetime.now(timezone.utc).isoformat()
+            if any(item.get("status") == "error" for item in self._last_broker_quick_result.get("results", [])):
+                self._broker_quick_failures += 1
+                self._last_error = "One or more broker-bound Quick sessions could not be reconciled or managed."
+        except Exception as exc:
+            self._broker_quick_failures += 1
+            self._last_error = str(exc)[:300]
+            self._last_broker_quick_result = {"status": "error", "error": str(exc)[:250]}
+            logger.exception("Scheduled broker Quick session processing failed")
 
         due_attempts = []
         schedule_blocked = False
