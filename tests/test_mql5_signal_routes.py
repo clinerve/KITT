@@ -1,0 +1,134 @@
+import asyncio
+import json
+import time
+
+import pytest
+from fastapi import HTTPException
+from starlette.requests import Request
+
+from app.api import live_routes
+from app.live.bridge import sign_bridge_message
+
+SECRET = "mql5-signal-route-test-secret-at-least-32-bytes"
+
+
+def signed_request(path, body):
+    timestamp = str(int(time.time()))
+    nonce = "signal-route-" + str(time.time_ns())
+    signature = sign_bridge_message(
+        SECRET, timestamp, nonce, "POST", path, body,
+    )
+    headers = [
+        (b"content-type", b"application/json"),
+        (b"x-kitt-timestamp", timestamp.encode()),
+        (b"x-kitt-nonce", nonce.encode()),
+        (b"x-kitt-signature", signature.encode()),
+    ]
+    delivered = False
+
+    async def receive():
+        nonlocal delivered
+        if delivered:
+            return {"type": "http.request", "body": b"", "more_body": False}
+        delivered = True
+        return {"type": "http.request", "body": body, "more_body": False}
+
+    return Request({
+        "type": "http",
+        "asgi": {"version": "3.0"},
+        "http_version": "1.1",
+        "method": "POST",
+        "scheme": "http",
+        "path": path,
+        "raw_path": path.encode(),
+        "query_string": b"",
+        "headers": headers,
+        "server": ("testserver", 80),
+        "client": ("127.0.0.1", 12345),
+    }, receive)
+
+
+def test_mql5_signal_poll_route_requires_signed_exact_body(monkeypatch):
+    path = "/live-api/profiles/profile-a/bridge/signals/poll"
+    body = b'{"limit":1}'
+    monkeypatch.setattr(live_routes.settings, "LIVE_BRIDGE_SHARED_SECRET", SECRET)
+    monkeypatch.setattr(live_routes, "consume_bridge_nonce", lambda nonce: None)
+    monkeypatch.setattr(
+        live_routes, "poll_signals",
+        lambda profile_id, limit: {
+            "status": "success", "profile_id": profile_id, "count": limit,
+            "signals": [], "order_submission_enabled": False,
+        },
+    )
+    result = asyncio.run(live_routes.poll_bridge_signals(
+        "profile-a", live_routes.SignalPollRequest(limit=1), signed_request(path, body),
+    ))
+    assert result["status"] == "success"
+    assert result["order_submission_enabled"] is False
+
+
+def test_mql5_signal_poll_route_rejects_tampered_body(monkeypatch):
+    path = "/live-api/profiles/profile-a/bridge/signals/poll"
+    monkeypatch.setattr(live_routes.settings, "LIVE_BRIDGE_SHARED_SECRET", SECRET)
+    monkeypatch.setattr(live_routes, "consume_bridge_nonce", lambda nonce: None)
+    monkeypatch.setattr(
+        live_routes, "poll_signals",
+        lambda *args, **kwargs: pytest.fail("Tampered signal poll must not reach the service."),
+    )
+    timestamp = str(int(time.time()))
+    nonce = "signal-route-tamper-" + str(time.time_ns())
+    signature = sign_bridge_message(SECRET, timestamp, nonce, "POST", path, b'{"limit":1}')
+    body = b'{"limit":2}'
+
+    async def receive():
+        return {"type": "http.request", "body": body, "more_body": False}
+
+    request = Request({
+        "type": "http", "asgi": {"version": "3.0"}, "http_version": "1.1",
+        "method": "POST", "scheme": "http", "path": path, "raw_path": path.encode(),
+        "query_string": b"", "server": ("testserver", 80), "client": ("127.0.0.1", 12345),
+        "headers": [
+            (b"content-type", b"application/json"),
+            (b"x-kitt-timestamp", timestamp.encode()),
+            (b"x-kitt-nonce", nonce.encode()),
+            (b"x-kitt-signature", signature.encode()),
+        ],
+    }, receive)
+    with pytest.raises(HTTPException) as error:
+        asyncio.run(live_routes.poll_bridge_signals(
+            "profile-a", live_routes.SignalPollRequest(limit=2), request,
+        ))
+    assert error.value.status_code == 401
+
+
+def test_mql5_signal_ack_route_requires_matching_authenticated_account(monkeypatch):
+    path = "/live-api/profiles/profile-a/bridge/signals/ack"
+    body = b'{"signal_id":"signal-1","outcome":"RECEIVED","reason":""}'
+    monkeypatch.setattr(live_routes.settings, "LIVE_BRIDGE_SHARED_SECRET", SECRET)
+    monkeypatch.setattr(live_routes, "consume_bridge_nonce", lambda nonce: None)
+    monkeypatch.setattr(
+        live_routes, "get_profile_broker",
+        lambda profile_id: {"broker": "HEADWAY", "account_id": "demo-123"},
+    )
+    monkeypatch.setattr(
+        live_routes, "get_bridge_status",
+        lambda profile_id: {
+            "connected": True, "authenticated": True,
+            "broker": "HEADWAY", "account_id": "demo-123",
+        },
+    )
+    monkeypatch.setattr(
+        live_routes, "acknowledge_signal",
+        lambda profile_id, signal_id, outcome, reason: {
+            "signal_id": signal_id, "state": "ACKNOWLEDGED", "idempotent": False,
+        },
+    )
+    result = asyncio.run(live_routes.acknowledge_bridge_signal(
+        "profile-a",
+        live_routes.SignalAcknowledgementRequest(
+            signal_id="signal-1", outcome="RECEIVED", reason="",
+        ),
+        signed_request(path, body),
+    ))
+    assert result["status"] == "accepted"
+    assert result["order_submission_enabled"] is False
