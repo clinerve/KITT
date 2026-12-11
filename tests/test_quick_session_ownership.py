@@ -91,6 +91,7 @@ def test_session_cannot_be_rebound_to_another_broker_account(isolated_db, monkey
         lambda requested: {
             "profile_id": requested, "broker": "EXNESS", "account_id": "998877",
             "server": "Exness-MT5", "connected": True, "authenticated": True,
+            "account_snapshot_usable": True, "trading_allowed": True,
         },
     )
     with pytest.raises(ValueError, match="cannot be rebound"):
