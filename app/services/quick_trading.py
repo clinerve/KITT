@@ -62,6 +62,17 @@ def initialise_quick_session_schema() -> None:
             db.execute(
                 "ALTER TABLE quick_trading_sessions ADD COLUMN execution_mode TEXT NOT NULL DEFAULT 'VIRTUAL_DEMO'"
             )
+            ownership_table = db.execute(
+                "SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'quick_session_execution_ownership'"
+            ).fetchone()
+            if ownership_table:
+                db.execute("""
+                    UPDATE quick_trading_sessions
+                    SET execution_mode = 'BROKER_MONITOR_ONLY'
+                    WHERE id IN (
+                        SELECT session_id FROM quick_session_execution_ownership
+                    )
+                """)
         db.execute("""
             CREATE UNIQUE INDEX IF NOT EXISTS idx_quick_session_one_active
             ON quick_trading_sessions(account_id)
