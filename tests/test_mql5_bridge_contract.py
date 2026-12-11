@@ -236,6 +236,8 @@ def test_demo_execution_module_is_opt_in_and_hard_restricted_to_demo_accounts():
     assert "KITT-MGMT:" in source
     assert 'JsonReadString(json,"position_comment",position_comment)' in source
     assert 'JsonReadNumber(json,"position_magic",position_magic)' in source
+    assert 'request.magic=(ulong)position_magic' in source
+    assert 'position_comment+":"+StringSubstr(id,0,12)' in source
     assert "Position-management command expired." in source
     assert 'KITT_SendExecutionAck(id,"UNKNOWN"' in source
     assert "PositionClose(" not in source
