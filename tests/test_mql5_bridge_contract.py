@@ -69,6 +69,17 @@ def _strip_comments_and_strings(source: str) -> str:
             else:
                 output.append("\n" if char == "\n" else " ")
                 index += 1
+        if state == "character":
+            if char == "\\":
+                output.extend("  ")
+                index += 2
+            elif char == "'":
+                state = "code"
+                output.append(" ")
+                index += 1
+            else:
+                output.append("\n" if char == "\n" else " ")
+                index += 1
     return "".join(output)
 
 
