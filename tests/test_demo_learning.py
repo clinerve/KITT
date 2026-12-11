@@ -16,6 +16,9 @@ def make_database(path):
             symbol TEXT NOT NULL,
             direction TEXT NOT NULL,
             quantity REAL NOT NULL,
+            quantity_unit TEXT NOT NULL DEFAULT 'UNITS',
+            contract_size REAL NOT NULL DEFAULT 1.0,
+            contract_size_source TEXT NOT NULL DEFAULT 'UNIT_QUANTITY',
             entry_price REAL NOT NULL,
             close_price REAL,
             stop_loss REAL,
@@ -54,9 +57,11 @@ def insert_closed_position(db, position_id="demo-1", pnl=12.5):
     db.execute("""
         INSERT INTO kitt_demo_positions (
             id, account_id, symbol, direction, quantity,
+            quantity_unit, contract_size, contract_size_source,
             entry_price, close_price, stop_loss, target_price,
             realised_pnl, status, opened_at, closed_at
-        ) VALUES (?, 'account-1', 'EURUSD', 'BUY', 1000,
+        ) VALUES (?, 'account-1', 'EURUSD', 'BUY', 0.01,
+                  'LOTS', 100000, 'TEST_BROKER_METADATA',
                   1.1, 1.1125, 1.095, 1.12, ?, 'CLOSED',
                   '2026-01-01T10:00:00Z', '2026-01-01T11:00:00Z')
     """, (position_id, pnl))
@@ -87,6 +92,10 @@ def test_closed_demo_position_becomes_immutable_learning_observation(demo_db):
     assert snapshot["symbol"] == "EURUSD"
     assert snapshot["timeframe"] == "UNKNOWN"
     assert snapshot["net_pnl"] == 12.5
+    assert snapshot["quantity"] == 0.01
+    assert snapshot["quantity_unit"] == "LOTS"
+    assert snapshot["contract_size"] == 100000.0
+    assert snapshot["contract_size_source"] == "TEST_BROKER_METADATA"
     assert row["exit_reason"] == "TARGET_REFERENCE_REACHED"
 
 
