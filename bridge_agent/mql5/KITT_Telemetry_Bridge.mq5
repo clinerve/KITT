@@ -162,7 +162,6 @@ string BuildInstrumentSnapshot(const string canonical_symbol, const string broke
       "\"trade_mode\":" + IntegerToString(trade_mode) + "," +
       "\"visible\":" + (visible != 0 ? "true" : "false") +
       "}";
-      "}";
 }
 
 string BuildCandleBatch(const string canonical_symbol,
@@ -215,9 +214,6 @@ string BuildCandleBatch(const string canonical_symbol,
       "\"symbol\":\"" + canonical_symbol + "\"," +
       "\"timeframe\":\"" + timeframe_name + "\"," +
       "\"candles\":" + candles +
-      "}";
-}
-
       "}";
 }
 
