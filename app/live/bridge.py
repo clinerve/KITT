@@ -73,6 +73,20 @@ def initialise_live_bridge_schema() -> None:
             db.execute("ALTER TABLE live_bridge_heartbeats ADD COLUMN instruments_json TEXT NOT NULL DEFAULT '{}'")
         db.execute("""CREATE TABLE IF NOT EXISTS live_bridge_nonces (
             nonce TEXT PRIMARY KEY, created_at TEXT NOT NULL)""")
+        db.execute("""CREATE TABLE IF NOT EXISTS live_bridge_deals (
+            profile_id TEXT NOT NULL,
+            broker TEXT NOT NULL,
+            account_id TEXT NOT NULL,
+            ticket TEXT NOT NULL,
+            position_id TEXT NOT NULL,
+            symbol TEXT NOT NULL,
+            time_msc INTEGER NOT NULL,
+            payload_json TEXT NOT NULL,
+            first_seen_at TEXT NOT NULL,
+            last_seen_at TEXT NOT NULL,
+            PRIMARY KEY (profile_id, ticket))""")
+        db.execute("""CREATE INDEX IF NOT EXISTS idx_live_bridge_deals_profile_time
+            ON live_bridge_deals(profile_id, time_msc DESC)""")
 
 def record_bridge_heartbeat(profile_id: str, payload: Any) -> dict[str, Any]:
     binding = get_profile_broker(profile_id)
@@ -157,8 +171,26 @@ def record_bridge_heartbeat(profile_id: str, payload: Any) -> dict[str, Any]:
              int(payload.authenticated), int(payload.trading_allowed), payload.account_currency,
              payload.balance, payload.equity, payload.server, payload.platform, seen_at,
              json.dumps({"instruments": instruments, "errors": payload.instrument_errors,
-                         "positions": positions, "deals": deals},
+                         "positions": positions},
                         separators=(",", ":"), allow_nan=False)))
+        for deal in deals:
+            db.execute("""INSERT INTO live_bridge_deals (
+                profile_id, broker, account_id, ticket, position_id, symbol,
+                time_msc, payload_json, first_seen_at, last_seen_at
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+            ON CONFLICT(profile_id, ticket) DO UPDATE SET
+                broker=excluded.broker,
+                account_id=excluded.account_id,
+                position_id=excluded.position_id,
+                symbol=excluded.symbol,
+                time_msc=excluded.time_msc,
+                payload_json=excluded.payload_json,
+                last_seen_at=excluded.last_seen_at""",
+                (profile_id, payload.broker, payload.account_id, deal["ticket"],
+                 deal["position_id"], deal["symbol"], deal["time_msc"],
+                 json.dumps(deal, separators=(",", ":"), allow_nan=False), seen_at, seen_at))
+        retention_cutoff = int(time.time() * 1000) - (90 * 24 * 60 * 60 * 1000)
+        db.execute("DELETE FROM live_bridge_deals WHERE time_msc < ?", (retention_cutoff,))
     return get_bridge_status(profile_id)
 
 def get_bridge_status(profile_id: str) -> dict[str, Any]:
@@ -174,8 +206,15 @@ def get_bridge_status(profile_id: str) -> dict[str, Any]:
     result["instruments"] = market_snapshot.get("instruments", [])
     result["instrument_errors"] = market_snapshot.get("errors", {})
     result["positions"] = market_snapshot.get("positions", [])
-    result["deals"] = market_snapshot.get("deals", [])
     binding = get_profile_broker(profile_id)
+    with get_connection() as db:
+        deal_rows = db.execute(
+            """SELECT payload_json FROM live_bridge_deals
+               WHERE profile_id = ? AND broker = ? AND account_id = ?
+               ORDER BY time_msc DESC LIMIT 1000""",
+            (profile_id, result["broker"], result["account_id"]),
+        ).fetchall()
+    result["deals"] = [json.loads(row["payload_json"]) for row in deal_rows]
     identity_matches = (binding.get("broker") == result["broker"] and binding.get("account_id") == result["account_id"])
     last_seen = datetime.fromisoformat(result["last_seen_at"])
     age = max(0.0, (datetime.now(timezone.utc) - last_seen).total_seconds())
@@ -201,6 +240,8 @@ def get_bridge_status(profile_id: str) -> dict[str, Any]:
         result["status"] = "PROFILE_BINDING_MISMATCH"
         result["authenticated"] = False
         result["trading_allowed"] = False
+        result["positions"] = []
+        result["deals"] = []
     return result
 
 
