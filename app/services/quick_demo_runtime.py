@@ -152,6 +152,10 @@ def process_quick_demo_session(session_id: str, *, source: str | None) -> dict[s
             session = complete_quick_session(
                 session_id, all_session_positions_closed=True,
             )
+            from app.services.trading_control import disable_autonomous_demo
+            disable_autonomous_demo(
+                "Quick Trading session completed; new autonomous Demo entries are paused."
+            )
 
     else:
         remaining = len(open_positions)
