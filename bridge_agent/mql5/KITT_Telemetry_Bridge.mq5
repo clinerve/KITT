@@ -478,6 +478,11 @@ int OnInit()
       Print("KITT bridge: BrokerCode must be HEADWAY or EXNESS.");
       return INIT_PARAMETERS_INCORRECT;
    }
+   if(EurUsdSymbol == "" || XauUsdSymbol == "" || EurUsdSymbol == XauUsdSymbol)
+   {
+      Print("KITT bridge: configure two distinct broker symbols for EURUSD and XAUUSD.");
+      return INIT_PARAMETERS_INCORRECT;
+   }
    if(ExpectedAccountLogin == "" || ExpectedServerName == "" ||
       !IsSafeProfileId(ProfileId))
    {
