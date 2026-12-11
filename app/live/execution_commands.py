@@ -51,6 +51,8 @@ def initialise_execution_command_schema() -> None:
                 command_type TEXT NOT NULL DEFAULT 'OPEN' CHECK(command_type IN ('OPEN','MODIFY','CLOSE')),
                 position_ticket TEXT,
                 close_volume REAL,
+                position_magic INTEGER,
+                position_comment TEXT,
                 symbol TEXT NOT NULL CHECK(symbol IN ('EURUSD','XAUUSD')),
                 direction TEXT NOT NULL CHECK(direction IN ('BUY','SELL')),
                 volume REAL NOT NULL,
@@ -86,6 +88,10 @@ def initialise_execution_command_schema() -> None:
             db.execute("ALTER TABLE mt5_execution_commands ADD COLUMN position_ticket TEXT")
         if "close_volume" not in columns:
             db.execute("ALTER TABLE mt5_execution_commands ADD COLUMN close_volume REAL")
+        if "position_magic" not in columns:
+            db.execute("ALTER TABLE mt5_execution_commands ADD COLUMN position_magic INTEGER")
+        if "position_comment" not in columns:
+            db.execute("ALTER TABLE mt5_execution_commands ADD COLUMN position_comment TEXT")
         db.execute("""CREATE INDEX IF NOT EXISTS idx_mt5_execution_commands_poll
             ON mt5_execution_commands(profile_id, state, expires_at, created_at)""")
 
@@ -247,6 +253,8 @@ def poll_demo_execution_commands(profile_id: str, *, terminal_id: str, limit: in
                     "command_type": item["command_type"],
                     "position_ticket": item["position_ticket"],
                     "close_volume": item["close_volume"],
+                    "position_magic": item["position_magic"],
+                    "position_comment": item["position_comment"],
                     "signal_id": item["signal_id"],
                     "broker": item["broker"],
                     "account_id": item["account_id"],
@@ -448,6 +456,8 @@ def queue_demo_position_management(
     profile_id: str, *, action: str, position_ticket: str,
     stop_loss: float | None = None, take_profit: float | None = None,
     close_volume: float | None = None,
+    owner_magic: int | None = None,
+    owner_comment: str | None = None,
 ) -> dict[str, Any]:
     """Queue a tightly validated Demo position modify/close command."""
     if action not in {"MODIFY", "CLOSE"}:
@@ -462,8 +472,17 @@ def queue_demo_position_management(
                     if str(p.get("ticket")) == position_ticket), None)
     if not isinstance(position, dict):
         raise ValueError("The selected position is not present in the latest authenticated MT5 snapshot.")
-    if not str(position.get("comment") or "").startswith("KITT:") or int(position.get("magic") or 0) <= 0:
-        raise ValueError("Only positions opened by the KITT execution engine can be managed.")
+    actual_magic = int(position.get("magic") or 0)
+    actual_comment = str(position.get("comment") or "")
+    if owner_magic is None and owner_comment is None:
+        if not actual_comment.startswith("KITT:") or actual_magic <= 0:
+            raise ValueError("Only positions opened by the KITT execution engine can be managed.")
+    elif (
+        isinstance(owner_magic, bool) or not isinstance(owner_magic, int) or owner_magic <= 0
+        or not isinstance(owner_comment, str) or not owner_comment
+        or actual_magic != owner_magic or actual_comment != owner_comment
+    ):
+        raise ValueError("Position does not match the supplied immutable session ownership identity.")
     symbol = position.get("symbol")
     direction = position.get("direction")
     instrument = next((x for x in bridge.get("instruments", []) if x.get("symbol") == symbol), None)
@@ -512,15 +531,16 @@ def queue_demo_position_management(
         db.execute("""
             INSERT INTO mt5_execution_commands (
                 command_id, profile_id, signal_id, broker, account_id, server_name,
-                command_type, position_ticket, close_volume, symbol, direction, volume,
-                entry_price, max_entry_deviation, stop_loss, take_profit,
+                command_type, position_ticket, close_volume, position_magic, position_comment,
+                symbol, direction, volume, entry_price, max_entry_deviation, stop_loss, take_profit,
                 risk_percent, risk_cash, estimated_margin, state, expires_at,
                 created_at, updated_at
-            ) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)
+            ) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)
         """, (
             command_id, profile_id, "position:" + position_ticket + ":" + command_id,
             binding["broker"], str(binding["account_id"]), str(bridge["server"]),
             action, position_ticket, command_volume if action == "CLOSE" else None,
+            actual_magic, actual_comment,
             symbol, direction, command_volume, current, 0.0, new_sl, new_tp,
             0.0, 0.0, 0.0, "QUEUED", expires, now.isoformat(), now.isoformat(),
         ))
