@@ -206,7 +206,7 @@ bool KITT_ManageDemoPosition(const string json,const string action)
    string owner_tag=position_comment;
    int owner_separator=StringFind(owner_tag,":");
    if(owner_separator>0) owner_tag=StringSubstr(owner_tag,0,owner_separator);
-   request.comment=(action=="CLOSE"&&StringFind(owner_tag,"KQ")==0?
+   request.comment=(action=="CLOSE"&&(StringFind(owner_tag,"KQ")==0||StringFind(owner_tag,"KL")==0)?
       owner_tag+":"+StringSubstr(id,0,12):"KITT-MGMT:"+StringSubstr(id,0,12));
    if(action=="MODIFY")
    {
@@ -306,7 +306,7 @@ bool KITT_ExecuteDemoCommand(const string json)
    if(!JsonReadNumber(json,"position_magic",position_magic)) position_magic=(double)KittMagicNumber;
    if(!JsonReadString(json,"position_comment",position_comment))
       position_comment="KITT:"+StringSubstr(id,0,16);
-   else if(StringFind(position_comment,"KQ")==0)
+   else if(StringFind(position_comment,"KQ")==0 || StringFind(position_comment,"KL")==0)
       position_comment=position_comment+":"+StringSubstr(id,0,12);
    if(!KITT_ExecutionAllowed())
    {
