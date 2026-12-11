@@ -187,3 +187,41 @@ def test_quick_session_management_runs_before_same_cycle_setup_dispatch(monkeypa
 
     assert events == ["monitor", "learning", "quick_sessions", "scan", "dispatch"]
     assert result["results"][0]["demo_runtime"]["quick_sessions"]["status"] == "completed"
+
+
+
+def test_authenticated_profile_scan_flows_into_mql5_signal_gate(monkeypatch):
+    from app.live import signal_delivery
+
+    captured = {}
+    monkeypatch.setattr(mt5_candle_sync, "import_market_csv", lambda **kwargs: {"inserted": 100})
+    monkeypatch.setattr(mt5_candle_sync, "record_feed_result", lambda **kwargs: None)
+    monkeypatch.setattr(mt5_candle_sync, "get_market_data", lambda **kwargs: [{}] * 100)
+    monkeypatch.setattr(mt5_candle_sync, "process_active_quick_demo_sessions", lambda **kwargs: {"status": "completed"})
+    monkeypatch.setattr(
+        mt5_candle_sync, "scan_live_market",
+        lambda **kwargs: {
+            "status": "completed",
+            "setup": {"id": "setup-1", "status": "PENDING"},
+            "setup_context": {"status": "context_aligned"},
+        },
+    )
+    monkeypatch.setattr(
+        mt5_candle_sync, "dispatch_research_setup_to_demo_if_enabled",
+        lambda *args, **kwargs: {"status": "permission_disabled"},
+    )
+
+    def fake_publish(profile_id, scan):
+        captured["profile_id"] = profile_id
+        captured["scan"] = scan
+        return {"status": "published", "signal_id": "signal-1"}
+
+    monkeypatch.setattr(signal_delivery, "publish_research_scan_if_eligible", fake_publish)
+    batch = MT5CandleBatch(symbol="EURUSD", timeframe="M15", candles=_rows(100, step=900))
+    result = mt5_candle_sync.sync_mt5_candle_batches(
+        "HEADWAY", "123456", [batch], profile_id="profile-a",
+    )
+
+    assert captured["profile_id"] == "profile-a"
+    assert captured["scan"]["setup_context"]["status"] == "context_aligned"
+    assert result["results"][0]["research_scan"]["mql5_signal_delivery"]["signal_id"] == "signal-1"
