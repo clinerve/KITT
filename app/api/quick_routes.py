@@ -2,6 +2,12 @@ from fastapi import APIRouter, HTTPException
 from pydantic import BaseModel, Field
 
 from app.services.demo_account import get_account
+from app.live.bridge import get_bridge_status
+from app.services.quick_session_ownership import (
+    bind_quick_session_ownership,
+    get_quick_session_ownership,
+    identify_session_positions,
+)
 from app.services.quick_trading import (
     get_active_quick_session,
     get_quick_session,
@@ -13,6 +19,10 @@ router = APIRouter(prefix="/quick-api", tags=["Quick Trading"])
 
 class QuickSessionStartRequest(BaseModel):
     profit_target: float = Field(ge=10, le=500000, allow_inf_nan=False)
+
+
+class QuickSessionOwnershipRequest(BaseModel):
+    profile_id: str = Field(min_length=1, max_length=80)
 
 
 @router.post("/accounts/{account_id}/sessions")
@@ -58,4 +68,51 @@ def read_quick_session(session_id: str):
         "status": "success",
         "session": session,
         "execution_enabled": False,
+    }
+
+
+
+@router.post("/sessions/{session_id}/ownership")
+def bind_quick_session_broker_ownership(
+    session_id: str,
+    payload: QuickSessionOwnershipRequest,
+):
+    try:
+        ownership = bind_quick_session_ownership(session_id, payload.profile_id)
+    except ValueError as error:
+        raise HTTPException(status_code=409, detail=str(error)) from error
+    return {
+        "status": "success",
+        "ownership": ownership,
+        "execution_enabled": False,
+        "order_submission_enabled": False,
+        "position_closure_enabled": False,
+    }
+
+
+@router.get("/sessions/{session_id}/ownership")
+def read_quick_session_broker_ownership(session_id: str):
+    session = get_quick_session(session_id)
+    if session is None:
+        raise HTTPException(status_code=404, detail="Quick Trading session was not found.")
+    ownership = get_quick_session_ownership(session_id)
+    if ownership is None:
+        raise HTTPException(
+            status_code=409,
+            detail="Quick Trading session has not been bound to a broker account.",
+        )
+    try:
+        reconciliation = identify_session_positions(
+            session_id,
+            get_bridge_status(ownership["profile_id"]),
+        )
+    except ValueError as error:
+        raise HTTPException(status_code=409, detail=str(error)) from error
+    return {
+        "status": "success",
+        "ownership": ownership,
+        "reconciliation": reconciliation,
+        "execution_enabled": False,
+        "order_submission_enabled": False,
+        "position_closure_enabled": False,
     }
