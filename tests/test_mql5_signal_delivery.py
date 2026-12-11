@@ -375,7 +375,13 @@ def test_acknowledgement_rejects_signal_from_previous_account_binding(signal_db,
 
 
 
-def test_research_scan_delivery_gate_blocks_real_terminal(signal_db, monkeypatch):
+def test_research_scan_publishes_for_live_terminal_but_never_enables_execution(signal_db, monkeypatch):
+    monkeypatch.setattr(
+        delivery, "get_profile_broker",
+        lambda profile_id: {
+            "broker": "HEADWAY", "account_id": "demo-123", "server_name": "Headway-Live",
+        },
+    )
     monkeypatch.setattr(
         delivery, "get_bridge_status",
         lambda profile_id: {
@@ -396,7 +402,7 @@ def test_research_scan_delivery_gate_blocks_real_terminal(signal_db, monkeypatch
         "setup_context": {"status": "context_aligned"},
     }
     result = delivery.publish_research_scan_if_eligible("profile-a", scan)
-    assert result["status"] == "not_eligible"
-    assert "fresh_authenticated_demo_terminal" in result["failed_checks"]
-    with pytest.raises(ValueError, match="Demo/Trial"):
-        delivery.poll_signals("profile-a")
+    assert result["status"] == "published"
+    polled = delivery.poll_signals("profile-a")
+    assert polled["count"] == 1
+    assert polled["order_submission_enabled"] is False
