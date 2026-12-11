@@ -307,7 +307,7 @@ def set_quick_execution_permission(profile_id: str, payload: LiveQuickExecutionA
     if payload.confirm_live_risk is not True:
         raise HTTPException(status_code=409, detail="Explicit live-risk confirmation is required.")
     try:
-        permission = arm_live_quick_execution(profile_id, risk_percent=payload.risk_percent)
+        permission = arm_live_quick_execution(profile_id, risk_percent=payload.risk_percent, armed=True)
     except ValueError as error:
         raise HTTPException(status_code=409, detail=str(error)) from error
     return {"status": "success", "permission": permission}
