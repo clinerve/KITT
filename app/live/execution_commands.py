@@ -145,10 +145,10 @@ def arm_live_quick_execution(
             "armed": True, "risk_percent": float(risk_percent), "armed_at": now}
 
 
-def _execution_terminal(binding: dict[str, Any], bridge: dict[str, Any]) -> bool:
+def _execution_terminal(profile_id: str, binding: dict[str, Any], bridge: dict[str, Any]) -> bool:
     if _demo_terminal(binding, bridge):
         return True
-    permission = read_live_quick_execution_permission(str(binding.get("_profile_id") or "default"))
+    permission = read_live_quick_execution_permission(profile_id)
     return bool(permission.get("armed") and _live_terminal(binding, bridge))
 
 
@@ -275,9 +275,8 @@ def _size_from_snapshot(
 
 def _create_for_signal(profile_id: str, signal: dict[str, Any], risk_percent: float) -> dict[str, Any]:
     binding = get_profile_broker(profile_id)
-    binding["_profile_id"] = profile_id
     bridge = get_bridge_status(profile_id)
-    if not _execution_terminal(binding, bridge):
+    if not _execution_terminal(profile_id, binding, bridge):
         raise ValueError("A matching Demo terminal or explicitly armed Live terminal is required for execution.")
     if signal["state"] != "ACKNOWLEDGED":
         raise ValueError("The terminal must acknowledge the approved signal before execution is queued.")
@@ -336,7 +335,7 @@ def poll_demo_execution_commands(profile_id: str, *, terminal_id: str, limit: in
         raise ValueError("Execution command poll limit must be between 1 and 5.")
     binding = get_profile_broker(profile_id)
     bridge = get_bridge_status(profile_id)
-    if not _execution_terminal(binding, bridge):
+    if not _execution_terminal(profile_id, binding, bridge):
         raise ValueError("Execution commands require a matching Demo terminal or explicitly armed Live terminal.")
     now = _now().isoformat()
     with get_connection() as db:
