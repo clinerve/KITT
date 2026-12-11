@@ -268,7 +268,7 @@ def poll_signals(profile_id: str, *, limit: int = 10) -> dict[str, Any]:
         raise ValueError("Signal poll limit must be between 1 and 20.")
     binding = get_profile_broker(profile_id)
     bridge = get_bridge_status(profile_id)
-    if not _matching_demo_terminal(binding, bridge):
+    if not _matching_terminal(binding, bridge):
         raise ValueError("A fresh authenticated MT5 terminal matching the selected broker account is required for signal delivery.")
 
     now = _now().isoformat()
@@ -404,7 +404,7 @@ def acknowledge_signal(
             or str(row["account_id"]) != str(binding.get("account_id") or "")
         ):
             raise ValueError("Signal belongs to a different broker/account binding.")
-        if not _matching_demo_terminal(binding, bridge):
+        if not _matching_terminal(binding, bridge):
             raise ValueError("A fresh authenticated MT5 terminal matching the selected broker account is required to acknowledge signals.")
         if row["state"] in {"ACKNOWLEDGED", "REJECTED", "EXPIRED"}:
             if row["state"] == state:
