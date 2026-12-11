@@ -9,8 +9,30 @@ from app.services.research_scheduler import get_schedules, run_scheduled_researc
 logger = logging.getLogger(__name__)
 
 
+def _quick_demo_market_source() -> str | None:
+    """Return the selected, authenticated MT5 feed identity; never guess a source."""
+    from app.live.accounts import get_profile_broker
+    from app.live.bridge import get_bridge_status
+
+    binding = get_profile_broker("default")
+    broker = str(binding.get("broker") or "").upper()
+    account_id = str(binding.get("account_id") or "")
+    if broker not in {"EXNESS", "HEADWAY"} or not account_id:
+        return None
+
+    bridge = get_bridge_status("default")
+    if (
+        bridge.get("connected") is not True
+        or bridge.get("authenticated") is not True
+        or bridge.get("broker") != broker
+        or str(bridge.get("account_id") or "") != account_id
+    ):
+        return None
+    return f"mt5_bridge:{broker.lower()}:{account_id}"
+
+
 class ResearchScheduleWorker:
-    """Persistent in-process poller for research and virtual position monitoring."""
+    """Persistent poller for research, Quick Demo sessions and virtual positions."""
 
     def __init__(self, poll_interval_seconds: float = 15.0, candle_limit: int = 500):
         if not 5 <= float(poll_interval_seconds) <= 300:
@@ -31,6 +53,10 @@ class ResearchScheduleWorker:
         self._position_monitor_failures = 0
         self._last_position_monitor_at: str | None = None
         self._last_position_monitor_result: dict | None = None
+        self._quick_demo_cycles = 0
+        self._quick_demo_failures = 0
+        self._last_quick_demo_at: str | None = None
+        self._last_quick_demo_result: dict | None = None
 
     def start(self) -> dict:
         with self._lock:
@@ -67,6 +93,10 @@ class ResearchScheduleWorker:
             "position_monitor_failures": self._position_monitor_failures,
             "last_position_monitor_at": self._last_position_monitor_at,
             "last_position_monitor_result": self._last_position_monitor_result,
+            "quick_demo_cycles": self._quick_demo_cycles,
+            "quick_demo_failures": self._quick_demo_failures,
+            "last_quick_demo_at": self._last_quick_demo_at,
+            "last_quick_demo_result": self._last_quick_demo_result,
             "research_only": True,
             "broker_orders_enabled": False,
         }
@@ -113,10 +143,30 @@ class ResearchScheduleWorker:
                     "reason": str(exc)[:200],
                 })
 
+        quick_demo_failed = False
+        try:
+            from app.services.quick_demo_runtime import process_active_quick_demo_sessions
+
+            source = _quick_demo_market_source()
+            self._last_quick_demo_result = process_active_quick_demo_sessions(source=source)
+            self._quick_demo_cycles += 1
+            self._last_quick_demo_at = datetime.now(timezone.utc).isoformat()
+            if any(item.get("status") == "error"
+                   for item in self._last_quick_demo_result.get("results", [])):
+                quick_demo_failed = True
+                self._quick_demo_failures += 1
+                self._last_error = "One or more Quick Demo sessions failed to process."
+        except Exception as exc:
+            quick_demo_failed = True
+            self._quick_demo_failures += 1
+            self._last_error = str(exc)[:300]
+            logger.exception("Scheduled Quick Demo session processing failed")
+
         position_monitor_failed = False
         try:
             from app.services.demo_position_monitor import monitor_current_demo_account_positions
-            self._last_position_monitor_result = monitor_current_demo_account_positions()
+            source = _quick_demo_market_source()
+            self._last_position_monitor_result = monitor_current_demo_account_positions(source=source)
             self._position_monitor_cycles += 1
             self._last_position_monitor_at = datetime.now(timezone.utc).isoformat()
         except Exception as exc:
@@ -126,10 +176,19 @@ class ResearchScheduleWorker:
             logger.exception("Scheduled virtual position monitoring failed")
 
         self._last_poll_at = datetime.now(timezone.utc).isoformat()
-        if not any(item.get("status") == "failed" for item in due_attempts) and not position_monitor_failed:
+        if (
+            not any(item.get("status") == "failed" for item in due_attempts)
+            and not position_monitor_failed
+            and not quick_demo_failed
+        ):
             self._last_successful_poll_at = self._last_poll_at
             self._last_error = None
-        return {"checked": len(schedules), "attempts": due_attempts}
+        return {
+            "checked": len(schedules),
+            "attempts": due_attempts,
+            "quick_demo": self._last_quick_demo_result,
+            "position_monitor": self._last_position_monitor_result,
+        }
 
     def _run(self) -> None:
         while not self._stop.is_set():
