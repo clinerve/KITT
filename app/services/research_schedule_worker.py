@@ -214,6 +214,18 @@ class ResearchScheduleWorker:
         for schedule in schedules:
             if not schedule.get("enabled"):
                 continue
+            if not market_source:
+                due_attempts.append({
+                    "symbol": schedule["symbol"],
+                    "timeframe": schedule["timeframe"],
+                    "status": "blocked",
+                    "reason": "Authenticated MT5 market source is unavailable; research and setup state changes are paused.",
+                    "quick_demo_dispatch": {
+                        "status": "market_source_unavailable",
+                        "broker_orders_enabled": False,
+                    },
+                })
+                continue
             try:
                 result = run_scheduled_research(
                     schedule["symbol"],
