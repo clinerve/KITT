@@ -212,9 +212,11 @@ def process_quick_demo_session(session_id: str, *, source: str | None) -> dict[s
         "feeds": feeds,
         "autonomous_demo_permission": autonomous_demo_allowed(),
         "execution_mode": "VIRTUAL_DEMO_ONLY",
+        "virtual_position_management_enabled": True,
         "broker_orders_enabled": False,
         "order_submission_enabled": False,
         "position_closure_enabled": False,
+        "broker_position_closure_enabled": False,
     }
 
 
@@ -237,5 +239,7 @@ def process_active_quick_demo_sessions(*, source: str | None) -> dict[str, Any]:
         "sessions_completed": sum(item.get("status") == "completed" for item in results),
         "results": results,
         "execution_mode": "VIRTUAL_DEMO_ONLY",
+        "virtual_position_management_enabled": True,
         "broker_orders_enabled": False,
+        "broker_position_closure_enabled": False,
     }
