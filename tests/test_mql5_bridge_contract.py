@@ -229,6 +229,11 @@ def test_demo_execution_module_is_opt_in_and_hard_restricted_to_demo_accounts():
     assert "TimeTradeServer()" in source
     assert "quote_age_seconds > 15" in source
     assert "SYMBOL_TRADE_TICK_VALUE_LOSS" in source
+    assert "KITT_ManageDemoPosition" in source
+    assert "TRADE_ACTION_SLTP" in source
+    assert "PositionGetInteger(POSITION_MAGIC)!=KittMagicNumber" in source
+    assert "TRADE_ACTION_DEAL" in source
+    assert "KITT-MGMT:" in source
     assert 'KITT_SendExecutionAck(id,"UNKNOWN"' in source
     assert "PositionClose(" not in source
     assert "PositionModify(" not in source
