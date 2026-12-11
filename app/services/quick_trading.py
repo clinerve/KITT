@@ -450,6 +450,8 @@ def calculate_bridge_aware_volume(*, bridge_snapshot: dict[str, Any], symbol: st
         raise ValueError("Broker bridge is disconnected or stale.")
     if bridge_snapshot.get("account_snapshot_usable") is not True:
         raise ValueError("Fresh broker account margin and leverage telemetry is required.")
+    if bridge_snapshot.get("trading_allowed") is not True:
+        raise ValueError("MT5 terminal or account trading permission is disabled.")
 
     canonical_symbol = str(symbol or "").upper()
     side = str(direction or "").upper()
