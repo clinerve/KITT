@@ -2,6 +2,7 @@ import pytest
 
 from app.services import research_scheduler
 from app.services.research_schedule_worker import ResearchScheduleWorker
+from app.services import research_schedule_worker as worker_module
 
 
 def setup_db(tmp_path, monkeypatch):
@@ -194,3 +195,98 @@ def test_worker_marks_quick_demo_session_errors_as_failed_poll(monkeypatch):
     assert status["quick_demo_failures"] == 1
     assert status["last_successful_poll_at"] is None
     assert "Quick Demo sessions failed" in status["last_error"]
+
+
+
+def test_quick_demo_dispatch_requires_active_virtual_session_and_uses_risk_checked_queue(monkeypatch):
+    from app.services import (
+        demo_account, quick_trading, quick_demo_runtime,
+        demo_sizing_profile, demo_pending_queue,
+    )
+
+    account = {"id": "demo-1", "enabled": True}
+    session = {"id": "quick-1", "account_id": "demo-1",
+               "status": "RUNNING", "execution_mode": "VIRTUAL_DEMO"}
+    monkeypatch.setattr(demo_account, "get_account", lambda: account)
+    monkeypatch.setattr(quick_trading, "get_active_quick_session", lambda _account_id: session)
+    monkeypatch.setattr(
+        quick_demo_runtime, "quick_demo_session_feed_ready",
+        lambda _session_id, *, source: (True, {}),
+    )
+    monkeypatch.setattr(
+        demo_sizing_profile, "get_profile",
+        lambda _account_id: {"enabled": True, "quantity": 0.01, "leverage": 5},
+    )
+    calls = []
+    monkeypatch.setattr(
+        demo_pending_queue, "submit_demo_setup",
+        lambda **kwargs: calls.append(kwargs) or {"status": "PROCESSED"},
+    )
+
+    result = worker_module._dispatch_quick_demo_setup(
+        {"id": "setup-1", "status": "PENDING"},
+        source="mt5_bridge:headway:6475712",
+    )
+
+    assert result["status"] == "dispatched"
+    assert result["execution_mode"] == "VIRTUAL_DEMO_ONLY"
+    assert result["broker_orders_enabled"] is False
+    assert calls == [{
+        "setup_id": "setup-1", "quantity": 0.01, "leverage": 5,
+        "account_id": "demo-1", "quick_session_id": "quick-1",
+    }]
+
+
+def test_quick_demo_dispatch_does_not_fall_back_to_general_demo_without_session(monkeypatch):
+    from app.services import demo_account, quick_trading, demo_pending_queue
+
+    monkeypatch.setattr(
+        demo_account, "get_account",
+        lambda: {"id": "demo-1", "enabled": True},
+    )
+    monkeypatch.setattr(quick_trading, "get_active_quick_session", lambda _account_id: None)
+    monkeypatch.setattr(
+        demo_pending_queue, "submit_demo_setup",
+        lambda **kwargs: pytest.fail("Must not dispatch outside Quick Trading."),
+    )
+
+    result = worker_module._dispatch_quick_demo_setup(
+        {"id": "setup-2", "status": "PENDING"},
+        source="mt5_bridge:headway:6475712",
+    )
+
+    assert result["status"] == "no_running_virtual_demo_session"
+
+
+def test_worker_dispatches_only_the_persisted_replacement_from_research(monkeypatch):
+    stub_quick_demo(monkeypatch)
+    calls = []
+    monkeypatch.setattr(
+        "app.services.research_schedule_worker.get_schedules",
+        lambda: [{"symbol": "EURUSD", "timeframe": "M5", "enabled": 1}],
+    )
+    monkeypatch.setattr(
+        "app.services.research_schedule_worker.run_scheduled_research",
+        lambda *_args: {
+            "status": "completed",
+            "setup_monitor": {
+                "replacement": {"id": "setup-3", "status": "PENDING"},
+            },
+        },
+    )
+    monkeypatch.setattr(
+        worker_module, "_dispatch_quick_demo_setup",
+        lambda setup, *, source: calls.append((setup, source)) or {"status": "dispatched"},
+    )
+    monkeypatch.setattr(
+        "app.services.demo_position_monitor.monitor_current_demo_account_positions",
+        lambda **kwargs: {"status": "no_open_positions", "positions_checked": 0},
+    )
+
+    result = ResearchScheduleWorker().poll_once()
+
+    assert calls == [(
+        {"id": "setup-3", "status": "PENDING"},
+        "mt5_bridge:headway:6475712",
+    )]
+    assert result["attempts"][0]["quick_demo_dispatch"]["status"] == "dispatched"
