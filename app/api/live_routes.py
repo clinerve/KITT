@@ -13,6 +13,7 @@ from app.live.bridge import (BridgeAuthenticationError, consume_bridge_nonce, ge
 from app.live.accounts import (DEFAULT_PROFILE_ID, bind_profile_broker, get_profile_broker,
                                list_broker_options, unbind_profile_broker)
 from app.services.mt5_candle_sync import sync_mt5_candle_batches
+from app.live.signal_delivery import acknowledge_signal, poll_signals
 
 router = APIRouter(prefix="/live-api", tags=["KITT LIVE Integration"])
 
@@ -162,6 +163,20 @@ class MT5CandleBatch(BaseModel):
         return self
 
 
+
+
+class SignalPollRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    limit: int = Field(default=10, ge=1, le=20)
+
+
+class SignalAcknowledgementRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    signal_id: str = Field(min_length=1, max_length=64)
+    outcome: Literal["RECEIVED", "REJECTED"]
+    reason: str = Field(default="", max_length=240)
+
+
 class BridgeHeartbeatRequest(BaseModel):
     broker: Literal["EXNESS", "HEADWAY"]
     account_id: str = Field(min_length=1, max_length=120)
@@ -281,6 +296,66 @@ async def bridge_heartbeat(profile_id: str, payload: BridgeHeartbeatRequest, req
     return {"status": "accepted", "bridge": bridge, "market_sync": candle_sync,
             "order_submission_enabled": False,
             "message": "Signed bridge telemetry accepted. Closed candles are imported for research; this endpoint cannot submit or authorize LIVE orders."}
+
+
+
+
+async def _authenticate_signal_request(profile_id: str, request: Request) -> None:
+    timestamp = request.headers.get("X-KITT-Timestamp", "")
+    nonce = request.headers.get("X-KITT-Nonce", "")
+    signature = request.headers.get("X-KITT-Signature", "")
+    raw_body = await request.body()
+    try:
+        verify_bridge_signature(
+            settings.LIVE_BRIDGE_SHARED_SECRET, timestamp, nonce,
+            request.method, request.url.path, raw_body, signature,
+        )
+        consume_bridge_nonce(nonce)
+    except BridgeAuthenticationError as error:
+        raise HTTPException(status_code=401, detail=str(error)) from error
+
+
+@router.post("/profiles/{profile_id}/bridge/signals/poll")
+async def poll_bridge_signals(
+    profile_id: str, payload: SignalPollRequest, request: Request
+):
+    await _authenticate_signal_request(profile_id, request)
+    try:
+        return poll_signals(profile_id, limit=payload.limit)
+    except ValueError as error:
+        raise HTTPException(status_code=409, detail=str(error)) from error
+
+
+@router.post("/profiles/{profile_id}/bridge/signals/ack")
+async def acknowledge_bridge_signal(
+    profile_id: str, payload: SignalAcknowledgementRequest, request: Request
+):
+    await _authenticate_signal_request(profile_id, request)
+    binding = get_profile_broker(profile_id)
+    bridge = get_bridge_status(profile_id)
+    if (
+        not binding.get("broker") or not binding.get("account_id")
+        or bridge.get("connected") is not True
+        or bridge.get("authenticated") is not True
+        or bridge.get("broker") != binding["broker"]
+        or str(bridge.get("account_id") or "") != str(binding["account_id"])
+    ):
+        raise HTTPException(
+            status_code=409,
+            detail="A fresh authenticated MT5 connection matching this profile is required.",
+        )
+    try:
+        result = acknowledge_signal(
+            profile_id, payload.signal_id,
+            outcome=payload.outcome, reason=payload.reason,
+        )
+    except ValueError as error:
+        raise HTTPException(status_code=409, detail=str(error)) from error
+    return {
+        "status": "accepted",
+        **result,
+        "order_submission_enabled": False,
+    }
 
 
 @router.post("/profiles/{profile_id}/preflight/order")
