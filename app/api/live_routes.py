@@ -422,7 +422,8 @@ async def poll_demo_execution(profile_id: str, payload: ExecutionCommandPollRequ
     return {
         **result,
         "command_delivery_enabled": True,
-        "broker_order_submission_enabled": False,
+        "demo_order_submission_enabled": True,
+        "live_order_submission_enabled": False,
     }
 
 
