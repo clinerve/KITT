@@ -398,3 +398,68 @@ def test_live_permission_is_invalidated_when_broker_server_changes(command_db, m
     assert commands.read_live_quick_execution_permission("profile-a")["armed"] is False
     with pytest.raises(ValueError, match="explicitly armed Live terminal"):
         commands.poll_demo_execution_commands("profile-a", terminal_id="terminal-live")
+
+
+def _prepare_quick_entry(monkeypatch, *, live=False):
+    from app.services import quick_session_ownership, quick_trading
+
+    now = datetime.now(timezone.utc)
+    session = {
+        "id": "quick-session-1", "status": "RUNNING",
+        "execution_mode": "BROKER_MONITOR_ONLY",
+        "deadline_at": (now + timedelta(minutes=20)).isoformat(),
+    }
+    ownership = {
+        "session_id": "quick-session-1", "profile_id": "profile-a",
+        "broker": "HEADWAY", "broker_account_id": "12345",
+        "server_name": "Headway-Live" if live else "Headway-Demo",
+        "magic_number": 987654321, "comment_tag": "KQABCDEF1234",
+    }
+    original_bridge = commands.get_bridge_status
+    bridge = original_bridge("profile-a")
+    bridge.update({
+        "profile_id": "profile-a",
+        "account_trade_mode": "REAL" if live else "DEMO",
+        "server": ownership["server_name"],
+    })
+    monkeypatch.setattr(commands, "get_profile_broker", lambda profile_id: {
+        "profile_id": "profile-a", "broker": "HEADWAY", "account_id": "12345",
+        "server_name": ownership["server_name"],
+    })
+    monkeypatch.setattr(commands, "get_bridge_status", lambda profile_id: bridge)
+    monkeypatch.setattr(quick_trading, "get_quick_session", lambda session_id: session)
+    monkeypatch.setattr(quick_session_ownership, "get_quick_session_ownership", lambda session_id: ownership)
+    monkeypatch.setattr(quick_session_ownership, "identify_session_positions", lambda session_id, snapshot: {
+        "owned_positions": [], "owned_position_count": 0,
+    })
+    monkeypatch.setattr(quick_session_ownership, "reconcile_quick_session_pnl", lambda session_id: {
+        "session": session, "net_session_pnl": 0.0,
+    })
+    return session, ownership, bridge
+
+
+def test_quick_entry_is_session_tagged_and_delivered_on_demo(command_db, demo_account, monkeypatch):
+    session, owner, bridge = _prepare_quick_entry(monkeypatch)
+    command = commands.queue_quick_session_entry("profile-a", session["id"], "signal-a")
+    assert command["state"] == "QUEUED"
+    assert command["quick_session_id"] == session["id"]
+    assert command["position_magic"] == owner["magic_number"]
+    assert command["position_comment"] == owner["comment_tag"]
+    delivered = commands.poll_demo_execution_commands("profile-a", terminal_id="terminal-demo")
+    assert delivered["count"] == 1
+    assert delivered["commands"][0]["quick_session_id"] == session["id"]
+    assert delivered["commands"][0]["position_magic"] == owner["magic_number"]
+
+
+def test_quick_entry_is_delivered_on_live_only_after_explicit_arm(command_db, demo_account, monkeypatch):
+    session, owner, bridge = _prepare_quick_entry(monkeypatch, live=True)
+    with pytest.raises(ValueError, match="explicitly armed Live terminal"):
+        commands.queue_quick_session_entry("profile-a", session["id"], "signal-a")
+    commands.arm_live_quick_execution("profile-a", risk_percent=0.15)
+    command = commands.queue_quick_session_entry("profile-a", session["id"], "signal-a")
+    assert command["quick_session_id"] == session["id"]
+    assert command["risk_percent"] == pytest.approx(0.15)
+    delivered = commands.poll_demo_execution_commands("profile-a", terminal_id="terminal-live")
+    assert delivered["account_trade_mode"] == "REAL"
+    assert delivered["count"] == 1
+    assert delivered["commands"][0]["position_comment"] == owner["comment_tag"]
