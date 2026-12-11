@@ -192,12 +192,20 @@ def bind_quick_session_broker_ownership(
         ownership = bind_quick_session_ownership(session_id, payload.profile_id)
     except ValueError as error:
         raise HTTPException(status_code=409, detail=str(error)) from error
+    bridge = get_bridge_status(payload.profile_id)
+    live_armed = (
+        bridge.get("account_trade_mode") == "REAL"
+        and read_live_quick_execution_permission(payload.profile_id).get("armed") is True
+    )
+    broker_demo = bridge.get("account_trade_mode") == "DEMO"
     return {
         "status": "success",
         "ownership": ownership,
-        "execution_enabled": False,
-        "order_submission_enabled": False,
-        "position_closure_enabled": False,
+        "account_mode": bridge.get("account_trade_mode", "UNKNOWN"),
+        "execution_enabled": broker_demo or live_armed,
+        "order_submission_enabled": broker_demo or live_armed,
+        "position_closure_enabled": True,
+        "live_quick_execution_armed": live_armed,
     }
 
 
