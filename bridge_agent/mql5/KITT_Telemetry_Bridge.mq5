@@ -71,6 +71,7 @@ bool HmacSha256(const string secret, const string message, string &hex_digest)
       uchar reduced_key[];
       if(CryptEncode(CRYPT_HASH_SHA256, key, empty_key, reduced_key) <= 0)
          return false;
+      ArrayResize(key, ArraySize(reduced_key));
       ArrayCopy(key, reduced_key);
    }
 
@@ -180,6 +181,7 @@ string BuildCandleBatch(const string canonical_symbol,
 
    string candles = "[";
    int emitted = 0;
+   long previous_timestamp = 0;
    for(int i = 0; i < copied; i++)
    {
       long utc_timestamp = (long)rates[i].time - (long)(ServerUtcOffsetHours * 3600.0);
@@ -413,7 +415,9 @@ int OnInit()
          return INIT_PARAMETERS_INCORRECT;
       }
    }
-   if(HeartbeatSeconds < 5 || CandleSyncSeconds < 30 ||
+   if(HeartbeatSeconds < 5 || HeartbeatSeconds > 300 ||
+      CandleSyncSeconds < 30 || CandleSyncSeconds > 3600 ||
+      HttpTimeoutMilliseconds < 1000 || HttpTimeoutMilliseconds > 60000 ||
       CandleHistoryBars < 30 || CandleHistoryBars > 500 ||
       !MathIsValidNumber(ServerUtcOffsetHours) ||
       MathAbs(ServerUtcOffsetHours) > 14.0)
