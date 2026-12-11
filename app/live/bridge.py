@@ -109,7 +109,7 @@ def record_bridge_heartbeat(profile_id: str, payload: Any) -> dict[str, Any]:
         raise ValueError("Bridge MT5 server does not match this profile's selected server.")
     if payload.broker not in {"EXNESS", "HEADWAY"}:
         raise ValueError("Bridge broker must be EXNESS or HEADWAY.")
-    for field in ("balance", "equity"):
+    for field in ("balance", "equity", "used_margin", "free_margin"):
         value = getattr(payload, field)
         if value is not None and (not math.isfinite(value) or value < 0):
             raise ValueError(f"Bridge {field} must be a finite non-negative number.")
