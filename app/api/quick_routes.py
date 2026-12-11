@@ -58,6 +58,8 @@ def create_quick_session(account_id: str, payload: QuickSessionStartRequest):
         "status": "success",
         "session": session,
         "execution_enabled": False,
+        "order_submission_enabled": False,
+        "position_closure_enabled": False,
         "message": (
             "Virtual Demo Quick Trading session created; broker orders are disabled."
             if session.get("execution_mode") == "VIRTUAL_DEMO"
