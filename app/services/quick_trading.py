@@ -38,6 +38,8 @@ def initialise_quick_session_schema() -> None:
             CREATE TABLE IF NOT EXISTS quick_trading_sessions (
                 id TEXT PRIMARY KEY,
                 account_id TEXT NOT NULL,
+                execution_mode TEXT NOT NULL DEFAULT 'VIRTUAL_DEMO'
+                    CHECK(execution_mode IN ('VIRTUAL_DEMO', 'BROKER_MONITOR_ONLY')),
                 profit_target REAL NOT NULL,
                 started_at TEXT NOT NULL,
                 deadline_at TEXT NOT NULL,
@@ -55,6 +57,11 @@ def initialise_quick_session_schema() -> None:
                 updated_at TEXT NOT NULL
             )
         """)
+        columns = {row["name"] for row in db.execute("PRAGMA table_info(quick_trading_sessions)").fetchall()}
+        if "execution_mode" not in columns:
+            db.execute(
+                "ALTER TABLE quick_trading_sessions ADD COLUMN execution_mode TEXT NOT NULL DEFAULT 'VIRTUAL_DEMO'"
+            )
         db.execute("""
             CREATE UNIQUE INDEX IF NOT EXISTS idx_quick_session_one_active
             ON quick_trading_sessions(account_id)
@@ -82,7 +89,10 @@ def _session_dict(row: Any) -> dict[str, Any] | None:
     return result
 
 
-def start_quick_session(account_id: str, profit_target: float, *, now: datetime | None = None) -> dict[str, Any]:
+def start_quick_session(
+    account_id: str, profit_target: float, *,
+    execution_mode: str = "VIRTUAL_DEMO", now: datetime | None = None,
+) -> dict[str, Any]:
     if not isinstance(account_id, str) or not account_id.strip():
         raise ValueError("An account ID is required.")
     if isinstance(profit_target, bool):
@@ -93,6 +103,9 @@ def start_quick_session(account_id: str, profit_target: float, *, now: datetime 
         raise ValueError("Profit target must be a finite USD amount.")
     if not math.isfinite(target) or not MIN_PROFIT_TARGET_USD <= target <= MAX_PROFIT_TARGET_USD:
         raise ValueError("Profit target must be between $10 and $500,000.")
+    mode = str(execution_mode or "").strip().upper()
+    if mode not in {"VIRTUAL_DEMO", "BROKER_MONITOR_ONLY"}:
+        raise ValueError("Quick Trading execution mode must be VIRTUAL_DEMO or BROKER_MONITOR_ONLY.")
     started = now or _now()
     timestamp = _iso(started)
     deadline = started.astimezone(timezone.utc) + timedelta(seconds=MAX_SESSION_SECONDS)
@@ -103,10 +116,10 @@ def start_quick_session(account_id: str, profit_target: float, *, now: datetime 
         with get_connection() as db:
             db.execute("""
                 INSERT INTO quick_trading_sessions (
-                    id, account_id, profit_target, started_at, deadline_at,
+                    id, account_id, execution_mode, profit_target, started_at, deadline_at,
                     status, created_at, updated_at
-                ) VALUES (?, ?, ?, ?, ?, 'RUNNING', ?, ?)
-            """, (session_id, account_id.strip(), target, timestamp, _iso(deadline), timestamp, timestamp))
+                ) VALUES (?, ?, ?, ?, ?, ?, 'RUNNING', ?, ?)
+            """, (session_id, account_id.strip(), mode, target, timestamp, _iso(deadline), timestamp, timestamp))
             row = db.execute("SELECT * FROM quick_trading_sessions WHERE id = ?", (session_id,)).fetchone()
     except sqlite3.IntegrityError as error:
         if "idx_quick_session_one_active" in str(error) or "UNIQUE constraint failed" in str(error):
