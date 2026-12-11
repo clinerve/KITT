@@ -63,9 +63,9 @@ You can also compile manually:
 - `EurUsdSymbol` and `XauUsdSymbol`: exact Market Watch symbols. Defaults
   are `EURUSD` and `XAUUSD`.
 - Broker-server UTC offset is detected dynamically from MT5 server time and UTC. The EA stops sending telemetry if it cannot determine a plausible offset.
-- `HeartbeatSeconds`: 15.
+- `HeartbeatSeconds`: 15 (telemetry cadence; independent of signal polling).
 - `CandleSyncSeconds`: 60.
-- `SignalPollSeconds`: 15 (allowed range 5–120 seconds).
+- `SignalPollSeconds`: 2 (allowed range 1–120 seconds). A one-second EA scheduler keeps signal polling independent from the slower telemetry heartbeat.
 - `CandleHistoryBars`: 300.
 - `DealHistoryLookbackHours`: 2 (allowed range 1–24 hours).
 
