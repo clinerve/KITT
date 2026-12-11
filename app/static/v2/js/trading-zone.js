@@ -917,16 +917,67 @@ async function historyView() {
                 const submit = quickForm.querySelector('button[type="submit"]');
                 if (submit) submit.disabled = true;
                 try {
-                    const target = Number(new FormData(quickForm).get("profit_target"));
-                    await api(`/quick-api/accounts/${encodeURIComponent(state.account.id)}/sessions`, {
-                        method: "POST",
-                        body: JSON.stringify({ profit_target: target })
-                    });
-                    showMessage("Virtual Quick Trading session created. Broker execution remains disabled.");
+                    const form = new FormData(quickForm);
+                    const target = Number(form.get("profit_target"));
+                    const source = String(form.get("quick_source") || state.quickSource || "VIRTUAL_DEMO");
+                    if (source === "BROKER_MONITOR_ONLY") {
+                        const bindingResult = await api("/live-api/profiles/default/broker");
+                        const accountId = bindingResult.binding?.account_id;
+                        if (!accountId) throw new Error("No broker account is bound to this profile.");
+                        await api(`/quick-api/accounts/${encodeURIComponent(accountId)}/sessions`, {
+                            method: "POST",
+                            body: JSON.stringify({
+                                profit_target: target,
+                                execution_mode: "BROKER_MONITOR_ONLY",
+                                profile_id: "default"
+                            })
+                        });
+                        showMessage("Broker Quick Trading session started. New entries require approved KITT signals and the account-specific execution gates.");
+                    } else {
+                        if (!state.account?.id) throw new Error("Create a USD virtual Demo account first.");
+                        await api(`/quick-api/accounts/${encodeURIComponent(state.account.id)}/sessions`, {
+                            method: "POST",
+                            body: JSON.stringify({ profit_target: target, execution_mode: "VIRTUAL_DEMO" })
+                        });
+                        showMessage("Virtual Demo Quick Trading session created.");
+                    }
+                    state.quickSource = source;
                     await renderTab();
                 } catch (error) {
                     showMessage(error.message, true);
                     if (submit) submit.disabled = false;
+                }
+            });
+        }
+
+        const quickSource = $("kittQuickSource");
+        if (quickSource) {
+            quickSource.addEventListener("change", () => {
+                state.quickSource = quickSource.value;
+                renderTab();
+            });
+        }
+
+        const armLiveQuick = $("kittArmLiveQuick");
+        if (armLiveQuick) {
+            armLiveQuick.addEventListener("click", async () => {
+                const confirmed = $("kittLiveQuickConfirm")?.checked === true;
+                const risk = Number($("kittLiveQuickRisk")?.value || 0.10);
+                if (!confirmed) {
+                    showMessage("Confirm the real-money risk acknowledgement before arming Live Quick Trading.", true);
+                    return;
+                }
+                armLiveQuick.disabled = true;
+                try {
+                    await api("/live-api/profiles/default/quick-execution/permission", {
+                        method: "PUT",
+                        body: JSON.stringify({ confirm_live_risk: true, risk_percent: risk })
+                    });
+                    showMessage("Live Quick permission armed. EnableLiveOrderExecution must also be true in the MT5 EA.");
+                    await renderTab();
+                } catch (error) {
+                    showMessage(error.message, true);
+                    armLiveQuick.disabled = false;
                 }
             });
         }
