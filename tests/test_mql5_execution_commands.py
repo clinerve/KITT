@@ -154,3 +154,42 @@ def test_demo_execution_command_is_leased_to_first_terminal(command_db, demo_acc
             "profile-a", command_id, terminal_id="terminal-b", outcome="UNKNOWN",
             reason="wrong terminal",
         )
+
+
+def test_uncertain_demo_execution_is_reconciled_from_broker_deal_history(command_db, demo_account):
+    command = commands.poll_demo_execution_commands("profile-a", terminal_id="terminal-a")["commands"][0]
+    commands.acknowledge_demo_execution_command(
+        "profile-a", command["command_id"], terminal_id="terminal-a",
+        outcome="UNKNOWN", reason="OrderSend response was lost",
+    )
+    result = commands.reconcile_demo_execution_commands(
+        "profile-a", broker="HEADWAY", account_id="12345",
+        server_name="Headway-Demo", positions=[],
+        deals=[{
+            "ticket": "deal-90001", "comment": "KITT:" + command["command_id"][:16],
+            "entry": "IN", "price": 1.10012, "volume": 0.25,
+        }],
+    )
+    assert result == {"matched": 1, "updated": 1}
+    with command_db() as db:
+        row = db.execute(
+            "SELECT state, terminal_ticket, fill_price, filled_volume FROM mt5_execution_commands WHERE command_id=?",
+            (command["command_id"],),
+        ).fetchone()
+    assert row["state"] == "EXECUTED"
+    assert row["terminal_ticket"] == "deal-90001"
+    assert row["fill_price"] == pytest.approx(1.10012)
+    assert row["filled_volume"] == pytest.approx(0.25)
+
+
+def test_execution_reconciliation_ignores_live_or_wrong_server_evidence(command_db, demo_account):
+    command = commands.poll_demo_execution_commands("profile-a", terminal_id="terminal-a")["commands"][0]
+    live = commands.reconcile_demo_execution_commands(
+        "profile-a", broker="HEADWAY", account_id="12345",
+        server_name="Headway-Live", positions=[],
+        deals=[{
+            "ticket": "deal-90002", "comment": "KITT:" + command["command_id"][:16],
+            "entry": "IN", "price": 1.10012, "volume": 0.25,
+        }],
+    )
+    assert live == {"matched": 0, "updated": 0}
