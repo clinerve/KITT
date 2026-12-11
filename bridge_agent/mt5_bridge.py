@@ -65,6 +65,23 @@ def _instrument_snapshot(canonical_symbol: str, broker_symbol: str, server_utc_o
         return None
     if float(tick.ask) < float(tick.bid) or int(tick.time_msc) <= 0:
         return None
+    volume_min = float(info.volume_min)
+    volume_max = float(info.volume_max)
+    reference_volume = min(max(1.0, volume_min), volume_max)
+    margin_buy = mt5.order_calc_margin(mt5.ORDER_TYPE_BUY, broker_symbol, reference_volume, float(tick.ask))
+    margin_sell = mt5.order_calc_margin(mt5.ORDER_TYPE_SELL, broker_symbol, reference_volume, float(tick.bid))
+    margin_per_lot_buy = (
+        float(margin_buy) / reference_volume
+        if margin_buy is not None and float(margin_buy) > 0 else None
+    )
+    margin_per_lot_sell = (
+        float(margin_sell) / reference_volume
+        if margin_sell is not None and float(margin_sell) > 0 else None
+    )
+    tick_value_profit = getattr(info, "trade_tick_value_profit", None)
+    tick_value_loss = getattr(info, "trade_tick_value_loss", None)
+    contract_size = getattr(info, "trade_contract_size", None)
+
     return {
         "symbol": canonical_symbol,
         "broker_symbol": broker_symbol,
@@ -75,8 +92,15 @@ def _instrument_snapshot(canonical_symbol: str, broker_symbol: str, server_utc_o
         "point": float(info.point),
         "trade_tick_size": float(info.trade_tick_size),
         "trade_tick_value": float(info.trade_tick_value),
-        "volume_min": float(info.volume_min),
-        "volume_max": float(info.volume_max),
+        "trade_tick_value_profit": float(tick_value_profit) if tick_value_profit and float(tick_value_profit) > 0 else None,
+        "trade_tick_value_loss": float(tick_value_loss) if tick_value_loss and float(tick_value_loss) > 0 else None,
+        "contract_size": float(contract_size) if contract_size and float(contract_size) > 0 else None,
+        "margin_per_lot_buy": margin_per_lot_buy,
+        "margin_per_lot_sell": margin_per_lot_sell,
+        "currency_profit": getattr(info, "currency_profit", None) or None,
+        "currency_margin": getattr(info, "currency_margin", None) or None,
+        "volume_min": volume_min,
+        "volume_max": volume_max,
         "volume_step": float(info.volume_step),
         "trade_mode": int(info.trade_mode),
         "visible": bool(info.visible),
@@ -167,6 +191,9 @@ def _account_payload(expected_broker: str, expected_account: str, expected_serve
         "account_currency": str(account.currency) if identity_matches else None,
         "balance": float(account.balance) if identity_matches else None,
         "equity": float(account.equity) if identity_matches else None,
+        "used_margin": float(account.margin) if identity_matches else None,
+        "free_margin": float(account.margin_free) if identity_matches else None,
+        "leverage": int(account.leverage) if identity_matches else None,
         "server": actual_server or None,
         "platform": "MT5",
         "instruments": instruments,
