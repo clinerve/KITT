@@ -542,7 +542,10 @@ def poll_demo_execution_commands(profile_id: str, *, terminal_id: str, limit: in
                 # A rejected candidate is not a command; signal remains auditable.
                 continue
     with get_connection() as db:
-        rows = db.execute("""
+        quick_table = db.execute(
+            "SELECT 1 FROM sqlite_master WHERE type='table' AND name='quick_trading_sessions'"
+        ).fetchone()
+        query = """
             SELECT * FROM mt5_execution_commands
             WHERE profile_id=? AND state IN ('QUEUED','DELIVERED') AND expires_at>?
               AND (terminal_id IS NULL OR terminal_id=?)
@@ -551,6 +554,9 @@ def poll_demo_execution_commands(profile_id: str, *, terminal_id: str, limit: in
                     OR (?=1 AND command_type IN ('MODIFY','CLOSE'))
                     OR (?=1 AND command_type='OPEN' AND quick_session_id IS NOT NULL)
                   )
+        """
+        if quick_table:
+            query += """
               AND (
                     command_type!='OPEN' OR quick_session_id IS NULL
                     OR EXISTS (
@@ -559,9 +565,15 @@ def poll_demo_execution_commands(profile_id: str, *, terminal_id: str, limit: in
                           AND q.status='RUNNING'
                     )
                   )
+            """
+        query += """
             ORDER BY CASE WHEN command_type='OPEN' THEN 1 ELSE 0 END ASC,
                      created_at ASC LIMIT ?
-        """, (profile_id, now, terminal_id, int(not is_live), int(is_live), int(live_armed), limit)).fetchall()
+        """
+        rows = db.execute(
+            query, (profile_id, now, terminal_id, int(not is_live),
+                    int(is_live), int(live_armed), limit)
+        ).fetchall()
         commands = []
         for row in rows:
             item = dict(row)
