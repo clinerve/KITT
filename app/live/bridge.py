@@ -238,9 +238,17 @@ def get_bridge_status(profile_id: str) -> dict[str, Any]:
     age = max(0.0, (datetime.now(timezone.utc) - last_seen).total_seconds())
     fresh = age <= HEARTBEAT_TTL_SECONDS
     connected = bool(result["terminal_connected"]) and bool(result["authenticated"]) and fresh and identity_matches
+    account_snapshot_usable = bool(
+        connected
+        and result.get("account_currency")
+        and result.get("equity") is not None
+        and result.get("free_margin") is not None
+        and result.get("leverage") is not None
+    )
     result.update(status="CONNECTED" if connected else "STALE_OR_DISCONNECTED",
                   connected=connected, authenticated=bool(result["authenticated"]) and fresh,
                   trading_allowed=bool(result["trading_allowed"]) and connected,
+                  account_snapshot_usable=account_snapshot_usable,
                   heartbeat_age_seconds=round(age, 2), order_submission_enabled=False)
     for instrument in result["instruments"]:
         raw_quote_age = time.time() - instrument["tick_time_msc"] / 1000.0
@@ -264,6 +272,7 @@ def get_bridge_status(profile_id: str) -> dict[str, Any]:
         result["leverage"] = None
         result["used_margin"] = None
         result["free_margin"] = None
+        result["account_snapshot_usable"] = False
         result["deal_count"] = 0
         result["latest_deal_time_msc"] = None
         result["deal_history_truncated"] = True
@@ -311,6 +320,7 @@ def get_bridge_market_status(profile_id: str) -> dict[str, Any]:
         "leverage": bridge.get("leverage"),
         "used_margin": bridge.get("used_margin"),
         "free_margin": bridge.get("free_margin"),
+        "account_snapshot_usable": bridge.get("account_snapshot_usable", False),
         "deal_count": bridge.get("deal_count", 0),
         "latest_deal_time_msc": bridge.get("latest_deal_time_msc"),
         "deal_history_truncated": bridge.get("deal_history_truncated", False),
