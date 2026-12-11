@@ -241,6 +241,7 @@ def test_bridge_persists_authenticated_open_positions_without_enabling_orders():
         assert result["positions"][0]["symbol"] == "XAUUSD"
         assert result["order_submission_enabled"] is False
 
+        record_bridge_heartbeat(profile_id, payload.model_copy(update={"deals": []}))
         market = get_bridge_market_status(profile_id)
         assert market["positions"][0]["profit"] == 10.0
         assert market["deals"][0]["ticket"] == "2002002"
@@ -249,6 +250,7 @@ def test_bridge_persists_authenticated_open_positions_without_enabling_orders():
         assert market["order_submission_enabled"] is False
     finally:
         with get_connection() as db:
+            db.execute("DELETE FROM live_bridge_deals WHERE profile_id = ?", (profile_id,))
             db.execute("DELETE FROM live_bridge_heartbeats WHERE profile_id = ?", (profile_id,))
             db.execute("DELETE FROM live_broker_profiles WHERE profile_id = ?", (profile_id,))
 
