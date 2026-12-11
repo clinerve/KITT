@@ -475,7 +475,7 @@ def open_simulated_position(
         db.execute("BEGIN IMMEDIATE")
         if quick_session_id is not None:
             session = db.execute(
-                """SELECT account_id, status, execution_mode
+                """SELECT account_id, status, execution_mode, deadline_at
                    FROM quick_trading_sessions WHERE id = ?""",
                 (quick_session_id,),
             ).fetchone()
@@ -483,6 +483,16 @@ def open_simulated_position(
                 raise ValueError("Quick Trading session was not found.")
             if session["status"] != "RUNNING" or session["execution_mode"] != "VIRTUAL_DEMO":
                 raise ValueError("Virtual Demo positions can only be opened for a RUNNING VIRTUAL_DEMO session.")
+            try:
+                deadline = datetime.fromisoformat(
+                    str(session["deadline_at"]).replace("Z", "+00:00")
+                )
+            except (TypeError, ValueError):
+                raise ValueError("Quick Trading session deadline is invalid.")
+            if deadline.tzinfo is None:
+                raise ValueError("Quick Trading session deadline must include a timezone.")
+            if datetime.now(timezone.utc) >= deadline.astimezone(timezone.utc):
+                raise ValueError("Quick Trading session deadline has passed; no new virtual positions may open.")
             if session["account_id"] != account_id:
                 raise ValueError("Quick Trading session and virtual demo account do not match.")
         if max_open_positions is not None:
