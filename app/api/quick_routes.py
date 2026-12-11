@@ -5,6 +5,8 @@ from typing import Literal
 from app.services.demo_account import get_account
 from app.live.bridge import get_bridge_status
 from app.live.accounts import get_profile_broker
+from app.live.execution_commands import _execution_terminal, read_live_quick_execution_permission
+from app.live.accounts import get_profile_broker
 from app.live.execution_commands import queue_quick_session_entry, read_live_quick_execution_permission
 from app.services.quick_session_ownership import (
     bind_quick_session_ownership,
@@ -19,7 +21,7 @@ from app.services.quick_trading import (
     get_active_quick_session,
     get_latest_quick_session,
     get_quick_session,
-    start_quick_session,
+    start_quick_session, fail_quick_session,
 )
 
 router = APIRouter(prefix="/quick-api", tags=["Quick Trading"])
@@ -29,6 +31,10 @@ class QuickSessionStartRequest(BaseModel):
     profit_target: float = Field(ge=10, le=500000, allow_inf_nan=False)
     execution_mode: Literal["VIRTUAL_DEMO", "BROKER_MONITOR_ONLY"] = "VIRTUAL_DEMO"
     profile_id: str | None = Field(default=None, min_length=1, max_length=80)
+
+
+class QuickBrokerSessionStartRequest(BaseModel):
+    profit_target: float = Field(ge=10, le=500000, allow_inf_nan=False)
 
 
 class QuickSessionOwnershipRequest(BaseModel):
@@ -103,6 +109,36 @@ def create_quick_session(account_id: str, payload: QuickSessionStartRequest):
             if session.get("execution_mode") == "VIRTUAL_DEMO"
             else "Broker Quick Trading session created. New orders are delivered only through the account-mode and risk gates."
         ),
+    }
+
+
+@router.post("/profiles/{profile_id}/sessions")
+def create_broker_quick_session(profile_id: str, payload: QuickBrokerSessionStartRequest):
+    """Start a broker-bound Quick session on the selected Demo or armed Live account."""
+    binding = get_profile_broker(profile_id)
+    bridge = get_bridge_status(profile_id)
+    if not _execution_terminal(profile_id, binding, bridge):
+        raise HTTPException(status_code=409, detail="A matching Demo terminal or explicitly armed Live terminal is required.")
+    if str(bridge.get("account_currency") or "").upper() != "USD":
+        raise HTTPException(status_code=409, detail="Broker Quick Trading currently requires a USD account.")
+    account_id = "broker:" + profile_id + ":" + str(binding["broker"]) + ":" + str(binding["account_id"])
+    try:
+        session = start_quick_session(account_id, payload.profit_target, execution_mode="BROKER_MONITOR_ONLY")
+        ownership = bind_quick_session_ownership(session["id"], profile_id)
+    except ValueError as error:
+        try:
+            if "session" in locals():
+                fail_quick_session(session["id"], str(error), all_session_positions_closed=True)
+        except Exception:
+            pass
+        raise HTTPException(status_code=409, detail=str(error)) from error
+    return {
+        "status": "success", "session": session, "ownership": ownership,
+        "account_mode": bridge.get("account_trade_mode", "UNKNOWN"),
+        "live_quick_execution_armed": read_live_quick_execution_permission(profile_id).get("armed") is True,
+        "execution_enabled": True, "order_submission_enabled": False,
+        "position_closure_enabled": True,
+        "message": "Quick session started. Entries still require an approved, fresh KITT signal; positions are tracked by this session's immutable broker identity.",
     }
 
 
