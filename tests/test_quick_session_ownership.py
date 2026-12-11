@@ -216,7 +216,10 @@ def _pnl_dependencies(monkeypatch, *, status="RUNNING", bridge=None, history=Non
             "owned_position_count": len(positions or []),
         },
     )
-    monkeypatch.setattr(ownership, "get_bridge_deal_history", lambda profile_id, limit: deal_history)
+    monkeypatch.setattr(
+        ownership, "get_bridge_deal_history",
+        lambda profile_id, limit, since_time_msc=None: deal_history,
+    )
 
     def evaluate(session_id, **values):
         captured.update(values)
