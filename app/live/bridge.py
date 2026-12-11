@@ -194,7 +194,8 @@ def record_bridge_heartbeat(profile_id: str, payload: Any) -> dict[str, Any]:
              payload.server, payload.platform, seen_at,
              json.dumps({"instruments": instruments, "errors": payload.instrument_errors,
                          "positions": positions,
-                         "deal_history_truncated": payload.deal_history_truncated},
+                         "deal_history_truncated": payload.deal_history_truncated,
+                         "account_trade_mode": payload.account_trade_mode},
                         separators=(",", ":"), allow_nan=False)))
         for deal in deals:
             db.execute("""INSERT INTO live_bridge_deals (
@@ -230,6 +231,7 @@ def get_bridge_status(profile_id: str) -> dict[str, Any]:
     result["instrument_errors"] = market_snapshot.get("errors", {})
     result["positions"] = market_snapshot.get("positions", [])
     result["deal_history_truncated"] = bool(market_snapshot.get("deal_history_truncated", False))
+    result["account_trade_mode"] = market_snapshot.get("account_trade_mode", "CONTEST")
     binding = get_profile_broker(profile_id)
     with get_connection() as db:
         deal_summary = db.execute(
