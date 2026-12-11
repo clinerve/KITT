@@ -57,6 +57,7 @@ from app.api.live_routes import router as live_router
 from app.live.accounts import initialise_broker_profile_schema
 from app.live.bridge import initialise_live_bridge_schema
 from app.live.signal_delivery import initialise_signal_delivery_schema
+from app.live.execution_commands import initialise_execution_command_schema
 from app.api.research_job_routes import router as research_job_router
 from app.api.quick_routes import router as quick_router
 
@@ -70,6 +71,7 @@ async def lifespan(_app: FastAPI):
     initialise_broker_profile_schema()
     initialise_live_bridge_schema()
     initialise_signal_delivery_schema()
+    initialise_execution_command_schema()
     initialise_quick_session_schema()
     initialise_quick_ownership_schema()
 
