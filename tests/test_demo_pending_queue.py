@@ -486,3 +486,58 @@ def test_autonomous_dispatch_pauses_when_existing_quick_positions_have_stale_fee
     assert result["status"] == "session_positions_unmonitored"
     assert result["feeds"]["EURUSD"]["status"] == "stale"
     assert result["broker_orders_enabled"] is False
+
+
+
+def test_quick_session_dispatch_revalidates_persisted_setup_source(monkeypatch):
+    from app.services import setup_engine
+
+    monkeypatch.setattr(setup_engine, "get_setup", lambda _id: {
+        "id": "quick-source-setup", "status": "PENDING",
+        "source": "mt5_bridge:exness:12345",
+    })
+    with pytest.raises(ValueError, match="source does not match"):
+        queue.submit_demo_setup(
+            "quick-source-setup",
+            quantity=0.01,
+            leverage=1,
+            account_id="demo-1",
+            quick_session_id="quick-1",
+            expected_source="mt5_bridge:headway:6475712",
+        )
+
+
+def test_quick_session_dispatch_requires_enabled_demo_sizing_profile(monkeypatch):
+    from app.services import demo_account, demo_sizing_profile, quick_trading, setup_engine
+
+    monkeypatch.setattr(setup_engine, "get_setup", lambda _id: {
+        "id": "quick-profile-setup", "status": "PENDING",
+        "symbol": "EURUSD", "direction": "BUY",
+        "entry_price": 1.1, "stop_loss": 1.09,
+        "target_1": 1.12, "source": "mt5_bridge:headway:6475712",
+    })
+    monkeypatch.setattr(queue, "autonomous_demo_allowed", lambda: True)
+    monkeypatch.setattr(demo_account, "get_account", lambda _id=None: {
+        "id": "demo-1", "enabled": True,
+    })
+    monkeypatch.setattr(quick_trading, "get_quick_session", lambda _id: {
+        "id": "quick-1", "account_id": "demo-1",
+        "status": "RUNNING", "execution_mode": "VIRTUAL_DEMO",
+    })
+    monkeypatch.setattr(demo_sizing_profile, "get_profile", lambda _id: {
+        "enabled": False, "quantity": 0.01, "leverage": 1,
+    })
+    monkeypatch.setattr(
+        queue, "submit_demo_request",
+        lambda **_kwargs: pytest.fail("Disabled Quick Demo sizing must not reach the queue."),
+    )
+
+    with pytest.raises(ValueError, match="enabled DEMO sizing profile"):
+        queue.submit_demo_setup(
+            "quick-profile-setup",
+            quantity=0.01,
+            leverage=1,
+            account_id="demo-1",
+            quick_session_id="quick-1",
+            expected_source="mt5_bridge:headway:6475712",
+        )
