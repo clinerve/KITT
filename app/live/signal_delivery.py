@@ -82,8 +82,11 @@ def publish_approved_signal(
     if source != expected_source:
         raise ValueError("Setup market-data source does not match the selected MQL5 account.")
     expires_at = datetime.fromisoformat(str(setup["expires_at"]).replace("Z", "+00:00"))
-    if expires_at.tzinfo is None or expires_at <= _now():
-        raise ValueError("Expired or timezone-naive setups cannot be delivered.")
+    if expires_at.tzinfo is None:
+        raise ValueError("Timezone-naive setups cannot be delivered.")
+    expires_at = expires_at.astimezone(timezone.utc)
+    if expires_at <= _now():
+        raise ValueError("Expired setups cannot be delivered.")
     numeric = {}
     for field in ("entry_price", "stop_loss"):
         value = float(setup[field])
