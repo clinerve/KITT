@@ -31,6 +31,78 @@ def _quick_demo_market_source() -> str | None:
     return f"mt5_bridge:{broker.lower()}:{account_id}"
 
 
+def _dispatch_quick_demo_setup(setup: dict | None, *, source: str | None) -> dict:
+    """Dispatch only into an active VIRTUAL_DEMO Quick Trading session."""
+    if not isinstance(setup, dict) or not setup.get("id") or setup.get("status") != "PENDING":
+        return {"status": "skipped", "reason": "No persisted PENDING replacement setup."}
+
+    from app.services.demo_account import get_account
+    from app.services.quick_trading import get_active_quick_session
+
+    account = get_account()
+    if not account or not account.get("enabled"):
+        return {"status": "no_active_demo_account", "broker_orders_enabled": False}
+
+    session = get_active_quick_session(account["id"])
+    if (
+        not session
+        or session.get("status") != "RUNNING"
+        or session.get("execution_mode") != "VIRTUAL_DEMO"
+    ):
+        return {"status": "no_running_virtual_demo_session", "broker_orders_enabled": False}
+
+    from app.services.quick_demo_runtime import quick_demo_session_feed_ready
+    ready, feeds = quick_demo_session_feed_ready(session["id"], source=source)
+    if not ready:
+        return {
+            "status": "session_positions_unmonitored",
+            "session_id": session["id"],
+            "feeds": feeds,
+            "broker_orders_enabled": False,
+        }
+
+    from app.services.demo_sizing_profile import get_profile
+    from app.services.demo_pending_queue import submit_demo_setup
+
+    try:
+        profile = get_profile(account["id"])
+    except ValueError as error:
+        return {
+            "status": "sizing_profile_unavailable",
+            "reason": str(error),
+            "broker_orders_enabled": False,
+        }
+    if not profile.get("enabled"):
+        return {"status": "sizing_profile_disabled", "broker_orders_enabled": False}
+
+    try:
+        result = submit_demo_setup(
+            setup_id=setup["id"],
+            quantity=float(profile["quantity"]),
+            leverage=int(profile["leverage"]),
+            account_id=account["id"],
+            quick_session_id=session["id"],
+        )
+    except ValueError as error:
+        return {
+            "status": "not_dispatched",
+            "setup_id": setup["id"],
+            "session_id": session["id"],
+            "reason": str(error),
+            "broker_orders_enabled": False,
+        }
+
+    return {
+        "status": "dispatched" if result.get("status") in {"PROCESSED", "RECEIVED"} else "rejected",
+        "setup_id": setup["id"],
+        "session_id": session["id"],
+        "account_id": account["id"],
+        "result": result,
+        "execution_mode": "VIRTUAL_DEMO_ONLY",
+        "broker_orders_enabled": False,
+    }
+
+
 class ResearchScheduleWorker:
     """Persistent poller for research, Quick Demo sessions and virtual positions."""
 
@@ -98,11 +170,13 @@ class ResearchScheduleWorker:
             "last_quick_demo_at": self._last_quick_demo_at,
             "last_quick_demo_result": self._last_quick_demo_result,
             "research_only": True,
+            "virtual_demo_enabled": True,
             "broker_orders_enabled": False,
         }
 
     def poll_once(self) -> dict:
         schedules = get_schedules()
+        market_source = _quick_demo_market_source()
         due_attempts = []
         for schedule in schedules:
             if not schedule.get("enabled"):
@@ -113,12 +187,18 @@ class ResearchScheduleWorker:
                     schedule["timeframe"],
                     self.candle_limit,
                 )
+                setup_monitor = result.get("setup_monitor") if isinstance(result, dict) else None
+                replacement = setup_monitor.get("replacement") if isinstance(setup_monitor, dict) else None
+                dispatch_result = _dispatch_quick_demo_setup(
+                    replacement, source=market_source,
+                )
                 self._cycles_started += 1
                 due_attempts.append({
                     "symbol": schedule["symbol"],
                     "timeframe": schedule["timeframe"],
                     "status": "completed",
                     "result": result,
+                    "quick_demo_dispatch": dispatch_result,
                 })
             except ValueError as exc:
                 message = str(exc)
@@ -147,8 +227,7 @@ class ResearchScheduleWorker:
         try:
             from app.services.quick_demo_runtime import process_active_quick_demo_sessions
 
-            source = _quick_demo_market_source()
-            self._last_quick_demo_result = process_active_quick_demo_sessions(source=source)
+            self._last_quick_demo_result = process_active_quick_demo_sessions(source=market_source)
             self._quick_demo_cycles += 1
             self._last_quick_demo_at = datetime.now(timezone.utc).isoformat()
             if any(item.get("status") == "error"
@@ -165,8 +244,7 @@ class ResearchScheduleWorker:
         position_monitor_failed = False
         try:
             from app.services.demo_position_monitor import monitor_current_demo_account_positions
-            source = _quick_demo_market_source()
-            self._last_position_monitor_result = monitor_current_demo_account_positions(source=source)
+            self._last_position_monitor_result = monitor_current_demo_account_positions(source=market_source)
             self._position_monitor_cycles += 1
             self._last_position_monitor_at = datetime.now(timezone.utc).isoformat()
         except Exception as exc:
