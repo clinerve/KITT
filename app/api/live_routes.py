@@ -77,6 +77,31 @@ class MT5PositionSnapshot(BaseModel):
         return self
 
 
+class MT5DealSnapshot(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    ticket: str = Field(min_length=1, max_length=32)
+    position_id: str = Field(min_length=1, max_length=32)
+    symbol: Literal["EURUSD", "XAUUSD"]
+    direction: Literal["BUY", "SELL"]
+    entry: Literal["IN", "OUT", "INOUT", "OUT_BY"]
+    volume: float = Field(gt=0)
+    price: float = Field(gt=0)
+    profit: float
+    commission: float
+    swap: float
+    fee: float
+    magic: int
+    comment: str = Field(default="", max_length=128)
+    time_msc: int = Field(gt=0)
+
+    @model_validator(mode="after")
+    def validate_deal_values(self):
+        values = (self.volume, self.price, self.profit, self.commission, self.swap, self.fee)
+        if not all(math.isfinite(value) for value in values):
+            raise ValueError("MT5 deal values must be finite.")
+        return self
+
+
 class MT5Candle(BaseModel):
     model_config = ConfigDict(extra="forbid")
     timestamp: int = Field(gt=0)
@@ -127,6 +152,7 @@ class BridgeHeartbeatRequest(BaseModel):
     instrument_errors: dict[str, str] = Field(default_factory=dict)
     candle_batches: list[MT5CandleBatch] = Field(default_factory=list, max_length=16)
     positions: list[MT5PositionSnapshot] = Field(default_factory=list, max_length=500)
+    deals: list[MT5DealSnapshot] = Field(default_factory=list, max_length=500)
 
     @model_validator(mode="after")
     def validate_candle_batch_keys(self):
@@ -138,6 +164,11 @@ class BridgeHeartbeatRequest(BaseModel):
             raise ValueError("Heartbeat contains duplicate open-position tickets.")
         if self.positions and not self.authenticated:
             raise ValueError("Unauthenticated bridge heartbeats cannot report positions.")
+        deal_tickets = [item.ticket for item in self.deals]
+        if len(deal_tickets) != len(set(deal_tickets)):
+            raise ValueError("Heartbeat contains duplicate deal tickets.")
+        if self.deals and not self.authenticated:
+            raise ValueError("Unauthenticated bridge heartbeats cannot report deal history.")
         return self
 
 @router.get("/status")
