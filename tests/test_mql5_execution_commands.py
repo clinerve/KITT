@@ -587,3 +587,29 @@ def test_live_quick_disarm_quarantines_delivered_entries_without_blocking_manage
     after_disarm = commands.poll_demo_execution_commands("profile-a", terminal_id="terminal-live")
     assert after_disarm["count"] == 0
     assert after_disarm["live_order_submission_enabled"] is False
+
+
+def test_quick_open_reconciliation_aggregates_partial_broker_fills(command_db, demo_account):
+    command_id = "3344556677889900aabbccddeeff0011"
+    entry_comment = "KQABCDEF1234:" + command_id[:12]
+    with command_db() as db:
+        db.execute(
+            "INSERT INTO mt5_execution_commands (command_id,profile_id,signal_id,broker,account_id,server_name,command_type,quick_session_id,position_magic,position_comment,symbol,direction,volume,entry_price,max_entry_deviation,stop_loss,take_profit,risk_percent,risk_cash,estimated_margin,state,expires_at,created_at,updated_at) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
+            (command_id,"profile-a","signal-quick-a","HEADWAY","12345","Headway-Demo","OPEN","quick-session-1",87654321,entry_comment,"EURUSD","BUY",0.10,1.1000,0.0010,1.0990,1.1020,0.25,2.5,10.0,"UNKNOWN",(datetime.now(timezone.utc)+timedelta(minutes=1)).isoformat(),datetime.now(timezone.utc).isoformat(),datetime.now(timezone.utc).isoformat()),
+        )
+    deals=[
+        {"ticket":"deal-open-a","comment":entry_comment,"entry":"IN","price":1.1001,"volume":0.04,"magic":87654321},
+        {"ticket":"deal-open-b","comment":entry_comment,"entry":"IN","price":1.1003,"volume":0.06,"magic":87654321},
+    ]
+    result=commands.reconcile_demo_execution_commands(
+        "profile-a",broker="HEADWAY",account_id="12345",
+        server_name="Headway-Demo",positions=[],deals=deals,
+    )
+    assert result=={"matched":1,"updated":1}
+    with command_db() as db:
+        row=db.execute("SELECT state,filled_volume,fill_price,terminal_ticket FROM mt5_execution_commands WHERE command_id=?",(command_id,)).fetchone()
+    assert row["state"]=="EXECUTED"
+    assert row["filled_volume"]==pytest.approx(0.10)
+    assert row["fill_price"]==pytest.approx(1.10022)
+    assert "deal-open-a" in row["terminal_ticket"]
+    assert "deal-open-b" in row["terminal_ticket"]
