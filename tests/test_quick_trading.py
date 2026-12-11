@@ -610,3 +610,19 @@ def test_quick_session_schema_migrates_existing_rows_to_virtual_demo_mode(tmp_pa
             "SELECT execution_mode FROM quick_trading_sessions WHERE id = 'legacy-1'"
         ).fetchone()
     assert row[0] == "VIRTUAL_DEMO"
+
+
+
+def test_latest_quick_session_preserves_completed_final_pnl(session_db):
+    session = quick_trading.start_quick_session("demo", 25)
+    quick_trading.evaluate_quick_session(
+        session["id"], realised_pnl=30, floating_pnl=0,
+    )
+    quick_trading.complete_quick_session(
+        session["id"], all_session_positions_closed=True,
+    )
+    latest = quick_trading.get_latest_quick_session("demo")
+    assert latest["id"] == session["id"]
+    assert latest["status"] == "COMPLETED"
+    assert latest["net_session_pnl"] == pytest.approx(30.0)
+    assert latest["execution_mode"] == "VIRTUAL_DEMO"
