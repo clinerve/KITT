@@ -442,3 +442,40 @@ def test_autonomous_dispatch_stops_when_quick_session_is_closing(monkeypatch):
     })
     assert result["status"] == "quick_session_closing"
     assert result["broker_orders_enabled"] is False
+
+
+
+def test_autonomous_dispatch_pauses_when_existing_quick_positions_have_stale_feed(monkeypatch):
+    from app.services import demo_account, quick_demo_runtime, quick_trading
+
+    monkeypatch.setattr(queue, "autonomous_demo_allowed", lambda: True)
+    monkeypatch.setattr(
+        demo_account, "get_account",
+        lambda account_id=None: {"id": "demo-1", "enabled": 1},
+    )
+    monkeypatch.setattr(
+        quick_trading, "get_active_quick_session",
+        lambda account_id: {
+            "id": "quick-1", "account_id": "demo-1", "status": "RUNNING",
+            "execution_mode": "VIRTUAL_DEMO",
+        },
+    )
+    monkeypatch.setattr(
+        quick_demo_runtime, "quick_demo_session_feed_ready",
+        lambda session_id, source: (False, {"EURUSD": {"status": "stale"}}),
+    )
+    monkeypatch.setattr(
+        "app.services.demo_sizing_profile.get_profile",
+        lambda account_id: pytest.fail("Sizing must not run while open positions are unmonitored."),
+    )
+    monkeypatch.setattr(
+        queue, "submit_demo_setup",
+        lambda **kwargs: pytest.fail("No new entry is allowed while session monitoring is blocked."),
+    )
+
+    result = queue.dispatch_research_setup_to_demo_if_enabled({
+        "id": "setup-stale", "status": "PENDING", "source": "mt5_bridge:headway:6475712",
+    })
+    assert result["status"] == "session_positions_unmonitored"
+    assert result["feeds"]["EURUSD"]["status"] == "stale"
+    assert result["broker_orders_enabled"] is False
