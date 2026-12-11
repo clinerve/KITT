@@ -289,8 +289,8 @@ async def bridge_heartbeat(profile_id: str, payload: BridgeHeartbeatRequest, req
         bridge = record_bridge_heartbeat(profile_id, payload)
     except ValueError as error:
         raise HTTPException(status_code=409, detail=str(error))
-    candle_sync = sync_mt5_candle_batches(payload.broker, payload.account_id, payload.candle_batches) if payload.candle_batches else {
-        "provider": "mt5_bridge", "batch_count": 0, "accepted_batches": 0,
+    candle_sync = sync_mt5_candle_batches(payload.broker, payload.account_id, payload.candle_batches, profile_id=profile_id) if payload.candle_batches else {
+        "provider": "mt5_ea", "batch_count": 0, "accepted_batches": 0,
         "rejected_batches": 0, "results": [],
     }
     return {"status": "accepted", "bridge": bridge, "market_sync": candle_sync,
