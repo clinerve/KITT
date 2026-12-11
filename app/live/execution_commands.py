@@ -65,6 +65,30 @@ def initialise_live_quick_permission_schema() -> None:
         """)
 
 
+def _invalidate_pending_live_quick_entries(profile_id: str, reason: str) -> None:
+    """Stop queued Live Quick entries and quarantine delivered commands for reconciliation."""
+    with get_connection() as db:
+        table = db.execute(
+            "SELECT 1 FROM sqlite_master WHERE type='table' AND name='mt5_execution_commands'"
+        ).fetchone()
+        if table is None:
+            return
+        now = _now().isoformat()
+        db.execute("""
+            UPDATE mt5_execution_commands
+            SET state='EXPIRED', result_json=?, updated_at=?
+            WHERE profile_id=? AND quick_session_id IS NOT NULL
+              AND command_type='OPEN' AND state='QUEUED'
+        """, (json.dumps({"reason": reason, "source": "LIVE_PERMISSION_DISARM"}), now, profile_id))
+        db.execute("""
+            UPDATE mt5_execution_commands
+            SET state='UNKNOWN', result_json=?, updated_at=?
+            WHERE profile_id=? AND quick_session_id IS NOT NULL
+              AND command_type='OPEN' AND state='DELIVERED'
+        """, (json.dumps({"reason": reason, "source": "LIVE_PERMISSION_DISARM",
+                          "reconciliation_required": True}), now, profile_id))
+
+
 def read_live_quick_execution_permission(
     profile_id: str, *, binding: dict[str, Any] | None = None,
     bridge: dict[str, Any] | None = None,
@@ -96,6 +120,9 @@ def read_live_quick_execution_permission(
                 (_now().isoformat(), profile_id),
             )
         result["armed"] = 0
+        _invalidate_pending_live_quick_entries(
+            profile_id, "Live account identity or trade mode changed; pending Quick entries were stopped."
+        )
     result["configured_armed"] = bool(result["armed"] and identity_matches)
     result["armed"] = bool(result["configured_armed"] and terminal_ready)
     result["account_mode"] = bridge.get("account_trade_mode", "UNKNOWN")
@@ -113,6 +140,9 @@ def arm_live_quick_execution(
                 "UPDATE live_quick_execution_permissions SET armed=0, updated_at=? WHERE profile_id=?",
                 (_now().isoformat(), profile_id),
             )
+        _invalidate_pending_live_quick_entries(
+            profile_id, "Live Quick permission was disarmed; pending new entries were stopped."
+        )
         return {"profile_id": profile_id, "armed": False}
     if isinstance(risk_percent, bool) or not math.isfinite(float(risk_percent)) or not 0.01 <= float(risk_percent) <= 0.25:
         raise ValueError("Live Quick risk must be between 0.01% and 0.25% per position.")
