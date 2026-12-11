@@ -391,8 +391,15 @@ def queue_quick_session_entry(profile_id: str, session_id: str, signal_id: str) 
     if reconciliation["session"].get("status") != "RUNNING":
         raise ValueError("Quick Trading target or deadline has been reached; new entries are stopped.")
     positions = identify_session_positions(session_id, bridge)["owned_positions"]
-    if len(positions) >= 2:
-        raise ValueError("Quick Trading has reached its two-position concurrency limit.")
+    with get_connection() as db:
+        pending = db.execute("""
+            SELECT COUNT(*) AS count FROM mt5_execution_commands
+            WHERE profile_id=? AND quick_session_id=? AND command_type='OPEN'
+              AND state IN ('QUEUED','DELIVERED','UNKNOWN') AND expires_at>?
+        """, (profile_id, session_id, _now().isoformat())).fetchone()
+        pending_count = int(pending["count"] or 0)
+    if len(positions) + pending_count >= 2:
+        raise ValueError("Quick Trading has reached its two-position concurrency limit, including pending entries.")
     with get_connection() as db:
         signal_row = db.execute(
             "SELECT * FROM live_bridge_signals WHERE profile_id=? AND signal_id=?",
