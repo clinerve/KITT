@@ -14,6 +14,7 @@ from app.services.feed_monitor import record_feed_result
 from app.services.market_data import get_market_data
 from app.services.live_market_monitor import scan_live_market
 from app.services.demo_pending_queue import dispatch_research_setup_to_demo_if_enabled
+from app.services.quick_demo_runtime import process_active_quick_demo_sessions
 from app.services.demo_position_monitor import monitor_current_demo_account_positions
 from app.services.learning import record_unobserved_demo_positions
 
@@ -96,6 +97,31 @@ def sync_mt5_candle_batches(
                 message="Closed MT5 candles synchronized into KITT market data.",
                 details={"source": source, "quality": quality},
             )
+            demo_runtime = None
+            if timeframe == "M1":
+                try:
+                    # Update and close virtual positions before scanning/dispatching
+                    # new setups so a target/deadline cannot be crossed by one
+                    # extra entry in the same candle cycle.
+                    demo_monitor = monitor_current_demo_account_positions(source=source)
+                    quick_sessions = process_active_quick_demo_sessions(source=source)
+                    demo_learning = record_unobserved_demo_positions(limit=500)
+                    demo_runtime = {
+                        "monitor": demo_monitor,
+                        "quick_sessions": quick_sessions,
+                        "learning": demo_learning,
+                        "source": source,
+                        "mode": "INTERNAL_DEMO_ONLY",
+                        "broker_orders_enabled": False,
+                    }
+                except Exception as demo_error:
+                    demo_runtime = {
+                        "status": "error",
+                        "error": str(demo_error)[:300],
+                        "source": source,
+                        "broker_orders_enabled": False,
+                    }
+
             try:
                 available_history = get_market_data(
                     symbol=symbol,
@@ -137,26 +163,6 @@ def sync_mt5_candle_batches(
                     "status": "error",
                     "error": str(scan_error)[:300],
                 }
-
-            demo_runtime = None
-            if timeframe == "M1":
-                try:
-                    demo_monitor = monitor_current_demo_account_positions(source=source)
-                    demo_learning = record_unobserved_demo_positions(limit=500)
-                    demo_runtime = {
-                        "monitor": demo_monitor,
-                        "learning": demo_learning,
-                        "source": source,
-                        "mode": "INTERNAL_DEMO_ONLY",
-                        "broker_orders_enabled": False,
-                    }
-                except Exception as demo_error:
-                    demo_runtime = {
-                        "status": "error",
-                        "error": str(demo_error)[:300],
-                        "source": source,
-                        "broker_orders_enabled": False,
-                    }
 
             results.append({
                 "symbol": symbol,
