@@ -172,3 +172,117 @@ def test_bridge_marks_future_dated_ticks_unusable():
         with get_connection() as db:
             db.execute("DELETE FROM live_bridge_heartbeats WHERE profile_id = ?", (profile_id,))
             db.execute("DELETE FROM live_broker_profiles WHERE profile_id = ?", (profile_id,))
+
+
+
+def test_bridge_persists_authenticated_open_positions_without_enabling_orders():
+    import time
+    import uuid
+    from app.api.live_routes import BridgeHeartbeatRequest
+    from app.db.database import get_connection
+    from app.live.accounts import bind_profile_broker, initialise_broker_profile_schema
+    from app.live.bridge import (
+        get_bridge_market_status,
+        initialise_live_bridge_schema,
+        record_bridge_heartbeat,
+    )
+
+    profile_id = "positions-test-" + uuid.uuid4().hex
+    initialise_broker_profile_schema()
+    initialise_live_bridge_schema()
+    try:
+        bind_profile_broker(profile_id, "HEADWAY", "headway-position-account")
+        payload = BridgeHeartbeatRequest(
+            broker="HEADWAY",
+            account_id="headway-position-account",
+            terminal_connected=True,
+            authenticated=True,
+            trading_allowed=True,
+            account_currency="USD",
+            balance=15000.0,
+            equity=15010.0,
+            server="Headway-Demo",
+            positions=[{
+                "ticket": "1001001",
+                "position_id": "9009001",
+                "symbol": "XAUUSD",
+                "direction": "BUY",
+                "volume": 0.01,
+                "price_open": 2300.0,
+                "price_current": 2301.0,
+                "profit": 10.0,
+                "swap": -0.2,
+                "stop_loss": 2290.0,
+                "take_profit": 2310.0,
+                "magic": 0,
+                "comment": "manual terminal position",
+                "opened_at_msc": int(time.time() * 1000),
+            }],
+        )
+
+        result = record_bridge_heartbeat(profile_id, payload)
+        assert result["positions"][0]["ticket"] == "1001001"
+        assert result["positions"][0]["symbol"] == "XAUUSD"
+        assert result["order_submission_enabled"] is False
+
+        market = get_bridge_market_status(profile_id)
+        assert market["positions"][0]["profit"] == 10.0
+        assert market["market_data_only"] is True
+        assert market["order_submission_enabled"] is False
+    finally:
+        with get_connection() as db:
+            db.execute("DELETE FROM live_bridge_heartbeats WHERE profile_id = ?", (profile_id,))
+            db.execute("DELETE FROM live_broker_profiles WHERE profile_id = ?", (profile_id,))
+
+
+def test_bridge_rejects_positions_from_unauthenticated_heartbeat():
+    from pydantic import ValidationError
+    from app.api.live_routes import BridgeHeartbeatRequest
+
+    with pytest.raises(ValidationError, match="cannot report positions"):
+        BridgeHeartbeatRequest(
+            broker="HEADWAY",
+            account_id="headway-position-account",
+            terminal_connected=True,
+            authenticated=False,
+            positions=[{
+                "ticket": "1001001",
+                "position_id": "9009001",
+                "symbol": "XAUUSD",
+                "direction": "BUY",
+                "volume": 0.01,
+                "price_open": 2300.0,
+                "price_current": 2301.0,
+                "profit": 10.0,
+                "swap": 0.0,
+                "magic": 0,
+                "opened_at_msc": 1765380000000,
+            }],
+        )
+
+
+def test_bridge_rejects_duplicate_position_tickets():
+    from pydantic import ValidationError
+    from app.api.live_routes import BridgeHeartbeatRequest
+
+    position = {
+        "ticket": "1001001",
+        "position_id": "9009001",
+        "symbol": "EURUSD",
+        "direction": "SELL",
+        "volume": 0.02,
+        "price_open": 1.1,
+        "price_current": 1.099,
+        "profit": 2.0,
+        "swap": 0.0,
+        "magic": 0,
+        "opened_at_msc": 1765380000000,
+    }
+    with pytest.raises(ValidationError, match="duplicate open-position tickets"):
+        BridgeHeartbeatRequest(
+            broker="HEADWAY",
+            account_id="headway-position-account",
+            terminal_connected=True,
+            authenticated=True,
+            positions=[position, position],
+        )
