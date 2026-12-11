@@ -445,7 +445,8 @@ async def acknowledge_demo_execution(
         "status": "accepted",
         **result,
         "command_delivery_enabled": True,
-        "broker_order_submission_enabled": False,
+        "demo_order_submission_enabled": True,
+        "live_order_submission_enabled": False,
     }
 
 
