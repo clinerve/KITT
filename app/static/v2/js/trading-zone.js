@@ -361,7 +361,7 @@
         if (!displaySession && state.quickSource === "VIRTUAL_DEMO" && state.account) {
             const latest = await api(`/quick-api/accounts/${encodeURIComponent(state.account.id)}/sessions/latest`);
             displaySession = latest.session || null;
-        } else if (!displaySession && state.quickSource === "BROKER_MONITOR_ONLY" && brokerAvailable) {
+        } else if (!displaySession && state.quickSource === "BROKER_MONITOR_ONLY" && binding?.account_id) {
             const latest = await api("/quick-api/profiles/default/sessions/latest");
             displaySession = latest.session || null;
         }
