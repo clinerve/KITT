@@ -246,6 +246,7 @@ def test_bridge_persists_authenticated_open_positions_without_enabling_orders():
         assert market["positions"][0]["profit"] == 10.0
         assert market["deals"][0]["ticket"] == "2002002"
         assert market["deals"][0]["commission"] == -0.5
+        assert market["deal_history_truncated"] is False
         assert market["market_data_only"] is True
         assert market["order_submission_enabled"] is False
     finally:
