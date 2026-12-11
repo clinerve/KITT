@@ -331,24 +331,24 @@
                     <div><span>Time remaining</span><strong id="kittQuickRemaining" data-status="${escapeHTML(session.status)}" data-remaining="${Number(session.remaining_seconds || 0)}">${Math.floor(Number(session.remaining_seconds || 0) / 60).toString().padStart(2, "0")}:${(Number(session.remaining_seconds || 0) % 60).toString().padStart(2, "0")}</strong></div>
                     <div><span>Deadline</span><strong>${escapeHTML(new Date(session.deadline_at).toLocaleString())}</strong></div>
                 </div>
-                <p class="kitt-small-note">Session record is persisted. Trusted live P/L ingestion, automatic entry blocking, position closure and deadline enforcement are not connected yet.</p>
+                <p class="kitt-small-note">Execution mode: ${escapeHTML(session.execution_mode || "VIRTUAL_DEMO")}. Virtual Demo P/L is calculated only from positions linked to this session. Broker-monitor sessions remain read-only.</p>
             </div>
         ` : `<div class="kitt-quick-session-empty">No active Quick Trading session for this demo account.</div>`;
         return `
             <div class="kitt-zone-card">
                 <h3>Quick Trading session</h3>
-                <p>Configure a USD net-profit target and a maximum 30-minute session window. This stage creates and tracks the session record only; it does not open or close trades.</p>
+                <p>Configure a USD net-profit target and a maximum 30-minute window. In Virtual Demo mode, KITT can dispatch eligible research setups into this session when Autonomous Demo is enabled and an active sizing profile is configured. It manages only this session's linked virtual positions.</p>
                 <form id="kittQuickSessionForm">
                     <label>Net profit target (USD)
                         <input name="profit_target" type="number" min="10" max="500000" step="0.01" value="10" required ${session ? "disabled" : ""}>
                     </label>
                     <div class="kitt-quick-target-note">Allowed target: USD 10 to USD 500,000. Targets are not guaranteed returns.</div>
-                    <button type="submit" ${session ? "disabled" : ""}>Create monitoring session</button>
+                    <button type="submit" ${session ? "disabled" : ""}>Create Virtual Demo session</button>
                     <button type="button" id="kittQuickRefresh">Refresh session</button>
                 </form>
             </div>
             ${sessionPanel}
-            <div class="kitt-quick-safety-note"><strong>Execution status: DISABLED.</strong> No broker order can be submitted from this screen. Do not treat this monitoring-only session as an active trading bot.</div>
+            <div class="kitt-quick-safety-note"><strong>Broker execution: DISABLED.</strong> Virtual Demo sessions use KITT's internal paper ledger. Fresh M1 data is required to manage positions; the session stops new entries at its target or deadline and closes only its linked virtual positions. An enabled Autonomous Demo mode and sizing profile are required for new entries.</div>
         `;
     }
 
@@ -793,7 +793,7 @@ async function historyView() {
                         method: "POST",
                         body: JSON.stringify({ profit_target: target })
                     });
-                    showMessage("Quick Trading monitoring session created. Broker execution remains disabled.");
+                    showMessage("Virtual Quick Trading session created. Broker execution remains disabled.");
                     await renderTab();
                 } catch (error) {
                     showMessage(error.message, true);
