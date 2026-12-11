@@ -271,3 +271,22 @@ def test_quick_trade_volume_combines_broker_metadata_and_risk_limits():
     assert result["sizing"]["volume"] == 0.03
     assert result["sizing"]["estimated_risk"] == pytest.approx(15.0)
     assert result["sizing"]["estimated_margin"] == pytest.approx(6.9)
+
+
+
+def test_dynamic_volume_never_exceeds_broker_max_or_step():
+    result = quick_trading.calculate_dynamic_volume(
+        equity=10000,
+        free_margin=10000,
+        risk_budget_percent=0.1,
+        loss_per_lot=333.3333333,
+        margin_per_lot=100,
+        volume_min=0.01,
+        volume_max=0.025,
+        volume_step=0.01,
+    )
+    assert result["approved"] is True
+    assert result["volume"] == 0.02
+    assert result["volume"] <= 0.025
+    assert round(result["volume"] / 0.01, 8).is_integer()
+    assert result["estimated_risk"] <= result["risk_cap"]
