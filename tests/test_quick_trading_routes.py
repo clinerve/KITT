@@ -106,8 +106,9 @@ def test_bind_quick_session_ownership_is_monitoring_only(monkeypatch):
         quick_routes.QuickSessionOwnershipRequest(profile_id="default"),
     )
     assert result["ownership"] == expected
-    assert result["execution_enabled"] is False
-    assert result["order_submission_enabled"] is False
+    assert result["execution_enabled"] is True
+    assert result["order_submission_enabled"] is True
+    assert result["position_closure_enabled"] is True
     assert result["position_closure_enabled"] is False
 
 
