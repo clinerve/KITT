@@ -19,6 +19,7 @@ input double ServerUtcOffsetHours = 2.0;
 input int HeartbeatSeconds = 15;
 input int CandleSyncSeconds = 60;
 input int CandleHistoryBars = 300;
+input int DealHistoryLookbackHours = 2;
 input int HttpTimeoutMilliseconds = 10000;
 
 long g_nonce_counter = 0;
@@ -220,6 +221,93 @@ string BuildCandleBatch(const string canonical_symbol,
       "}";
 }
 
+string DealEntryName(const long entry_type)
+{
+   if(entry_type == DEAL_ENTRY_IN)
+      return "IN";
+   if(entry_type == DEAL_ENTRY_OUT)
+      return "OUT";
+   if(entry_type == DEAL_ENTRY_INOUT)
+      return "INOUT";
+   if(entry_type == DEAL_ENTRY_OUT_BY)
+      return "OUT_BY";
+   return "";
+}
+
+string BuildDealHistorySnapshot()
+{
+   string deals = "[";
+   int deal_count = 0;
+   datetime to_time = TimeCurrent();
+   datetime from_time = to_time - DealHistoryLookbackHours * 3600;
+   if(to_time <= 0 || !HistorySelect(from_time, to_time))
+   {
+      deals += "]";
+      return deals;
+   }
+
+   int total = HistoryDealsTotal();
+   int start_index = (total > 500 ? total - 500 : 0);
+   for(int i = start_index; i < total && deal_count < 500; i++)
+   {
+      ulong ticket = HistoryDealGetTicket(i);
+      if(ticket == 0)
+         continue;
+
+      string broker_symbol = HistoryDealGetString(ticket, DEAL_SYMBOL);
+      string canonical_symbol = CanonicalSymbolForBroker(broker_symbol);
+      if(canonical_symbol == "")
+         continue;
+
+      long deal_type = HistoryDealGetInteger(ticket, DEAL_TYPE);
+      if(deal_type != DEAL_TYPE_BUY && deal_type != DEAL_TYPE_SELL)
+         continue;
+      string direction = (deal_type == DEAL_TYPE_BUY ? "BUY" : "SELL");
+      string entry = DealEntryName(HistoryDealGetInteger(ticket, DEAL_ENTRY));
+      if(entry == "")
+         continue;
+
+      double volume = HistoryDealGetDouble(ticket, DEAL_VOLUME);
+      double price = HistoryDealGetDouble(ticket, DEAL_PRICE);
+      double profit = HistoryDealGetDouble(ticket, DEAL_PROFIT);
+      double commission = HistoryDealGetDouble(ticket, DEAL_COMMISSION);
+      double swap = HistoryDealGetDouble(ticket, DEAL_SWAP);
+      double fee = HistoryDealGetDouble(ticket, DEAL_FEE);
+      long position_id = HistoryDealGetInteger(ticket, DEAL_POSITION_ID);
+      long magic = HistoryDealGetInteger(ticket, DEAL_MAGIC);
+      long time_msc = HistoryDealGetInteger(ticket, DEAL_TIME_MSC);
+      string comment = HistoryDealGetString(ticket, DEAL_COMMENT);
+
+      if(!IsFinitePositive(volume) || !IsFinitePositive(price) ||
+         !MathIsValidNumber(profit) || !MathIsValidNumber(commission) ||
+         !MathIsValidNumber(swap) || !MathIsValidNumber(fee) ||
+         position_id <= 0 || time_msc <= 0)
+         continue;
+
+      long utc_time_msc = time_msc - (long)(ServerUtcOffsetHours * 3600000.0);
+      string item = "{" +
+         "\"ticket\":\"" + IntegerToString((long)ticket) + "\"," +
+         "\"position_id\":\"" + IntegerToString(position_id) + "\"," +
+         "\"symbol\":\"" + canonical_symbol + "\"," +
+         "\"direction\":\"" + direction + "\"," +
+         "\"entry\":\"" + entry + "\"," +
+         "\"volume\":" + DoubleToString(volume, 8) + "," +
+         "\"price\":" + DoubleToString(price, 10) + "," +
+         "\"profit\":" + DoubleToString(profit, 2) + "," +
+         "\"commission\":" + DoubleToString(commission, 2) + "," +
+         "\"swap\":" + DoubleToString(swap, 2) + "," +
+         "\"fee\":" + DoubleToString(fee, 2) + "," +
+         "\"magic\":" + IntegerToString(magic) + "," +
+         "\"comment\":\"" + JsonEscape(comment) + "\"," +
+         "\"time_msc\":" + IntegerToString(utc_time_msc) +
+         "}";
+      AppendJsonItem(deals, item, deal_count);
+   }
+
+   deals += "]";
+   return deals;
+}
+
 void AppendJsonItem(string &array_json, const string item, int &count);
 
 string CanonicalSymbolForBroker(const string broker_symbol)
@@ -371,7 +459,8 @@ string BuildHeartbeatPayload(const bool include_candles)
       "\"instruments\":" + instruments + "," +
       "\"instrument_errors\":{}," +
       "\"candle_batches\":" + candle_batches + "," +
-      "\"positions\":" + (identity_matches ? BuildPositionSnapshot() : "[]") +
+      "\"positions\":" + (identity_matches ? BuildPositionSnapshot() : "[]") + "," +
+      "\"deals\":" + (identity_matches ? BuildDealHistorySnapshot() : "[]") +
       "}";
 }
 
@@ -502,6 +591,7 @@ int OnInit()
       CandleSyncSeconds < 30 || CandleSyncSeconds > 3600 ||
       HttpTimeoutMilliseconds < 1000 || HttpTimeoutMilliseconds > 60000 ||
       CandleHistoryBars < 30 || CandleHistoryBars > 500 ||
+      DealHistoryLookbackHours < 1 || DealHistoryLookbackHours > 24 ||
       !MathIsValidNumber(ServerUtcOffsetHours) ||
       MathAbs(ServerUtcOffsetHours) > 14.0)
    {
