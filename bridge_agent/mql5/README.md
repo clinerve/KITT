@@ -97,7 +97,7 @@ Do not expose a local HTTP API to the public internet. Use HTTPS for remote
 connectivity, a unique secret per profile/installation, firewall restrictions,
 and secret rotation after any suspected disclosure.
 
-## Signal delivery API (server side implemented; EA polling pending)
+## Shared signal delivery and Demo execution command API
 
 The API now exposes two additional signed POST routes:
 
@@ -128,12 +128,15 @@ the same profile/setup returns the original signal. This is a delivery
 contract only: receiving or acknowledging a signal does not authorize or
 submit a broker order.
 
-The EA now polls one signal after a successful heartbeat, parses the required fields, verifies broker/account identity, symbol allowlist, direction, KITT risk-approval flag, entry/stop geometry and expiry, then sends a signed `RECEIVED` or `REJECTED` acknowledgement. Demo and Live terminals use this same signal contract. A valid acknowledgement means only that the terminal received the signal; it does not authorize an order. If acknowledgement fails, the signal remains available for retry. The current EA is still read-only and never sends an order request.
+The EA polls one approved signal after a successful heartbeat, validates its account identity, instrument, direction, risk approval, stop geometry and expiry, then sends a signed `RECEIVED` or `REJECTED` acknowledgement. Demo and Live terminals use this same signal contract. After the signal is acknowledged, a separate Demo-only command queue may deliver a risk-sized order command to the selected Demo terminal. The EA's order executor remains opt-in and refuses Real accounts.
 
 ## Demo execution channel
 
 The EA includes `KITT_DemoExecution.mqh`, which polls the authenticated
 `/bridge/execution/poll` endpoint separately from signal delivery and telemetry.
+Each command is leased to a privacy-preserving terminal-instance ID derived by
+HMAC from the local terminal data path; another MT5 terminal instance cannot
+claim or acknowledge that command.
 The server creates commands only after the approved signal has been received,
 rechecks the setup and quote, sizes volume from a 0.25% equity risk budget using
 broker tick-value-loss, tick size, volume step and margin metadata, and sends
