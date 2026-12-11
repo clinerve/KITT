@@ -265,7 +265,8 @@ def poll_demo_execution_commands(profile_id: str, *, terminal_id: str, limit: in
         "status": "success",
         "commands": commands,
         "count": len(commands),
-        "broker_order_submission_enabled": False,
+        "demo_order_submission_enabled": True,
+        "live_order_submission_enabled": False,
     }
 
 
