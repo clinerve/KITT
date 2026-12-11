@@ -40,7 +40,7 @@ def sync_mt5_candle_batches(
     batches: list[Any],
 ) -> dict[str, Any]:
     """Import closed candles only; invalid batches are isolated and never repaired."""
-    source = f"mt5_bridge:{broker.lower()}:{account_id}"
+    source = f"mt5_ea:{broker.lower()}:{account_id}"
     results: list[dict[str, Any]] = []
 
     for batch in batches:
@@ -88,7 +88,7 @@ def sync_mt5_candle_batches(
             latest_timestamp = candles[-1]["timestamp"]
             feed_status = "warning" if quality["warnings"] else "healthy"
             record_feed_result(
-                provider="mt5_bridge",
+                provider="mt5_ea",
                 symbol=symbol,
                 timeframe=timeframe,
                 status=feed_status,
@@ -171,7 +171,7 @@ def sync_mt5_candle_batches(
             })
         except (KeyError, TypeError, ValueError, OverflowError) as error:
             record_feed_result(
-                provider="mt5_bridge",
+                provider="mt5_ea",
                 symbol=symbol,
                 timeframe=timeframe,
                 status="failed",
@@ -188,7 +188,7 @@ def sync_mt5_candle_batches(
 
     accepted = sum(item["status"] in {"healthy", "warning"} for item in results)
     return {
-        "provider": "mt5_bridge",
+        "provider": "mt5_ea",
         "source": source,
         "batch_count": len(results),
         "accepted_batches": accepted,
