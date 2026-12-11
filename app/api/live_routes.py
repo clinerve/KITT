@@ -157,6 +157,7 @@ class BridgeHeartbeatRequest(BaseModel):
     account_currency: str | None = Field(default=None, max_length=12)
     balance: float | None = None
     equity: float | None = None
+    leverage: int | None = Field(default=None, gt=0, le=5000)
     server: str | None = Field(default=None, max_length=120)
     platform: Literal["MT5"] = "MT5"
     instruments: list[InstrumentSnapshot] = Field(default_factory=list, max_length=2)
