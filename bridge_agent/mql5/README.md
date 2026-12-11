@@ -9,6 +9,7 @@ Windows Python MT5 telemetry agent. It does not submit, modify, or close trades.
 - Account login/server identity and terminal connectivity.
 - Account currency, balance and equity, only when the configured account identity matches.
 - Bid/ask snapshots and broker-provided symbol specifications for EURUSD and XAUUSD.
+- Read-only open-position snapshots for those two instruments, including ticket/position identity, direction, volume, open/current price, floating profit, swap, stop/target, magic number and comment.
 - Closed candles for M1, M5, M15, M30, H1, H4, D1 and W1.
 - HMAC-SHA256 signed heartbeats, with timestamp and one-use nonce, compatible
   with KITT's existing `/live-api/profiles/{profile_id}/bridge/heartbeat` route.
