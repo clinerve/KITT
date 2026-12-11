@@ -311,6 +311,15 @@ def submit_demo_setup(
     account = get_account(account_id)
     if not account or not account.get("enabled"):
         raise ValueError("An active demo account is required.")
+    if quick_session_id is not None:
+        from app.services.quick_trading import get_quick_session
+        session = get_quick_session(quick_session_id)
+        if session is None:
+            raise ValueError("Quick Trading session was not found.")
+        if session.get("status") != "RUNNING" or session.get("execution_mode") != "VIRTUAL_DEMO":
+            raise ValueError("Only a RUNNING VIRTUAL_DEMO session can dispatch virtual positions.")
+        if session.get("account_id") != account["id"]:
+            raise ValueError("Quick Trading session and virtual demo account do not match.")
 
     from app.services.demo_sizing_profile import get_profile
     try:
@@ -592,6 +601,8 @@ def process_demo_request(request_id: str) -> dict[str, Any]:
             stop_loss=request["stop_loss"],
             target_price=request["target_price"],
             max_open_positions=max_open_positions,
+            quick_session_id=request.get("quick_session_id"),
+            setup_id=request.get("setup_id"),
         )
 
         position_id = result["position_id"]
