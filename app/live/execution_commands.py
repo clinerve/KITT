@@ -1,8 +1,8 @@
-"""Demo-only, risk-sized MT5 execution command queue.
+"""Account-mode gated, risk-sized MT5 execution command queue.
 
-The queue is deliberately separate from signal delivery. Commands are created
-only after a signal has been acknowledged by a matching Demo/Trial terminal.
-Live accounts can receive research signals but can never poll this queue.
+Demo execution is gated by a matching Demo/Trial terminal. Live execution
+requires an explicit, account-bound Quick Trading permission and a Real MT5
+terminal. Signal delivery remains separate from order submission.
 """
 from __future__ import annotations
 
@@ -57,6 +57,108 @@ def _trading_terminal(binding: dict[str, Any], bridge: dict[str, Any]) -> bool:
             and "demo" not in server and "trial" not in server
         )
     return False
+
+
+def _live_terminal(binding: dict[str, Any], bridge: dict[str, Any]) -> bool:
+    server = str(bridge.get("server") or "").strip().casefold()
+    return (
+        _matching_terminal(binding, bridge)
+        and bridge.get("account_trade_mode") == "REAL"
+        and "demo" not in server and "trial" not in server
+        and bridge.get("account_snapshot_usable") is True
+        and bridge.get("trading_allowed") is True
+    )
+
+
+def initialise_live_quick_permission_schema() -> None:
+    with get_connection() as db:
+        db.execute("""
+            CREATE TABLE IF NOT EXISTS live_quick_execution_permissions (
+                profile_id TEXT PRIMARY KEY,
+                broker TEXT NOT NULL,
+                account_id TEXT NOT NULL,
+                server_name TEXT NOT NULL,
+                armed INTEGER NOT NULL DEFAULT 0,
+                risk_percent REAL NOT NULL DEFAULT 0.25,
+                armed_at TEXT,
+                updated_at TEXT NOT NULL
+            )
+        """)
+
+
+def read_live_quick_execution_permission(profile_id: str) -> dict[str, Any]:
+    initialise_live_quick_permission_schema()
+    binding = get_profile_broker(profile_id)
+    with get_connection() as db:
+        row = db.execute(
+            "SELECT * FROM live_quick_execution_permissions WHERE profile_id=?",
+            (profile_id,),
+        ).fetchone()
+    bridge = get_bridge_status(profile_id)
+    if row is None:
+        return {"profile_id": profile_id, "armed": False, "risk_percent": 0.25,
+                "account_mode": bridge.get("account_trade_mode", "UNKNOWN")}
+    result = dict(row)
+    identity_matches = (
+        result["broker"] == binding.get("broker")
+        and str(result["account_id"]) == str(binding.get("account_id") or "")
+        and str(result["server_name"]).casefold() == str(binding.get("server_name") or "").casefold()
+    )
+    result["armed"] = bool(result["armed"] and identity_matches and _live_terminal(binding, bridge))
+    result["account_mode"] = bridge.get("account_trade_mode", "UNKNOWN")
+    result["terminal_ready"] = _live_terminal(binding, bridge)
+    return result
+
+
+def arm_live_quick_execution(
+    profile_id: str, *, risk_percent: float = 0.25, armed: bool = True
+) -> dict[str, Any]:
+    initialise_live_quick_permission_schema()
+    if not armed:
+        with get_connection() as db:
+            db.execute(
+                "UPDATE live_quick_execution_permissions SET armed=0, updated_at=? WHERE profile_id=?",
+                (_now().isoformat(), profile_id),
+            )
+        return {"profile_id": profile_id, "armed": False}
+    if isinstance(risk_percent, bool) or not math.isfinite(float(risk_percent)) or not 0.01 <= float(risk_percent) <= 0.25:
+        raise ValueError("Live Quick risk must be between 0.01% and 0.25% per position.")
+    binding = get_profile_broker(profile_id)
+    bridge = get_bridge_status(profile_id)
+    if not _live_terminal(binding, bridge):
+        raise ValueError("A fresh authenticated, trading-enabled REAL MT5 terminal matching this profile is required.")
+    now = _now().isoformat()
+    with get_connection() as db:
+        db.execute("""
+            INSERT INTO live_quick_execution_permissions
+                (profile_id, broker, account_id, server_name, armed, risk_percent, armed_at, updated_at)
+            VALUES (?, ?, ?, ?, 1, ?, ?, ?)
+            ON CONFLICT(profile_id) DO UPDATE SET
+                broker=excluded.broker, account_id=excluded.account_id,
+                server_name=excluded.server_name, armed=1,
+                risk_percent=excluded.risk_percent, armed_at=excluded.armed_at,
+                updated_at=excluded.updated_at
+        """, (profile_id, binding["broker"], str(binding["account_id"]),
+              str(binding["server_name"]), float(risk_percent), now, now))
+    return {"profile_id": profile_id, "broker": binding["broker"],
+            "account_id": str(binding["account_id"]), "server_name": binding["server_name"],
+            "armed": True, "risk_percent": float(risk_percent), "armed_at": now}
+
+
+def _execution_terminal(binding: dict[str, Any], bridge: dict[str, Any]) -> bool:
+    if _demo_terminal(binding, bridge):
+        return True
+    permission = read_live_quick_execution_permission(str(binding.get("_profile_id") or "default"))
+    return bool(permission.get("armed") and _live_terminal(binding, bridge))
+
+
+def _execution_risk_percent(profile_id: str, bridge: dict[str, Any]) -> float:
+    if bridge.get("account_trade_mode") == "REAL":
+        permission = read_live_quick_execution_permission(profile_id)
+        if not permission.get("armed"):
+            raise ValueError("Live Quick execution is not explicitly armed for this account.")
+        return float(permission["risk_percent"])
+    return DEFAULT_RISK_PERCENT
 
 
 def initialise_execution_command_schema() -> None:
@@ -173,9 +275,10 @@ def _size_from_snapshot(
 
 def _create_for_signal(profile_id: str, signal: dict[str, Any], risk_percent: float) -> dict[str, Any]:
     binding = get_profile_broker(profile_id)
+    binding["_profile_id"] = profile_id
     bridge = get_bridge_status(profile_id)
-    if not _demo_terminal(binding, bridge):
-        raise ValueError("Only a fresh, trading-enabled matching MT5 Demo/Trial terminal can receive execution commands.")
+    if not _execution_terminal(binding, bridge):
+        raise ValueError("A matching Demo terminal or explicitly armed Live terminal is required for execution.")
     if signal["state"] != "ACKNOWLEDGED":
         raise ValueError("The terminal must acknowledge the approved signal before execution is queued.")
     if signal["broker"] != binding.get("broker") or str(signal["account_id"]) != str(binding.get("account_id")):
@@ -233,8 +336,8 @@ def poll_demo_execution_commands(profile_id: str, *, terminal_id: str, limit: in
         raise ValueError("Execution command poll limit must be between 1 and 5.")
     binding = get_profile_broker(profile_id)
     bridge = get_bridge_status(profile_id)
-    if not _demo_terminal(binding, bridge):
-        raise ValueError("Execution commands are available only to a fresh matching Demo/Trial terminal.")
+    if not _execution_terminal(binding, bridge):
+        raise ValueError("Execution commands require a matching Demo terminal or explicitly armed Live terminal.")
     now = _now().isoformat()
     with get_connection() as db:
         db.execute("""
@@ -253,7 +356,7 @@ def poll_demo_execution_commands(profile_id: str, *, terminal_id: str, limit: in
     if not is_live:
         for signal_row in eligible:
             try:
-                created.append(_create_for_signal(profile_id, dict(signal_row), DEFAULT_RISK_PERCENT))
+                created.append(_create_for_signal(profile_id, dict(signal_row), _execution_risk_percent(profile_id, bridge)))
             except ValueError:
                 # A rejected candidate is not a command; signal remains auditable.
                 continue
@@ -306,8 +409,8 @@ def poll_demo_execution_commands(profile_id: str, *, terminal_id: str, limit: in
         "account_trade_mode": bridge.get("account_trade_mode", "UNKNOWN"),
         "commands": commands,
         "count": len(commands),
-        "demo_order_submission_enabled": True,
-        "live_order_submission_enabled": False,
+        "demo_order_submission_enabled": bridge.get("account_trade_mode") == "DEMO",
+        "live_order_submission_enabled": bridge.get("account_trade_mode") == "REAL",
     }
 
 
@@ -330,8 +433,8 @@ def acknowledge_demo_execution_command(
     now = _now().isoformat()
     binding = get_profile_broker(profile_id)
     bridge = get_bridge_status(profile_id)
-    if not _demo_terminal(binding, bridge):
-        raise ValueError("Only the matching authenticated Demo/Trial terminal can acknowledge execution.")
+    if not _execution_terminal(binding, bridge):
+        raise ValueError("Only the matching authenticated and execution-authorized terminal can acknowledge execution.")
     with get_connection() as db:
         row = db.execute(
             "SELECT * FROM mt5_execution_commands WHERE profile_id=? AND command_id=?",
@@ -370,13 +473,17 @@ def reconcile_demo_execution_commands(
 ) -> dict[str, int]:
     """Resolve uncertain/late command acknowledgements from broker-side evidence."""
     server = str(server_name or "").casefold()
-    if "demo" not in server and "trial" not in server:
-        return {"matched": 0, "updated": 0}
     binding = get_profile_broker(profile_id)
     expected_server = str(binding.get("server_name") or "").strip()
     if (broker != binding.get("broker") or
         str(account_id) != str(binding.get("account_id") or "") or
         (expected_server and expected_server.casefold() != str(server_name).casefold())):
+        return {"matched": 0, "updated": 0}
+    bridge = get_bridge_status(profile_id)
+    if bridge.get("account_trade_mode") == "REAL" and not read_live_quick_execution_permission(profile_id).get("armed"):
+        # Telemetry is still accepted; only execution-command reconciliation is account-authorized.
+        return {"matched": 0, "updated": 0}
+    if bridge.get("account_trade_mode") not in {"DEMO", "REAL"}:
         return {"matched": 0, "updated": 0}
 
     evidence: dict[str, dict[str, Any]] = {}
