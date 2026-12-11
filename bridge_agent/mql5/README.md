@@ -10,6 +10,7 @@ Windows Python MT5 telemetry agent. It does not submit, modify, or close trades.
 - Account currency, balance and equity, only when the configured account identity matches.
 - Bid/ask snapshots and broker-provided symbol specifications for EURUSD and XAUUSD.
 - Read-only open-position snapshots for those two instruments, including ticket/position identity, direction, volume, open/current price, floating profit, swap, stop/target, magic number and comment.
+- Recent trade-deal history for those two instruments, including position identity, entry/exit classification, profit, commission, swap, fee, magic number and comment. The default lookback is two broker-server hours, capped at the latest 500 deals.
 - Closed candles for M1, M5, M15, M30, H1, H4, D1 and W1.
 - HMAC-SHA256 signed heartbeats, with timestamp and one-use nonce, compatible
   with KITT's existing `/live-api/profiles/{profile_id}/bridge/heartbeat` route.
@@ -48,6 +49,7 @@ inside MT5 first; the EA reads the authenticated terminal session.
 - `HeartbeatSeconds`: 15.
 - `CandleSyncSeconds`: 60.
 - `CandleHistoryBars`: 300.
+- `DealHistoryLookbackHours`: 2 (allowed range 1–24 hours).
 
 The EA rejects an empty/short secret, unsupported broker code, missing expected
 account/server, unsafe timing values, and non-HTTPS remote URLs.
