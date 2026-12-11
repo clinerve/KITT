@@ -37,7 +37,6 @@ string g_api_url = "";
 string g_endpoint_path = "";
 string g_signal_poll_path = "";
 
-#include "KITT_DemoExecution.mqh"
 
 // Convert UTF-8 text to bytes without the trailing NUL.
 bool StringToUtf8Bytes(const string value, uchar &bytes[])
@@ -974,6 +973,8 @@ bool IsSafeProfileId(const string value)
    }
    return true;
 }
+
+#include "KITT_DemoExecution.mqh"
 
 int OnInit()
 {
