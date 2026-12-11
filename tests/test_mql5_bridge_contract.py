@@ -240,6 +240,8 @@ def test_demo_execution_module_is_opt_in_and_hard_restricted_to_demo_accounts():
     assert 'owner_tag+":"+StringSubstr(id,0,12)' in source
     assert 'StringFind(owner_tag,"KQ")==0' in source
     assert "Position-management command expired." in source
+    assert "expires-=(TimeLocal()-TimeGMT())" in source
+    assert "expires -= (TimeLocal()-TimeGMT())" in source
     assert 'KITT_SendExecutionAck(id,"UNKNOWN"' in source
     assert "PositionClose(" not in source
     assert "PositionModify(" not in source
