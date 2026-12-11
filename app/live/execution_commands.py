@@ -92,6 +92,13 @@ def initialise_execution_command_schema() -> None:
             db.execute("ALTER TABLE mt5_execution_commands ADD COLUMN position_magic INTEGER")
         if "position_comment" not in columns:
             db.execute("ALTER TABLE mt5_execution_commands ADD COLUMN position_comment TEXT")
+        db.execute("""
+            UPDATE mt5_execution_commands
+            SET state='EXPIRED', updated_at=?
+            WHERE command_type IN ('MODIFY','CLOSE')
+              AND state IN ('QUEUED','DELIVERED')
+              AND (position_magic IS NULL OR position_comment IS NULL)
+        """, (_now().isoformat(),))
         db.execute("""CREATE INDEX IF NOT EXISTS idx_mt5_execution_commands_poll
             ON mt5_execution_commands(profile_id, state, expires_at, created_at)""")
 
