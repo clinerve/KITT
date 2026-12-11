@@ -27,7 +27,8 @@ def _dependencies(monkeypatch, status="RUNNING", bridge=None):
     )
     snapshot = bridge or {
         "profile_id": "default", "broker": "HEADWAY", "account_id": "6475712",
-        "server": "Headway-Demo", "connected": True, "authenticated": True, "positions": [],
+        "server": "Headway-Demo", "connected": True, "authenticated": True,
+        "account_snapshot_usable": True, "trading_allowed": True, "positions": [],
     }
     monkeypatch.setattr(ownership, "get_bridge_status", lambda requested: snapshot)
     return session_id
@@ -68,6 +69,7 @@ def test_binding_fails_closed_on_stale_or_mismatched_bridge(
     snapshot = {
         "profile_id": "default", "broker": "HEADWAY", "account_id": "6475712",
         "server": "Headway-Demo", "connected": True, "authenticated": True,
+        "account_snapshot_usable": True, "trading_allowed": True,
     }
     snapshot.update(overrides)
     session_id = _dependencies(monkeypatch, bridge=snapshot)
@@ -644,3 +646,14 @@ def test_session_pnl_includes_close_deals_with_management_suffix(monkeypatch):
     assert result["realised_pnl"]==pytest.approx(12.0)
     assert result["costs"]==pytest.approx(0.5)
     assert result["net_session_pnl"]==pytest.approx(11.5)
+
+
+def test_live_terminal_cannot_be_bound_for_quick_broker_management(isolated_db, monkeypatch):
+    snapshot={
+        "profile_id":"default","broker":"HEADWAY","account_id":"6475712",
+        "server":"Headway-Live","connected":True,"authenticated":True,
+        "account_snapshot_usable":True,"trading_allowed":True,
+    }
+    session_id=_dependencies(monkeypatch,bridge=snapshot)
+    with pytest.raises(ValueError,match="Demo/Trial"):
+        ownership.bind_quick_session_ownership(session_id,"default")
