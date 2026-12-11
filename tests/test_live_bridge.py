@@ -296,7 +296,11 @@ def test_bridge_persists_authenticated_open_positions_without_enabling_orders():
             }],
         )
 
+        assert payload.used_margin == 25.0
+        assert payload.free_margin == 75.0
         result = record_bridge_heartbeat(profile_id, payload)
+        assert result["used_margin"] == 25.0
+        assert result["free_margin"] == 75.0
         assert result["positions"][0]["ticket"] == "1001001"
         assert result["positions"][0]["symbol"] == "XAUUSD"
         assert result["order_submission_enabled"] is False
