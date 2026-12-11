@@ -252,7 +252,10 @@ def test_quick_demo_dispatch_does_not_fall_back_to_general_demo_without_session(
     )
 
     result = worker_module._dispatch_quick_demo_setup(
-        {"id": "setup-2", "status": "PENDING"},
+        {
+            "id": "setup-2", "status": "PENDING",
+            "source": "mt5_bridge:headway:6475712",
+        },
         source="mt5_bridge:headway:6475712",
     )
 
