@@ -768,15 +768,15 @@ def queue_demo_position_management(
     owner_magic: int | None = None,
     owner_comment: str | None = None,
 ) -> dict[str, Any]:
-    """Queue a tightly validated Demo position modify/close command."""
+    """Queue a tightly validated Demo or session-owned Live position modify/close command."""
     if action not in {"MODIFY", "CLOSE"}:
         raise ValueError("Position action must be MODIFY or CLOSE.")
     if not isinstance(position_ticket, str) or not position_ticket.isdigit() or len(position_ticket) > 32:
         raise ValueError("A numeric MT5 position ticket is required.")
     binding = get_profile_broker(profile_id)
     bridge = get_bridge_status(profile_id)
-    if not _trading_terminal(binding, bridge):
-        raise ValueError("Position management requires a matching Demo terminal or an explicitly armed matching REAL terminal.")
+    if not _position_management_terminal(profile_id, binding, bridge):
+        raise ValueError("Position management requires a fresh matching Demo or Real MT5 terminal.")
     position = next((p for p in bridge.get("positions", [])
                     if str(p.get("ticket")) == position_ticket), None)
     if not isinstance(position, dict):
