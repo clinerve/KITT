@@ -190,3 +190,31 @@ def test_quick_demo_feed_gate_blocks_new_entries_when_open_positions_are_unmonit
     )
     assert ready is True
     assert feeds["EURUSD"]["status"] == "fresh"
+
+
+
+def test_quick_demo_position_open_rechecks_deadline_inside_account_transaction(runtime_db):
+    from datetime import timedelta
+
+    account = demo_account.create_demo_account(
+        name="Quick Demo Expired Deadline",
+        starting_balance=10_000,
+        leverage_ceiling=10,
+    )
+    expired_start = datetime.now(timezone.utc) - timedelta(minutes=31)
+    session = quick_trading.start_quick_session(
+        account["id"], 25, now=expired_start,
+    )
+    with pytest.raises(ValueError, match="deadline has passed"):
+        demo_account.open_simulated_position(
+            account_id=account["id"],
+            symbol="EURUSD",
+            direction="BUY",
+            quantity=100,
+            entry_price=1.1,
+            leverage=10,
+            stop_loss=1.09,
+            quick_session_id=session["id"],
+            setup_id="setup-expired",
+        )
+    assert demo_account.list_demo_positions(account["id"], "OPEN") == []
