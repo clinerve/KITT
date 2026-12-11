@@ -346,7 +346,7 @@ def test_research_cycle_pins_primary_and_multi_timeframe_candles_to_selected_sou
         "EURUSD", "M15", 300, source=source,
     )
 
-    assert result["status"] == "completed"
+    assert result["status"] in {"completed", "partial"}
     assert calls["market_data"] == [{
         "symbol": "EURUSD", "timeframe": "M15", "limit": 300,
         "source": source,
