@@ -9,6 +9,7 @@ from app.services.quick_session_ownership import (
     identify_session_positions,
     reconcile_quick_session_pnl,
     confirm_quick_session_closure,
+    calculate_quick_session_sizing_preflight,
 )
 from app.services.quick_trading import (
     get_active_quick_session,
@@ -25,6 +26,13 @@ class QuickSessionStartRequest(BaseModel):
 
 class QuickSessionOwnershipRequest(BaseModel):
     profile_id: str = Field(min_length=1, max_length=80)
+
+
+class QuickSessionSizingPreflightRequest(BaseModel):
+    symbol: str = Field(pattern="^(EURUSD|XAUUSD)$")
+    direction: str = Field(pattern="^(BUY|SELL)$")
+    stop_loss: float = Field(gt=0, allow_inf_nan=False)
+    risk_budget_percent: float = Field(gt=0, le=2, allow_inf_nan=False)
 
 
 @router.post("/accounts/{account_id}/sessions")
@@ -145,6 +153,31 @@ def confirm_quick_session_broker_closure(session_id: str):
     return {
         "status": "success",
         "closure": result,
+        "execution_enabled": False,
+        "order_submission_enabled": False,
+        "position_closure_enabled": False,
+    }
+
+
+
+@router.post("/sessions/{session_id}/sizing-preflight")
+def preflight_quick_session_sizing(
+    session_id: str,
+    payload: QuickSessionSizingPreflightRequest,
+):
+    try:
+        result = calculate_quick_session_sizing_preflight(
+            session_id,
+            symbol=payload.symbol,
+            direction=payload.direction,
+            stop_loss=payload.stop_loss,
+            risk_budget_percent=payload.risk_budget_percent,
+        )
+    except ValueError as error:
+        raise HTTPException(status_code=409, detail=str(error)) from error
+    return {
+        "status": "preflight_passed" if result["sizing"]["sizing"]["approved"] else "preflight_rejected",
+        "preflight": result,
         "execution_enabled": False,
         "order_submission_enabled": False,
         "position_closure_enabled": False,
