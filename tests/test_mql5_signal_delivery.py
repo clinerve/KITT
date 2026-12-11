@@ -71,7 +71,7 @@ def approved_setup(**overrides):
 
 
 def test_signal_publish_requires_explicit_risk_approval(signal_db):
-    with pytest.raises(ValueError, match="explicit risk approval"):
+    with pytest.raises(ValueError, match="complete approved delivery-risk assessment"):
         delivery.publish_approved_signal(
             "profile-a", approved_setup(),
             risk_assessment={"decision": "rejected", "checks": {"gate": False}, "execution_enabled": False}, approval_ref="risk-001",
@@ -84,7 +84,7 @@ def test_signal_publish_is_idempotent_per_profile_and_setup(signal_db):
         "profile-a", setup, risk_assessment=approved_risk_assessment(), approval_ref="risk-001",
     )
     second = delivery.publish_approved_signal(
-        "profile-a", setup, risk_approved=True, approval_ref="risk-001",
+        "profile-a", setup, risk_assessment=approved_risk_assessment(), approval_ref="risk-001",
     )
     assert first["signal_id"] == second["signal_id"]
     assert first["state"] == "QUEUED"
@@ -105,7 +105,7 @@ def test_signal_delivery_requires_matching_live_authenticated_terminal(signal_db
 def test_signal_poll_and_ack_are_idempotent_and_read_only(signal_db):
     published = delivery.publish_approved_signal(
         "profile-a", approved_setup(),
-        risk_approved=True, approval_ref="risk-002",
+        risk_assessment=approved_risk_assessment(), approval_ref="risk-002",
     )
     first = delivery.poll_signals("profile-a")
     second = delivery.poll_signals("profile-a")
@@ -135,7 +135,7 @@ def test_signal_poll_and_ack_are_idempotent_and_read_only(signal_db):
 def test_signal_acknowledgement_cannot_cross_profile_boundary(signal_db):
     published = delivery.publish_approved_signal(
         "profile-a", approved_setup(),
-        risk_approved=True, approval_ref="risk-003",
+        risk_assessment=approved_risk_assessment(), approval_ref="risk-003",
     )
     delivery.poll_signals("profile-a")
     with pytest.raises(ValueError, match="does not exist for this profile"):
@@ -150,12 +150,12 @@ def test_signal_rejects_expired_setup_and_wrong_account_feed(signal_db):
     )
     with pytest.raises(ValueError, match="Expired"):
         delivery.publish_approved_signal(
-            "profile-a", expired, risk_approved=True, approval_ref="risk-004",
+            "profile-a", expired, risk_assessment=approved_risk_assessment(), approval_ref="risk-004",
         )
     wrong_source = approved_setup(source="mt5_ea:headway:other-account")
     with pytest.raises(ValueError, match="does not match"):
         delivery.publish_approved_signal(
-            "profile-a", wrong_source, risk_approved=True, approval_ref="risk-005",
+            "profile-a", wrong_source, risk_assessment=approved_risk_assessment(), approval_ref="risk-005",
         )
 
 
@@ -163,19 +163,19 @@ def test_signal_rejects_non_finite_prices_and_wrong_side_targets(signal_db):
     bad = approved_setup(target_1=float("nan"))
     with pytest.raises(ValueError, match="finite and positive"):
         delivery.publish_approved_signal(
-            "profile-a", bad, risk_approved=True, approval_ref="risk-006",
+            "profile-a", bad, risk_assessment=approved_risk_assessment(), approval_ref="risk-006",
         )
     bad_target = approved_setup(target_1=1.0990)
     with pytest.raises(ValueError, match="wrong side of entry"):
         delivery.publish_approved_signal(
-            "profile-a", bad_target, risk_approved=True, approval_ref="risk-007",
+            "profile-a", bad_target, risk_assessment=approved_risk_assessment(), approval_ref="risk-007",
         )
 
 
 def test_expired_signal_acknowledgement_persists_terminal_state(signal_db):
     published = delivery.publish_approved_signal(
         "profile-a", approved_setup(),
-        risk_approved=True, approval_ref="risk-008",
+        risk_assessment=approved_risk_assessment(), approval_ref="risk-008",
     )
     delivery.poll_signals("profile-a")
     with delivery.get_connection() as db:
@@ -212,7 +212,7 @@ def test_research_scan_delivery_gate_requires_aligned_context_fresh_feed_and_quo
         lambda timestamp, timeframe: {"status": "fresh", "age_seconds": 10},
     )
     scan = {
-        "setup": approved_setup(atr=0.001, source="mt5_ea:headway:demo-123"),
+        "setup": approved_setup(atr=0.001, stop_loss=1.0985, source="mt5_ea:headway:demo-123"),
         "setup_context": {"status": "context_aligned"},
     }
     result = delivery.publish_research_scan_if_eligible("profile-a", scan)
