@@ -12,7 +12,8 @@ from app.db.database import get_connection
 from app.live.accounts import get_profile_broker
 from app.live.bridge import get_bridge_deal_history, get_bridge_status
 from app.services.quick_trading import (
-    evaluate_quick_session, get_quick_session, refresh_closing_quick_session_pnl,
+    complete_quick_session, evaluate_quick_session, get_quick_session,
+    refresh_closing_quick_session_pnl,
 )
 
 MAX_MT5_MAGIC = 2_147_483_647
@@ -283,6 +284,34 @@ def reconcile_quick_session_pnl(session_id: str) -> dict[str, Any]:
         "floating_pnl": floating_profit,
         "costs": costs,
         "net_session_pnl": realised_profit + floating_profit - costs,
+        "execution_enabled": False,
+        "order_submission_enabled": False,
+        "position_closure_enabled": False,
+    }
+
+
+
+def confirm_quick_session_closure(session_id: str) -> dict[str, Any]:
+    """Complete a closing session only after fresh broker telemetry proves it is flat."""
+    session = get_quick_session(session_id)
+    if session is None:
+        raise ValueError("Quick Trading session was not found.")
+    if session.get("status") != "CLOSING":
+        raise ValueError("Only a CLOSING Quick Trading session can be closure-confirmed.")
+
+    reconciliation = reconcile_quick_session_pnl(session_id)
+    if reconciliation.get("owned_position_count") != 0:
+        raise ValueError(
+            "Quick Trading session still owns open broker positions; closure cannot be confirmed."
+        )
+    completed = complete_quick_session(
+        session_id, all_session_positions_closed=True
+    )
+    return {
+        "session": completed,
+        "ownership_verified": reconciliation.get("ownership_verified") is True,
+        "final_reconciliation": reconciliation,
+        "all_session_positions_closed": True,
         "execution_enabled": False,
         "order_submission_enabled": False,
         "position_closure_enabled": False,
