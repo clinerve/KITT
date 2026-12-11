@@ -4,7 +4,7 @@ import math
 import sqlite3
 import uuid
 from datetime import datetime, timedelta, timezone
-from decimal import Decimal, ROUND_CEILING
+from decimal import Decimal, ROUND_CEILING, ROUND_FLOOR
 from typing import Any
 
 from app.db.database import get_connection
@@ -369,9 +369,29 @@ def calculate_dynamic_volume(*, equity: float, free_margin: float, risk_budget_p
     # existing margin again would double-count current exposure.
     remaining_margin = free_margin
     raw = min(remaining_risk / loss_per_lot, remaining_margin / margin_per_lot, volume_max)
-    max_steps = math.floor((volume_max - volume_min) / volume_step)
-    steps = min(math.floor((raw - volume_min) / volume_step), max_steps) if raw >= volume_min else -1
-    volume = round(volume_min + steps * volume_step, 8) if steps >= 0 else 0.0
+    # Decimal step arithmetic prevents binary float noise from rounding a valid
+    # broker volume down by one increment (e.g. 0.03 becoming 0.02).
+    min_volume_decimal = Decimal(str(volume_min))
+    max_volume_decimal = Decimal(str(volume_max))
+    step_decimal = Decimal(str(volume_step))
+    raw_decimal = min(
+        Decimal(str(remaining_risk)) / Decimal(str(loss_per_lot)),
+        Decimal(str(remaining_margin)) / Decimal(str(margin_per_lot)),
+        max_volume_decimal,
+    )
+    max_steps = int(
+        ((max_volume_decimal - min_volume_decimal) / step_decimal)
+        .to_integral_value(rounding=ROUND_FLOOR)
+    )
+    steps = (
+        min(int(((raw_decimal - min_volume_decimal) / step_decimal)
+                .to_integral_value(rounding=ROUND_FLOOR)), max_steps)
+        if raw_decimal >= min_volume_decimal else -1
+    )
+    volume = (
+        float(min_volume_decimal + steps * step_decimal)
+        if steps >= 0 else 0.0
+    )
     approved = volume >= volume_min
     return {
         "approved": approved, "volume": volume if approved else 0.0,
