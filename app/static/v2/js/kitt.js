@@ -479,7 +479,7 @@ function renderTrading() {
         ${intro(
           "LIVE ACCOUNT ENVIRONMENT",
           "LIVE Trading Zone",
-          "LIVE mode is enabled. Configure one Exness or Headway account for this profile. Account authentication and real order execution remain blocked until the broker adapter and safety checks are ready."
+          "Live Quick Trading is available on a paired REAL MT5 account after explicit account arming, a 0.25% maximum risk budget per position and the EA Live switch. Generic Live order submission remains disabled."
         )}
         <div class="grid grid-2">
           <section class="card">
@@ -511,7 +511,7 @@ function renderTrading() {
             <label class="field-label" for="bridgeSetupCommands">Windows PowerShell setup (replace the placeholders)</label>
             <pre id="bridgeSetupCommands" class="code-panel">Save the broker account and server above to generate setup commands.</pre>
             <button class="btn btn-secondary" id="copyBridgeSetup" type="button">Copy setup commands</button>
-            <div class="notice" style="margin-top:12px">The current bridge is telemetry-only. A successful pairing enables verified market data and research, not real order submission.</div>
+            <div class="notice" style="margin-top:12px">The MT5 connector supplies authenticated market/account telemetry and guarded Quick execution. Live entries require explicit server-side permission and EnableLiveOrderExecution in the EA; protective position management remains available while new Live entries are disarmed.</div>
           </section>
           <section class="card">
             <div class="card-header"><h3>LIVE readiness</h3><span class="pill amber" id="liveExecutionStatus">Checking</span></div>
@@ -519,7 +519,7 @@ function renderTrading() {
             <div class="toggle-row"><div class="toggle-copy"><strong>Broker adapter</strong><small id="liveAdapterStatus">Not implemented</small></div><span class="pill amber">Pending</span></div>
             <div class="toggle-row"><div class="toggle-copy"><strong>Authenticated bridge</strong><small id="liveBridgeStatus">Not paired</small></div><span class="pill amber">Pending</span></div>
             <div class="toggle-row"><div class="toggle-copy"><strong>Order execution</strong><small id="liveOrderStatus">Blocked until all preflight gates pass.</small></div><span class="pill amber">Blocked</span></div>
-            <div class="notice" style="margin-top:14px">Selecting LIVE does not connect a broker or authorize an order. KITT will reject every LIVE order until account identity, bridge health, broker-side protection, risk limits and reconciliation are verified.</div>
+            <div class="notice" style="margin-top:14px">Selecting LIVE does not connect a broker or authorize an order. Only Quick Trading can submit Live entries, and only after matching account/server verification, fresh bridge health, explicit risk confirmation, the EA Live switch and broker-side preflight. Other Live order submission stays blocked.</div>
           </section>
         </div>
       `;
