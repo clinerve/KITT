@@ -1,0 +1,144 @@
+from contextlib import contextmanager
+import sqlite3
+from datetime import datetime, timedelta, timezone
+
+import pytest
+
+from app.live import signal_delivery as delivery
+
+
+@pytest.fixture
+def signal_db(tmp_path, monkeypatch):
+    path = tmp_path / "signals.db"
+
+    @contextmanager
+    def connect():
+        db = sqlite3.connect(path)
+        db.row_factory = sqlite3.Row
+        try:
+            yield db
+            db.commit()
+        finally:
+            db.close()
+
+    monkeypatch.setattr(delivery, "get_connection", connect)
+    monkeypatch.setattr(
+        delivery, "get_profile_broker",
+        lambda profile_id: {
+            "broker": "HEADWAY", "account_id": "demo-123",
+        },
+    )
+    monkeypatch.setattr(
+        delivery, "get_bridge_status",
+        lambda profile_id: {
+            "connected": True, "authenticated": True,
+            "broker": "HEADWAY", "account_id": "demo-123",
+        },
+    )
+    delivery.initialise_signal_delivery_schema()
+    return path
+
+
+def approved_setup(**overrides):
+    setup = {
+        "id": "setup-001",
+        "symbol": "EURUSD",
+        "direction": "BUY",
+        "status": "PENDING",
+        "source": "mt5_ea:headway:demo-123",
+        "timeframe": "M15",
+        "entry_price": 1.1000,
+        "stop_loss": 1.0950,
+        "target_1": 1.1050,
+        "target_2": 1.1100,
+        "target_3": None,
+        "score": 88,
+        "strategy_name": "KITT EMA Momentum Research",
+        "strategy_version": "1.1.0",
+        "candle_timestamp": "2026-12-11T10:00:00+00:00",
+        "expires_at": (datetime.now(timezone.utc) + timedelta(minutes=15)).isoformat(),
+    }
+    setup.update(overrides)
+    return setup
+
+
+def test_signal_publish_requires_explicit_risk_approval(signal_db):
+    with pytest.raises(ValueError, match="explicit risk approval"):
+        delivery.publish_approved_signal(
+            "profile-a", approved_setup(),
+            risk_approved=False, approval_ref="risk-001",
+        )
+
+
+def test_signal_publish_is_idempotent_per_profile_and_setup(signal_db):
+    setup = approved_setup()
+    first = delivery.publish_approved_signal(
+        "profile-a", setup, risk_approved=True, approval_ref="risk-001",
+    )
+    second = delivery.publish_approved_signal(
+        "profile-a", setup, risk_approved=True, approval_ref="risk-001",
+    )
+    assert first["signal_id"] == second["signal_id"]
+    assert first["state"] == "QUEUED"
+
+
+def test_signal_delivery_requires_matching_live_authenticated_terminal(signal_db, monkeypatch):
+    monkeypatch.setattr(
+        delivery, "get_bridge_status",
+        lambda profile_id: {
+            "connected": False, "authenticated": False,
+            "broker": "HEADWAY", "account_id": "demo-123",
+        },
+    )
+    with pytest.raises(ValueError, match="fresh authenticated MT5 connection"):
+        delivery.poll_signals("profile-a")
+
+
+def test_signal_poll_and_ack_are_idempotent_and_read_only(signal_db):
+    published = delivery.publish_approved_signal(
+        "profile-a", approved_setup(),
+        risk_approved=True, approval_ref="risk-002",
+    )
+    first = delivery.poll_signals("profile-a")
+    second = delivery.poll_signals("profile-a")
+    assert first["count"] == second["count"] == 1
+    assert first["signals"][0]["signal_id"] == published["signal_id"]
+    assert second["signals"][0]["delivery_count"] == 2
+    assert first["order_submission_enabled"] is False
+
+    ack = delivery.acknowledge_signal(
+        "profile-a", published["signal_id"], outcome="RECEIVED",
+    )
+    repeated = delivery.acknowledge_signal(
+        "profile-a", published["signal_id"], outcome="RECEIVED",
+    )
+    assert ack["state"] == "ACKNOWLEDGED"
+    assert repeated["idempotent"] is True
+    assert delivery.poll_signals("profile-a")["count"] == 0
+
+
+def test_signal_acknowledgement_cannot_cross_profile_boundary(signal_db):
+    published = delivery.publish_approved_signal(
+        "profile-a", approved_setup(),
+        risk_approved=True, approval_ref="risk-003",
+    )
+    delivery.poll_signals("profile-a")
+    with pytest.raises(ValueError, match="does not exist for this profile"):
+        delivery.acknowledge_signal(
+            "profile-b", published["signal_id"], outcome="RECEIVED",
+        )
+
+
+def test_signal_rejects_expired_setup_and_wrong_account_feed(signal_db):
+    expired = approved_setup(
+        expires_at=(datetime.now(timezone.utc) - timedelta(seconds=1)).isoformat()
+    )
+    with pytest.raises(ValueError, match="Expired"):
+        delivery.publish_approved_signal(
+            "profile-a", expired, risk_approved=True, approval_ref="risk-004",
+        )
+    wrong_source = approved_setup(source="mt5_ea:headway:other-account")
+    with pytest.raises(ValueError, match="does not match"):
+        delivery.publish_approved_signal(
+            "profile-a", wrong_source, risk_approved=True, approval_ref="risk-005",
+        )
