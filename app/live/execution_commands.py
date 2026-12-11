@@ -65,15 +65,18 @@ def initialise_live_quick_permission_schema() -> None:
         """)
 
 
-def read_live_quick_execution_permission(profile_id: str) -> dict[str, Any]:
+def read_live_quick_execution_permission(
+    profile_id: str, *, binding: dict[str, Any] | None = None,
+    bridge: dict[str, Any] | None = None,
+) -> dict[str, Any]:
     initialise_live_quick_permission_schema()
-    binding = get_profile_broker(profile_id)
+    binding = binding or get_profile_broker(profile_id)
     with get_connection() as db:
         row = db.execute(
             "SELECT * FROM live_quick_execution_permissions WHERE profile_id=?",
             (profile_id,),
         ).fetchone()
-    bridge = get_bridge_status(profile_id)
+    bridge = bridge or get_bridge_status(profile_id)
     terminal_ready = _live_terminal(binding, bridge)
     if row is None:
         return {"profile_id": profile_id, "armed": False, "risk_percent": 0.25,
@@ -138,7 +141,7 @@ def arm_live_quick_execution(
 def _execution_terminal(profile_id: str, binding: dict[str, Any], bridge: dict[str, Any]) -> bool:
     if _demo_terminal(binding, bridge):
         return True
-    permission = read_live_quick_execution_permission(profile_id)
+    permission = read_live_quick_execution_permission(profile_id, binding=binding, bridge=bridge)
     return bool(permission.get("armed") and _live_terminal(binding, bridge))
 
 
