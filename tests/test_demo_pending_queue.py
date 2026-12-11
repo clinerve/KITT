@@ -371,7 +371,7 @@ def test_automatic_setup_dispatch_uses_only_enabled_profile_values(monkeypatch):
     assert result["status"] == "dispatched"
     assert captured == {
         "setup_id": "setup-auto-2", "quantity": 0.02,
-        "leverage": 2, "account_id": "demo-1"
+        "leverage": 2, "account_id": "demo-1", "quick_session_id": None
     }
     assert result["broker_orders_enabled"] is False
 
