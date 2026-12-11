@@ -223,6 +223,7 @@ def _pnl_dependencies(monkeypatch, *, status="RUNNING", bridge=None, history=Non
         return {"id": session_id, "status": "RUNNING", **values}
 
     monkeypatch.setattr(ownership, "evaluate_quick_session", evaluate)
+    monkeypatch.setattr(ownership, "refresh_closing_quick_session_pnl", evaluate)
     return captured, binding, deal_history
 
 
@@ -276,7 +277,8 @@ def test_reconcile_quick_session_pnl_folds_positive_rebates_into_realised(monkey
 @pytest.mark.parametrize(
     ("status", "bridge", "history", "message"),
     [
-        ("CLOSING", {}, None, "Only a RUNNING"),
+        ("COMPLETED", {}, None, "Only an active"),
+        ("FAILED", {}, None, "Only an active"),
         ("RUNNING", {"account_currency": "NGN"}, None, "USD broker account"),
         ("RUNNING", {}, {"deal_history_truncated": True}, "truncated"),
         ("RUNNING", {}, {"connected": False}, "unavailable"),
@@ -321,3 +323,13 @@ def test_reconcile_quick_session_pnl_rejects_non_finite_deal_values(monkeypatch)
     )
     with pytest.raises(ValueError, match="non-finite"):
         ownership.reconcile_quick_session_pnl("session-1")
+
+
+
+def test_reconcile_quick_session_pnl_refreshes_closing_session_without_reopening(monkeypatch):
+    captured, _, _ = _pnl_dependencies(monkeypatch, status="CLOSING")
+    result = ownership.reconcile_quick_session_pnl("session-1")
+    assert captured == {"realised_pnl": 0.0, "floating_pnl": 0.0, "costs": 0.0}
+    assert result["session"]["status"] == "RUNNING"  # mocked persistence return only
+    assert result["order_submission_enabled"] is False
+    assert result["position_closure_enabled"] is False
