@@ -353,7 +353,7 @@
         }
 
         let activeResult = { session: null };
-        if (state.quickSource === "BROKER_MONITOR_ONLY" && brokerAvailable) {
+        if (state.quickSource === "BROKER_MONITOR_ONLY" && binding?.account_id) {
             activeResult = await api("/quick-api/profiles/default/sessions/active");
         } else if (state.quickSource === "VIRTUAL_DEMO" && state.account) {
             activeResult = await api(`/quick-api/accounts/${encodeURIComponent(state.account.id)}/sessions/active`);
