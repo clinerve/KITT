@@ -464,6 +464,28 @@ def queue_quick_session_entry(profile_id: str, session_id: str, signal_id: str) 
     return dict(row)
 
 
+def _has_active_broker_quick_session(profile_id: str) -> bool:
+    """Detect a bound RUNNING Quick session so generic signal orders cannot steal its entries."""
+    with get_connection() as db:
+        tables = {
+            row["name"] for row in db.execute(
+                "SELECT name FROM sqlite_master WHERE type='table' AND name IN "
+                "('quick_trading_sessions','quick_session_execution_ownership')"
+            ).fetchall()
+        }
+        if tables != {"quick_trading_sessions", "quick_session_execution_ownership"}:
+            return False
+        row = db.execute("""
+            SELECT 1
+            FROM quick_session_execution_ownership o
+            JOIN quick_trading_sessions s ON s.id=o.session_id
+            WHERE o.profile_id=? AND s.execution_mode='BROKER_MONITOR_ONLY'
+              AND s.status IN ('RUNNING','CLOSING')
+            LIMIT 1
+        """, (profile_id,)).fetchone()
+    return row is not None
+
+
 def poll_demo_execution_commands(profile_id: str, *, terminal_id: str, limit: int = 1) -> dict[str, Any]:
     if not isinstance(terminal_id, str) or not terminal_id.strip() or len(terminal_id) > 128:
         raise ValueError("A stable terminal instance ID is required for command delivery.")
@@ -478,6 +500,7 @@ def poll_demo_execution_commands(profile_id: str, *, terminal_id: str, limit: in
         and read_live_quick_execution_permission(profile_id).get("armed") is True
     )
     is_live = bridge.get("account_trade_mode") == "REAL"
+    active_quick_session = _has_active_broker_quick_session(profile_id)
     now = _now().isoformat()
     with get_connection() as db:
         db.execute("""
@@ -493,7 +516,7 @@ def poll_demo_execution_commands(profile_id: str, *, terminal_id: str, limit: in
             ORDER BY s.created_at ASC LIMIT ?
         """, (profile_id, now, limit)).fetchall()
     created = []
-    if not is_live:
+    if not is_live and not active_quick_session:
         for signal_row in eligible:
             try:
                 created.append(_create_for_signal(profile_id, dict(signal_row), _execution_risk_percent(profile_id, bridge)))
