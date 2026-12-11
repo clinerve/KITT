@@ -239,3 +239,52 @@ def test_demo_position_management_refuses_looser_stop_and_oversized_close(comman
         commands.queue_demo_position_management(
             "profile-a", action="CLOSE", position_ticket="90001", close_volume=0.30,
         )
+
+
+def test_uncertain_demo_stop_modification_reconciles_from_position_snapshot(command_db, demo_account, monkeypatch):
+    original = commands.get_bridge_status
+    position = {
+        "ticket": "90001", "symbol": "EURUSD", "direction": "BUY",
+        "volume": 0.25, "price_open": 1.1000, "price_current": 1.1010,
+        "stop_loss": 1.0990, "take_profit": 1.1030, "comment": "KITT:abcdef0123456789",
+    }
+    monkeypatch.setattr(commands, "get_bridge_status", lambda profile_id: {
+        **original(profile_id), "positions": [position],
+    })
+    command = commands.queue_demo_position_management(
+        "profile-a", action="MODIFY", position_ticket="90001", stop_loss=1.1005,
+    )
+    commands.poll_demo_execution_commands("profile-a", terminal_id="terminal-a", limit=5)
+    commands.acknowledge_demo_execution_command(
+        "profile-a", command["command_id"], terminal_id="terminal-a",
+        outcome="UNKNOWN", reason="management response lost",
+    )
+    result = commands.reconcile_demo_execution_commands(
+        "profile-a", broker="HEADWAY", account_id="12345",
+        server_name="Headway-Demo",
+        positions=[{**position, "stop_loss": 1.1005}], deals=[],
+    )
+    assert result == {"matched": 1, "updated": 1}
+
+
+def test_uncertain_demo_partial_close_reconciles_from_management_deal(command_db, demo_account):
+    command = commands.poll_demo_execution_commands("profile-a", terminal_id="terminal-a")["commands"][0]
+    commands.acknowledge_demo_execution_command(
+        "profile-a", command["command_id"], terminal_id="terminal-a",
+        outcome="UNKNOWN", reason="open order response lost",
+    )
+    close_id = "abcdef0123456789abcdef0123456789"
+    with command_db() as db:
+        db.execute(
+            "INSERT INTO mt5_execution_commands (command_id,profile_id,signal_id,broker,account_id,server_name,command_type,position_ticket,close_volume,symbol,direction,volume,entry_price,max_entry_deviation,stop_loss,take_profit,risk_percent,risk_cash,estimated_margin,state,expires_at,created_at,updated_at) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
+            (close_id,"profile-a","position:90001:"+close_id,"HEADWAY","12345","Headway-Demo","CLOSE","90001",0.10,"EURUSD","BUY",0.10,1.1010,0,1.0990,1.1030,0,0,0,"UNKNOWN",(datetime.now(timezone.utc)+timedelta(minutes=1)).isoformat(),datetime.now(timezone.utc).isoformat(),datetime.now(timezone.utc).isoformat()),
+        )
+    result = commands.reconcile_demo_execution_commands(
+        "profile-a", broker="HEADWAY", account_id="12345",
+        server_name="Headway-Demo", positions=[],
+        deals=[{
+            "ticket": "deal-close-1", "comment": "KITT-MGMT:" + close_id[:12],
+            "entry": "OUT", "price": 1.1012, "volume": 0.10,
+        }],
+    )
+    assert result == {"matched": 1, "updated": 1}
