@@ -435,7 +435,7 @@ def reconcile_demo_execution_commands(
             """, (
                 item["ticket"] or None, price, volume,
                 json.dumps({"source": "BROKER_HEARTBEAT_RECONCILIATION",
-                            "evidence": item["source"]}, sort_keys=True),
+                            "evidence": item.get("source", "MANAGEMENT_DEAL_HISTORY")}, sort_keys=True),
                 now, row["command_id"], profile_id,
             )).rowcount
             updated += int(bool(changed))
