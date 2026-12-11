@@ -204,6 +204,75 @@ def fail_quick_session(session_id: str, reason: str) -> dict[str, Any]:
     return _session_dict(row)
 
 
+def derive_broker_sizing_inputs(*, entry_price: float, stop_loss: float,
+                                  leverage: int, account_currency: str,
+                                  instrument: dict[str, Any]) -> dict[str, Any]:
+    """Derive per-lot risk and margin only from live broker contract metadata."""
+    def finite_positive(name: str, value: Any) -> float:
+        if isinstance(value, bool):
+            raise ValueError(f"{name} must be a finite positive number.")
+        try:
+            number = float(value)
+        except (TypeError, ValueError, OverflowError):
+            raise ValueError(f"{name} must be a finite positive number.")
+        if not math.isfinite(number) or number <= 0:
+            raise ValueError(f"{name} must be a finite positive number.")
+        return number
+
+    entry = finite_positive("entry_price", entry_price)
+    stop = finite_positive("stop_loss", stop_loss)
+    leverage_value = finite_positive("leverage", leverage)
+    if not float(leverage_value).is_integer() or not 1 <= leverage_value <= 5000:
+        raise ValueError("Leverage must be an integer between 1 and 5000.")
+    if not isinstance(instrument, dict):
+        raise ValueError("A broker instrument metadata object is required.")
+
+    symbol = str(instrument.get("symbol", "")).upper()
+    currency = str(account_currency or "").upper()
+    profit_currency = str(instrument.get("currency_profit") or "").upper()
+    margin_currency = str(instrument.get("currency_margin") or "").upper()
+    if symbol not in {"EURUSD", "XAUUSD"}:
+        raise ValueError("Only EURUSD and XAUUSD broker metadata is supported.")
+    if currency != "USD" or profit_currency != currency:
+        raise ValueError("Sizing currently requires USD account and profit currencies.")
+    if margin_currency not in {symbol[:3], symbol[3:], "USD"}:
+        raise ValueError("Broker margin currency requires an unsupported conversion path.")
+
+    tick_size = finite_positive("trade_tick_size", instrument.get("trade_tick_size"))
+    tick_value_loss = finite_positive(
+        "trade_tick_value_loss", instrument.get("trade_tick_value_loss")
+    )
+    contract_size = finite_positive("contract_size", instrument.get("contract_size"))
+    volume_min = finite_positive("volume_min", instrument.get("volume_min"))
+    volume_max = finite_positive("volume_max", instrument.get("volume_max"))
+    volume_step = finite_positive("volume_step", instrument.get("volume_step"))
+    if volume_max < volume_min or volume_step > volume_max:
+        raise ValueError("Broker volume constraints are inconsistent.")
+
+    risk_ticks = abs(entry - stop) / tick_size
+    loss_per_lot = risk_ticks * tick_value_loss
+    margin_per_lot = contract_size * entry / leverage_value
+    if not math.isfinite(loss_per_lot) or loss_per_lot <= 0:
+        raise ValueError("Entry and stop must produce a positive broker-derived risk.")
+    if not math.isfinite(margin_per_lot) or margin_per_lot <= 0:
+        raise ValueError("Broker metadata did not produce a valid margin estimate.")
+
+    return {
+        "symbol": symbol,
+        "risk_ticks": risk_ticks,
+        "loss_per_lot": loss_per_lot,
+        "margin_per_lot": margin_per_lot,
+        "tick_size": tick_size,
+        "tick_value_loss": tick_value_loss,
+        "contract_size": contract_size,
+        "volume_min": volume_min,
+        "volume_max": volume_max,
+        "volume_step": volume_step,
+        "leverage": int(leverage_value),
+        "account_currency": currency,
+    }
+
+
 def calculate_dynamic_volume(*, equity: float, free_margin: float, risk_budget_percent: float,
                              loss_per_lot: float, margin_per_lot: float, volume_min: float,
                              volume_max: float, volume_step: float, existing_risk: float = 0.0,
