@@ -59,10 +59,10 @@ def test_mt5_candle_sync_imports_closed_candles(monkeypatch):
     assert result["rejected_batches"] == 0
     assert captured["symbol"] == "EURUSD"
     assert captured["timeframe"] == "M1"
-    assert captured["source"] == "mt5_bridge:headway:123456"
+    assert captured["source"] == "mt5_ea:headway:123456"
     assert "is_closed" in captured["content"]
     assert ",True" in captured["content"]
-    assert feed_events[0]["provider"] == "mt5_bridge"
+    assert feed_events[0]["provider"] == "mt5_ea"
     assert feed_events[0]["status"] in {"healthy", "warning"}
     assert feed_events[0]["symbol"] == "EURUSD"
 
@@ -146,10 +146,10 @@ def test_mt5_candle_sync_triggers_source_pinned_research_after_history_threshold
 
     assert captured["symbol"] == "XAUUSD"
     assert captured["timeframe"] == "M15"
-    assert captured["source"] == "mt5_bridge:exness:998877"
+    assert captured["source"] == "mt5_ea:exness:998877"
     assert result["results"][0]["research_scan"]["scan"]["scan_id"] == "scan-1"
     assert dispatched == [{"id": "setup-1", "status": "PENDING"}]
-    assert dispatch_context == {"source": "mt5_bridge:exness:998877"}
+    assert dispatch_context == {"source": "mt5_ea:exness:998877"}
     assert result["results"][0]["research_scan"]["demo_dispatch"]["status"] == "permission_disabled"
 
 
