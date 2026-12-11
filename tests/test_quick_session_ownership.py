@@ -167,3 +167,157 @@ def test_reconciliation_rejects_duplicate_position_tickets(isolated_db, monkeypa
 def test_reconciliation_requires_existing_session_ownership(isolated_db):
     with pytest.raises(ValueError, match="no persisted broker ownership"):
         ownership.identify_session_positions(str(uuid.uuid4()), {})
+from datetime import datetime, timezone
+
+import pytest
+
+from app.services import quick_session_ownership as ownership
+
+
+def _pnl_dependencies(monkeypatch, *, status="RUNNING", bridge=None, history=None, positions=None):
+    session = {
+        "id": "session-1",
+        "status": status,
+        "started_at": "2026-12-11T10:00:00+00:00",
+    }
+    binding = {
+        "session_id": "session-1",
+        "profile_id": "default",
+        "broker": "HEADWAY",
+        "broker_account_id": "6475712",
+        "server_name": "Headway-Demo",
+        "magic_number": 12345,
+        "comment_tag": "KQSESSION123",
+    }
+    snapshot = {
+        "profile_id": "default",
+        "broker": "HEADWAY",
+        "account_id": "6475712",
+        "server": "Headway-Demo",
+        "connected": True,
+        "authenticated": True,
+        "account_currency": "USD",
+    }
+    snapshot.update(bridge or {})
+    deal_history = {
+        "connected": True,
+        "deal_history_truncated": False,
+        "deal_count": len(history or []),
+        "deals": history or [],
+    }
+    captured = {}
+    monkeypatch.setattr(ownership, "get_quick_session", lambda session_id: session)
+    monkeypatch.setattr(ownership, "get_quick_session_ownership", lambda session_id: binding)
+    monkeypatch.setattr(ownership, "get_bridge_status", lambda profile_id: snapshot)
+    monkeypatch.setattr(
+        ownership, "identify_session_positions",
+        lambda session_id, bridge_snapshot: {
+            "owned_positions": positions or [],
+            "owned_position_count": len(positions or []),
+        },
+    )
+    monkeypatch.setattr(ownership, "get_bridge_deal_history", lambda profile_id, limit: deal_history)
+
+    def evaluate(session_id, **values):
+        captured.update(values)
+        return {"id": session_id, "status": "RUNNING", **values}
+
+    monkeypatch.setattr(ownership, "evaluate_quick_session", evaluate)
+    return captured, binding, deal_history
+
+
+def test_reconcile_quick_session_pnl_uses_only_exact_session_deals_and_positions(monkeypatch):
+    captured, binding, _ = _pnl_dependencies(
+        monkeypatch,
+        history=[
+            {
+                "ticket": "deal-1", "magic": 12345, "comment": "KQSESSION123",
+                "time_msc": 1796983201000, "profit": 12.0, "commission": -0.5,
+                "swap": -1.0, "fee": -0.1,
+            },
+            {
+                "ticket": "manual-deal", "magic": 0, "comment": "manual",
+                "time_msc": 1796983202000, "profit": 500.0, "commission": 0.0,
+                "swap": 0.0, "fee": 0.0,
+            },
+        ],
+        positions=[
+            {
+                "ticket": "position-1", "magic": 12345, "comment": "KQSESSION123",
+                "profit": 3.0, "swap": -0.2,
+            }
+        ],
+    )
+    result = ownership.reconcile_quick_session_pnl("session-1")
+    assert captured == {"realised_pnl": 11.0, "floating_pnl": 2.8, "costs": 0.6}
+    assert result["net_session_pnl"] == pytest.approx(13.2)
+    assert result["reconciled_deal_count"] == 1
+    assert result["owned_position_count"] == 1
+    assert result["order_submission_enabled"] is False
+    assert result["position_closure_enabled"] is False
+
+
+def test_reconcile_quick_session_pnl_folds_positive_rebates_into_realised(monkeypatch):
+    captured, _, _ = _pnl_dependencies(
+        monkeypatch,
+        history=[
+            {
+                "ticket": "deal-1", "magic": 12345, "comment": "KQSESSION123",
+                "time_msc": 1796983201000, "profit": 5.0, "commission": 0.2,
+                "swap": 0.0, "fee": 0.1,
+            }
+        ],
+    )
+    result = ownership.reconcile_quick_session_pnl("session-1")
+    assert captured == {"realised_pnl": 5.3, "floating_pnl": 0.0, "costs": 0.0}
+    assert result["net_session_pnl"] == pytest.approx(5.3)
+
+
+@pytest.mark.parametrize(
+    ("status", "bridge", "history", "message"),
+    [
+        ("CLOSING", {}, None, "Only a RUNNING"),
+        ("RUNNING", {"account_currency": "NGN"}, None, "USD broker account"),
+        ("RUNNING", {}, {"deal_history_truncated": True}, "truncated"),
+        ("RUNNING", {}, {"connected": False}, "unavailable"),
+        ("RUNNING", {}, {"deal_count": 2}, "incomplete"),
+    ],
+)
+def test_reconcile_quick_session_pnl_fails_closed(monkeypatch, status, bridge, history, message):
+    _, _, history_snapshot = _pnl_dependencies(
+        monkeypatch, status=status, bridge=bridge, history=[]
+    )
+    if history is not None:
+        history_snapshot.update(history)
+    with pytest.raises(ValueError, match=message):
+        ownership.reconcile_quick_session_pnl("session-1")
+
+
+def test_reconcile_quick_session_pnl_rejects_partial_deal_tag(monkeypatch):
+    _, _, history = _pnl_dependencies(
+        monkeypatch,
+        history=[
+            {
+                "ticket": "deal-1", "magic": 12345, "comment": "wrong-tag",
+                "time_msc": 1796983201000, "profit": 1.0, "commission": 0.0,
+                "swap": 0.0, "fee": 0.0,
+            }
+        ],
+    )
+    with pytest.raises(ValueError, match="partially matches"):
+        ownership.reconcile_quick_session_pnl("session-1")
+
+
+def test_reconcile_quick_session_pnl_rejects_non_finite_deal_values(monkeypatch):
+    _pnl_dependencies(
+        monkeypatch,
+        history=[
+            {
+                "ticket": "deal-1", "magic": 12345, "comment": "KQSESSION123",
+                "time_msc": 1796983201000, "profit": float("nan"), "commission": 0.0,
+                "swap": 0.0, "fee": 0.0,
+            }
+        ],
+    )
+    with pytest.raises(ValueError, match="non-finite"):
+        ownership.reconcile_quick_session_pnl("session-1")
