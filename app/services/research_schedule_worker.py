@@ -35,6 +35,15 @@ def _dispatch_quick_demo_setup(setup: dict | None, *, source: str | None) -> dic
     """Dispatch only into an active VIRTUAL_DEMO Quick Trading session."""
     if not isinstance(setup, dict) or not setup.get("id") or setup.get("status") != "PENDING":
         return {"status": "skipped", "reason": "No persisted PENDING replacement setup."}
+    if not source:
+        return {"status": "market_source_unavailable", "broker_orders_enabled": False}
+    if setup.get("source") != source:
+        return {
+            "status": "market_source_mismatch",
+            "setup_source": setup.get("source"),
+            "selected_source": source,
+            "broker_orders_enabled": False,
+        }
 
     from app.services.demo_account import get_account
     from app.services.quick_trading import get_active_quick_session
@@ -176,7 +185,11 @@ class ResearchScheduleWorker:
 
     def poll_once(self) -> dict:
         schedules = get_schedules()
-        market_source = _quick_demo_market_source()
+        try:
+            market_source = _quick_demo_market_source()
+        except Exception as exc:
+            market_source = None
+            logger.warning("Authenticated Quick Demo market source unavailable: %s", str(exc)[:200])
         due_attempts = []
         for schedule in schedules:
             if not schedule.get("enabled"):
