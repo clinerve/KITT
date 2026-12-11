@@ -56,8 +56,8 @@ def test_only_running_sessions_can_be_bound(isolated_db, monkeypatch, status):
 @pytest.mark.parametrize(
     ("overrides", "message"),
     [
-        ({"connected": False}, "Fresh authenticated MT5 bridge"),
-        ({"authenticated": False}, "Fresh authenticated MT5 bridge"),
+        ({"connected": False}, "fresh authenticated MT5 bridge"),
+        ({"authenticated": False}, "fresh authenticated MT5 bridge"),
         ({"account_id": "wrong"}, "does not match"),
         ({"server": "Other-Server"}, "server does not match"),
     ],
