@@ -67,7 +67,7 @@ You can also compile manually:
 - `HeartbeatSeconds`: 15 (telemetry cadence; independent of signal polling).
 - `CandleSyncSeconds`: 60.
 - `SignalPollSeconds`: 2 (allowed range 1–120 seconds). A one-second EA scheduler keeps signal polling independent from the slower telemetry heartbeat.
-- `EnableDemoOrderExecution`: `false` by default. Set to `true` only on the selected MT5 Demo/Trial account after KITT and the EA have passed the pre-execution checks.
+- `EnableDemoOrderExecution`: `true` by default for the Demo build. The EA's independent Demo account-mode, server-name, broker, login and server checks hard-block every Real account. Set it to `false` to disable Demo order submission.
 - `ExecutionPollSeconds`: 2 (allowed range 1–120 seconds).
 - `MaxExecutionSlippagePoints`: 20 (allowed range 0–100).
 - `KittMagicNumber`: `6121101` (positive identifier used to tag KITT orders).
@@ -153,10 +153,11 @@ marker before `OrderSend`; uncertain outcomes are reported as `UNKNOWN` and are
 not automatically retried. This prevents duplicate submission after a lost
 response, but uncertain cases require broker reconciliation.
 
-`EnableDemoOrderExecution` remains **false by default**. The EA does not enable
-itself or submit any order until explicitly enabled on a Demo terminal. The
-server execution-command queue rejects Live/Real terminals regardless of EA
-input. No Live order submission path is active. Position modification and
+`EnableDemoOrderExecution` is **true by default** for the Demo build, but the
+EA submits only when all independent Demo account-mode, Demo/Trial server,
+terminal-permission, broker, login and exact-server checks pass. Setting the
+input to `false` disables Demo order submission. The server execution-command
+queue independently rejects Live/Real terminals regardless of EA input. No Live order submission path is active. Position modification and
 closure management are not included in this first execution slice; those are
 separate follow-up capabilities and must be built before unattended Quick
 Trading can be considered complete.
