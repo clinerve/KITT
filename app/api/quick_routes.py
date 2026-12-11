@@ -71,6 +71,15 @@ def create_quick_session(account_id: str, payload: QuickSessionStartRequest):
             raise HTTPException(status_code=409, detail="Live Quick Trading must be explicitly armed for this real account first.")
         if bridge.get("account_trade_mode") not in {"DEMO", "REAL"}:
             raise HTTPException(status_code=409, detail="Quick Trading supports only MT5 Demo or Real accounts.")
+        existing_kitt_positions = [
+            position for position in bridge.get("positions", [])
+            if str(position.get("comment") or "").startswith(("KITT:", "KQ"))
+        ]
+        if existing_kitt_positions:
+            raise HTTPException(
+                status_code=409,
+                detail="Close or reconcile existing KITT-managed positions before starting a new broker Quick session.",
+            )
         try:
             ensure_no_unowned_pending_open_commands(profile_id, account_id)
         except ValueError as error:
