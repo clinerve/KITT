@@ -279,6 +279,4 @@ def process_broker_quick_session(session_id: str):
         "status": "success",
         **result,
         "demo_only": False,
-        "order_submission_enabled": False,
-        "position_closure_enabled": True,
     }
