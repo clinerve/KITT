@@ -295,11 +295,17 @@ def test_quick_session_sizing_preflight_route_maps_unsafe_account_state(monkeypa
 
 
 def test_start_quick_session_passes_broker_monitor_mode_without_enabling_execution(monkeypatch):
-    monkeypatch.setattr(
-        quick_routes,
-        "get_account",
-        lambda account_id: {"id": account_id, "enabled": 1, "currency": "USD"},
-    )
+    monkeypatch.setattr(quick_routes, "get_profile_broker", lambda profile_id: {
+        "broker":"HEADWAY","account_id":"demo-1","server_name":"Headway-Demo",
+    })
+    monkeypatch.setattr(quick_routes, "get_bridge_status", lambda profile_id: {
+        "connected":True,"authenticated":True,"trading_allowed":True,
+        "account_currency":"USD","account_trade_mode":"DEMO",
+        "broker":"HEADWAY","account_id":"demo-1","server":"Headway-Demo",
+    })
+    monkeypatch.setattr(quick_routes, "bind_quick_session_ownership", lambda session_id, profile_id: {
+        "session_id":session_id,"profile_id":profile_id,
+    })
     captured = {}
 
     def start(account_id, target, *, execution_mode):
@@ -310,10 +316,11 @@ def test_start_quick_session_passes_broker_monitor_mode_without_enabling_executi
     result = quick_routes.create_quick_session(
         "demo-1",
         quick_routes.QuickSessionStartRequest(
-            profit_target=250, execution_mode="BROKER_MONITOR_ONLY",
+            profit_target=250, execution_mode="BROKER_MONITOR_ONLY", profile_id="profile-a",
         ),
     )
     assert captured["execution_mode"] == "BROKER_MONITOR_ONLY"
+    assert result["ownership"]["profile_id"] == "profile-a"
     assert result["execution_enabled"] is False
     assert result["session"]["execution_mode"] == "BROKER_MONITOR_ONLY"
     assert result["order_submission_enabled"] is False
