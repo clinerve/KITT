@@ -415,8 +415,15 @@ def queue_quick_session_entry(profile_id: str, session_id: str, signal_id: str) 
     expires = min(signal_expiry, session_deadline, now + timedelta(minutes=2))
     if signal_expiry.tzinfo is None or session_deadline.tzinfo is None or expires <= now:
         raise ValueError("Quick entry signal or session has expired.")
-    command_id = uuid.uuid4().hex
     with get_connection() as db:
+        outstanding = db.execute("""
+            SELECT command_id, state, signal_id FROM mt5_execution_commands
+            WHERE profile_id=? AND quick_session_id=? AND command_type='OPEN'
+              AND symbol=? AND state IN ('QUEUED','DELIVERED','UNKNOWN') AND expires_at>?
+            ORDER BY created_at DESC LIMIT 1
+        """, (profile_id, session_id, signal["symbol"], now.isoformat())).fetchone()
+        if outstanding:
+            raise ValueError("A Quick entry for this instrument is already pending broker confirmation.")
         existing = db.execute(
             "SELECT * FROM mt5_execution_commands WHERE profile_id=? AND signal_id=?",
             (profile_id, signal_id),
@@ -425,6 +432,8 @@ def queue_quick_session_entry(profile_id: str, session_id: str, signal_id: str) 
             if existing["quick_session_id"] != session_id:
                 raise ValueError("This signal is already assigned to another execution workflow.")
             return dict(existing)
+    command_id = uuid.uuid4().hex
+    with get_connection() as db:
         db.execute("""
             INSERT INTO mt5_execution_commands (
                 command_id,profile_id,signal_id,broker,account_id,server_name,
