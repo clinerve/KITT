@@ -202,7 +202,29 @@ def test_bridge_persists_authenticated_open_positions_without_enabling_orders():
             account_currency="USD",
             balance=15000.0,
             equity=15010.0,
+            leverage=1000,
             server="Headway-Demo",
+            instruments=[{
+                "symbol": "XAUUSD",
+                "broker_symbol": "XAUUSD",
+                "bid": 2300.0,
+                "ask": 2300.2,
+                "tick_time_msc": int(time.time() * 1000),
+                "digits": 2,
+                "point": 0.01,
+                "trade_tick_size": 0.01,
+                "trade_tick_value": 1.0,
+                "trade_tick_value_profit": 1.0,
+                "trade_tick_value_loss": 1.0,
+                "contract_size": 100.0,
+                "currency_profit": "USD",
+                "currency_margin": "USD",
+                "volume_min": 0.01,
+                "volume_max": 100.0,
+                "volume_step": 0.01,
+                "trade_mode": 4,
+                "visible": True,
+            }],
             positions=[{
                 "ticket": "1001001",
                 "position_id": "9009001",
@@ -245,6 +267,9 @@ def test_bridge_persists_authenticated_open_positions_without_enabling_orders():
         record_bridge_heartbeat(profile_id, payload.model_copy(update={"deals": []}))
         market = get_bridge_market_status(profile_id)
         assert market["positions"][0]["profit"] == 10.0
+        assert market["leverage"] == 1000
+        assert market["instruments"][0]["contract_size"] == 100.0
+        assert market["instruments"][0]["trade_tick_value_loss"] == 1.0
         history = get_bridge_deal_history(profile_id, limit=10)
         assert history["deals"][0]["ticket"] == "2002002"
         assert history["deals"][0]["commission"] == -0.5
