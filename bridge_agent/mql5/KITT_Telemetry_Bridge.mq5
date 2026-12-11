@@ -220,6 +220,8 @@ string BuildCandleBatch(const string canonical_symbol,
       "}";
 }
 
+void AppendJsonItem(string &array_json, const string item, int &count);
+
 string CanonicalSymbolForBroker(const string broker_symbol)
 {
    if(broker_symbol == EurUsdSymbol)
