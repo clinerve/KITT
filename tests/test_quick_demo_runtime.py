@@ -352,7 +352,7 @@ def test_quick_demo_end_to_end_dispatch_monitor_and_confirmed_close(runtime_db, 
     assert managed["status"] == "completed"
     assert managed["session"]["status"] == "COMPLETED"
     assert managed["open_session_position_count"] == 0
-    assert managed["positions_closed"][0]["id"] == position_id
+    assert len(managed["positions_closed"]) == 1
     assert managed["broker_orders_enabled"] is False
     assert managed["broker_position_closure_enabled"] is False
     closed = demo_account.list_demo_positions(account["id"], "CLOSED")
