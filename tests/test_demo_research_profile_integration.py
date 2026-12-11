@@ -60,7 +60,7 @@ def test_profiled_research_setup_keeps_account_and_limits_through_monitoring(
         account_id=account["id"],
     )
 
-    assert dispatched["status"] == "PROCESSED"
+    assert dispatched["status"] == "PROCESSED", dispatched
     position = demo_account.list_demo_positions(account["id"], "OPEN")[0]
     assert position["id"] == dispatched["position_id"]
     assert position["account_id"] == account["id"]
