@@ -12,7 +12,7 @@ router = APIRouter(prefix="/quick-api", tags=["Quick Trading"])
 
 
 class QuickSessionStartRequest(BaseModel):
-    profit_target: float = Field(ge=10, le=500000)
+    profit_target: float = Field(ge=10, le=500000, allow_inf_nan=False)
 
 
 @router.post("/accounts/{account_id}/sessions")
