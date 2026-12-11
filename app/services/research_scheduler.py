@@ -94,6 +94,7 @@ def run_scheduled_research(
     symbol: str,
     timeframe: str,
     limit: int = 300,
+    source: str | None = None,
 ):
     symbol, timeframe = _normalise_identity(symbol, timeframe)
     if isinstance(limit, bool) or not isinstance(limit, int) or not 30 <= limit <= 2000:
@@ -138,9 +139,13 @@ def run_scheduled_research(
         """, (claimed_at, claimed_at, symbol, timeframe))
 
     try:
-        result = run_research_cycle(symbol=symbol, timeframe=timeframe, limit=limit)
+        result = run_research_cycle(
+            symbol=symbol, timeframe=timeframe, limit=limit, source=source,
+        )
         from app.services.setup_engine import monitor_and_refresh_setups
-        setup_monitor = monitor_and_refresh_setups(symbol, timeframe, limit)
+        setup_monitor = monitor_and_refresh_setups(
+            symbol, timeframe, limit, source=source,
+        )
         if isinstance(result, dict):
             result["setup_monitor"] = setup_monitor
     except Exception:
