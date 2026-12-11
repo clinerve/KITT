@@ -123,7 +123,20 @@ KITT records bid, ask, tick timestamp, precision, point, tick size/value and
 directional tick values, contract size, MT5-calculated BUY/SELL margin per lot,
 profit/margin currencies, minimum/maximum/step volume, trade mode and Market
 Watch visibility. The account heartbeat also carries currency, balance, equity,
-used/free margin and leverage. Quotes
+used/free margin and leverage, plus read-only open-position and recent trade-deal
+snapshots for EURUSD and XAUUSD. Position and deal snapshots include ticket and
+position identifiers, direction/entry, P/L, swap, commission/fees, magic number
+and comment so KITT can verify Quick Trading session ownership. If MT5 cannot
+provide either snapshot, the agent refuses to send a misleading empty snapshot;
+KITT will treat the bridge as stale and block reconciliation. Deal history is
+limited to the most recent two hours by default and 500 rows; truncation is
+explicit and blocks final P/L reconciliation. Optional lookback setting:
+
+```powershell
+$env:KITT_DEAL_HISTORY_LOOKBACK_HOURS = "2"
+```
+
+Quotes
 older than 30 seconds are marked unusable for time-sensitive preflight. These
 specifications are telemetry only: they do not approve an order or replace
 independent risk, margin, stop-distance and execution checks.
