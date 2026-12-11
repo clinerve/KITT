@@ -333,6 +333,9 @@
             brokerError = error.message || "Broker Quick status is unavailable.";
         }
 
+        state.brokerBinding = binding;
+        state.brokerBridge = bridge;
+        state.liveQuickPermission = permission;
         const brokerBound = Boolean(binding && binding.broker && binding.account_id);
         const accountMode = String(bridge?.account_trade_mode || "UNKNOWN").toUpperCase();
         const brokerReady = Boolean(
@@ -930,6 +933,74 @@ async function historyView() {
                     if (submit) submit.disabled = false;
                 }
             });
+        }
+
+        const liveArmForm = $("kittLiveQuickArmForm");
+        if (liveArmForm) {
+            liveArmForm.addEventListener("submit", async event => {
+                event.preventDefault();
+                const submit = liveArmForm.querySelector('button[type="submit"]');
+                if (submit) submit.disabled = true;
+                try {
+                    const riskPercent = Number(new FormData(liveArmForm).get("risk_percent"));
+                    await api("/live-api/profiles/default/quick-execution/permission", {
+                        method: "PUT",
+                        body: JSON.stringify({ confirm_live_risk: true, risk_percent: riskPercent })
+                    });
+                    showMessage("Live Quick permission armed for the selected Real MT5 account. The EA Live switch must also be enabled.");
+                    await renderTab();
+                } catch (error) {
+                    showMessage(error.message, true);
+                    if (submit) submit.disabled = false;
+                }
+            });
+        }
+
+        const liveDisarm = $("kittLiveQuickDisarm");
+        if (liveDisarm) {
+            liveDisarm.addEventListener("click", async () => {
+                liveDisarm.disabled = true;
+                try {
+                    await api("/live-api/profiles/default/quick-execution/permission", { method: "DELETE" });
+                    showMessage("New Live entries disarmed. Existing session positions remain eligible for protective management.");
+                    await renderTab();
+                } catch (error) {
+                    showMessage(error.message, true);
+                    liveDisarm.disabled = false;
+                }
+            });
+        }
+
+        const brokerQuickForm = $("kittBrokerQuickSessionForm");
+        if (brokerQuickForm) {
+            brokerQuickForm.addEventListener("submit", async event => {
+                event.preventDefault();
+                const submit = brokerQuickForm.querySelector('button[type="submit"]');
+                if (submit) submit.disabled = true;
+                try {
+                    const target = Number(new FormData(brokerQuickForm).get("profit_target"));
+                    const accountId = state.brokerBinding?.account_id;
+                    if (!accountId) throw new Error("No broker account is bound to this profile.");
+                    await api(`/quick-api/accounts/${encodeURIComponent(accountId)}/sessions`, {
+                        method: "POST",
+                        body: JSON.stringify({
+                            profit_target: target,
+                            execution_mode: "BROKER_MONITOR_ONLY",
+                            profile_id: "default"
+                        })
+                    });
+                    showMessage("MT5 Quick Trading session created. Approved signals will be routed through the account-specific execution gates.");
+                    await renderTab();
+                } catch (error) {
+                    showMessage(error.message, true);
+                    if (submit) submit.disabled = false;
+                }
+            });
+        }
+
+        const brokerQuickRefresh = $("kittBrokerQuickRefresh");
+        if (brokerQuickRefresh) {
+            brokerQuickRefresh.addEventListener("click", renderTab);
         }
 
         const quickRefresh = $("kittQuickRefresh");
