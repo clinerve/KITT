@@ -249,6 +249,8 @@ def test_bridge_persists_authenticated_open_positions_without_enabling_orders():
                 "trade_tick_value_profit": 1.0,
                 "trade_tick_value_loss": 1.0,
                 "contract_size": 100.0,
+                "margin_per_lot_buy": 230.0,
+                "margin_per_lot_sell": 231.0,
                 "currency_profit": "USD",
                 "currency_margin": "USD",
                 "volume_min": 0.01,
@@ -302,6 +304,8 @@ def test_bridge_persists_authenticated_open_positions_without_enabling_orders():
         assert market["leverage"] == 1000
         assert market["instruments"][0]["contract_size"] == 100.0
         assert market["instruments"][0]["trade_tick_value_loss"] == 1.0
+        assert market["instruments"][0]["margin_per_lot_buy"] == 230.0
+        assert market["instruments"][0]["margin_per_lot_sell"] == 231.0
         history = get_bridge_deal_history(profile_id, limit=10)
         assert history["deals"][0]["ticket"] == "2002002"
         assert history["deals"][0]["commission"] == -0.5
