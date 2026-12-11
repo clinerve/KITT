@@ -158,6 +158,20 @@ def read_active_quick_session(account_id: str):
     }
 
 
+@router.get("/profiles/{profile_id}/sessions/active")
+def read_active_broker_quick_session(profile_id: str):
+    binding = get_profile_broker(profile_id)
+    if not binding.get("broker") or not binding.get("account_id"):
+        raise HTTPException(status_code=409, detail="No broker account is bound to this profile.")
+    account_key = f"broker:{profile_id}:{binding['account_id']}"
+    return {
+        "status": "success",
+        "session": get_active_quick_session(account_key),
+        "account_mode": get_bridge_status(profile_id).get("account_trade_mode", "UNKNOWN"),
+        "execution_enabled": True,
+    }
+
+
 @router.get("/sessions/{session_id}")
 def read_quick_session(session_id: str):
     session = get_quick_session(session_id)
