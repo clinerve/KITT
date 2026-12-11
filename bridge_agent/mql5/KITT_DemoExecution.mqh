@@ -56,6 +56,35 @@ bool KITT_SendExecutionAck(const string command_id, const string outcome,
       StringFind(answer, "\"command_id\":\"" + command_id + "\"") >= 0;
 }
 
+bool KITT_BrokerOrderAlreadySeen(const string comment_tag)
+{
+   for(int i=0; i<PositionsTotal(); i++)
+   {
+      ulong ticket=PositionGetTicket(i);
+      if(ticket>0 && PositionSelectByTicket(ticket) &&
+         StringFind(PositionGetString(POSITION_COMMENT),comment_tag)>=0)
+         return true;
+   }
+   for(int i=0; i<OrdersTotal(); i++)
+   {
+      ulong ticket=OrderGetTicket(i);
+      if(ticket>0 && OrderSelect(ticket) &&
+         StringFind(OrderGetString(ORDER_COMMENT),comment_tag)>=0)
+         return true;
+   }
+   datetime to_time=TimeCurrent();
+   if(to_time>0 && HistorySelect(to_time-90*86400,to_time))
+   {
+      for(int i=0; i<HistoryOrdersTotal(); i++)
+      {
+         ulong ticket=HistoryOrderGetTicket(i);
+         if(ticket>0 && StringFind(HistoryOrderGetString(ticket,ORDER_COMMENT),comment_tag)>=0)
+            return true;
+      }
+   }
+   return false;
+}
+
 bool KITT_ExecuteDemoCommand(const string json)
 {
    string id="", broker="", account="", server="", symbol="", side="", expiry="";
@@ -94,9 +123,10 @@ bool KITT_ExecuteDemoCommand(const string json)
    }
 
    string marker = "KITT_EXEC_" + StringSubstr(id,0,24);
-   if(GlobalVariableCheck(marker))
+   string comment_tag="KITT:"+StringSubstr(id,0,16);
+   if(GlobalVariableCheck(marker)||KITT_BrokerOrderAlreadySeen(comment_tag))
    {
-      KITT_SendExecutionAck(id,"UNKNOWN","",0,0,0,"Prior submission marker exists; reconcile before retry.");
+      KITT_SendExecutionAck(id,"UNKNOWN","",0,0,0,"Prior terminal marker or broker order found; reconcile before retry.");
       return false;
    }
 
