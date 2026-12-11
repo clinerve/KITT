@@ -372,3 +372,13 @@ def test_bridge_rejects_duplicate_deal_tickets():
             authenticated=True,
             deals=[deal, deal],
         )
+
+
+
+def test_bridge_deal_history_endpoint_rejects_invalid_limit():
+    from fastapi import HTTPException
+    from app.api.live_routes import read_bridge_deal_history
+
+    with pytest.raises(HTTPException) as error:
+        read_bridge_deal_history("default", limit=0)
+    assert error.value.status_code == 422
