@@ -98,6 +98,7 @@ def test_setup_dispatch_maps_only_approved_setup_fields(monkeypatch):
     assert captured["stop_loss"] == 1.09
     assert captured["target_price"] == 1.12
     assert captured["setup_id"] == "setup-2"
+    assert captured["quantity_unit"] == "LOTS"
 
 
 
