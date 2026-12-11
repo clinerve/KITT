@@ -468,7 +468,7 @@ def test_quick_session_sizing_preflight_uses_broker_metadata_and_no_execution(mo
     assert sizing["approved"] is True
     assert sizing["volume"] > 0
     assert sizing["estimated_risk"] <= sizing["risk_cap"]
-    assert result["existing_account_risk"] == 0
+    assert result["existing_supported_symbol_risk"] == 0
     assert result["supported_symbol_position_count"] == 0
     assert result["order_submission_enabled"] is False
     assert result["position_closure_enabled"] is False
@@ -487,7 +487,7 @@ def test_quick_session_sizing_preflight_accounts_for_manual_position_risk(monkey
         "session-1", symbol="EURUSD", direction="BUY",
         stop_loss=1.09910, risk_budget_percent=1.0,
     )
-    assert result["existing_account_risk"] == pytest.approx(10.0)
+    assert result["existing_supported_symbol_risk"] == pytest.approx(10.0)
     assert result["supported_symbol_position_count"] == 1
     assert result["session_owned_position_count"] == 0
     assert result["sizing"]["sizing"]["remaining_risk"] == pytest.approx(90.0)
