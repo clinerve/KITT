@@ -202,7 +202,7 @@ def test_demo_position_management_queues_tightening_stop_and_partial_close(comma
         "positions": [{
             "ticket": "90001", "symbol": "EURUSD", "direction": "BUY",
             "volume": 0.25, "price_open": 1.1000, "price_current": 1.1010,
-            "stop_loss": 1.0990, "take_profit": 1.1030, "comment": "KITT:abcdef0123456789",
+            "stop_loss": 1.0990, "take_profit": 1.1030, "magic": 123456, "comment": "KITT:abcdef0123456789",
         }],
     })
     modified = commands.queue_demo_position_management(
