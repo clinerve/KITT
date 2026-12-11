@@ -1,0 +1,84 @@
+# KITT MQL5 Telemetry Bridge
+
+This Expert Advisor sends authenticated, read-only MT5 telemetry directly from
+the MetaTrader 5 terminal to KITT. It is an alternative transport to the
+Windows Python MT5 telemetry agent. It does not submit, modify, or close trades.
+
+## What it sends
+
+- Account login/server identity and terminal connectivity.
+- Account currency, balance and equity, only when the configured account identity matches.
+- Bid/ask snapshots and broker-provided symbol specifications for EURUSD and XAUUSD.
+- Closed candles for M1, M5, M15, M30, H1, H4, D1 and W1.
+- HMAC-SHA256 signed heartbeats, with timestamp and one-use nonce, compatible
+  with KITT's existing `/live-api/profiles/{profile_id}/bridge/heartbeat` route.
+
+It deliberately does not send broker passwords or investor passwords. Log in
+inside MT5 first; the EA reads the authenticated terminal session.
+
+## Compile and attach
+
+1. Open MetaTrader 5 and press F4 to open MetaEditor.
+2. In the KITT repository, open
+   `bridge_agent/mql5/KITT_Telemetry_Bridge.mq5`.
+3. Compile it in MetaEditor. Resolve any compiler diagnostic before attaching.
+4. In MT5, open Tools -> Options -> Expert Advisors.
+5. Enable **Allow WebRequest for listed URL** and add the exact KITT base URL.
+   For the current local setup, add `http://127.0.0.1:8000`. For a remote
+   deployment, add the HTTPS origin only.
+6. Attach the EA to one chart. It can report both canonical symbols; the chart
+   symbol does not change the two-instrument scope.
+
+## Inputs for the current local Headway-Demo setup
+
+- `ApiBaseUrl`: `http://127.0.0.1:8000`
+- `ProfileId`: `default`
+- `SharedSecret`: the same high-entropy value as KITT's
+  `LIVE_BRIDGE_SHARED_SECRET` (never commit or share it).
+- `BrokerCode`: `HEADWAY`
+- `ExpectedAccountLogin`: the exact numeric login shown in MT5.
+- `ExpectedServerName`: the exact server label shown in MT5, e.g.
+  `Headway-Demo`.
+- `EurUsdSymbol` and `XauUsdSymbol`: exact Market Watch symbols. Defaults
+  are `EURUSD` and `XAUUSD`.
+- `ServerUtcOffsetHours`: set the broker-server offset confirmed for the
+  current season. The current Headway-Demo setup has been checked as UTC+2;
+  change this when Headway changes its server clock.
+- `HeartbeatSeconds`: 15.
+- `CandleSyncSeconds`: 60.
+- `CandleHistoryBars`: 300.
+
+The EA rejects an empty/short secret, unsupported broker code, missing expected
+account/server, unsafe timing values, and non-HTTPS remote URLs.
+
+## Remote connectivity model
+
+The EA initiates outbound HTTPS requests from the MT5 terminal to KITT. No
+inbound port needs to be opened on the PC, and the broker terminal does not
+need to accept public internet connections.
+
+- **Current low-cost stage:** run the KITT API on the Windows PC and use
+  `http://127.0.0.1:8000`. The PC and MT5 terminal must remain on.
+- **Later cloud stage:** deploy KITT's persistent Python API/worker on a
+  secured host, configure a dedicated HTTPS URL, and point the EA at that URL.
+  The EA can then relay telemetry while the terminal is running on a Windows
+  VPS or another always-on Windows machine.
+- Supabase may later store user identity, configuration, history and dashboard
+  state; it does not replace the persistent Python research worker or MT5
+  terminal.
+
+Do not expose a local HTTP API to the public internet. Use HTTPS for remote
+connectivity, a unique secret per profile/installation, firewall restrictions,
+and secret rotation after any suspected disclosure.
+
+## Important execution boundary
+
+This EA is **telemetry-only**. It has no order-send, order-modify, or
+position-close implementation. KITT's live order endpoint remains blocked and
+the Quick Trading session screen remains monitoring-only.
+
+The MQL5 source must be compiled in MetaEditor and its signed heartbeat verified
+against a local KITT instance before replacing the existing Python bridge.
+This repository's automated CI cannot compile an MQL5 Expert Advisor; a
+successful Python test suite is not evidence that MetaEditor compilation or
+broker-terminal integration has passed.
