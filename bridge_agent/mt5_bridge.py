@@ -15,7 +15,7 @@ import time
 import urllib.error
 import urllib.parse
 import urllib.request
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from typing import Any
 
 import MetaTrader5 as mt5
@@ -146,6 +146,132 @@ def _candle_batch(canonical_symbol: str, broker_symbol: str, timeframe: str, lim
     return {"symbol": canonical_symbol, "timeframe": timeframe, "candles": candles}
 
 
+SUPPORTED_SYMBOLS = {"EURUSD", "XAUUSD"}
+
+
+def _position_snapshots(server_utc_offset_hours: float = 0.0) -> list[dict[str, Any]]:
+    """Return current supported-symbol positions; None from MT5 is an error, not flat."""
+    positions = mt5.positions_get()
+    if positions is None:
+        raise RuntimeError(f"MT5 open-position snapshot unavailable: {mt5.last_error()}")
+    snapshots: list[dict[str, Any]] = []
+    for position in positions:
+        symbol = str(getattr(position, "symbol", "") or "")
+        if symbol not in SUPPORTED_SYMBOLS:
+            continue
+        position_type = int(getattr(position, "type", -1))
+        if position_type == mt5.POSITION_TYPE_BUY:
+            direction = "BUY"
+        elif position_type == mt5.POSITION_TYPE_SELL:
+            direction = "SELL"
+        else:
+            continue
+        ticket = int(getattr(position, "ticket", 0) or 0)
+        identifier = int(getattr(position, "identifier", 0) or 0)
+        opened_msc = int(getattr(position, "time_msc", 0) or 0)
+        if opened_msc <= 0:
+            opened_msc = int(getattr(position, "time", 0) or 0) * 1000
+        volume = float(getattr(position, "volume", 0.0))
+        price_open = float(getattr(position, "price_open", 0.0))
+        price_current = float(getattr(position, "price_current", 0.0))
+        profit = float(getattr(position, "profit", 0.0))
+        swap = float(getattr(position, "swap", 0.0))
+        if ticket <= 0 or identifier <= 0 or opened_msc <= 0 or not all(
+            math.isfinite(value) for value in (volume, price_open, price_current, profit, swap)
+        ) or volume <= 0 or price_open <= 0 or price_current <= 0:
+            raise RuntimeError("MT5 returned an invalid supported-symbol open position.")
+        snapshots.append({
+            "ticket": str(ticket),
+            "position_id": str(identifier),
+            "symbol": symbol,
+            "direction": direction,
+            "volume": volume,
+            "price_open": price_open,
+            "price_current": price_current,
+            "profit": profit,
+            "swap": swap,
+            "stop_loss": float(getattr(position, "sl", 0.0)) or None,
+            "take_profit": float(getattr(position, "tp", 0.0)) or None,
+            "magic": int(getattr(position, "magic", 0) or 0),
+            "comment": str(getattr(position, "comment", "") or "")[:128],
+            "opened_at_msc": normalize_mt5_epoch(
+                opened_msc, server_utc_offset_hours, milliseconds=True
+            ),
+        })
+    if len(snapshots) > 500:
+        raise RuntimeError("MT5 open-position snapshot exceeds the safe 500-position limit.")
+    return snapshots
+
+
+def _deal_history_snapshot(
+    server_utc_offset_hours: float = 0.0, *, lookback_hours: int = 2
+) -> tuple[list[dict[str, Any]], bool]:
+    """Return recent supported-symbol trade deals and an explicit completeness flag."""
+    if isinstance(lookback_hours, bool) or not isinstance(lookback_hours, int) or not 1 <= lookback_hours <= 24:
+        raise ValueError("Deal history lookback must be between 1 and 24 hours.")
+    end = datetime.now(timezone.utc)
+    start = end - timedelta(hours=lookback_hours)
+    history = mt5.history_deals_get(start, end)
+    if history is None:
+        raise RuntimeError(f"MT5 deal history unavailable: {mt5.last_error()}")
+    truncated = len(history) > 500
+    selected = history[-500:] if truncated else history
+    entry_names = {
+        mt5.DEAL_ENTRY_IN: "IN",
+        mt5.DEAL_ENTRY_OUT: "OUT",
+        mt5.DEAL_ENTRY_INOUT: "INOUT",
+        mt5.DEAL_ENTRY_OUT_BY: "OUT_BY",
+    }
+    deals: list[dict[str, Any]] = []
+    for deal in selected:
+        symbol = str(getattr(deal, "symbol", "") or "")
+        if symbol not in SUPPORTED_SYMBOLS:
+            continue
+        deal_type = int(getattr(deal, "type", -1))
+        if deal_type == mt5.DEAL_TYPE_BUY:
+            direction = "BUY"
+        elif deal_type == mt5.DEAL_TYPE_SELL:
+            direction = "SELL"
+        else:
+            continue
+        entry = entry_names.get(int(getattr(deal, "entry", -1)))
+        if entry is None:
+            continue
+        ticket = int(getattr(deal, "ticket", 0) or 0)
+        position_id = int(getattr(deal, "position_id", 0) or 0)
+        time_msc = int(getattr(deal, "time_msc", 0) or 0)
+        volume = float(getattr(deal, "volume", 0.0))
+        price = float(getattr(deal, "price", 0.0))
+        profit = float(getattr(deal, "profit", 0.0))
+        commission = float(getattr(deal, "commission", 0.0))
+        swap = float(getattr(deal, "swap", 0.0))
+        fee = float(getattr(deal, "fee", 0.0))
+        if ticket <= 0 or position_id <= 0 or time_msc <= 0 or not all(
+            math.isfinite(value) for value in (volume, price, profit, commission, swap, fee)
+        ) or volume <= 0 or price <= 0:
+            truncated = True
+            continue
+        deals.append({
+            "ticket": str(ticket),
+            "position_id": str(position_id),
+            "symbol": symbol,
+            "direction": direction,
+            "entry": entry,
+            "volume": volume,
+            "price": price,
+            "profit": profit,
+            "commission": commission,
+            "swap": swap,
+            "fee": fee,
+            "magic": int(getattr(deal, "magic", 0) or 0),
+            "comment": str(getattr(deal, "comment", "") or "")[:128],
+            "time_msc": normalize_mt5_epoch(
+                time_msc, server_utc_offset_hours, milliseconds=True
+            ),
+        })
+    return deals, truncated
+
+
 def _account_payload(expected_broker: str, expected_account: str, expected_server: str, *, include_candles: bool = False, candle_limit: int = 300, server_utc_offset_hours: float = 0.0) -> dict[str, Any]:
     terminal = mt5.terminal_info()
     account = mt5.account_info()
@@ -162,7 +288,15 @@ def _account_payload(expected_broker: str, expected_account: str, expected_serve
     instrument_errors: dict[str, str] = {}
     candle_batches: list[dict[str, Any]] = []
     candle_errors: dict[str, str] = {}
+    positions: list[dict[str, Any]] = []
+    deals: list[dict[str, Any]] = []
+    deal_history_truncated = False
     if identity_matches:
+        positions = _position_snapshots(server_utc_offset_hours)
+        deals, deal_history_truncated = _deal_history_snapshot(
+            server_utc_offset_hours,
+            lookback_hours=max(1, min(int(os.getenv("KITT_DEAL_HISTORY_LOOKBACK_HOURS", "2")), 24)),
+        )
         symbol_map = {
             "EURUSD": os.getenv("KITT_SYMBOL_EURUSD", "EURUSD").strip(),
             "XAUUSD": os.getenv("KITT_SYMBOL_XAUUSD", "XAUUSD").strip(),
@@ -210,6 +344,9 @@ def _account_payload(expected_broker: str, expected_account: str, expected_serve
         "instrument_errors": instrument_errors,
         "candle_batches": candle_batches,
         "candle_errors": candle_errors,
+        "positions": positions,
+        "deals": deals,
+        "deal_history_truncated": deal_history_truncated,
     }
 
 
