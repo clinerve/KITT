@@ -166,10 +166,10 @@ def test_mql5_bridge_uses_dynamic_server_utc_offset_and_builds_one_payload():
 def test_mql5_signal_poll_is_authenticated_and_read_only():
     source = SOURCE.read_text(encoding="utf-8")
     poll = source[source.index("bool SendSignalPoll()"):source.index("bool IsSafeApiBaseUrl")]
-    assert r'string payload = "{\"limit\":10}";' in poll
+    assert r'string payload = "{\"limit\":1}";' in poll
     assert "HmacSha256(SharedSecret, canonical, signature)" in poll
     assert 'WebRequest("POST"' in poll
-    assert 'Comment("KITT approved signals (read-only)' in poll
+    assert 'Comment("KITT approved signal received (no trade submitted)' in source
     assert "OrderSend(" not in poll
     assert "PositionClose(" not in poll
 
