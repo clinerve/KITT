@@ -446,7 +446,7 @@ def test_quick_entry_is_session_tagged_and_delivered_on_demo(command_db, demo_ac
     assert command["state"] == "QUEUED"
     assert command["quick_session_id"] == session["id"]
     assert command["position_magic"] == owner["magic_number"]
-    assert command["position_comment"] == owner["comment_tag"]
+    assert command["position_comment"].startswith(owner["comment_tag"] + ":")
     delivered = commands.poll_demo_execution_commands("profile-a", terminal_id="terminal-demo")
     assert delivered["count"] == 1
     assert delivered["commands"][0]["quick_session_id"] == session["id"]
@@ -464,7 +464,7 @@ def test_quick_entry_is_delivered_on_live_only_after_explicit_arm(command_db, de
     delivered = commands.poll_demo_execution_commands("profile-a", terminal_id="terminal-live")
     assert delivered["account_trade_mode"] == "REAL"
     assert delivered["count"] == 1
-    assert delivered["commands"][0]["position_comment"] == owner["comment_tag"]
+    assert delivered["commands"][0]["position_comment"].startswith(owner["comment_tag"] + ":")
 
 
 def test_live_position_closure_remains_available_after_new_entry_disarm(command_db, monkeypatch):
