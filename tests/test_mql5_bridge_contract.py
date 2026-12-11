@@ -172,3 +172,18 @@ def test_mql5_signal_poll_is_authenticated_and_read_only():
     assert 'Comment("KITT approved signals (read-only)' in poll
     assert "OrderSend(" not in poll
     assert "PositionClose(" not in poll
+
+
+def test_mql5_signal_parser_validates_account_risk_and_acknowledges_without_trading():
+    source = SOURCE.read_text(encoding="utf-8")
+    assert "bool JsonReadString(" in source
+    assert "bool JsonReadNumber(" in source
+    assert "bool JsonReadBoolean(" in source
+    assert "bool ExtractFirstSignal(" in source
+    assert "bool ValidateAndAcknowledgeSignal(" in source
+    assert "broker != BrokerCode || account_id != ExpectedAccountLogin" in source
+    assert "else if(!risk_approved)" in source
+    assert 'SendSignalAcknowledgement(signal_id, "RECEIVED", "")' in source
+    assert 'SendSignalAcknowledgement(signal_id, "REJECTED", rejection)' in source
+    assert "OrderSend(" not in source
+    assert "PositionClose(" not in source
