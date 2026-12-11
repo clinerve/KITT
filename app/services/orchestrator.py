@@ -312,9 +312,12 @@ def run_research_cycle(
             phase_artifact_hashes.pop("market_data", None)
             artifact_warnings.append("market_data: cached candle payload had an invalid shape")
         try:
-            candles = get_market_data(symbol=symbol, timeframe=timeframe, limit=limit)
-            if source:
-                candles = [candle for candle in candles if candle.get("source") == source]
+            candles = get_market_data(
+                symbol=symbol,
+                timeframe=timeframe,
+                limit=limit,
+                source=source,
+            )
             report["modules"]["market_data"] = {
                 "status": "available" if candles else "unavailable",
                 "candle_count": len(candles), "symbol": symbol,
@@ -362,7 +365,10 @@ def run_research_cycle(
     else:
         try:
             mtf = get_multi_timeframe_analysis(
-                symbol=symbol, timeframes=("H1", "H4", "D1"), limit=limit,
+                symbol=symbol,
+                timeframes=("H1", "H4", "D1"),
+                limit=limit,
+                source=source,
             )
             report["modules"]["multi_timeframe"] = mtf
         except Exception as exc:
