@@ -322,3 +322,36 @@ def test_orchestrator_recomputes_only_malformed_downstream_artifact(monkeypatch)
         "market_analysis: cached artifact payload failed phase validation" in warning
         for warning in result["recovery"]["artifact_warnings"]
     )
+
+
+
+def test_research_cycle_pins_primary_and_multi_timeframe_candles_to_selected_source(monkeypatch):
+    calls = {"market_data": [], "multi_timeframe": []}
+    monkeypatch.setattr(
+        orchestrator, "get_market_data",
+        lambda **kwargs: calls["market_data"].append(kwargs) or [],
+    )
+    monkeypatch.setattr(orchestrator, "inspect_candles", lambda *_args: {"status": "warning"})
+    monkeypatch.setattr(orchestrator, "run_market_analysis", lambda **_kwargs: {"bias": "neutral"})
+    monkeypatch.setattr(
+        orchestrator, "get_multi_timeframe_analysis",
+        lambda **kwargs: calls["multi_timeframe"].append(kwargs) or {"agreement": "mixed"},
+    )
+    monkeypatch.setattr(orchestrator, "get_latest_feed_status", lambda **_kwargs: [])
+    monkeypatch.setattr(orchestrator, "get_market_data_summary", lambda: {})
+    monkeypatch.setattr(orchestrator, "_save_run", lambda **_kwargs: None)
+
+    source = "mt5_bridge:headway:6475712"
+    result = orchestrator.run_research_cycle(
+        "EURUSD", "M15", 300, source=source,
+    )
+
+    assert result["status"] == "completed"
+    assert calls["market_data"] == [{
+        "symbol": "EURUSD", "timeframe": "M15", "limit": 300,
+        "source": source,
+    }]
+    assert calls["multi_timeframe"] == [{
+        "symbol": "EURUSD", "timeframes": ("H1", "H4", "D1"),
+        "limit": 300, "source": source,
+    }]
