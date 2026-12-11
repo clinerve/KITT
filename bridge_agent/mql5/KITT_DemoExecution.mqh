@@ -172,8 +172,11 @@ bool KITT_ManageDemoPosition(const string json,const string action)
    request.symbol=broker_symbol;
    request.position=ticket;
    request.magic=(ulong)position_magic;
-   request.comment=(action=="CLOSE"?position_comment+":"+StringSubstr(id,0,12):
-      "KITT-MGMT:"+StringSubstr(id,0,12));
+   string owner_tag=position_comment;
+   int owner_separator=StringFind(owner_tag,":");
+   if(owner_separator>0) owner_tag=StringSubstr(owner_tag,0,owner_separator);
+   request.comment=(action=="CLOSE"&&StringFind(owner_tag,"KQ")==0?
+      owner_tag+":"+StringSubstr(id,0,12):"KITT-MGMT:"+StringSubstr(id,0,12));
    if(action=="MODIFY")
    {
       double point=SymbolInfoDouble(broker_symbol,SYMBOL_POINT);
