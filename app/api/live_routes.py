@@ -18,7 +18,8 @@ from app.live.signal_delivery import acknowledge_signal, poll_signals
 from app.live.execution_commands import (
     acknowledge_demo_execution_command, poll_demo_execution_commands,
     reconcile_demo_execution_commands,
-    queue_demo_position_management,
+    queue_demo_position_management, arm_live_quick_execution,
+    read_live_quick_execution_permission,
 )
 
 router = APIRouter(prefix="/live-api", tags=["KITT LIVE Integration"])
@@ -195,6 +196,12 @@ class PositionManagementRequest(BaseModel):
     close_volume: float | None = Field(default=None, gt=0, allow_inf_nan=False)
 
 
+class LiveQuickExecutionArmRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    confirm_live_risk: bool
+    risk_percent: float = Field(default=0.25, ge=0.01, le=0.25, allow_inf_nan=False)
+
+
 class ExecutionCommandPollRequest(BaseModel):
     model_config = ConfigDict(extra="forbid")
     terminal_id: str = Field(min_length=1, max_length=128)
@@ -310,6 +317,30 @@ def configure_profile_live_execution(profile_id: str, payload: LiveExecutionArmR
             if payload.enabled else "Live execution disarmed; new Live order commands are blocked."
         ),
     }
+
+@router.get("/profiles/{profile_id}/quick-execution/permission")
+def read_quick_execution_permission(profile_id: str):
+    return {"status": "success", **read_live_quick_execution_permission(profile_id)}
+
+
+@router.put("/profiles/{profile_id}/quick-execution/permission")
+def set_quick_execution_permission(profile_id: str, payload: LiveQuickExecutionArmRequest):
+    if payload.confirm_live_risk is not True:
+        raise HTTPException(status_code=409, detail="Explicit live-risk confirmation is required.")
+    try:
+        permission = arm_live_quick_execution(profile_id, risk_percent=payload.risk_percent)
+    except ValueError as error:
+        raise HTTPException(status_code=409, detail=str(error)) from error
+    return {"status": "success", "permission": permission}
+
+
+@router.delete("/profiles/{profile_id}/quick-execution/permission")
+def disarm_quick_execution_permission(profile_id: str):
+    try:
+        return {"status": "success", **arm_live_quick_execution(profile_id, armed=False)}
+    except ValueError as error:
+        raise HTTPException(status_code=409, detail=str(error)) from error
+
 
 @router.get("/profiles/{profile_id}/bridge/status")
 def read_bridge_status(profile_id: str):
