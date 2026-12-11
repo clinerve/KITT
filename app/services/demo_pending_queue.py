@@ -401,7 +401,7 @@ def dispatch_research_setup_to_demo_if_enabled(
                 "broker_orders_enabled": False,
             }
         quick_session_id = active_session["id"]
-        expected_source = source or setup.get("source")
+        expected_source = source
         if not expected_source or setup.get("source") != expected_source:
             return {
                 "status": "market_source_mismatch",
