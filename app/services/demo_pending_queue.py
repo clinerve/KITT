@@ -78,6 +78,8 @@ def initialise_queue_schema() -> None:
             db.execute(
                 "ALTER TABLE kitt_demo_queue ADD COLUMN attempt INTEGER NOT NULL DEFAULT 1"
             )
+        if "quick_session_id" not in columns:
+            db.execute("ALTER TABLE kitt_demo_queue ADD COLUMN quick_session_id TEXT")
 
         # Keep every rejected attempt for audit while allowing an explicit,
         # separately identified retry. One setup may have only one row per attempt.
@@ -118,6 +120,7 @@ def submit_demo_request(
     target_price: float | None = None,
     setup_id: str | None = None,
     retry_rejected: bool = False,
+    quick_session_id: str | None = None,
 ) -> dict[str, Any]:
     initialise_queue_schema()
 
@@ -164,6 +167,12 @@ def submit_demo_request(
 
     if not isinstance(retry_rejected, bool):
         raise ValueError("retry_rejected must be a boolean.")
+    if quick_session_id is not None and (
+        not isinstance(quick_session_id, str) or not quick_session_id.strip()
+    ):
+        raise ValueError("A valid Quick Trading session ID is required.")
+    if quick_session_id is not None and setup_id is None:
+        raise ValueError("Quick Trading session dispatch requires a persisted setup ID.")
 
     request_id = str(uuid.uuid4())
     timestamp = now_iso()
@@ -175,6 +184,7 @@ def submit_demo_request(
         **values,
         "target_price": target,
         "setup_id": setup_id,
+        "quick_session_id": quick_session_id,
     }
 
     with connect() as db:
@@ -208,10 +218,10 @@ def submit_demo_request(
             INSERT OR IGNORE INTO kitt_demo_queue (
                 id, account_id, symbol, direction,
                 quantity, entry_price, stop_loss,
-                target_price, leverage, status, setup_id, attempt,
+                target_price, leverage, status, setup_id, attempt, quick_session_id,
                 request_data, created_at, updated_at
             )
-            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 'RECEIVED', ?, ?, ?, ?, ?)
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 'RECEIVED', ?, ?, ?, ?, ?, ?)
             """,
             (
                 request_id,
@@ -225,6 +235,7 @@ def submit_demo_request(
                 values["leverage"],
                 setup_id,
                 attempt,
+                quick_session_id,
                 json.dumps(payload, sort_keys=True),
                 timestamp,
                 timestamp,
@@ -267,6 +278,7 @@ def submit_demo_setup(
     leverage: int,
     account_id: str | None = None,
     retry_rejected: bool = False,
+    quick_session_id: str | None = None,
 ) -> dict[str, Any]:
     """Convert one PENDING research setup into one idempotent virtual-demo request."""
     from app.services.setup_engine import get_setup
@@ -320,6 +332,7 @@ def submit_demo_setup(
         target_price=setup.get("target_1"),
         setup_id=setup_id,
         retry_rejected=retry_rejected,
+        quick_session_id=quick_session_id,
     )
 
 
@@ -365,6 +378,7 @@ def dispatch_pending_setups(
     leverage: int,
     account_id: str | None = None,
     limit: int = 20,
+    quick_session_id: str | None = None,
 ) -> dict[str, Any]:
     """Dispatch each current PENDING setup once, with independent risk checks."""
     from app.services.setup_engine import list_setups
@@ -399,6 +413,7 @@ def dispatch_pending_setups(
                     quantity=quantity,
                     leverage=leverage,
                     account_id=account_id,
+                    quick_session_id=quick_session_id,
                 )
             )
         except ValueError as error:
