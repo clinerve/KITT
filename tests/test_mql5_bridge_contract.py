@@ -231,9 +231,11 @@ def test_demo_execution_module_is_opt_in_and_hard_restricted_to_demo_accounts():
     assert "SYMBOL_TRADE_TICK_VALUE_LOSS" in source
     assert "KITT_ManageDemoPosition" in source
     assert "TRADE_ACTION_SLTP" in source
-    assert "PositionGetInteger(POSITION_MAGIC)!=KittMagicNumber" in source
+    assert "PositionGetInteger(POSITION_MAGIC)!=(long)position_magic" in source
     assert "TRADE_ACTION_DEAL" in source
     assert "KITT-MGMT:" in source
+    assert 'JsonReadString(json,"position_comment",position_comment)' in source
+    assert 'JsonReadNumber(json,"position_magic",position_magic)' in source
     assert "Position-management command expired." in source
     assert 'KITT_SendExecutionAck(id,"UNKNOWN"' in source
     assert "PositionClose(" not in source
