@@ -218,6 +218,9 @@ def test_execution_module_separately_gates_demo_and_live_account_modes():
     assert "bool live_ok = EnableLiveOrderExecution" in source
     assert "mode == ACCOUNT_TRADE_MODE_REAL" in source
     assert "KITT_ExecutionAllowed()" in source
+    assert "bool KITT_PositionManagementAllowed()" in source
+    assert "if(!KITT_ExecutionAllowed()&&!KITT_PositionManagementAllowed()) return true;" in source
+    assert "KITT_PositionManagementAllowed()" in source
     assert 'StringFind(server, "demo")' in source
     assert 'StringFind(server, "trial")' in source
     assert "ExpectedAccountLogin" in source
