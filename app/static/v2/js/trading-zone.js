@@ -373,27 +373,37 @@
                 activeSession = { status: "UNKNOWN", error: error.message };
             }
         }
+        const sessionActive = Boolean(
+            activeSession && ["RUNNING", "CLOSING"].includes(activeSession.status)
+        );
         const quickActive = Boolean(
-            activeSession &&
-            activeSession.execution_mode === "VIRTUAL_DEMO" &&
-            ["RUNNING", "CLOSING"].includes(activeSession.status)
+            sessionActive && activeSession.execution_mode === "VIRTUAL_DEMO"
+        );
+        const brokerMonitorActive = Boolean(
+            sessionActive && activeSession.execution_mode === "BROKER_MONITOR_ONLY"
         );
         const profileEnabled = Boolean(state.sizingProfile?.enabled);
-        const longActive = mode === "AUTONOMOUS_DEMO" && profileEnabled && !quickActive;
+        const longActive = mode === "AUTONOMOUS_DEMO" && profileEnabled && !sessionActive;
         const status = quickActive
             ? "QUICK TRADING HAS PRIORITY"
-            : longActive
-                ? "LONG TRADING ACTIVE"
-                : mode !== "AUTONOMOUS_DEMO"
-                    ? "MONITOR ONLY"
-                    : !profileEnabled
-                        ? "SIZING PROFILE REQUIRED"
-                        : "LONG TRADING READY";
+            : brokerMonitorActive
+                ? "BROKER MONITOR SESSION ACTIVE"
+                : activeSession?.status === "UNKNOWN"
+                    ? "SESSION STATUS UNKNOWN"
+                    : longActive
+                        ? "LONG TRADING ACTIVE"
+                        : mode !== "AUTONOMOUS_DEMO"
+                            ? "MONITOR ONLY"
+                            : !profileEnabled
+                                ? "SIZING PROFILE REQUIRED"
+                                : "LONG TRADING READY";
         const sessionNotice = quickActive
             ? `<p class="kitt-small-note">Quick Trading session ${escapeHTML(activeSession.status)} is active. Eligible setups are assigned to that session; Long Trading does not create separate positions until the Quick session ends.</p>`
-            : activeSession?.status === "UNKNOWN"
-                ? `<p class="kitt-small-note">Quick session status could not be verified. New setup dispatch remains subject to the server-side session guard.</p>`
-                : "";
+            : brokerMonitorActive
+                ? `<p class="kitt-small-note">A broker-monitor session is active and blocks virtual setup dispatch. It remains read-only; no broker orders or position closures are available.</p>`
+                : activeSession?.status === "UNKNOWN"
+                    ? `<p class="kitt-small-note">Active session status could not be verified. New setup dispatch remains subject to the server-side session guard.</p>`
+                    : "";
         return `
             <div class="kitt-zone-card">
                 <h3>Long Trading — unattended setup mode</h3>
