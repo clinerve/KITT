@@ -167,9 +167,28 @@ def poll_signals(profile_id: str, *, limit: int = 10) -> dict[str, Any]:
         signals = []
         for row in rows:
             item = dict(row)
-            item["state"] = "DELIVERED"
-            item["delivery_count"] = int(item["delivery_count"]) + 1
-            signals.append(item)
+            signals.append({
+                "signal_id": item["signal_id"],
+                "setup_id": item["setup_id"],
+                "broker": item["broker"],
+                "account_id": item["account_id"],
+                "risk_approved": True,
+                "symbol": item["symbol"],
+                "direction": item["direction"],
+                "timeframe": item["timeframe"],
+                "entry_price": item["entry_price"],
+                "stop_loss": item["stop_loss"],
+                "target_1": item["target_1"],
+                "target_2": item["target_2"],
+                "target_3": item["target_3"],
+                "score": item["score"],
+                "strategy_name": item["strategy_name"],
+                "strategy_version": item["strategy_version"],
+                "candle_timestamp": item["candle_timestamp"],
+                "expires_at": item["expires_at"],
+                "state": "DELIVERED",
+                "delivery_count": int(item["delivery_count"]) + 1,
+            })
     return {
         "status": "success",
         "profile_id": profile_id,
