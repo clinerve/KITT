@@ -113,3 +113,41 @@ def test_dynamic_volume_rejects_invalid_metadata(overrides):
     values.update(overrides)
     with pytest.raises(ValueError):
         quick_trading.calculate_dynamic_volume(**values)
+
+
+
+@pytest.mark.parametrize("invalid", [None, "not-a-number", float("inf"), float("-inf")])
+def test_dynamic_volume_rejects_non_numeric_and_non_finite_values(invalid):
+    values = dict(
+        equity=10000, free_margin=500, risk_budget_percent=1,
+        loss_per_lot=100, margin_per_lot=200,
+        volume_min=0.01, volume_max=10, volume_step=0.01,
+    )
+    values["equity"] = invalid
+    with pytest.raises(ValueError, match="finite number"):
+        quick_trading.calculate_dynamic_volume(**values)
+
+
+def test_dynamic_volume_normalises_numeric_inputs():
+    result = quick_trading.calculate_dynamic_volume(
+        equity="10000", free_margin="500", risk_budget_percent="0.05",
+        loss_per_lot="100", margin_per_lot="200",
+        volume_min="0.01", volume_max="10", volume_step="0.01",
+    )
+    assert result["approved"] is True
+    assert result["volume"] == 0.05
+
+
+def test_session_rejects_naive_timestamp(session_db):
+    with pytest.raises(ValueError, match="timezone"):
+        quick_trading.start_quick_session(
+            "demo", 10, now=datetime(2026, 12, 11, 12, 0)
+        )
+
+
+def test_session_rejects_negative_costs(session_db):
+    session = quick_trading.start_quick_session("demo", 10)
+    with pytest.raises(ValueError, match="Costs cannot be negative"):
+        quick_trading.evaluate_quick_session(
+            session["id"], realised_pnl=0, floating_pnl=0, costs=-1
+        )
