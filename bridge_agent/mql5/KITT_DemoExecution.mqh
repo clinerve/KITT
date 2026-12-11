@@ -98,8 +98,8 @@ bool KITT_BrokerOrderAlreadySeen(const string comment_tag)
 
 bool KITT_ManageDemoPosition(const string json,const string action)
 {
-   string id="",broker="",account="",server="",symbol="",direction="",ticket_text="",expiry="";
-   double sl=0,tp=0,volume=0;
+   string id="",broker="",account="",server="",symbol="",direction="",ticket_text="",expiry="",position_comment="";
+   double sl=0,tp=0,volume=0,position_magic=0;
    if(!JsonReadString(json,"command_id",id)||
       !JsonReadString(json,"broker",broker)||
       !JsonReadString(json,"account_id",account)||
@@ -108,6 +108,8 @@ bool KITT_ManageDemoPosition(const string json,const string action)
       !JsonReadString(json,"direction",direction)||
       !JsonReadString(json,"position_ticket",ticket_text)||
       !JsonReadString(json,"expires_at",expiry)||
+      !JsonReadString(json,"position_comment",position_comment)||
+      !JsonReadNumber(json,"position_magic",position_magic)||
       !JsonReadNumber(json,"stop_loss",sl)||
       !JsonReadNumber(json,"take_profit",tp)||
       !JsonReadNumber(json,"volume",volume))
@@ -132,8 +134,8 @@ bool KITT_ManageDemoPosition(const string json,const string action)
    }
    if(!PositionSelectByTicket(ticket)||
       PositionGetString(POSITION_SYMBOL)!=(symbol=="EURUSD"?EurUsdSymbol:XauUsdSymbol)||
-      PositionGetInteger(POSITION_MAGIC)!=KittMagicNumber||
-      StringFind(PositionGetString(POSITION_COMMENT),"KITT:")!=0)
+      PositionGetInteger(POSITION_MAGIC)!=(long)position_magic||
+      PositionGetString(POSITION_COMMENT)!=position_comment)
    {
       KITT_SendExecutionAck(id,"REJECTED","",0,0,0,"Position ticket is not an open KITT-managed position.");
       return false;
