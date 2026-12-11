@@ -157,6 +157,16 @@ response, but uncertain cases require broker reconciliation.
 
 `EnableDemoOrderExecution` is **true by default** and `EnableLiveOrderExecution` is **false by default**. Demo entries require the actual MT5 Demo account mode, a Demo/Trial server and exact broker/login/server/terminal checks. Live Quick entries require the actual Real account mode, the exact broker/login/server, an explicitly armed KITT permission capped at 0.25% risk per position, and the EA Live input. The server delivers Live OPEN commands only when the command is bound to an active Quick session. Turning off Live entry permission blocks new OPEN commands but does not disable protective MODIFY/CLOSE commands for existing session-owned positions.
 
+## Quick and Long Trading command compatibility
+
+The same MQL5 execution transport supports both BUY and SELL market orders and preserves distinct backend ownership prefixes:
+- `KQ` identifies a Quick Trading session position.
+- `KL` identifies an unattended Long Trading position.
+
+Both prefixes are extended with a command-specific suffix before submission, then preserved on broker-side close requests so MT5 history can be reconciled to the correct strategy owner. The generic command poll and position manager do not impose a Quick-only strategy rule.
+
+The backend Long Trading signal producer, account-bound ownership registry, separate Live permission, and lifecycle/reconciliation workflow are still being integrated. Enabling the EA alone does not activate broker Long Trading.
+
 ## Validation boundary
 
 Automated CI checks the Python command lifecycle and static MQL5 contracts, but
