@@ -25,6 +25,23 @@ def _now() -> datetime:
     return datetime.now(timezone.utc)
 
 
+def _matching_demo_terminal(binding: dict[str, Any], bridge: dict[str, Any]) -> bool:
+    server = str(bridge.get("server") or "").strip()
+    expected_server = str(binding.get("server_name") or "").strip()
+    server_matches = bool(server) and (
+        not expected_server or server.casefold() == expected_server.casefold()
+    )
+    is_demo_server = any(marker in server.casefold() for marker in ("demo", "trial"))
+    return (
+        bridge.get("connected") is True
+        and bridge.get("authenticated") is True
+        and bridge.get("broker") == binding.get("broker")
+        and str(bridge.get("account_id") or "") == str(binding.get("account_id") or "")
+        and server_matches
+        and is_demo_server
+    )
+
+
 def initialise_signal_delivery_schema() -> None:
     with get_connection() as db:
         db.execute("""
@@ -84,8 +101,11 @@ def publish_approved_signal(
     ):
         raise ValueError("A complete approved delivery-risk assessment is required.")
     binding = get_profile_broker(profile_id)
+    bridge = get_bridge_status(profile_id)
     if not binding.get("broker") or not binding.get("account_id"):
         raise ValueError("A broker account must be bound to the profile.")
+    if not _matching_demo_terminal(binding, bridge):
+        raise ValueError("MQL5 signal delivery is restricted to a fresh, matching Demo/Trial terminal.")
     if setup.get("symbol") not in {"EURUSD", "XAUUSD"}:
         raise ValueError("Only EURUSD and XAUUSD can be delivered.")
     if setup.get("direction") not in {"BUY", "SELL"}:
@@ -195,7 +215,7 @@ def publish_research_scan_if_eligible(
         "quality_threshold": score >= MIN_SETUP_SCORE,
         "approved_instrument": setup.get("symbol") in {"EURUSD", "XAUUSD"},
         "matching_mql5_market_source": setup.get("source") == source and bool(binding.get("account_id")),
-        "fresh_authenticated_terminal": bridge.get("connected") is True and bridge.get("authenticated") is True,
+        "fresh_authenticated_demo_terminal": _matching_demo_terminal(binding, bridge),
         "fresh_usable_symbol_quote": isinstance(instrument, dict) and instrument.get("quote_usable") is True,
         "fresh_closed_candle": freshness.get("status") == "fresh",
         "finite_entry_and_atr": math.isfinite(entry) and entry > 0 and math.isfinite(atr) and atr > 0,
@@ -248,14 +268,8 @@ def poll_signals(profile_id: str, *, limit: int = 10) -> dict[str, Any]:
         raise ValueError("Signal poll limit must be between 1 and 20.")
     binding = get_profile_broker(profile_id)
     bridge = get_bridge_status(profile_id)
-    if (
-        not binding.get("broker") or not binding.get("account_id")
-        or bridge.get("connected") is not True
-        or bridge.get("authenticated") is not True
-        or bridge.get("broker") != binding["broker"]
-        or str(bridge.get("account_id") or "") != str(binding["account_id"])
-    ):
-        raise ValueError("A fresh authenticated MT5 connection matching this profile is required.")
+    if not _matching_demo_terminal(binding, bridge):
+        raise ValueError("A fresh, matching Demo/Trial MT5 terminal is required for signal delivery.")
 
     now = _now().isoformat()
     with get_connection() as db:
@@ -384,11 +398,14 @@ def acknowledge_signal(
         if row is None:
             raise ValueError("Signal does not exist for this profile.")
         binding = get_profile_broker(profile_id)
+        bridge = get_bridge_status(profile_id)
         if (
             row["broker"] != binding.get("broker")
             or str(row["account_id"]) != str(binding.get("account_id") or "")
         ):
             raise ValueError("Signal belongs to a different broker/account binding.")
+        if not _matching_demo_terminal(binding, bridge):
+            raise ValueError("A fresh, matching Demo/Trial MT5 terminal is required to acknowledge signals.")
         if row["state"] in {"ACKNOWLEDGED", "REJECTED", "EXPIRED"}:
             if row["state"] == state:
                 return {"signal_id": signal_id, "state": row["state"], "idempotent": True}
