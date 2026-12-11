@@ -273,6 +273,7 @@ def test_process_request_passes_profile_position_cap_to_atomic_open(monkeypatch)
         "symbol": "EURUSD",
         "direction": "BUY",
         "quantity": 0.01,
+        "quantity_unit": "LOTS",
         "entry_price": 1.1,
         "stop_loss": 1.09,
         "target_price": 1.12,
@@ -297,6 +298,7 @@ def test_process_request_passes_profile_position_cap_to_atomic_open(monkeypatch)
     result = queue.process_demo_request("request-cap")
     assert result["status"] == "PROCESSED"
     assert captured["max_open_positions"] == 2
+    assert captured["quantity_unit"] == "LOTS"
 
 
 
