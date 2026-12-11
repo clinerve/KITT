@@ -153,6 +153,7 @@ class BridgeHeartbeatRequest(BaseModel):
     candle_batches: list[MT5CandleBatch] = Field(default_factory=list, max_length=16)
     positions: list[MT5PositionSnapshot] = Field(default_factory=list, max_length=500)
     deals: list[MT5DealSnapshot] = Field(default_factory=list, max_length=500)
+    deal_history_truncated: bool = False
 
     @model_validator(mode="after")
     def validate_candle_batch_keys(self):
