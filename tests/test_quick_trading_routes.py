@@ -10,8 +10,8 @@ def test_start_quick_session_defaults_to_virtual_demo_and_is_non_broker(monkeypa
         "get_account",
         lambda account_id: {"id": account_id, "enabled": 1, "currency": "USD"},
     )
-    expected = {"id": "session-1", "status": "RUNNING"}
-    monkeypatch.setattr(quick_routes, "start_quick_session", lambda account_id, target: expected)
+    expected = {"id": "session-1", "status": "RUNNING", "execution_mode": "VIRTUAL_DEMO"}
+    monkeypatch.setattr(quick_routes, "start_quick_session", lambda account_id, target, *, execution_mode: {**expected, "execution_mode": execution_mode})
 
     result = quick_routes.create_quick_session(
         "demo-1",
@@ -58,7 +58,7 @@ def test_start_quick_session_maps_active_session_conflict(monkeypatch):
         lambda account_id: {"id": account_id, "enabled": 1, "currency": "USD"},
     )
 
-    def reject_duplicate(account_id, target):
+    def reject_duplicate(account_id, target, *, execution_mode):
         raise ValueError("This account already has an active Quick Trading session.")
 
     monkeypatch.setattr(quick_routes, "start_quick_session", reject_duplicate)
