@@ -88,6 +88,8 @@ def test_quick_demo_runtime_closes_only_session_owned_positions_after_target(
     assert result["session"]["net_session_pnl"] == pytest.approx(20.0)
     assert result["broker_orders_enabled"] is False
     assert result["order_submission_enabled"] is False
+    assert result["virtual_position_management_enabled"] is True
+    assert result["broker_position_closure_enabled"] is False
     owned_after = demo_account.list_demo_positions(account["id"], "CLOSED")
     assert [item["id"] for item in owned_after] == [owned["position_id"]]
     manual_open = demo_account.list_demo_positions(account["id"], "OPEN")
