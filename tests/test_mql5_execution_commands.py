@@ -229,7 +229,7 @@ def test_demo_position_management_refuses_looser_stop_and_oversized_close(comman
         "positions": [{
             "ticket": "90001", "symbol": "EURUSD", "direction": "BUY",
             "volume": 0.25, "price_open": 1.1000, "price_current": 1.1010,
-            "stop_loss": 1.1000, "take_profit": 1.1030, "comment": "KITT:abcdef0123456789",
+            "stop_loss": 1.1000, "take_profit": 1.1030, "magic": 123456, "comment": "KITT:abcdef0123456789",
         }],
     })
     with pytest.raises(ValueError, match="tighten protection"):
