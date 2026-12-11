@@ -96,19 +96,22 @@ def test_session_detail_returns_not_found(monkeypatch):
     assert error.value.status_code == 404
 
 
-def test_bind_quick_session_ownership_is_monitoring_only(monkeypatch):
+def test_bind_quick_session_ownership_enables_guarded_demo_execution(monkeypatch):
     expected = {"session_id": "session-1", "magic_number": 123, "comment_tag": "KQABC"}
     monkeypatch.setattr(
         quick_routes, "bind_quick_session_ownership", lambda session_id, profile_id: expected
     )
+    monkeypatch.setattr(quick_routes, "get_bridge_status", lambda profile_id: {
+        "account_trade_mode": "DEMO",
+    })
     result = quick_routes.bind_quick_session_broker_ownership(
         "session-1",
         quick_routes.QuickSessionOwnershipRequest(profile_id="default"),
     )
     assert result["ownership"] == expected
-    assert result["execution_enabled"] is False
-    assert result["order_submission_enabled"] is False
-    assert result["position_closure_enabled"] is False
+    assert result["execution_enabled"] is True
+    assert result["order_submission_enabled"] is True
+    assert result["position_closure_enabled"] is True
     assert result["order_submission_enabled"] is True
     assert result["position_closure_enabled"] is True
     assert result["position_closure_enabled"] is False
