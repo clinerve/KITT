@@ -128,6 +128,11 @@ string BuildInstrumentSnapshot(const string canonical_symbol, const string broke
    double point = SymbolInfoDouble(broker_symbol, SYMBOL_POINT);
    double tick_size = SymbolInfoDouble(broker_symbol, SYMBOL_TRADE_TICK_SIZE);
    double tick_value = SymbolInfoDouble(broker_symbol, SYMBOL_TRADE_TICK_VALUE);
+   double tick_value_profit = SymbolInfoDouble(broker_symbol, SYMBOL_TRADE_TICK_VALUE_PROFIT);
+   double tick_value_loss = SymbolInfoDouble(broker_symbol, SYMBOL_TRADE_TICK_VALUE_LOSS);
+   double contract_size = SymbolInfoDouble(broker_symbol, SYMBOL_TRADE_CONTRACT_SIZE);
+   string currency_profit = SymbolInfoString(broker_symbol, SYMBOL_CURRENCY_PROFIT);
+   string currency_margin = SymbolInfoString(broker_symbol, SYMBOL_CURRENCY_MARGIN);
    double volume_min = SymbolInfoDouble(broker_symbol, SYMBOL_VOLUME_MIN);
    double volume_max = SymbolInfoDouble(broker_symbol, SYMBOL_VOLUME_MAX);
    double volume_step = SymbolInfoDouble(broker_symbol, SYMBOL_VOLUME_STEP);
@@ -158,7 +163,12 @@ string BuildInstrumentSnapshot(const string canonical_symbol, const string broke
       "\"point\":" + DoubleToString(point, 10) + "," +
       "\"trade_tick_size\":" + DoubleToString(tick_size, 10) + "," +
       "\"trade_tick_value\":" + DoubleToString(tick_value, 10) + "," +
-      "\"volume_min\":" + DoubleToString(volume_min, 8) + "," +
+      "\"trade_tick_value_profit\":" + (IsFinitePositive(tick_value_profit) ? DoubleToString(tick_value_profit, 10) : "null") + "," +
+      "\"trade_tick_value_loss\":" + (IsFinitePositive(tick_value_loss) ? DoubleToString(tick_value_loss, 10) : "null") + "," +
+      "\"contract_size\":" + (IsFinitePositive(contract_size) ? DoubleToString(contract_size, 4) : "null") + "," +
+      "\"currency_profit\":" + (currency_profit != "" ? "\"" + JsonEscape(currency_profit) + "\"" : "null") + "," +
+      "\"currency_margin\":" + (currency_margin != "" ? "\"" + JsonEscape(currency_margin) + "\"" : "null") + "," +
+      "\"volume_min\": + DoubleToString(volume_min, 8) + "," +
       "\"volume_max\":" + DoubleToString(volume_max, 8) + "," +
       "\"volume_step\":" + DoubleToString(volume_step, 8) + "," +
       "\"trade_mode\":" + IntegerToString(trade_mode) + "," +
