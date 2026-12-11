@@ -168,7 +168,7 @@ string BuildInstrumentSnapshot(const string canonical_symbol, const string broke
       "\"contract_size\":" + (IsFinitePositive(contract_size) ? DoubleToString(contract_size, 4) : "null") + "," +
       "\"currency_profit\":" + (currency_profit != "" ? "\"" + JsonEscape(currency_profit) + "\"" : "null") + "," +
       "\"currency_margin\":" + (currency_margin != "" ? "\"" + JsonEscape(currency_margin) + "\"" : "null") + "," +
-      "\"volume_min\": + DoubleToString(volume_min, 8) + "," +
+      "\"volume_min\":" + DoubleToString(volume_min, 8) + "," +
       "\"volume_max\":" + DoubleToString(volume_max, 8) + "," +
       "\"volume_step\":" + DoubleToString(volume_step, 8) + "," +
       "\"trade_mode\":" + IntegerToString(trade_mode) + "," +
