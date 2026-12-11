@@ -304,6 +304,8 @@ def derive_broker_sizing_inputs(*, entry_price: float, stop_loss: float,
     risk_ticks = int(exact_risk_ticks.to_integral_value(rounding=ROUND_CEILING))
     tick_decimal = Decimal(str(tick_size))
     entry_decimal = Decimal(str(entry_price))
+    if entry_decimal % tick_decimal != 0:
+        raise ValueError("Entry price must align to the broker tick size.")
     normalized_stop = (
         entry_decimal - risk_ticks * tick_decimal
         if side == "BUY"
