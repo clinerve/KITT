@@ -90,6 +90,21 @@ def _fresh_prices(symbols: set[str], source: str | None) -> tuple[dict[str, floa
     return prices, feeds
 
 
+def quick_demo_session_feed_ready(
+    session_id: str, *, source: str | None
+) -> tuple[bool, dict[str, Any]]:
+    """Block new session entries unless every existing session position is monitorable."""
+    positions = _session_positions(session_id)
+    symbols = {
+        str(item["symbol"]).upper()
+        for item in positions if item.get("status") == "OPEN"
+    }
+    if not symbols:
+        return True, {}
+    prices, feeds = _fresh_prices(symbols, source)
+    return len(prices) == len(symbols), feeds
+
+
 def process_quick_demo_session(session_id: str, *, source: str | None) -> dict[str, Any]:
     """Update one VIRTUAL_DEMO session and close only positions linked to it."""
     from app.services.demo_account import get_account
