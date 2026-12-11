@@ -381,3 +381,64 @@ def test_automatic_setup_dispatch_ignores_non_pending_setups():
         "id": "setup-auto-3", "status": "WAIT"
     })
     assert result["status"] == "skipped"
+
+
+
+def test_autonomous_dispatch_binds_new_virtual_demo_position_to_active_quick_session(monkeypatch):
+    from app.services import demo_account, demo_sizing_profile, quick_trading
+
+    account = {"id": "demo-1", "enabled": 1}
+    session = {
+        "id": "quick-1", "account_id": "demo-1", "status": "RUNNING",
+        "execution_mode": "VIRTUAL_DEMO",
+    }
+    captured = {}
+    monkeypatch.setattr(queue, "autonomous_demo_allowed", lambda: True)
+    monkeypatch.setattr(demo_account, "get_account", lambda account_id=None: account)
+    monkeypatch.setattr(demo_sizing_profile, "get_profile", lambda account_id: {
+        "enabled": True, "quantity": 0.1, "leverage": 10,
+    })
+    monkeypatch.setattr(quick_trading, "get_active_quick_session", lambda account_id: session)
+
+    def submit(**kwargs):
+        captured.update(kwargs)
+        return {"status": "PROCESSED", "position_id": "virtual-position-1"}
+
+    monkeypatch.setattr(queue, "submit_demo_setup", submit)
+    result = queue.dispatch_research_setup_to_demo_if_enabled({
+        "id": "setup-1", "status": "PENDING",
+    })
+    assert captured["quick_session_id"] == "quick-1"
+    assert result["quick_session_id"] == "quick-1"
+    assert result["execution_mode"] == "VIRTUAL_DEMO_ONLY"
+    assert result["broker_orders_enabled"] is False
+
+
+def test_autonomous_dispatch_stops_when_quick_session_is_closing(monkeypatch):
+    from app.services import demo_account, demo_sizing_profile, quick_trading
+
+    monkeypatch.setattr(queue, "autonomous_demo_allowed", lambda: True)
+    monkeypatch.setattr(
+        demo_account, "get_account",
+        lambda account_id=None: {"id": "demo-1", "enabled": 1},
+    )
+    monkeypatch.setattr(
+        quick_trading, "get_active_quick_session",
+        lambda account_id: {
+            "id": "quick-1", "account_id": "demo-1", "status": "CLOSING",
+            "execution_mode": "VIRTUAL_DEMO",
+        },
+    )
+    monkeypatch.setattr(
+        demo_sizing_profile, "get_profile",
+        lambda account_id: pytest.fail("A closing session must not load a sizing profile."),
+    )
+    monkeypatch.setattr(
+        queue, "submit_demo_setup",
+        lambda **kwargs: pytest.fail("A closing session must not dispatch a setup."),
+    )
+    result = queue.dispatch_research_setup_to_demo_if_enabled({
+        "id": "setup-2", "status": "PENDING",
+    })
+    assert result["status"] == "quick_session_closing"
+    assert result["broker_orders_enabled"] is False
