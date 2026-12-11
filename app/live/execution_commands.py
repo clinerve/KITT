@@ -74,18 +74,28 @@ def read_live_quick_execution_permission(profile_id: str) -> dict[str, Any]:
             (profile_id,),
         ).fetchone()
     bridge = get_bridge_status(profile_id)
+    terminal_ready = _live_terminal(binding, bridge)
     if row is None:
         return {"profile_id": profile_id, "armed": False, "risk_percent": 0.25,
-                "account_mode": bridge.get("account_trade_mode", "UNKNOWN")}
+                "account_mode": bridge.get("account_trade_mode", "UNKNOWN"),
+                "terminal_ready": terminal_ready}
     result = dict(row)
     identity_matches = (
         result["broker"] == binding.get("broker")
         and str(result["account_id"]) == str(binding.get("account_id") or "")
         and str(result["server_name"]).casefold() == str(binding.get("server_name") or "").casefold()
     )
-    result["armed"] = bool(result["armed"] and identity_matches and _live_terminal(binding, bridge))
+    mode_mismatch = bridge.get("account_trade_mode") in {"DEMO", "CONTEST"}
+    if result["armed"] and (not identity_matches or mode_mismatch):
+        with get_connection() as db:
+            db.execute(
+                "UPDATE live_quick_execution_permissions SET armed=0, updated_at=? WHERE profile_id=?",
+                (_now().isoformat(), profile_id),
+            )
+        result["armed"] = 0
+    result["armed"] = bool(result["armed"] and identity_matches and terminal_ready)
     result["account_mode"] = bridge.get("account_trade_mode", "UNKNOWN")
-    result["terminal_ready"] = _live_terminal(binding, bridge)
+    result["terminal_ready"] = terminal_ready
     return result
 
 
