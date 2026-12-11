@@ -392,3 +392,134 @@ def test_confirm_closure_requires_closing_session(monkeypatch, status):
     )
     with pytest.raises(ValueError, match="Only a CLOSING"):
         ownership.confirm_quick_session_closure("session-1")
+
+
+
+def _sizing_bridge(positions=None):
+    return {
+        "profile_id": "default",
+        "broker": "HEADWAY",
+        "account_id": "6475712",
+        "server": "Headway-Demo",
+        "connected": True,
+        "authenticated": True,
+        "account_snapshot_usable": True,
+        "trading_allowed": True,
+        "account_currency": "USD",
+        "equity": 10000.0,
+        "free_margin": 9000.0,
+        "leverage": 100,
+        "positions": positions or [],
+        "instruments": [{
+            "symbol": "EURUSD",
+            "broker_symbol": "EURUSD",
+            "bid": 1.10000,
+            "ask": 1.10010,
+            "tick_time_msc": 1765380000000,
+            "trade_tick_size": 0.00001,
+            "trade_tick_value_loss": 1.0,
+            "contract_size": 100000.0,
+            "margin_per_lot_buy": 1100.0,
+            "margin_per_lot_sell": 1100.0,
+            "currency_profit": "USD",
+            "currency_margin": "USD",
+            "volume_min": 0.01,
+            "volume_max": 100.0,
+            "volume_step": 0.01,
+            "trade_mode": 4,
+            "quote_usable": True,
+        }],
+    }
+
+
+def _sizing_dependencies(monkeypatch, bridge):
+    monkeypatch.setattr(
+        ownership, "get_quick_session",
+        lambda session_id: {"id": session_id, "status": "RUNNING"},
+    )
+    monkeypatch.setattr(
+        ownership, "get_quick_session_ownership",
+        lambda session_id: {
+            "profile_id": "default", "broker": "HEADWAY",
+            "broker_account_id": "6475712", "server_name": "Headway-Demo",
+        },
+    )
+    monkeypatch.setattr(ownership, "get_bridge_status", lambda profile_id: bridge)
+    monkeypatch.setattr(
+        ownership, "identify_session_positions",
+        lambda session_id, snapshot: {
+            "broker": "HEADWAY", "account_id": "6475712",
+            "owned_position_count": sum(
+                1 for item in snapshot["positions"]
+                if item.get("magic") == 12345 and item.get("comment") == "KQSESSION01"
+            ),
+        },
+    )
+
+
+def test_quick_session_sizing_preflight_uses_broker_metadata_and_no_execution(monkeypatch):
+    bridge = _sizing_bridge()
+    _sizing_dependencies(monkeypatch, bridge)
+    result = ownership.calculate_quick_session_sizing_preflight(
+        "session-1", symbol="EURUSD", direction="BUY",
+        stop_loss=1.09910, risk_budget_percent=1.0,
+    )
+    sizing = result["sizing"]["sizing"]
+    assert sizing["approved"] is True
+    assert sizing["volume"] > 0
+    assert sizing["estimated_risk"] <= sizing["risk_cap"]
+    assert result["existing_account_risk"] == 0
+    assert result["account_position_count"] == 0
+    assert result["order_submission_enabled"] is False
+    assert result["position_closure_enabled"] is False
+
+
+def test_quick_session_sizing_preflight_accounts_for_manual_position_risk(monkeypatch):
+    bridge = _sizing_bridge(positions=[{
+        "ticket": "1001", "position_id": "9001", "symbol": "EURUSD",
+        "direction": "BUY", "volume": 0.10, "price_open": 1.10000,
+        "price_current": 1.10010, "profit": 1.0, "swap": 0.0,
+        "stop_loss": 1.09900, "take_profit": None,
+        "magic": 0, "comment": "manual",
+    }])
+    _sizing_dependencies(monkeypatch, bridge)
+    result = ownership.calculate_quick_session_sizing_preflight(
+        "session-1", symbol="EURUSD", direction="BUY",
+        stop_loss=1.09910, risk_budget_percent=1.0,
+    )
+    assert result["existing_account_risk"] == pytest.approx(10.0)
+    assert result["account_position_count"] == 1
+    assert result["session_owned_position_count"] == 0
+    assert result["sizing"]["sizing"]["remaining_risk"] == pytest.approx(90.0)
+
+
+def test_quick_session_sizing_preflight_blocks_open_positions_without_stop_loss(monkeypatch):
+    bridge = _sizing_bridge(positions=[{
+        "ticket": "1001", "position_id": "9001", "symbol": "EURUSD",
+        "direction": "BUY", "volume": 0.10, "price_open": 1.10000,
+        "price_current": 1.10010, "profit": 1.0, "swap": 0.0,
+        "stop_loss": None, "take_profit": None,
+        "magic": 0, "comment": "manual",
+    }])
+    _sizing_dependencies(monkeypatch, bridge)
+    with pytest.raises(ValueError, match="must have a valid broker-side stop loss"):
+        ownership.calculate_quick_session_sizing_preflight(
+            "session-1", symbol="EURUSD", direction="BUY",
+            stop_loss=1.09910, risk_budget_percent=1.0,
+        )
+
+
+def test_quick_session_sizing_preflight_requires_running_session(monkeypatch):
+    monkeypatch.setattr(
+        ownership, "get_quick_session",
+        lambda session_id: {"id": session_id, "status": "CLOSING"},
+    )
+    monkeypatch.setattr(
+        ownership, "get_quick_session_ownership",
+        lambda session_id: pytest.fail("Ownership must not be read for a closing session."),
+    )
+    with pytest.raises(ValueError, match="RUNNING"):
+        ownership.calculate_quick_session_sizing_preflight(
+            "session-1", symbol="EURUSD", direction="BUY",
+            stop_loss=1.09910, risk_budget_percent=1.0,
+        )
