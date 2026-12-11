@@ -38,8 +38,6 @@ def initialise_broker_profile_schema() -> None:
         columns = {row["name"] for row in db.execute("PRAGMA table_info(live_broker_profiles)").fetchall()}
         if "server_name" not in columns:
             db.execute("ALTER TABLE live_broker_profiles ADD COLUMN server_name TEXT")
-        if "live_execution_enabled" not in columns:
-            db.execute("ALTER TABLE live_broker_profiles ADD COLUMN live_execution_enabled INTEGER NOT NULL DEFAULT 0")
 
 
 def list_broker_options() -> dict:
@@ -69,7 +67,7 @@ def get_profile_broker(profile_id: str = DEFAULT_PROFILE_ID) -> dict:
     initialise_broker_profile_schema()
     with get_connection() as db:
         row = db.execute(
-            "SELECT profile_id, broker, account_id, server_name, connection_status, live_execution_enabled, created_at, updated_at "
+            "SELECT profile_id, broker, account_id, server_name, connection_status, created_at, updated_at "
             "FROM live_broker_profiles WHERE profile_id = ?",
             (profile_id,),
         ).fetchone()
@@ -81,12 +79,10 @@ def get_profile_broker(profile_id: str = DEFAULT_PROFILE_ID) -> dict:
             "connection_status": "NOT_CONFIGURED",
             "connected": False,
             "order_submission_enabled": False,
-            "live_execution_enabled": False,
         }
     result = dict(row)
     result["connected"] = False
     result["order_submission_enabled"] = False
-    result["live_execution_enabled"] = bool(result.get("live_execution_enabled", 0))
     result["adapter_status"] = "NOT_IMPLEMENTED"
     return result
 
@@ -136,7 +132,7 @@ def bind_profile_broker(
             else:
                 db.execute(
                     """UPDATE live_broker_profiles
-                       SET broker = ?, account_id = ?, server_name = ?, connection_status = 'NOT_CONNECTED', live_execution_enabled = 0, updated_at = ?
+                       SET broker = ?, account_id = ?, server_name = ?, connection_status = 'NOT_CONNECTED', updated_at = ?
                        WHERE profile_id = ?""",
                     (broker, account_id, server_name, now, profile_id),
                 )
@@ -159,35 +155,3 @@ def unbind_profile_broker(profile_id: str) -> dict:
         )
     return get_profile_broker(profile_id)
 
-
-def set_profile_live_execution(profile_id: str, enabled: bool) -> dict:
-    """Explicitly arm/disarm Live order delivery after verifying the paired real account."""
-    if not isinstance(enabled, bool):
-        raise ValueError("Live execution setting must be a boolean.")
-    initialise_broker_profile_schema()
-    binding = get_profile_broker(profile_id)
-    if not binding.get("broker") or not binding.get("account_id") or not binding.get("server_name"):
-        raise ValueError("A complete broker account and MT5 server binding is required.")
-    if enabled:
-        # Import lazily to avoid the accounts <-> bridge module dependency cycle.
-        from app.live.bridge import get_bridge_status
-        bridge = get_bridge_status(profile_id)
-        if (
-            bridge.get("connected") is not True
-            or bridge.get("authenticated") is not True
-            or bridge.get("trading_allowed") is not True
-            or bridge.get("account_trade_mode") != "REAL"
-            or bridge.get("broker") != binding["broker"]
-            or str(bridge.get("account_id") or "") != str(binding["account_id"])
-            or str(bridge.get("server") or "").casefold() != str(binding["server_name"]).casefold()
-            or bridge.get("account_snapshot_usable") is not True
-        ):
-            raise ValueError("Live execution can only be armed against a fresh, authenticated, trading-enabled matching REAL MT5 account.")
-    with get_connection() as db:
-        changed = db.execute(
-            "UPDATE live_broker_profiles SET live_execution_enabled=?, updated_at=? WHERE profile_id=?",
-            (int(enabled), _now(), profile_id),
-        ).rowcount
-        if not changed:
-            raise ValueError("Broker profile was not found.")
-    return get_profile_broker(profile_id)
