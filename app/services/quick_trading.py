@@ -253,6 +253,39 @@ def evaluate_quick_session(session_id: str, *, realised_pnl: float, floating_pnl
     return _session_dict(updated)
 
 
+
+def request_quick_session_close_if_deadline(
+    session_id: str, *, now: datetime | None = None,
+) -> dict[str, Any]:
+    """Request deadline closure without treating stale P/L as a fresh measurement."""
+    current = now or _now()
+    current_iso = _iso(current)
+    initialise_quick_session_schema()
+    with get_connection() as db:
+        db.execute("BEGIN IMMEDIATE")
+        row = db.execute(
+            "SELECT * FROM quick_trading_sessions WHERE id = ?",
+            (session_id,),
+        ).fetchone()
+        if row is None:
+            raise ValueError("Quick Trading session was not found.")
+        if row["status"] != "RUNNING" or current.astimezone(timezone.utc) < _parse(row["deadline_at"]):
+            return _session_dict(row)
+        db.execute("""
+            UPDATE quick_trading_sessions
+            SET status = 'CLOSING',
+                close_reason = 'MAXIMUM_DURATION_REACHED',
+                close_requested_at = ?,
+                updated_at = ?
+            WHERE id = ? AND status = 'RUNNING'
+        """, (current_iso, current_iso, session_id))
+        updated = db.execute(
+            "SELECT * FROM quick_trading_sessions WHERE id = ?",
+            (session_id,),
+        ).fetchone()
+    return _session_dict(updated)
+
+
 def complete_quick_session(session_id: str, *, all_session_positions_closed: bool,
                             now: datetime | None = None) -> dict[str, Any]:
     """Complete only after an execution adapter confirms all session-owned positions are closed."""
