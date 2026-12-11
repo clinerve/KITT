@@ -26,14 +26,14 @@ def signal_db(tmp_path, monkeypatch):
     monkeypatch.setattr(
         delivery, "get_profile_broker",
         lambda profile_id: {
-            "broker": "HEADWAY", "account_id": "demo-123",
+            "broker": "HEADWAY", "account_id": "demo-123", "server_name": "Headway-Demo",
         },
     )
     monkeypatch.setattr(
         delivery, "get_bridge_status",
         lambda profile_id: {
             "connected": True, "authenticated": True,
-            "broker": "HEADWAY", "account_id": "demo-123",
+            "broker": "HEADWAY", "account_id": "demo-123", "server": "Headway-Demo",
             "instruments": [{
                 "symbol": "EURUSD", "quote_usable": True,
                 "bid": 1.1000, "ask": 1.1001,
@@ -108,7 +108,7 @@ def test_signal_delivery_requires_matching_live_authenticated_terminal(signal_db
             "broker": "HEADWAY", "account_id": "demo-123",
         },
     )
-    with pytest.raises(ValueError, match="fresh authenticated MT5 connection"):
+    with pytest.raises(ValueError, match="fresh, matching Demo/Trial MT5 terminal"):
         delivery.poll_signals("profile-a")
 
 
@@ -334,13 +334,13 @@ def test_signal_is_rejected_after_profile_account_binding_changes(signal_db, mon
     )
     monkeypatch.setattr(
         delivery, "get_profile_broker",
-        lambda profile_id: {"broker": "HEADWAY", "account_id": "new-demo-account"},
+        lambda profile_id: {"broker": "HEADWAY", "account_id": "new-demo-account", "server_name": "Headway-Demo"},
     )
     monkeypatch.setattr(
         delivery, "get_bridge_status",
         lambda profile_id: {
             "connected": True, "authenticated": True,
-            "broker": "HEADWAY", "account_id": "new-demo-account",
+            "broker": "HEADWAY", "account_id": "new-demo-account", "server": "Headway-Demo",
             "instruments": [{
                 "symbol": "EURUSD", "quote_usable": True,
                 "bid": 1.1000, "ask": 1.1001,
