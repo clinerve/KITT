@@ -1,4 +1,5 @@
 from contextlib import contextmanager
+import json
 import sqlite3
 from datetime import datetime, timedelta, timezone
 
@@ -113,6 +114,12 @@ def test_signal_poll_and_ack_are_idempotent_and_read_only(signal_db):
     assert first["signals"][0]["signal_id"] == published["signal_id"]
     assert second["signals"][0]["delivery_count"] == 2
     assert first["order_submission_enabled"] is False
+    with delivery.get_connection() as db:
+        audit_row = db.execute(
+            "SELECT risk_assessment_json FROM live_bridge_signals WHERE signal_id=?",
+            (published["signal_id"],),
+        ).fetchone()
+    assert json.loads(audit_row["risk_assessment_json"])["decision"] == "approved_for_delivery"
     delivered = first["signals"][0]
     assert delivered["risk_approved"] is True
     assert delivered["account_id"] == "demo-123"
