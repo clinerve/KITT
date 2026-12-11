@@ -30,6 +30,11 @@ class InstrumentSnapshot(BaseModel):
     point: float = Field(gt=0)
     trade_tick_size: float = Field(gt=0)
     trade_tick_value: float = Field(gt=0)
+    trade_tick_value_profit: float | None = Field(default=None, gt=0)
+    trade_tick_value_loss: float | None = Field(default=None, gt=0)
+    contract_size: float | None = Field(default=None, gt=0)
+    currency_profit: str | None = Field(default=None, max_length=12)
+    currency_margin: str | None = Field(default=None, max_length=12)
     volume_min: float = Field(gt=0)
     volume_max: float = Field(gt=0)
     volume_step: float = Field(gt=0)
@@ -40,8 +45,13 @@ class InstrumentSnapshot(BaseModel):
     def validate_quote_and_volume(self):
         values = (self.bid, self.ask, self.point, self.trade_tick_size,
                   self.trade_tick_value, self.volume_min, self.volume_max, self.volume_step)
-        if not all(__import__("math").isfinite(value) for value in values):
+        optional_values = (
+            self.trade_tick_value_profit, self.trade_tick_value_loss, self.contract_size
+        )
+        if not all(math.isfinite(value) for value in values):
             raise ValueError("Instrument quote and trading specifications must be finite.")
+        if not all(value is None or math.isfinite(value) for value in optional_values):
+            raise ValueError("Optional instrument contract metadata must be finite.")
         if self.bid <= 0 or self.ask < self.bid:
             raise ValueError("Instrument bid/ask quote is invalid.")
         if self.volume_min > self.volume_max or self.volume_step > self.volume_max:
