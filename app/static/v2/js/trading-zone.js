@@ -384,10 +384,18 @@
             </div>
         ` : `<div class="kitt-quick-session-empty">No active Quick Trading session for this account.</div>`;
 
-        const sourceOptions = environment === "REAL"
-            ? `<option value="BROKER_MONITOR_ONLY">Connected MT5 Live account</option>`
-            : `<option value="VIRTUAL_DEMO" ${state.quickSource === "VIRTUAL_DEMO" ? "selected" : ""}>Virtual Demo account</option>
-               ${brokerAvailable ? `<option value="BROKER_MONITOR_ONLY" ${state.quickSource === "BROKER_MONITOR_ONLY" ? "selected" : ""}>MT5 Demo account (${escapeHTML(binding.broker)} ${escapeHTML(binding.account_id)})</option>` : ""}`;
+        let sourceOptions = "";
+        if (environment === "REAL") {
+            sourceOptions = `<option value="BROKER_MONITOR_ONLY">Connected MT5 Live account</option>`;
+        } else {
+            if (virtualAvailable) {
+                sourceOptions += `<option value="VIRTUAL_DEMO" ${state.quickSource === "VIRTUAL_DEMO" ? "selected" : ""}>Virtual Demo account</option>`;
+            }
+            if (brokerAvailable) {
+                sourceOptions += `<option value="BROKER_MONITOR_ONLY" ${state.quickSource === "BROKER_MONITOR_ONLY" ? "selected" : ""}>MT5 Demo account (${escapeHTML(binding.broker)} ${escapeHTML(binding.account_id)})</option>`;
+            }
+            if (!sourceOptions) sourceOptions = `<option value="" disabled selected>No Demo account available</option>`;
+        }
         const liveArmPanel = environment === "REAL" && brokerAvailable && livePermission.armed !== true ? `
             <div class="kitt-zone-card">
                 <h3>Arm Live Quick Trading</h3>
@@ -422,7 +430,7 @@
                 <p>Set a net-profit target and a maximum 30-minute window. KITT stops new entries at the target or deadline, then manages only positions owned by this Quick session. Demo and Live use the same signal intelligence, but Live entries require explicit arming.</p>
                 <div class="kitt-quick-account-state">
                     <strong>${environment === "REAL" ? "LIVE ACCOUNT" : "DEMO ENVIRONMENT"}</strong>
-                    <span>${brokerAvailable ? `${escapeHTML(binding.broker)} · ${escapeHTML(binding.account_id)} · ${escapeHTML(bridge.server)}` : environment === "REAL" ? "No verified Live account" : "Virtual Demo available"}</span>
+                    <span>${brokerAvailable ? `${escapeHTML(binding.broker)} · ${escapeHTML(binding.account_id)} · ${escapeHTML(bridge.server)}` : environment === "REAL" ? "No verified Live account" : virtualAvailable ? "Virtual Demo available" : "Create a USD Virtual Demo account or pair an MT5 Demo account."}</span>
                     ${environment === "REAL" ? `<span>Live Quick permission: ${livePermission.armed === true ? "ARMED" : "NOT ARMED"}</span>` : ""}
                 </div>
                 ${sourceSelect}
