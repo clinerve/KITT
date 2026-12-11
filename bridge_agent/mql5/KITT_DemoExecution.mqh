@@ -33,14 +33,16 @@ bool KITT_SendExecutionAck(const string command_id, const string outcome,
    string path = "/live-api/profiles/" + ProfileId + "/bridge/execution/ack";
    string terminal_id = KITT_TerminalInstanceId();
    if(terminal_id == "") return false;
-   string payload = "{\\"command_id\\":\\"" + JsonEscape(command_id) +
-      "\\",\\"terminal_id\\":\\"" + terminal_id +
-      "\\",\\"outcome\\":\\"" + outcome +
-      "\\",\\"terminal_ticket\\":\\"" + JsonEscape(ticket) +
-      "\\",\\"fill_price\\":" + (IsFinitePositive(price) ? DoubleToString(price, 10) : "null") +
-      ",\\"filled_volume\\":" + (IsFinitePositive(volume) ? DoubleToString(volume, 8) : "null") +
-      ",\\"retcode\\":" + IntegerToString(retcode) +
-      ",\\"reason\\":\\"" + JsonEscape(reason) + "\\"}";
+   string terminal_id = KITT_TerminalInstanceId();
+   if(terminal_id == "") return false;
+   string payload = "{\"command_id\":\"" + JsonEscape(command_id) +
+      "\",\"terminal_id\":\"" + terminal_id +
+      "\",\"outcome\":\"" + outcome +
+      "\",\"terminal_ticket\":\"" + JsonEscape(ticket) +
+      "\",\"fill_price\":" + (IsFinitePositive(price) ? DoubleToString(price, 10) : "null") +
+      ",\"filled_volume\":" + (IsFinitePositive(volume) ? DoubleToString(volume, 8) : "null") +
+      ",\"retcode\":" + IntegerToString(retcode) +
+      ",\"reason\":\"" + JsonEscape(reason) + "\"}";
    long timestamp = (long)TimeGMT();
    g_nonce_counter++;
    string nonce = IntegerToString(timestamp) + "-" +
@@ -246,7 +248,9 @@ bool KITT_PollDemoExecution()
    string path="/live-api/profiles/"+ProfileId+"/bridge/execution/poll";
    string terminal_id=KITT_TerminalInstanceId();
    if(terminal_id=="") return false;
-   string payload="{\\"limit\\":1,\\"terminal_id\\":\\""+terminal_id+"\\"}";
+   string terminal_id=KITT_TerminalInstanceId();
+   if(terminal_id=="") return false;
+   string payload="{\"limit\":1,\"terminal_id\":\""+terminal_id+"\"}";
    long timestamp=(long)TimeGMT();
    g_nonce_counter++;
    string nonce=IntegerToString(timestamp)+"-"+IntegerToString((long)GetTickCount64())+"-"+IntegerToString(g_nonce_counter);
