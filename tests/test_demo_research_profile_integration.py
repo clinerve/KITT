@@ -88,7 +88,7 @@ def test_profiled_research_setup_keeps_account_and_limits_through_monitoring(
         },
     )
 
-    monitored = demo_position_monitor.monitor_current_demo_account_positions()
+    monitored = demo_position_monitor.monitor_current_demo_account_positions(source="mt5_bridge:headway:6475712")
 
     assert monitored["status"] == "monitored"
     assert monitored["account_id"] == account["id"]
