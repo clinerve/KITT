@@ -56,6 +56,7 @@ from app.api.live_routes import router as live_router
 from app.live.accounts import initialise_broker_profile_schema
 from app.live.bridge import initialise_live_bridge_schema
 from app.api.research_job_routes import router as research_job_router
+from app.api.quick_routes import router as quick_router
 
 
 @asynccontextmanager
@@ -131,6 +132,7 @@ app.include_router(scheduler_router)
 app.include_router(activity_router)
 app.include_router(live_router)
 app.include_router(research_job_router)
+app.include_router(quick_router)
 
 
 @app.get("/status")
