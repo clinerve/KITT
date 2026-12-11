@@ -137,8 +137,8 @@ def record_bridge_heartbeat(profile_id: str, payload: Any) -> dict[str, Any]:
         positions.append(item.model_dump())
     if len({item["ticket"] for item in positions}) != len(positions):
         raise ValueError("Bridge payload contains duplicate position tickets.")
-    if positions and not payload.authenticated:
-        raise ValueError("Unauthenticated bridge heartbeats cannot report positions.")
+    if positions and not (payload.authenticated and payload.terminal_connected):
+        raise ValueError("Disconnected or unauthenticated bridge heartbeats cannot report positions.")
     deals = []
     for item in payload.deals:
         if item.symbol not in SUPPORTED_MARKET_SYMBOLS:
@@ -152,8 +152,8 @@ def record_bridge_heartbeat(profile_id: str, payload: Any) -> dict[str, Any]:
         deals.append(item.model_dump())
     if len({item["ticket"] for item in deals}) != len(deals):
         raise ValueError("Bridge payload contains duplicate deal tickets.")
-    if deals and not payload.authenticated:
-        raise ValueError("Unauthenticated bridge heartbeats cannot report deal history.")
+    if deals and not (payload.authenticated and payload.terminal_connected):
+        raise ValueError("Disconnected or unauthenticated bridge heartbeats cannot report deal history.")
     seen_at = datetime.now(timezone.utc).isoformat()
     with get_connection() as db:
         db.execute("""INSERT INTO live_bridge_heartbeats (
