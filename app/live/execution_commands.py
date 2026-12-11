@@ -453,6 +453,7 @@ def poll_demo_execution_commands(profile_id: str, *, terminal_id: str, limit: in
     bridge = get_bridge_status(profile_id)
     if not _execution_terminal(profile_id, binding, bridge):
         raise ValueError("Execution commands require a matching Demo terminal or explicitly armed Live terminal.")
+    is_live = bridge.get("account_trade_mode") == "REAL"
     now = _now().isoformat()
     with get_connection() as db:
         db.execute("""
