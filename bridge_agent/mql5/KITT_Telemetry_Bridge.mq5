@@ -650,10 +650,9 @@ int OnInit()
       CandleSyncSeconds < 30 || CandleSyncSeconds > 3600 ||
       HttpTimeoutMilliseconds < 1000 || HttpTimeoutMilliseconds > 60000 ||
       CandleHistoryBars < 30 || CandleHistoryBars > 500 ||
-      DealHistoryLookbackHours < 1 || DealHistoryLookbackHours > 24 ||
-      false)
+      DealHistoryLookbackHours < 1 || DealHistoryLookbackHours > 24)
    {
-      Print("KITT bridge: one or more timing/history/UTC offset inputs are invalid.");
+      Print("KITT bridge: one or more timing/history inputs are invalid.");
       return INIT_PARAMETERS_INCORRECT;
    }
    if(!IsSafeApiBaseUrl(ApiBaseUrl))
