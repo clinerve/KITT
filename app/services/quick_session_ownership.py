@@ -1,4 +1,4 @@
-"""Persisted Quick Trading session ownership tags for read-only MT5 reconciliation."""
+"""Persisted Quick Trading session ownership tags for broker-safe MT5 reconciliation."""
 from __future__ import annotations
 
 import hashlib
@@ -11,7 +11,7 @@ from typing import Any
 from app.db.database import get_connection
 from app.live.accounts import get_profile_broker
 from app.live.bridge import get_bridge_deal_history, get_bridge_status
-from app.live.execution_commands import _demo_terminal, queue_demo_position_management
+from app.live.execution_commands import _trading_terminal, queue_demo_position_management
 from app.services.quick_trading import (
     calculate_bridge_aware_volume, complete_quick_session,
     derive_broker_sizing_inputs, evaluate_quick_session, get_quick_session,
@@ -64,8 +64,8 @@ def _resolve_identity(session_id: str, profile_id: str) -> dict[str, str]:
         raise ValueError("Bridge identity does not match the selected broker account.")
     if str(bridge.get("server") or "").casefold() != server.casefold():
         raise ValueError("Bridge server does not match the selected broker account.")
-    if not _demo_terminal(binding, bridge):
-        raise ValueError("A fresh, trading-enabled matching Demo/Trial MT5 terminal is required before session ownership can be bound.")
+    if not _trading_terminal(binding, bridge):
+        raise ValueError("Quick Trading requires a matching Demo terminal or an explicitly armed matching REAL terminal before session ownership can be bound.")
     return {
         "profile_id": profile_id, "broker": broker,
         "broker_account_id": account_id, "server_name": server,
@@ -75,7 +75,7 @@ def _resolve_identity(session_id: str, profile_id: str) -> dict[str, str]:
 def bind_quick_session_ownership(
     session_id: str, profile_id: str, *, now: datetime | None = None
 ) -> dict[str, Any]:
-    """Create one immutable broker/account identity; this does not enable execution."""
+    """Create one immutable broker/account identity; execution still follows account-mode gates."""
     if not isinstance(session_id, str) or not session_id.strip():
         raise ValueError("A Quick Trading session ID is required.")
     if not isinstance(profile_id, str) or not profile_id.strip():
@@ -311,7 +311,7 @@ def reconcile_quick_session_pnl(session_id: str) -> dict[str, Any]:
 
 
 def process_quick_broker_session(session_id: str) -> dict[str, Any]:
-    """Reconcile one broker-bound session and queue only its own Demo position closures."""
+    """Reconcile one broker-bound session and queue only its own account-bound position closures."""
     session = get_quick_session(session_id)
     if session is None:
         raise ValueError("Quick Trading session was not found.")
@@ -364,7 +364,7 @@ def process_quick_broker_session(session_id: str) -> dict[str, Any]:
 
 
 def process_active_quick_broker_sessions() -> dict[str, Any]:
-    """Run target/deadline and Demo closure management for every active broker-bound Quick session."""
+    """Run target/deadline and account-bound closure management for active broker Quick sessions."""
     from app.services.quick_trading import list_active_quick_sessions
 
     sessions = list_active_quick_sessions("BROKER_MONITOR_ONLY")
