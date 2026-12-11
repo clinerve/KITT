@@ -580,3 +580,33 @@ def test_quick_session_rejects_unsupported_execution_mode(session_db):
         quick_trading.start_quick_session(
             "demo", 25, execution_mode="LIVE_EXECUTION",
         )
+
+
+
+def test_quick_session_schema_migrates_existing_rows_to_virtual_demo_mode(tmp_path, monkeypatch):
+    import sqlite3
+    from app.db import database
+
+    path = tmp_path / "legacy-quick.db"
+    monkeypatch.setattr(database, "DATABASE_PATH", path)
+    with sqlite3.connect(path) as db:
+        db.execute("""CREATE TABLE quick_trading_sessions (
+            id TEXT PRIMARY KEY, account_id TEXT NOT NULL, profit_target REAL NOT NULL,
+            started_at TEXT NOT NULL, deadline_at TEXT NOT NULL, status TEXT NOT NULL,
+            realised_pnl REAL NOT NULL DEFAULT 0, floating_pnl REAL NOT NULL DEFAULT 0,
+            costs REAL NOT NULL DEFAULT 0, net_session_pnl REAL NOT NULL DEFAULT 0,
+            close_reason TEXT, close_requested_at TEXT, completed_at TEXT,
+            failure_reason TEXT, created_at TEXT NOT NULL, updated_at TEXT NOT NULL
+        )""")
+        db.execute("""INSERT INTO quick_trading_sessions (
+            id, account_id, profit_target, started_at, deadline_at, status,
+            created_at, updated_at
+        ) VALUES ('legacy-1', 'demo-1', 25, '2026-12-11T10:00:00+00:00',
+                  '2026-12-11T10:30:00+00:00', 'RUNNING',
+                  '2026-12-11T10:00:00+00:00', '2026-12-11T10:00:00+00:00')""")
+    quick_trading.initialise_quick_session_schema()
+    with sqlite3.connect(path) as db:
+        row = db.execute(
+            "SELECT execution_mode FROM quick_trading_sessions WHERE id = 'legacy-1'"
+        ).fetchone()
+    assert row[0] == "VIRTUAL_DEMO"
