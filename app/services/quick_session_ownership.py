@@ -11,6 +11,7 @@ from typing import Any
 from app.db.database import get_connection
 from app.live.accounts import get_profile_broker
 from app.live.bridge import get_bridge_deal_history, get_bridge_status
+from app.live.execution_commands import queue_demo_position_management
 from app.services.quick_trading import (
     calculate_bridge_aware_volume, complete_quick_session,
     derive_broker_sizing_inputs, evaluate_quick_session, get_quick_session,
@@ -301,6 +302,59 @@ def reconcile_quick_session_pnl(session_id: str) -> dict[str, Any]:
         "position_closure_enabled": False,
     }
 
+
+
+def process_quick_broker_session(session_id: str) -> dict[str, Any]:
+    """Reconcile one broker-bound session and queue only its own Demo position closures."""
+    session = get_quick_session(session_id)
+    if session is None:
+        raise ValueError("Quick Trading session was not found.")
+    if session.get("execution_mode") != "BROKER_MONITOR_ONLY":
+        raise ValueError("Broker session processing requires a BROKER_MONITOR_ONLY session.")
+    if session.get("status") not in {"RUNNING", "CLOSING"}:
+        return {"session": session, "status": session["status"].lower(),
+                "close_commands": [], "order_submission_enabled": False}
+
+    reconciliation = reconcile_quick_session_pnl(session_id)
+    session = reconciliation["session"]
+    queued: list[dict[str, Any]] = []
+    if session.get("status") == "CLOSING":
+        ownership = get_quick_session_ownership(session_id)
+        if ownership is None:
+            raise ValueError("Quick Trading session has no persisted broker ownership identity.")
+        bridge = get_bridge_status(ownership["profile_id"])
+        positions = identify_session_positions(session_id, bridge)["owned_positions"]
+        for position in positions:
+            ticket = str(position.get("ticket") or "")
+            volume = float(position.get("volume") or 0)
+            if not ticket or not math.isfinite(volume) or volume <= 0:
+                raise ValueError("A session-owned position has invalid ticket or volume data.")
+            queued.append(queue_demo_position_management(
+                ownership["profile_id"], action="CLOSE",
+                position_ticket=ticket, close_volume=volume,
+                owner_magic=int(ownership["magic_number"]),
+                owner_comment=str(ownership["comment_tag"]),
+            ))
+        if not positions:
+            closure = confirm_quick_session_closure(session_id)
+            return {
+                "status": "completed", "session": closure["session"],
+                "reconciliation": closure["final_reconciliation"],
+                "close_commands": [], "all_session_positions_closed": True,
+                "order_submission_enabled": False, "position_closure_enabled": True,
+            }
+        return {
+            "status": "closing_commands_queued" if queued else "closing_waiting",
+            "session": session, "reconciliation": reconciliation,
+            "close_commands": queued, "owned_positions_remaining": len(positions),
+            "all_session_positions_closed": False,
+            "order_submission_enabled": False, "position_closure_enabled": True,
+        }
+    return {
+        "status": "running", "session": session,
+        "reconciliation": reconciliation, "close_commands": [],
+        "order_submission_enabled": False, "position_closure_enabled": False,
+    }
 
 
 def confirm_quick_session_closure(session_id: str) -> dict[str, Any]:
