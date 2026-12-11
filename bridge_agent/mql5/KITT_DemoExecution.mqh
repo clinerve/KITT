@@ -171,7 +171,7 @@ bool KITT_ManageDemoPosition(const string json,const string action)
    ZeroMemory(request);ZeroMemory(check);ZeroMemory(result);
    request.symbol=broker_symbol;
    request.position=ticket;
-   request.magic=(ulong)KittMagicNumber;
+   request.magic=(ulong)position_magic;
    request.comment=(action=="CLOSE"?position_comment+":"+StringSubstr(id,0,12):
       "KITT-MGMT:"+StringSubstr(id,0,12));
    if(action=="MODIFY")
