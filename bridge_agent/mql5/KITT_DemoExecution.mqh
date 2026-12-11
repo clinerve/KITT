@@ -267,8 +267,8 @@ bool KITT_ExecuteDemoCommand(const string json)
    string command_type="";
    if(JsonReadString(json,"command_type",command_type)&&command_type!="OPEN")
       return KITT_ManageDemoPosition(json,command_type);
-   string id="", broker="", account="", server="", symbol="", side="", expiry="";
-   double volume=0, entry=0, max_deviation=0, sl=0, tp=0, risk_cash=0;
+   string id="", broker="", account="", server="", symbol="", side="", expiry="", position_comment="";
+   double volume=0, entry=0, max_deviation=0, sl=0, tp=0, risk_cash=0, position_magic=0;
    if(!JsonReadString(json,"command_id",id) ||
       !JsonReadString(json,"broker",broker) ||
       !JsonReadString(json,"account_id",account) ||
@@ -284,6 +284,9 @@ bool KITT_ExecuteDemoCommand(const string json)
       !JsonReadNumber(json,"risk_cash",risk_cash))
       return false;
 
+   if(!JsonReadNumber(json,"position_magic",position_magic)) position_magic=(double)KittMagicNumber;
+   if(!JsonReadString(json,"position_comment",position_comment))
+      position_comment="KITT:"+StringSubstr(id,0,16);
    if(!KITT_ExecutionAllowed()) return false;
    if(broker != BrokerCode || account != ExpectedAccountLogin || server != ExpectedServerName ||
       (symbol != "EURUSD" && symbol != "XAUUSD") || (side != "BUY" && side != "SELL") ||
@@ -306,7 +309,8 @@ bool KITT_ExecuteDemoCommand(const string json)
    }
 
    string marker = "KITT_EXEC_" + StringSubstr(id,0,24);
-   string comment_tag="KITT:"+StringSubstr(id,0,16);
+   string comment_tag=position_comment;
+   if(comment_tag=="") comment_tag="KITT:"+StringSubstr(id,0,16);
    if(GlobalVariableCheck(marker)||KITT_BrokerOrderAlreadySeen(comment_tag))
    {
       KITT_SendExecutionAck(id,"UNKNOWN","",0,0,0,"Prior terminal marker or broker order found; reconcile before retry.");
@@ -404,8 +408,8 @@ bool KITT_ExecuteDemoCommand(const string json)
    request.sl=rounded_sl;
    request.tp=rounded_tp;
    request.deviation=(ulong)MaxExecutionSlippagePoints;
-   request.magic=(ulong)KittMagicNumber;
-   request.comment="KITT:"+StringSubstr(id,0,16);
+   request.magic=(ulong)position_magic;
+   request.comment=position_comment;
    request.type_time=ORDER_TIME_GTC;
    request.type_filling=((filling&SYMBOL_FILLING_IOC)==SYMBOL_FILLING_IOC?
       ORDER_FILLING_IOC:ORDER_FILLING_FOK);
