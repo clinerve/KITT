@@ -51,6 +51,7 @@ def initialise_execution_command_schema() -> None:
                 direction TEXT NOT NULL CHECK(direction IN ('BUY','SELL')),
                 volume REAL NOT NULL,
                 entry_price REAL NOT NULL,
+                max_entry_deviation REAL NOT NULL,
                 stop_loss REAL NOT NULL,
                 take_profit REAL NOT NULL,
                 risk_percent REAL NOT NULL,
@@ -157,14 +158,14 @@ def _create_for_signal(profile_id: str, signal: dict[str, Any], risk_percent: fl
         db.execute("""
             INSERT OR IGNORE INTO mt5_execution_commands (
                 command_id, profile_id, signal_id, broker, account_id, server_name,
-                symbol, direction, volume, entry_price, stop_loss, take_profit,
+                symbol, direction, volume, entry_price, max_entry_deviation, stop_loss, take_profit,
                 risk_percent, risk_cash, estimated_margin, state, expires_at,
                 created_at, updated_at
-            ) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)
+            ) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)
         """, (
             command_id, profile_id, signal["signal_id"], binding["broker"],
             str(binding["account_id"]), str(bridge["server"]), signal["symbol"],
-            signal["direction"], sizing["volume"], signal["entry_price"],
+            signal["direction"], sizing["volume"], signal["entry_price"], atr * 0.5,
             signal["stop_loss"], target, sizing["risk_percent"], sizing["risk_cash"],
             sizing["estimated_margin"], "QUEUED", signal["expires_at"], now, now,
         ))
@@ -230,6 +231,7 @@ def poll_demo_execution_commands(profile_id: str, *, limit: int = 1) -> dict[str
                     "direction": item["direction"],
                     "volume": item["volume"],
                     "entry_price": item["entry_price"],
+                    "max_entry_deviation": item["max_entry_deviation"],
                     "stop_loss": item["stop_loss"],
                     "take_profit": item["take_profit"],
                     "risk_percent": item["risk_percent"],
