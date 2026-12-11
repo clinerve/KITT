@@ -19,6 +19,7 @@ input int HeartbeatSeconds = 15;
 input int CandleSyncSeconds = 60;
 input int SignalPollSeconds = 1;
 input bool EnableDemoOrderExecution = true;
+input bool EnableLiveOrderExecution = false;
 input int ExecutionPollSeconds = 1;
 input int MaxExecutionSlippagePoints = 20;
 input long KittMagicNumber = 6121101;
@@ -482,6 +483,10 @@ string BuildHeartbeatPayload(const bool include_candles)
       (bool)MQLInfoInteger(MQL_TRADE_ALLOWED);
 
    string currency = identity_matches ? AccountInfoString(ACCOUNT_CURRENCY) : "";
+   long trade_mode = identity_matches ? AccountInfoInteger(ACCOUNT_TRADE_MODE) : -1;
+   string account_trade_mode = (trade_mode==ACCOUNT_TRADE_MODE_DEMO ? "DEMO" :
+      trade_mode==ACCOUNT_TRADE_MODE_REAL ? "REAL" :
+      trade_mode==ACCOUNT_TRADE_MODE_CONTEST ? "CONTEST" : "CONTEST");
    string leverage = identity_matches ? IntegerToString(AccountInfoInteger(ACCOUNT_LEVERAGE)) : "null";
    string balance = identity_matches ? DoubleToString(AccountInfoDouble(ACCOUNT_BALANCE), 2) : "null";
    string equity = identity_matches ? DoubleToString(AccountInfoDouble(ACCOUNT_EQUITY), 2) : "null";
@@ -498,6 +503,7 @@ string BuildHeartbeatPayload(const bool include_candles)
       "\"terminal_connected\":" + (terminal_connected ? "true" : "false") + "," +
       "\"authenticated\":" + (identity_matches ? "true" : "false") + "," +
       "\"trading_allowed\":" + (trading_allowed ? "true" : "false") + "," +
+      "\"account_trade_mode\":\"" + account_trade_mode + "\"," +
       "\"account_currency\":" + (identity_matches ? "\"" + JsonEscape(currency) + "\"" : "null") + "," +
       "\"balance\":" + balance + "," +
       "\"equity\":" + equity + "," +
