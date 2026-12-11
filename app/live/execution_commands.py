@@ -306,11 +306,11 @@ def _create_for_signal(profile_id: str, signal: dict[str, Any], risk_percent: fl
         ).fetchone()
         if ownership_table:
             owner = db.execute("""
-                SELECT o.magic_number, o.comment_tag
+                SELECT o.session_id, o.magic_number, o.comment_tag, q.status
                 FROM quick_session_execution_ownership o
                 JOIN quick_trading_sessions q ON q.id=o.session_id
                 WHERE o.profile_id=? AND o.broker=? AND o.broker_account_id=?
-                  AND o.server_name=? AND q.status='RUNNING'
+                  AND o.server_name=? AND q.status IN ('RUNNING','CLOSING')
                   AND q.execution_mode='BROKER_MONITOR_ONLY'
                 ORDER BY q.started_at DESC LIMIT 1
             """, (profile_id, binding["broker"], str(binding["account_id"]),
