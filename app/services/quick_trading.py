@@ -70,6 +70,14 @@ def _session_dict(row: Any) -> dict[str, Any] | None:
         return None
     result = dict(row)
     result["target_reached"] = result["net_session_pnl"] >= result["profit_target"]
+    now = _now()
+    started = _parse(result["started_at"])
+    deadline = _parse(result["deadline_at"])
+    result["elapsed_seconds"] = max(0, int((now - started).total_seconds()))
+    result["remaining_seconds"] = (
+        max(0, int((deadline - now).total_seconds()))
+        if result["status"] in ACTIVE_STATUSES else 0
+    )
     return result
 
 
