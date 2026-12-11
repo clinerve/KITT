@@ -141,11 +141,8 @@ def _execution_terminal(profile_id: str, binding: dict[str, Any], bridge: dict[s
     return bool(permission.get("armed") and _live_terminal(binding, bridge))
 
 
-def _trading_terminal(binding: dict[str, Any], bridge: dict[str, Any]) -> bool:
+def _trading_terminal(profile_id: str, binding: dict[str, Any], bridge: dict[str, Any]) -> bool:
     """Authorize a broker-bound Quick session on Demo or an explicitly armed Live account."""
-    profile_id = str(binding.get("profile_id") or "")
-    if not profile_id:
-        return False
     return _execution_terminal(profile_id, binding, bridge)
 
 
