@@ -195,7 +195,7 @@ def test_worker_marks_quick_demo_session_errors_as_failed_poll(monkeypatch):
     status = worker.status()
     assert status["quick_demo_failures"] == 1
     assert status["last_successful_poll_at"] is None
-    assert "Quick Demo sessions failed" in status["last_error"]
+    assert "Quick Demo sessions could not be fully monitored" in status["last_error"]
 
 
 
@@ -381,3 +381,51 @@ def test_scheduled_research_uses_one_explicit_source_for_analysis_and_setup_refr
     assert result["status"] == "completed"
     assert calls[0][1]["source"] == "mt5_bridge:headway:6475712"
     assert calls[1][1]["source"] == "mt5_bridge:headway:6475712"
+
+
+
+def test_worker_marks_quick_demo_stale_feed_as_failed_poll(monkeypatch):
+    stub_quick_demo(monkeypatch, {
+        "status": "completed",
+        "sessions_considered": 1,
+        "results": [{
+            "status": "running",
+            "session_id": "quick-2",
+            "blocked_symbols": ["EURUSD"],
+        }],
+        "broker_orders_enabled": False,
+    })
+    monkeypatch.setattr(
+        "app.services.research_schedule_worker.get_schedules", lambda: [],
+    )
+    monkeypatch.setattr(
+        "app.services.demo_position_monitor.monitor_current_demo_account_positions",
+        lambda **kwargs: {"status": "no_open_positions", "positions_checked": 0},
+    )
+    worker = ResearchScheduleWorker()
+    worker.poll_once()
+    status = worker.status()
+    assert status["quick_demo_failures"] == 1
+    assert status["last_successful_poll_at"] is None
+    assert "could not be fully monitored" in status["last_error"]
+
+
+def test_worker_marks_unpinned_position_monitoring_as_failed_poll(monkeypatch):
+    stub_quick_demo(monkeypatch)
+    monkeypatch.setattr(
+        "app.services.research_schedule_worker.get_schedules", lambda: [],
+    )
+    monkeypatch.setattr(
+        "app.services.demo_position_monitor.monitor_current_demo_account_positions",
+        lambda **kwargs: {
+            "status": "blocked_by_market_data",
+            "positions_checked": 1,
+            "broker_orders_enabled": False,
+        },
+    )
+    worker = ResearchScheduleWorker()
+    worker.poll_once()
+    status = worker.status()
+    assert status["position_monitor_failures"] == 1
+    assert status["last_successful_poll_at"] is None
+    assert "fresh authenticated feed" in status["last_error"]
