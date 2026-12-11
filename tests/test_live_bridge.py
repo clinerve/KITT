@@ -99,6 +99,9 @@ def test_bridge_status_fails_closed_after_profile_account_replacement():
         assert stale_identity["instruments"] == []
         assert stale_identity["positions"] == []
         assert stale_identity["leverage"] is None
+        assert stale_identity["used_margin"] is None
+        assert stale_identity["free_margin"] is None
+        assert stale_identity["account_snapshot_usable"] is False
         assert stale_identity["deal_count"] == 0
         assert stale_identity["deal_history_truncated"] is True
     finally:
