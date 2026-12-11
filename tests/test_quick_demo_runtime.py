@@ -332,8 +332,17 @@ def test_quick_demo_end_to_end_dispatch_monitor_and_confirmed_close(runtime_db, 
     position_id = dispatched["result"]["position_id"]
     opened = demo_account.list_demo_positions(account["id"], "OPEN")
     assert [item["id"] for item in opened] == [position_id]
-    assert opened[0]["quick_session_id"] == session["id"]
-    assert opened[0]["setup_id"] == setup["id"]
+    with demo_account.connect() as db:
+        ownership = db.execute(
+            """
+            SELECT session_id, setup_id
+            FROM kitt_quick_demo_positions
+            WHERE position_id = ?
+            """,
+            (position_id,),
+        ).fetchone()
+    assert ownership["session_id"] == session["id"]
+    assert ownership["setup_id"] == setup["id"]
 
     _fresh_feed(monkeypatch, close_price=1.12000)
     managed = quick_demo_runtime.process_quick_demo_session(
