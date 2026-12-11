@@ -465,3 +465,34 @@ def test_bridge_rejects_negative_account_margin():
             used_margin=-1,
             free_margin=100,
         )
+
+
+
+def test_live_bridge_schema_migrates_legacy_account_snapshot_columns(tmp_path, monkeypatch):
+    import sqlite3
+    from app.db import database
+    from app.live.bridge import initialise_live_bridge_schema
+
+    path = tmp_path / "legacy-bridge.db"
+    monkeypatch.setattr(database, "DATABASE_PATH", path)
+    with sqlite3.connect(path) as db:
+        db.execute("""CREATE TABLE live_bridge_heartbeats (
+            profile_id TEXT PRIMARY KEY,
+            broker TEXT NOT NULL,
+            account_id TEXT NOT NULL,
+            terminal_connected INTEGER NOT NULL,
+            authenticated INTEGER NOT NULL,
+            trading_allowed INTEGER NOT NULL,
+            account_currency TEXT,
+            balance REAL,
+            equity REAL,
+            server TEXT,
+            platform TEXT NOT NULL DEFAULT 'MT5',
+            last_seen_at TEXT NOT NULL,
+            instruments_json TEXT NOT NULL DEFAULT '{}'
+        )""")
+
+    initialise_live_bridge_schema()
+    with sqlite3.connect(path) as db:
+        columns = {row[1] for row in db.execute("PRAGMA table_info(live_bridge_heartbeats)")}
+    assert {"leverage", "used_margin", "free_margin"}.issubset(columns)
