@@ -1,5 +1,5 @@
-// KITT Demo-only execution transport. Included by KITT_Telemetry_Bridge.mq5.
-// This module deliberately refuses every real-account terminal.
+// KITT MT5 execution transport. Included by KITT_Telemetry_Bridge.mq5.
+// Demo entries and explicitly armed Live Quick entries use separate gates.
 bool KITT_ExecutionAllowed()
 {
    string server = AccountInfoString(ACCOUNT_SERVER);
@@ -308,7 +308,11 @@ bool KITT_ExecuteDemoCommand(const string json)
       position_comment="KITT:"+StringSubstr(id,0,16);
    else if(StringFind(position_comment,"KQ")==0)
       position_comment=position_comment+":"+StringSubstr(id,0,12);
-   if(!KITT_ExecutionAllowed()) return false;
+   if(!KITT_ExecutionAllowed())
+   {
+      KITT_SendExecutionAck(id,"REJECTED","",0,0,0,"EA entry switch or account-mode permission is disabled.");
+      return false;
+   }
    if(broker != BrokerCode || account != ExpectedAccountLogin || server != ExpectedServerName ||
       (symbol != "EURUSD" && symbol != "XAUUSD") || (side != "BUY" && side != "SELL") ||
       !IsFinitePositive(volume) || !IsFinitePositive(entry) ||
