@@ -7,7 +7,7 @@ Windows Python MT5 telemetry agent. It does not submit, modify, or close trades.
 ## What it sends
 
 - Account login/server identity and terminal connectivity.
-- Account currency, balance and equity, only when the configured account identity matches.
+- Account currency, balance, equity, used margin, free margin and leverage, only when the configured account identity matches.
 - Bid/ask snapshots, account leverage, and broker-provided symbol specifications for EURUSD and XAUUSD, including contract size, profit/loss tick values, volume bounds/step and profit/margin currencies. Directional margin per lot is calculated by MT5's non-executing `OrderCalcMargin` function for both BUY and SELL.
 - Read-only open-position snapshots for those two instruments, including ticket/position identity, direction, volume, open/current price, floating profit, swap, stop/target, magic number and comment.
 - Recent trade-deal history for those two instruments, including position identity, entry/exit classification, profit, commission, swap, fee, magic number and comment. The default lookback is two broker-server hours, capped at the latest 500 deals.
