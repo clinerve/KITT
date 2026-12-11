@@ -701,7 +701,7 @@ def reconcile_demo_execution_commands(
                 for deal in deals:
                     comment = str(deal.get("comment") or "")
                     if (deal.get("magic") == row["position_magic"]
-                        and comment.startswith(owner_tag + ":")
+                        and (comment == owner_tag or comment.startswith(owner_tag + ":"))
                         and deal.get("entry") in {"IN", "INOUT"}):
                         item = {"ticket": str(deal.get("ticket") or ""),
                                 "price": deal.get("price"), "volume": deal.get("volume"),
@@ -711,7 +711,7 @@ def reconcile_demo_execution_commands(
                     for position in positions:
                         comment = str(position.get("comment") or "")
                         if (position.get("magic") == row["position_magic"]
-                            and comment.startswith(owner_tag + ":")):
+                            and (comment == owner_tag or comment.startswith(owner_tag + ":"))):
                             item = {"ticket": str(position.get("ticket") or ""),
                                     "price": position.get("price_open"), "volume": position.get("volume"),
                                     "source": "SESSION_OWNED_POSITION"}
