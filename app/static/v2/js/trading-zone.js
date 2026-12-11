@@ -308,141 +308,137 @@
     }
 
     async function quickTradingView() {
+        const environment = document.querySelector(".mode-button.selected")?.dataset.mode === "real"
+            ? "REAL" : "DEMO";
         let binding = null;
         let bridge = null;
-        let permission = null;
-        let brokerSession = null;
-        let brokerLatest = null;
-        let brokerError = "";
+        let livePermission = { armed: false, risk_percent: 0.25 };
         try {
-            const brokerResult = await api("/live-api/profiles/default/broker");
-            binding = brokerResult.binding || null;
-            if (binding && binding.broker && binding.account_id) {
-                const bridgeResult = await api("/live-api/profiles/default/bridge/status");
-                bridge = bridgeResult.bridge || null;
-                const permissionResult = await api("/live-api/profiles/default/quick-execution/permission");
-                permission = permissionResult;
-                const activeResult = await api("/quick-api/profiles/default/sessions/active");
-                brokerSession = activeResult.session || null;
-                if (!brokerSession) {
-                    const latestResult = await api("/quick-api/profiles/default/sessions/latest");
-                    brokerLatest = latestResult.session || null;
-                }
-            }
-        } catch (error) {
-            brokerError = error.message || "Broker Quick status is unavailable.";
+            const [bindingResult, bridgeResult, permissionResult] = await Promise.all([
+                api("/live-api/profiles/default/broker"),
+                api("/live-api/profiles/default/bridge/status"),
+                api("/live-api/profiles/default/quick-execution/permission")
+            ]);
+            binding = bindingResult.binding || null;
+            bridge = bridgeResult.bridge || null;
+            livePermission = permissionResult || livePermission;
+        } catch (_) {
+            // A missing broker pairing must not block Virtual Demo Quick Trading.
         }
 
-        state.brokerBinding = binding;
-        state.brokerBridge = bridge;
-        state.liveQuickPermission = permission;
-        const brokerBound = Boolean(binding && binding.broker && binding.account_id);
-        const accountMode = String(bridge?.account_trade_mode || "UNKNOWN").toUpperCase();
         const brokerReady = Boolean(
-            brokerBound && bridge?.connected === true && bridge?.authenticated === true &&
-            bridge?.trading_allowed === true && bridge?.account_snapshot_usable === true &&
-            String(bridge?.account_currency || "").toUpperCase() === "USD" &&
-            ["DEMO", "REAL"].includes(accountMode)
+            binding?.broker && binding?.account_id && binding?.server_name &&
+            bridge?.connected === true && bridge?.authenticated === true &&
+            bridge?.trading_allowed === true &&
+            String(bridge?.account_currency || "").toUpperCase() === "USD"
         );
-        const liveArmed = permission?.armed === true;
-        const displayedBrokerSession = brokerSession || brokerLatest;
-        const brokerSessionPanel = displayedBrokerSession ? `
+        const bridgeMode = String(bridge?.account_trade_mode || "UNKNOWN").toUpperCase();
+        const brokerModeMatches = brokerReady &&
+            ((environment === "REAL" && bridgeMode === "REAL") ||
+             (environment === "DEMO" && bridgeMode === "DEMO"));
+        const brokerAvailable = brokerModeMatches;
+        const virtualAvailable = environment === "DEMO" && Boolean(state.account) &&
+            String(state.account.currency || "").toUpperCase() === "USD";
+
+        if (state.quickEnvironment !== environment) {
+            state.quickEnvironment = environment;
+            state.quickSource = environment === "REAL" ? "BROKER_MONITOR_ONLY" : "VIRTUAL_DEMO";
+        }
+        if (environment === "REAL") state.quickSource = "BROKER_MONITOR_ONLY";
+        if (state.quickSource === "BROKER_MONITOR_ONLY" && !brokerAvailable && environment === "DEMO") {
+            state.quickSource = "VIRTUAL_DEMO";
+        }
+        if (state.quickSource === "VIRTUAL_DEMO" && !virtualAvailable && brokerAvailable) {
+            state.quickSource = "BROKER_MONITOR_ONLY";
+        }
+
+        let activeResult = { session: null };
+        if (state.quickSource === "BROKER_MONITOR_ONLY" && brokerAvailable) {
+            activeResult = await api("/quick-api/profiles/default/sessions/active");
+        } else if (state.quickSource === "VIRTUAL_DEMO" && state.account) {
+            activeResult = await api(`/quick-api/accounts/${encodeURIComponent(state.account.id)}/sessions/active`);
+        }
+        state.quickSession = activeResult.session || null;
+        const session = state.quickSession;
+        let displaySession = session;
+        if (!displaySession && state.quickSource === "VIRTUAL_DEMO" && state.account) {
+            const latest = await api(`/quick-api/accounts/${encodeURIComponent(state.account.id)}/sessions/latest`);
+            displaySession = latest.session || null;
+        }
+        const sessionPanel = displaySession ? `
             <div class="kitt-quick-session">
                 <div class="kitt-quick-session-heading">
-                    <strong>MT5 Quick session ${escapeHTML(displayedBrokerSession.status)}</strong>
-                    <span>${escapeHTML(displayedBrokerSession.close_reason || "No close request")}</span>
+                    <strong>Session ${escapeHTML(displaySession.status)}</strong>
+                    <span>${escapeHTML(displaySession.close_reason || "No close request")}</span>
                 </div>
                 <div class="kitt-quick-metrics">
-                    <div><span>Net session P/L</span><strong>USD ${Number(displayedBrokerSession.net_session_pnl || 0).toFixed(2)}</strong></div>
-                    <div><span>Profit target</span><strong>USD ${Number(displayedBrokerSession.profit_target || 0).toFixed(2)}</strong></div>
-                    <div><span>Realised P/L</span><strong>USD ${Number(displayedBrokerSession.realised_pnl || 0).toFixed(2)}</strong></div>
-                    <div><span>Floating P/L</span><strong>USD ${Number(displayedBrokerSession.floating_pnl || 0).toFixed(2)}</strong></div>
-                    <div><span>Costs</span><strong>USD ${Number(displayedBrokerSession.costs || 0).toFixed(2)}</strong></div>
-                    <div><span>Time remaining</span><strong>${Math.floor(Number(displayedBrokerSession.remaining_seconds || 0) / 60).toString().padStart(2, "0")}:${(Number(displayedBrokerSession.remaining_seconds || 0) % 60).toString().padStart(2, "0")}</strong></div>
-                    <div><span>Deadline</span><strong>${escapeHTML(new Date(displayedBrokerSession.deadline_at).toLocaleString())}</strong></div>
+                    <div><span>Net session P/L</span><strong>USD ${Number(displaySession.net_session_pnl || 0).toFixed(2)}</strong></div>
+                    <div><span>Profit target</span><strong>USD ${Number(displaySession.profit_target).toFixed(2)}</strong></div>
+                    <div><span>Realised P/L</span><strong>USD ${Number(displaySession.realised_pnl || 0).toFixed(2)}</strong></div>
+                    <div><span>Floating P/L</span><strong>USD ${Number(displaySession.floating_pnl || 0).toFixed(2)}</strong></div>
+                    <div><span>Costs</span><strong>USD ${Number(displaySession.costs || 0).toFixed(2)}</strong></div>
+                    <div><span>Time remaining</span><strong id="kittQuickRemaining" data-status="${escapeHTML(displaySession.status)}" data-remaining="${Number(displaySession.remaining_seconds || 0)}">${Math.floor(Number(displaySession.remaining_seconds || 0) / 60).toString().padStart(2, "0")}:${(Number(displaySession.remaining_seconds || 0) % 60).toString().padStart(2, "0")}</strong></div>
+                    <div><span>Deadline</span><strong>${escapeHTML(new Date(displaySession.deadline_at).toLocaleString())}</strong></div>
                 </div>
-                <p class="kitt-small-note">MT5 account: ${escapeHTML(binding?.broker || "")} / ${escapeHTML(binding?.account_id || "")} / ${escapeHTML(bridge?.server || "")}. Session ownership is restricted to its own MT5 positions.</p>
+                <p class="kitt-small-note">Execution mode: ${escapeHTML(displaySession.execution_mode || "VIRTUAL_DEMO")}. Broker sessions track only positions tagged to this session's immutable MT5 identity.</p>
             </div>
-        ` : `<div class="kitt-quick-session-empty">No active broker-bound Quick session for this MT5 account.</div>`;
+        ` : `<div class="kitt-quick-session-empty">No active Quick Trading session for this account.</div>`;
 
-        const brokerPanel = brokerBound ? `
+        const sourceOptions = environment === "REAL"
+            ? `<option value="BROKER_MONITOR_ONLY">Connected MT5 Live account</option>`
+            : `<option value="VIRTUAL_DEMO" ${state.quickSource === "VIRTUAL_DEMO" ? "selected" : ""}>Virtual Demo account</option>
+               ${brokerAvailable ? `<option value="BROKER_MONITOR_ONLY" ${state.quickSource === "BROKER_MONITOR_ONLY" ? "selected" : ""}>MT5 Demo account (${escapeHTML(binding.broker)} ${escapeHTML(binding.account_id)})</option>` : ""}`;
+        const liveArmPanel = environment === "REAL" && brokerAvailable && livePermission.armed !== true ? `
             <div class="kitt-zone-card">
-                <h3>MT5 Quick Trading — ${escapeHTML(accountMode)}</h3>
-                <p>Run the same Quick Trading engine on the selected Headway or Exness MT5 account. KITT uses the live broker feed, broker contract sizing, stop-loss checks and session-scoped position management.</p>
-                <div class="kitt-current-mode">
-                    Broker connection:
-                    <strong>${brokerReady ? "CONNECTED" : "NOT READY"}</strong>
-                    <span>${escapeHTML(bridge?.server || binding.server_name || "")}</span>
-                </div>
-                ${brokerError ? `<p class="kitt-small-note">${escapeHTML(brokerError)}</p>` : ""}
-                ${accountMode === "REAL" ? `
-                    <form id="kittLiveQuickArmForm">
-                        <label>Live Quick risk per position (%)
-                            <input name="risk_percent" type="number" min="0.01" max="0.25" step="0.01" value="${Number(permission?.risk_percent || 0.25)}" required ${liveArmed ? "disabled" : ""}>
-                        </label>
-                        <p class="kitt-quick-target-note">Live risk is capped at 0.25% per position. Arming authorizes Quick Trading only for this exact Real account; it does not enable generic Live auto-trading.</p>
-                        <button type="submit" ${(!brokerReady || liveArmed) ? "disabled" : ""}>Arm Live Quick Trading</button>
-                        <button type="button" id="kittLiveQuickDisarm" ${liveArmed ? "" : "disabled"}>Disarm new Live entries</button>
-                    </form>
-                    <p class="kitt-small-note">Server permission: <strong>${liveArmed ? "ARMED" : "DISARMED"}</strong>. The MT5 EA must also have EnableLiveOrderExecution set to true. Disarming blocks new entries but leaves protective position closures available.</p>
-                ` : `
-                    <p class="kitt-small-note">Demo execution is available when the MT5 EA is attached to this exact Demo account with EnableDemoOrderExecution enabled.</p>
-                `}
-                <form id="kittBrokerQuickSessionForm">
-                    <label>Net profit target (USD)
-                        <input name="profit_target" type="number" min="10" max="500000" step="0.01" value="10" required ${(brokerSession && ["RUNNING","CLOSING"].includes(brokerSession.status)) ? "disabled" : ""}>
-                    </label>
-                    <div class="kitt-quick-target-note">Maximum session duration: 30 minutes. Net P/L includes realised and floating profit, commissions, fees and swaps.</div>
-                    <button type="submit" ${(!brokerReady || (accountMode === "REAL" && !liveArmed) || (brokerSession && ["RUNNING","CLOSING"].includes(brokerSession.status))) ? "disabled" : ""}>Start MT5 ${accountMode === "REAL" ? "Live" : "Demo"} Quick session</button>
-                    <button type="button" id="kittBrokerQuickRefresh">Refresh MT5 session</button>
-                </form>
+                <h3>Arm Live Quick Trading</h3>
+                <p>Live entries require a separate explicit permission. Risk is capped at 0.25% of equity per position. The MT5 EA must also have EnableLiveOrderExecution set to true.</p>
+                <label>Risk per position (%)
+                    <input id="kittLiveQuickRisk" type="number" min="0.01" max="0.25" step="0.01" value="0.10">
+                </label>
+                <label class="kitt-quick-confirm"><input id="kittLiveQuickConfirm" type="checkbox"> I understand this authorizes real-money Quick Trading orders on the selected account.</label>
+                <button type="button" id="kittArmLiveQuick">Arm Live Quick Trading</button>
             </div>
-            ${brokerSessionPanel}
-        ` : `
+        ` : "";
+        const brokerUnavailable = environment === "REAL" && !brokerAvailable ? `
             <div class="kitt-zone-card">
-                <h3>MT5 Quick Trading</h3>
-                <p>Bind a Headway or Exness MT5 account in the Real/Demo connection area to enable broker-connected Quick Trading here.</p>
+                <h3>Live broker connection required</h3>
+                <p>Choose and bind your Headway or Exness account in the Live section, log in through MT5, and pair the authenticated connector. Quick Trading will remain unavailable until the bridge confirms the matching REAL account and trading permissions.</p>
             </div>
-        `;
-
-        let virtualPanel = "";
-        if (state.account && String(state.account.currency || "").toUpperCase() === "USD") {
-            const result = await api(`/quick-api/accounts/${encodeURIComponent(state.account.id)}/sessions/active`);
-            const virtualSession = result.session || null;
-            const latest = virtualSession ? null : await api(`/quick-api/accounts/${encodeURIComponent(state.account.id)}/sessions/latest`);
-            const displaySession = virtualSession || latest?.session || null;
-            const panel = displaySession ? `
-                <div class="kitt-quick-session">
-                    <div class="kitt-quick-session-heading"><strong>Virtual Demo session ${escapeHTML(displaySession.status)}</strong><span>${escapeHTML(displaySession.close_reason || "No close request")}</span></div>
-                    <div class="kitt-quick-metrics">
-                        <div><span>Net session P/L</span><strong>USD ${Number(displaySession.net_session_pnl || 0).toFixed(2)}</strong></div>
-                        <div><span>Profit target</span><strong>USD ${Number(displaySession.profit_target || 0).toFixed(2)}</strong></div>
-                        <div><span>Time remaining</span><strong>${Math.floor(Number(displaySession.remaining_seconds || 0) / 60).toString().padStart(2, "0")}:${(Number(displaySession.remaining_seconds || 0) % 60).toString().padStart(2, "0")}</strong></div>
-                    </div>
-                </div>` : `<div class="kitt-quick-session-empty">No active virtual Demo Quick session.</div>`;
-            virtualPanel = `
-                <div class="kitt-zone-card">
-                    <h3>Virtual Demo Quick Trading</h3>
-                    <p>Run the paper-ledger version independently of your connected MT5 account.</p>
-                    <form id="kittQuickSessionForm">
-                        <label>Net profit target (USD)
-                            <input name="profit_target" type="number" min="10" max="500000" step="0.01" value="10" required ${virtualSession ? "disabled" : ""}>
-                        </label>
-                        <div class="kitt-quick-target-note">Maximum session duration: 30 minutes. Targets are not guaranteed returns.</div>
-                        <button type="submit" ${virtualSession ? "disabled" : ""}>Create Virtual Demo session</button>
-                        <button type="button" id="kittQuickRefresh">Refresh virtual session</button>
-                    </form>
-                </div>
-                ${panel}
-            `;
-        } else if (!brokerBound) {
-            virtualPanel = `<div class="kitt-zone-card"><h3>Virtual Demo account required</h3><p>Create a USD virtual Demo account or connect an MT5 account to use Quick Trading.</p></div>`;
-        }
+        ` : "";
+        const sourceSelect = environment === "DEMO" ? `
+            <label>Quick Trading account
+                <select name="quick_source" id="kittQuickSource">${sourceOptions}</select>
+            </label>
+        ` : `<input type="hidden" name="quick_source" value="BROKER_MONITOR_ONLY">`;
+        const canStart = state.quickSource === "VIRTUAL_DEMO"
+            ? virtualAvailable : brokerAvailable && (environment !== "REAL" || livePermission.armed === true);
+        const createLabel = state.quickSource === "VIRTUAL_DEMO"
+            ? "Create Virtual Demo session" : environment === "REAL"
+                ? "Start Live Quick session" : "Start MT5 Demo Quick session";
 
         return `
-            ${brokerPanel}
-            ${virtualPanel}
-            <div class="kitt-quick-safety-note"><strong>Execution safeguards:</strong> only EURUSD and XAUUSD are eligible. New entries stop when the target or 30-minute deadline is reached. KITT closes only positions carrying the session's exact magic number and comment identity. Live entries require explicit account-bound arming; position management remains available after disarming new entries.</div>
+            <div class="kitt-zone-card">
+                <h3>Quick Trading</h3>
+                <p>Set a net-profit target and a maximum 30-minute window. KITT stops new entries at the target or deadline, then manages only positions owned by this Quick session. Demo and Live use the same signal intelligence, but Live entries require explicit arming.</p>
+                <div class="kitt-quick-account-state">
+                    <strong>${environment === "REAL" ? "LIVE ACCOUNT" : "DEMO ENVIRONMENT"}</strong>
+                    <span>${brokerAvailable ? `${escapeHTML(binding.broker)} · ${escapeHTML(binding.account_id)} · ${escapeHTML(bridge.server)}` : environment === "REAL" ? "No verified Live account" : "Virtual Demo available"}</span>
+                    ${environment === "REAL" ? `<span>Live Quick permission: ${livePermission.armed === true ? "ARMED" : "NOT ARMED"}</span>` : ""}
+                </div>
+                ${sourceSelect}
+                <form id="kittQuickSessionForm">
+                    <label>Net profit target (USD)
+                        <input name="profit_target" type="number" min="10" max="500000" step="0.01" value="10" required ${session ? "disabled" : ""}>
+                    </label>
+                    <div class="kitt-quick-target-note">Allowed target: USD 10 to USD 500,000. Targets are not guaranteed returns.</div>
+                    <button type="submit" ${session || !canStart ? "disabled" : ""}>${createLabel}</button>
+                    <button type="button" id="kittQuickRefresh">Refresh session</button>
+                </form>
+            </div>
+            ${brokerUnavailable}
+            ${liveArmPanel}
+            ${sessionPanel}
+            <div class="kitt-quick-safety-note"><strong>${environment === "REAL" ? "LIVE EXECUTION IS RISK-GATED." : "DEMO EXECUTION AVAILABLE."}</strong> Broker entries are limited to fresh approved KITT signals, broker-calculated volume and this session's unique MT5 magic/comment identity. Live risk is capped at 0.25% per position. Protective closes remain available if Live entry permission is later disarmed.</div>
         `;
     }
 
