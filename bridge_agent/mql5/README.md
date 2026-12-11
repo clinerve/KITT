@@ -119,7 +119,7 @@ the same profile/setup returns the original signal. This is a delivery
 contract only: receiving or acknowledging a signal does not authorize or
 submit a broker order.
 
-The EA now polls the authenticated signal endpoint after a successful heartbeat and displays the returned JSON on the chart in read-only mode. It does not yet parse individual signal objects or acknowledge them; therefore delivered signals remain available for retry and may be displayed again on later polls. Structured signal validation and acknowledgements are the next connector step.
+The EA now polls one signal after a successful heartbeat, parses the required fields, verifies broker/account identity, symbol allowlist, direction, KITT risk-approval flag, entry/stop geometry and expiry, then sends a signed `RECEIVED` or `REJECTED` acknowledgement. A valid acknowledgement means only that the read-only terminal received the signal; it does not authorize an order. If acknowledgement fails, the signal remains available for retry. The EA never sends an order request.
 
 ## Important execution boundary
 
