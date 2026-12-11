@@ -90,7 +90,7 @@ def test_session_cannot_be_rebound_to_another_broker_account(isolated_db, monkey
         ownership, "get_bridge_status",
         lambda requested: {
             "profile_id": requested, "broker": "EXNESS", "account_id": "998877",
-            "server": "Exness-Demo", "connected": True, "authenticated": True,
+            "server": "Exness-Demo", "account_trade_mode": "DEMO", "connected": True, "authenticated": True,
             "account_snapshot_usable": True, "trading_allowed": True,
         },
     )
