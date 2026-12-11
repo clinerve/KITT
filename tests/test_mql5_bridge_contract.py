@@ -132,3 +132,14 @@ def test_mql5_bridge_source_has_balanced_delimiters():
             assert stack, f"Unexpected closing delimiter: {char}"
             assert stack.pop() == pairs[char]
     assert not stack
+
+
+
+def test_mql5_compile_helper_requires_zero_errors_and_ignores_binary_artifacts():
+    script = (SOURCE.parent / "compile.ps1").read_text(encoding="utf-8")
+    assert "/compile:" in script
+    assert "/log:" in script
+    assert "Result:\\s*0 errors" in script
+    assert "Do not attach this EA" in script
+    ignore = (SOURCE.parents[2] / ".gitignore").read_text(encoding="utf-8")
+    assert "*.ex5" in ignore
