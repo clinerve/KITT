@@ -456,6 +456,7 @@ string BuildHeartbeatPayload(const bool include_candles)
       (bool)MQLInfoInteger(MQL_TRADE_ALLOWED);
 
    string currency = identity_matches ? AccountInfoString(ACCOUNT_CURRENCY) : "";
+   string leverage = identity_matches ? IntegerToString(AccountInfoInteger(ACCOUNT_LEVERAGE)) : "null";
    string balance = identity_matches ? DoubleToString(AccountInfoDouble(ACCOUNT_BALANCE), 2) : "null";
    string equity = identity_matches ? DoubleToString(AccountInfoDouble(ACCOUNT_EQUITY), 2) : "null";
 
@@ -472,6 +473,7 @@ string BuildHeartbeatPayload(const bool include_candles)
       "\"account_currency\":" + (identity_matches ? "\"" + JsonEscape(currency) + "\"" : "null") + "," +
       "\"balance\":" + balance + "," +
       "\"equity\":" + equity + "," +
+      "\"leverage\":" + leverage + "," +
       "\"server\":" + (actual_server != "" ? "\"" + JsonEscape(actual_server) + "\"" : "null") + "," +
       "\"platform\":\"MT5\"," +
       "\"instruments\":" + instruments + "," +
