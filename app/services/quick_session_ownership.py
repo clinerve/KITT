@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import hashlib
+import math
 import sqlite3
 import uuid
 from datetime import datetime, timezone
@@ -9,8 +10,8 @@ from typing import Any
 
 from app.db.database import get_connection
 from app.live.accounts import get_profile_broker
-from app.live.bridge import get_bridge_status
-from app.services.quick_trading import get_quick_session
+from app.live.bridge import get_bridge_deal_history, get_bridge_status
+from app.services.quick_trading import evaluate_quick_session, get_quick_session
 
 MAX_MT5_MAGIC = 2_147_483_647
 
@@ -165,5 +166,115 @@ def identify_session_positions(session_id: str, bridge_snapshot: dict[str, Any])
         "magic_number": ownership["magic_number"], "comment_tag": ownership["comment_tag"],
         "owned_positions": owned, "owned_position_count": len(owned),
         "ownership_verified": True, "order_submission_enabled": False,
+        "position_closure_enabled": False,
+    }
+
+
+
+def reconcile_quick_session_pnl(session_id: str) -> dict[str, Any]:
+    """Reconcile Quick Trading P/L only from complete, authenticated broker snapshots."""
+    session = get_quick_session(session_id)
+    if session is None:
+        raise ValueError("Quick Trading session was not found.")
+    if session.get("status") != "RUNNING":
+        raise ValueError("Only a RUNNING Quick Trading session can reconcile P/L.")
+
+    ownership = get_quick_session_ownership(session_id)
+    if ownership is None:
+        raise ValueError("Quick Trading session has no persisted broker ownership identity.")
+
+    bridge = get_bridge_status(ownership["profile_id"])
+    positions_result = identify_session_positions(session_id, bridge)
+    if str(bridge.get("account_currency") or "").upper() != "USD":
+        raise ValueError("Quick Trading P/L reconciliation requires a USD broker account.")
+
+    history = get_bridge_deal_history(ownership["profile_id"], limit=1000)
+    if history.get("connected") is not True:
+        raise ValueError("Authenticated bridge deal history is unavailable.")
+    if history.get("deal_history_truncated") is True:
+        raise ValueError("Broker deal history is truncated; session P/L cannot be reconciled safely.")
+    deals = history.get("deals")
+    if not isinstance(deals, list):
+        raise ValueError("Broker deal history snapshot is malformed.")
+    reported_count = history.get("deal_count")
+    if isinstance(reported_count, bool) or not isinstance(reported_count, int) or reported_count < len(deals):
+        raise ValueError("Broker deal history count is invalid.")
+    if reported_count != len(deals):
+        raise ValueError("Broker deal history is incomplete; session P/L cannot be reconciled safely.")
+
+    started = datetime.fromisoformat(str(session["started_at"]).replace("Z", "+00:00"))
+    if started.tzinfo is None:
+        raise ValueError("Quick Trading session start time is missing its timezone.")
+    started_msc = int(started.timestamp() * 1000)
+
+    realised_profit = 0.0
+    commission_and_fees = 0.0
+    seen_tickets: set[str] = set()
+    for deal in deals:
+        if not isinstance(deal, dict):
+            raise ValueError("Broker deal history contains a malformed deal.")
+        ticket = str(deal.get("ticket") or "")
+        if not ticket or ticket in seen_tickets:
+            raise ValueError("Broker deal history contains a missing or duplicate ticket.")
+        seen_tickets.add(ticket)
+        magic_match = deal.get("magic") == ownership["magic_number"]
+        comment_match = deal.get("comment") == ownership["comment_tag"]
+        if magic_match != comment_match:
+            raise ValueError("A broker deal partially matches this session tag; P/L reconciliation is ambiguous.")
+        if not (magic_match and comment_match):
+            continue
+        time_msc = deal.get("time_msc")
+        if isinstance(time_msc, bool) or not isinstance(time_msc, int) or time_msc <= 0:
+            raise ValueError("Session-owned broker deal has an invalid timestamp.")
+        if time_msc < started_msc:
+            continue
+        values = (deal.get("profit"), deal.get("commission"), deal.get("swap"), deal.get("fee"))
+        try:
+            profit, commission, swap, fee = (float(value) for value in values)
+        except (TypeError, ValueError, OverflowError):
+            raise ValueError("Session-owned broker deal contains invalid P/L values.")
+        if not all(math.isfinite(value) for value in (profit, commission, swap, fee)):
+            raise ValueError("Session-owned broker deal contains non-finite P/L values.")
+        realised_profit += profit + swap
+        commission_and_fees += commission + fee
+
+    owned_positions = positions_result["owned_positions"]
+    floating_profit = 0.0
+    for position in owned_positions:
+        try:
+            profit = float(position["profit"])
+            swap = float(position["swap"])
+        except (KeyError, TypeError, ValueError, OverflowError):
+            raise ValueError("Session-owned open position contains invalid floating P/L.")
+        if not math.isfinite(profit) or not math.isfinite(swap):
+            raise ValueError("Session-owned open position contains non-finite floating P/L.")
+        floating_profit += profit + swap
+
+    # Keep positive rebates in realised P/L and represent only net charges as costs.
+    realised_profit += max(0.0, commission_and_fees)
+    costs = max(0.0, -commission_and_fees)
+    updated = evaluate_quick_session(
+        session_id,
+        realised_pnl=realised_profit,
+        floating_pnl=floating_profit,
+        costs=costs,
+    )
+    return {
+        "session": updated,
+        "ownership_verified": True,
+        "owned_position_count": positions_result["owned_position_count"],
+        "reconciled_deal_count": sum(
+            1 for deal in deals
+            if deal.get("magic") == ownership["magic_number"]
+            and deal.get("comment") == ownership["comment_tag"]
+            and isinstance(deal.get("time_msc"), int)
+            and deal["time_msc"] >= started_msc
+        ),
+        "realised_pnl": realised_profit,
+        "floating_pnl": floating_profit,
+        "costs": costs,
+        "net_session_pnl": realised_profit + floating_profit - costs,
+        "execution_enabled": False,
+        "order_submission_enabled": False,
         "position_closure_enabled": False,
     }
