@@ -235,6 +235,7 @@ def test_quick_demo_dispatch_requires_active_virtual_session_and_uses_risk_check
     assert calls == [{
         "setup_id": "setup-1", "quantity": 0.01, "leverage": 5,
         "account_id": "demo-1", "quick_session_id": "quick-1",
+        "expected_source": "mt5_bridge:headway:6475712",
     }]
 
 
