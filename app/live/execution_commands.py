@@ -71,6 +71,9 @@ def initialise_execution_command_schema() -> None:
                 UNIQUE(profile_id, signal_id)
             )
         """)
+        columns = {row["name"] for row in db.execute("PRAGMA table_info(mt5_execution_commands)").fetchall()}
+        if "max_entry_deviation" not in columns:
+            db.execute("ALTER TABLE mt5_execution_commands ADD COLUMN max_entry_deviation REAL NOT NULL DEFAULT 0.000001")
         db.execute("""CREATE INDEX IF NOT EXISTS idx_mt5_execution_commands_poll
             ON mt5_execution_commands(profile_id, state, expires_at, created_at)""")
 
@@ -251,7 +254,7 @@ def acknowledge_demo_execution_command(
     filled_volume: float | None = None, retcode: int | None = None,
     reason: str = "",
 ) -> dict[str, Any]:
-    allowed = {"ACCEPTED", "REJECTED", "UNKNOWN", "EXECUTED"}
+    allowed = {"REJECTED", "UNKNOWN", "EXECUTED"}
     if outcome not in allowed:
         raise ValueError("Unsupported Demo execution command outcome.")
     if len(reason) > 240 or len(terminal_ticket) > 32:
