@@ -507,7 +507,7 @@ def poll_demo_execution_commands(profile_id: str, *, terminal_id: str, limit: in
                   )
             ORDER BY CASE WHEN command_type='OPEN' THEN 1 ELSE 0 END ASC,
                      created_at ASC LIMIT ?
-        """, (profile_id, now, terminal_id, int(not is_live), int(live_armed), int(live_armed), limit)).fetchall()
+        """, (profile_id, now, terminal_id, int(not is_live), int(is_live), int(live_armed), limit)).fetchall()
         commands = []
         for row in rows:
             item = dict(row)
