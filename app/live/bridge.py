@@ -64,6 +64,9 @@ def initialise_live_bridge_schema() -> None:
             account_currency TEXT,
             balance REAL,
             equity REAL,
+            leverage INTEGER,
+            used_margin REAL,
+            free_margin REAL,
             server TEXT,
             platform TEXT NOT NULL DEFAULT 'MT5',
             last_seen_at TEXT NOT NULL,
@@ -71,6 +74,13 @@ def initialise_live_bridge_schema() -> None:
         columns = {row["name"] for row in db.execute("PRAGMA table_info(live_bridge_heartbeats)").fetchall()}
         if "instruments_json" not in columns:
             db.execute("ALTER TABLE live_bridge_heartbeats ADD COLUMN instruments_json TEXT NOT NULL DEFAULT '{}'")
+        for column, sql_type in (
+            ("leverage", "INTEGER"),
+            ("used_margin", "REAL"),
+            ("free_margin", "REAL"),
+        ):
+            if column not in columns:
+                db.execute(f"ALTER TABLE live_bridge_heartbeats ADD COLUMN {column} {sql_type}")
         db.execute("""CREATE TABLE IF NOT EXISTS live_bridge_nonces (
             nonce TEXT PRIMARY KEY, created_at TEXT NOT NULL)""")
         db.execute("""CREATE TABLE IF NOT EXISTS live_bridge_deals (
@@ -167,23 +177,23 @@ def record_bridge_heartbeat(profile_id: str, payload: Any) -> dict[str, Any]:
     with get_connection() as db:
         db.execute("""INSERT INTO live_bridge_heartbeats (
             profile_id, broker, account_id, terminal_connected, authenticated,
-            trading_allowed, account_currency, balance, equity, server, platform, last_seen_at, instruments_json
-        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+            trading_allowed, account_currency, balance, equity, leverage, used_margin,
+            free_margin, server, platform, last_seen_at, instruments_json
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
         ON CONFLICT(profile_id) DO UPDATE SET
             broker=excluded.broker, account_id=excluded.account_id,
             terminal_connected=excluded.terminal_connected, authenticated=excluded.authenticated,
             trading_allowed=excluded.trading_allowed, account_currency=excluded.account_currency,
-            balance=excluded.balance, equity=excluded.equity, server=excluded.server,
-            platform=excluded.platform, last_seen_at=excluded.last_seen_at,
+            balance=excluded.balance, equity=excluded.equity, leverage=excluded.leverage,
+            used_margin=excluded.used_margin, free_margin=excluded.free_margin,
+            server=excluded.server, platform=excluded.platform, last_seen_at=excluded.last_seen_at,
             instruments_json=excluded.instruments_json""",
             (profile_id, payload.broker, payload.account_id, int(payload.terminal_connected),
              int(payload.authenticated), int(payload.trading_allowed), payload.account_currency,
-             payload.balance, payload.equity, payload.server, payload.platform, seen_at,
+             payload.balance, payload.equity, payload.leverage, payload.used_margin, payload.free_margin,
+             payload.server, payload.platform, seen_at,
              json.dumps({"instruments": instruments, "errors": payload.instrument_errors,
                          "positions": positions,
-                         "leverage": payload.leverage,
-                         "used_margin": payload.used_margin,
-                         "free_margin": payload.free_margin,
                          "deal_history_truncated": payload.deal_history_truncated},
                         separators=(",", ":"), allow_nan=False)))
         for deal in deals:
@@ -219,9 +229,6 @@ def get_bridge_status(profile_id: str) -> dict[str, Any]:
     result["instruments"] = market_snapshot.get("instruments", [])
     result["instrument_errors"] = market_snapshot.get("errors", {})
     result["positions"] = market_snapshot.get("positions", [])
-    result["leverage"] = market_snapshot.get("leverage")
-    result["used_margin"] = market_snapshot.get("used_margin")
-    result["free_margin"] = market_snapshot.get("free_margin")
     result["deal_history_truncated"] = bool(market_snapshot.get("deal_history_truncated", False))
     binding = get_profile_broker(profile_id)
     with get_connection() as db:
