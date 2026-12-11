@@ -232,3 +232,62 @@ def test_confirm_quick_session_closure_route_maps_unverified_state_to_conflict(m
     with pytest.raises(HTTPException) as error:
         quick_routes.confirm_quick_session_broker_closure("session-1")
     assert error.value.status_code == 409
+
+
+
+def test_quick_session_sizing_preflight_route_returns_monitoring_only_result(monkeypatch):
+    expected = {
+        "sizing": {"sizing": {"approved": True, "volume": 0.1}},
+        "order_submission_enabled": False,
+        "position_closure_enabled": False,
+    }
+    monkeypatch.setattr(
+        quick_routes, "calculate_quick_session_sizing_preflight",
+        lambda session_id, **kwargs: expected,
+    )
+    payload = quick_routes.QuickSessionSizingPreflightRequest(
+        symbol="EURUSD", direction="BUY", stop_loss=1.099,
+        risk_budget_percent=1.0,
+    )
+    result = quick_routes.preflight_quick_session_sizing("session-1", payload)
+    assert result["status"] == "preflight_passed"
+    assert result["preflight"] == expected
+    assert result["execution_enabled"] is False
+    assert result["order_submission_enabled"] is False
+    assert result["position_closure_enabled"] is False
+
+
+def test_quick_session_sizing_preflight_route_reports_insufficient_risk_budget(monkeypatch):
+    expected = {
+        "sizing": {"sizing": {"approved": False, "volume": 0.0}},
+        "order_submission_enabled": False,
+    }
+    monkeypatch.setattr(
+        quick_routes, "calculate_quick_session_sizing_preflight",
+        lambda session_id, **kwargs: expected,
+    )
+    payload = quick_routes.QuickSessionSizingPreflightRequest(
+        symbol="XAUUSD", direction="SELL", stop_loss=3800.0,
+        risk_budget_percent=0.25,
+    )
+    result = quick_routes.preflight_quick_session_sizing("session-1", payload)
+    assert result["status"] == "preflight_rejected"
+    assert result["preflight"]["sizing"]["sizing"]["approved"] is False
+    assert result["order_submission_enabled"] is False
+
+
+def test_quick_session_sizing_preflight_route_maps_unsafe_account_state(monkeypatch):
+    monkeypatch.setattr(
+        quick_routes, "calculate_quick_session_sizing_preflight",
+        lambda session_id, **kwargs: (_ for _ in ()).throw(
+            ValueError("Every open account position must have a valid broker-side stop loss.")
+        ),
+    )
+    payload = quick_routes.QuickSessionSizingPreflightRequest(
+        symbol="EURUSD", direction="BUY", stop_loss=1.099,
+        risk_budget_percent=1.0,
+    )
+    with pytest.raises(HTTPException) as error:
+        quick_routes.preflight_quick_session_sizing("session-1", payload)
+    assert error.value.status_code == 409
+    assert "stop loss" in str(error.value.detail).lower()
