@@ -57,7 +57,33 @@ def test_bridge_status_fails_closed_after_profile_account_replacement():
             broker="HEADWAY", account_id="headway-account-001",
             terminal_connected=True, authenticated=True, trading_allowed=True,
             account_currency="USD", balance=100.0, equity=100.0,
+            leverage=1000,
             server="Headway-Real", platform="MT5",
+            instruments=[{
+                "symbol": "XAUUSD", "broker_symbol": "XAUUSD",
+                "bid": 2300.0, "ask": 2300.2,
+                "tick_time_msc": 1765380000000, "digits": 2,
+                "point": 0.01, "trade_tick_size": 0.01,
+                "trade_tick_value": 1.0, "trade_tick_value_loss": 1.0,
+                "contract_size": 100.0, "currency_profit": "USD",
+                "currency_margin": "USD", "volume_min": 0.01,
+                "volume_max": 100.0, "volume_step": 0.01,
+                "trade_mode": 4, "visible": True,
+            }],
+            positions=[{
+                "ticket": "1001001", "position_id": "9009001",
+                "symbol": "XAUUSD", "direction": "BUY", "volume": 0.01,
+                "price_open": 2300.0, "price_current": 2301.0,
+                "profit": 10.0, "swap": 0.0, "magic": 0,
+                "opened_at_msc": 1765380000000,
+            }],
+            deals=[{
+                "ticket": "2002002", "position_id": "9009001",
+                "symbol": "XAUUSD", "direction": "BUY", "entry": "IN",
+                "volume": 0.01, "price": 2300.0, "profit": 0.0,
+                "commission": -0.5, "swap": 0.0, "fee": 0.0,
+                "magic": 0, "time_msc": 1765380000000,
+            }],
         )
         first = record_bridge_heartbeat(profile_id, payload)
         assert first["connected"] is True
@@ -70,8 +96,14 @@ def test_bridge_status_fails_closed_after_profile_account_replacement():
         assert stale_identity["authenticated"] is False
         assert stale_identity["trading_allowed"] is False
         assert stale_identity["order_submission_enabled"] is False
+        assert stale_identity["instruments"] == []
+        assert stale_identity["positions"] == []
+        assert stale_identity["leverage"] is None
+        assert stale_identity["deal_count"] == 0
+        assert stale_identity["deal_history_truncated"] is True
     finally:
         with get_connection() as db:
+            db.execute("DELETE FROM live_bridge_deals WHERE profile_id = ?", (profile_id,))
             db.execute("DELETE FROM live_bridge_heartbeats WHERE profile_id = ?", (profile_id,))
             db.execute("DELETE FROM live_broker_profiles WHERE profile_id = ?", (profile_id,))
 
