@@ -365,16 +365,57 @@ def reconcile_demo_execution_commands(
             "source": "OPEN_POSITION",
         }
 
+    management_deals: dict[str, dict[str, Any]] = {}
+    for deal in deals:
+        comment = str(deal.get("comment") or "")
+        if comment.startswith("KITT-MGMT:") and deal.get("entry") in {"OUT", "OUT_BY", "INOUT"}:
+            management_deals[comment[10:22]] = {
+                "ticket": str(deal.get("ticket") or ""),
+                "price": deal.get("price"),
+                "volume": deal.get("volume"),
+            }
+    positions_by_ticket = {str(p.get("ticket")): p for p in positions}
     matched = updated = 0
     now = _now().isoformat()
     with get_connection() as db:
         rows = db.execute("""
-            SELECT command_id, state FROM mt5_execution_commands
+            SELECT * FROM mt5_execution_commands
             WHERE profile_id=? AND broker=? AND account_id=?
               AND state IN ('QUEUED','DELIVERED','UNKNOWN')
         """, (profile_id, broker, str(account_id))).fetchall()
         for row in rows:
-            item = evidence.get(str(row["command_id"])[:16])
+            if row["command_type"] == "MODIFY":
+                position = positions_by_ticket.get(str(row["position_ticket"] or ""))
+                if position is None:
+                    continue
+                try:
+                    actual_sl = float(position.get("stop_loss") or 0)
+                    actual_tp = float(position.get("take_profit") or 0)
+                    target_sl = float(row["stop_loss"])
+                    target_tp = float(row["take_profit"])
+                    price = float(position.get("price_current") or 0)
+                    volume = float(position.get("volume") or 0)
+                    if (abs(actual_sl-target_sl)>1e-8 or abs(actual_tp-target_tp)>1e-8 or
+                        not math.isfinite(price) or price<=0 or not math.isfinite(volume) or volume<=0):
+                        continue
+                except (TypeError, ValueError, OverflowError):
+                    continue
+                changed = db.execute("""
+                    UPDATE mt5_execution_commands
+                    SET state='EXECUTED', terminal_ticket=?, fill_price=?,
+                        filled_volume=?, result_json=?, updated_at=?
+                    WHERE command_id=? AND profile_id=?
+                      AND state IN ('QUEUED','DELIVERED','UNKNOWN')
+                """, (str(row["position_ticket"]), price, volume,
+                      json.dumps({"source":"POSITION_STATE_RECONCILIATION"},sort_keys=True),
+                      now,row["command_id"],profile_id)).rowcount
+                matched += 1
+                updated += int(bool(changed))
+                continue
+            if row["command_type"] == "CLOSE":
+                item = management_deals.get(str(row["command_id"])[:12])
+            else:
+                item = evidence.get(str(row["command_id"])[:16])
             if item is None:
                 continue
             matched += 1
