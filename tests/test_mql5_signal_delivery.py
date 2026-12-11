@@ -398,4 +398,5 @@ def test_research_scan_delivery_gate_blocks_real_terminal(signal_db, monkeypatch
     result = delivery.publish_research_scan_if_eligible("profile-a", scan)
     assert result["status"] == "not_eligible"
     assert "fresh_authenticated_demo_terminal" in result["failed_checks"]
-    assert delivery.poll_signals("profile-a")["count"] == 0
+    with pytest.raises(ValueError, match="Demo/Trial"):
+        delivery.poll_signals("profile-a")
