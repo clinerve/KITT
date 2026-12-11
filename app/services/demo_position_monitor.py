@@ -145,6 +145,29 @@ def monitor_current_demo_account_positions(source: str | None = None):
             "broker_orders_enabled": False,
         }
 
+    if not isinstance(source, str) or not source.strip():
+        symbols = sorted({position["symbol"] for position in positions})
+        return {
+            "status": "blocked_by_market_data",
+            "account_id": account["id"],
+            "positions_checked": len(positions),
+            "results": [
+                {
+                    "position_id": position["id"],
+                    "status": "BLOCKED",
+                    "reason": "An authenticated market-data source is required.",
+                }
+                for position in positions
+            ],
+            "feeds": {
+                symbol: {"status": "authenticated_source_required"}
+                for symbol in symbols
+            },
+            "price_basis": "FRESH_STORED_M1_CANDLE_CLOSE",
+            "market_data_source": "UNSPECIFIED",
+            "broker_orders_enabled": False,
+        }
+
     prices = {}
     feeds = {}
     for symbol in sorted({position["symbol"] for position in positions}):
