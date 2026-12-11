@@ -65,6 +65,7 @@ You can also compile manually:
 - Broker-server UTC offset is detected dynamically from MT5 server time and UTC. The EA stops sending telemetry if it cannot determine a plausible offset.
 - `HeartbeatSeconds`: 15.
 - `CandleSyncSeconds`: 60.
+- `SignalPollSeconds`: 15 (allowed range 5–120 seconds).
 - `CandleHistoryBars`: 300.
 - `DealHistoryLookbackHours`: 2 (allowed range 1–24 hours).
 
@@ -118,9 +119,7 @@ the same profile/setup returns the original signal. This is a delivery
 contract only: receiving or acknowledging a signal does not authorize or
 submit a broker order.
 
-The current EA does not yet poll or acknowledge these routes. Until its
-response parsing, validation and acknowledgement implementation is complete,
-signals remain server-side only.
+The EA now polls the authenticated signal endpoint after a successful heartbeat and displays the returned JSON on the chart in read-only mode. It does not yet parse individual signal objects or acknowledge them; therefore delivered signals remain available for retry and may be displayed again on later polls. Structured signal validation and acknowledgements are the next connector step.
 
 ## Important execution boundary
 
