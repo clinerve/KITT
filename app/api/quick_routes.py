@@ -112,16 +112,6 @@ def create_quick_session(account_id: str, payload: QuickSessionStartRequest):
     }
 
 
-@router.get("/profiles/{profile_id}/sessions/active")
-def read_active_broker_quick_session(profile_id: str):
-    binding = get_profile_broker(profile_id)
-    account_id = str(binding.get("account_id") or "")
-    if not account_id:
-        raise HTTPException(status_code=409, detail="No broker account is bound to this profile.")
-    session_key = f"broker:{profile_id}:{account_id}"
-    return {"status":"success","session":get_active_quick_session(session_key)}
-
-
 @router.get("/profiles/{profile_id}/sessions/latest")
 def read_latest_broker_quick_session(profile_id: str):
     binding = get_profile_broker(profile_id)
