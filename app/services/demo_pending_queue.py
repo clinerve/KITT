@@ -384,6 +384,7 @@ def dispatch_research_setup_to_demo_if_enabled(
         return {"status": "no_active_demo_account", "broker_orders_enabled": False}
 
     quick_session_id = None
+    expected_source = None
     from app.services.quick_trading import get_active_quick_session
     active_session = get_active_quick_session(account["id"])
     if active_session:
@@ -400,9 +401,17 @@ def dispatch_research_setup_to_demo_if_enabled(
                 "broker_orders_enabled": False,
             }
         quick_session_id = active_session["id"]
+        expected_source = source or setup.get("source")
+        if not expected_source or setup.get("source") != expected_source:
+            return {
+                "status": "market_source_mismatch",
+                "setup_source": setup.get("source"),
+                "selected_source": expected_source,
+                "broker_orders_enabled": False,
+            }
         from app.services.quick_demo_runtime import quick_demo_session_feed_ready
         feed_ready, feed_report = quick_demo_session_feed_ready(
-            quick_session_id, source=source or setup.get("source"),
+            quick_session_id, source=expected_source,
         )
         if not feed_ready:
             return {
@@ -425,6 +434,7 @@ def dispatch_research_setup_to_demo_if_enabled(
         leverage=int(profile["leverage"]),
         account_id=account["id"],
         quick_session_id=quick_session_id,
+        expected_source=expected_source,
     )
     return {
         "status": "dispatched" if result.get("status") in {"PROCESSED", "RECEIVED"} else "rejected",
