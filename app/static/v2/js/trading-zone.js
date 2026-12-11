@@ -345,9 +345,6 @@
             state.quickSource = environment === "REAL" ? "BROKER_MONITOR_ONLY" : "VIRTUAL_DEMO";
         }
         if (environment === "REAL") state.quickSource = "BROKER_MONITOR_ONLY";
-        if (state.quickSource === "BROKER_MONITOR_ONLY" && !brokerAvailable && environment === "DEMO") {
-            state.quickSource = "VIRTUAL_DEMO";
-        }
         if (state.quickSource === "VIRTUAL_DEMO" && !virtualAvailable && brokerAvailable) {
             state.quickSource = "BROKER_MONITOR_ONLY";
         }
@@ -396,6 +393,8 @@
             }
             if (brokerAvailable) {
                 sourceOptions += `<option value="BROKER_MONITOR_ONLY" ${state.quickSource === "BROKER_MONITOR_ONLY" ? "selected" : ""}>MT5 Demo account (${escapeHTML(binding.broker)} ${escapeHTML(binding.account_id)})</option>`;
+            } else if (state.quickSource === "BROKER_MONITOR_ONLY") {
+                sourceOptions += `<option value="BROKER_MONITOR_ONLY" selected disabled>MT5 Demo account · terminal unavailable</option>`;
             }
             if (!sourceOptions) sourceOptions = `<option value="" disabled selected>No Demo account available</option>`;
         }
