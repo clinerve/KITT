@@ -165,6 +165,21 @@ def get_active_quick_session(account_id: str) -> dict[str, Any] | None:
     return _session_dict(row)
 
 
+def get_latest_quick_session(account_id: str) -> dict[str, Any] | None:
+    if not isinstance(account_id, str) or not account_id.strip():
+        raise ValueError("A demo account ID is required.")
+    expire_quick_sessions()
+    initialise_quick_session_schema()
+    with get_connection() as db:
+        row = db.execute(
+            """SELECT * FROM quick_trading_sessions
+               WHERE account_id = ?
+               ORDER BY started_at DESC, created_at DESC LIMIT 1""",
+            (account_id.strip(),),
+        ).fetchone()
+    return _session_dict(row) if row else None
+
+
 def list_active_quick_sessions(execution_mode: str | None = None) -> list[dict[str, Any]]:
     expire_quick_sessions()
     initialise_quick_session_schema()
