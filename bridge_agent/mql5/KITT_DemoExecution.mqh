@@ -33,8 +33,6 @@ bool KITT_SendExecutionAck(const string command_id, const string outcome,
    string path = "/live-api/profiles/" + ProfileId + "/bridge/execution/ack";
    string terminal_id = KITT_TerminalInstanceId();
    if(terminal_id == "") return false;
-   string terminal_id = KITT_TerminalInstanceId();
-   if(terminal_id == "") return false;
    string payload = "{\"command_id\":\"" + JsonEscape(command_id) +
       "\",\"terminal_id\":\"" + terminal_id +
       "\",\"outcome\":\"" + outcome +
@@ -246,8 +244,6 @@ bool KITT_PollDemoExecution()
    if(g_last_execution_poll>0&&TimeLocal()-g_last_execution_poll<ExecutionPollSeconds)
       return true;
    string path="/live-api/profiles/"+ProfileId+"/bridge/execution/poll";
-   string terminal_id=KITT_TerminalInstanceId();
-   if(terminal_id=="") return false;
    string terminal_id=KITT_TerminalInstanceId();
    if(terminal_id=="") return false;
    string payload="{\"limit\":1,\"terminal_id\":\""+terminal_id+"\"}";
