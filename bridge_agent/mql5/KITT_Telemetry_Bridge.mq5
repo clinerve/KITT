@@ -37,6 +37,8 @@ string g_api_url = "";
 string g_endpoint_path = "";
 string g_signal_poll_path = "";
 
+#include "KITT_DemoExecution.mqh"
+
 // Convert UTF-8 text to bytes without the trailing NUL.
 bool StringToUtf8Bytes(const string value, uchar &bytes[])
 {
@@ -1029,7 +1031,7 @@ int OnInit()
    g_signal_poll_path = "/live-api/profiles/" + ProfileId + "/bridge/signals/poll";
    // One-second scheduler keeps command/signal polling independent from telemetry cadence.
    EventSetTimer(1);
-   Print("KITT telemetry bridge initialized in READ-ONLY mode. No trade operations are available.");
+   Print("KITT MQL5 connector initialized. Demo order execution is opt-in and Real accounts are hard-blocked.");
    return INIT_SUCCEEDED;
 }
 
@@ -1054,6 +1056,10 @@ void OnTimer()
    if(g_last_heartbeat_success > 0 &&
       (now - g_last_heartbeat_success) <= 90)
       SendSignalPoll();
+
+   if(g_last_heartbeat_success > 0 &&
+      (now - g_last_heartbeat_success) <= 90)
+      KITT_PollDemoExecution();
 }
 
 void OnTick()
