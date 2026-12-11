@@ -1016,21 +1016,6 @@ async function historyView() {
             });
         }
 
-        const liveDisarm = $("kittLiveQuickDisarm");
-        if (liveDisarm) {
-            liveDisarm.addEventListener("click", async () => {
-                liveDisarm.disabled = true;
-                try {
-                    await api("/live-api/profiles/default/quick-execution/permission", { method: "DELETE" });
-                    showMessage("New Live entries disarmed. Existing Quick positions remain eligible for protective management.");
-                    await renderTab();
-                } catch (error) {
-                    showMessage(error.message, true);
-                    liveDisarm.disabled = false;
-                }
-            });
-        }
-
         const quickRefresh = $("kittQuickRefresh");
         if (quickRefresh) {
             quickRefresh.addEventListener("click", renderTab);
