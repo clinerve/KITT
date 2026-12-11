@@ -98,7 +98,7 @@ bool KITT_BrokerOrderAlreadySeen(const string comment_tag)
 
 bool KITT_ManageDemoPosition(const string json,const string action)
 {
-   string id="",broker="",account="",server="",symbol="",direction="",ticket_text="";
+   string id="",broker="",account="",server="",symbol="",direction="",ticket_text="",expiry="";
    double sl=0,tp=0,volume=0;
    if(!JsonReadString(json,"command_id",id)||
       !JsonReadString(json,"broker",broker)||
@@ -107,11 +107,20 @@ bool KITT_ManageDemoPosition(const string json,const string action)
       !JsonReadString(json,"symbol",symbol)||
       !JsonReadString(json,"direction",direction)||
       !JsonReadString(json,"position_ticket",ticket_text)||
+      !JsonReadString(json,"expires_at",expiry)||
       !JsonReadNumber(json,"stop_loss",sl)||
       !JsonReadNumber(json,"take_profit",tp)||
       !JsonReadNumber(json,"volume",volume))
       return false;
+   string expiry_date=StringSubstr(expiry,0,10);
+   StringReplace(expiry_date,"-",".");
+   datetime expires=StringToTime(expiry_date+" "+StringSubstr(expiry,11,5));
    ulong ticket=(ulong)StringToInteger(ticket_text);
+   if(expires<=0||TimeGMT()>=expires)
+   {
+      KITT_SendExecutionAck(id,"REJECTED","",0,0,0,"Position-management command expired.");
+      return false;
+   }
    if(id==""||ticket==0||!KITT_DemoExecutionAllowed()||
       broker!=BrokerCode||account!=ExpectedAccountLogin||server!=ExpectedServerName||
       (symbol!="EURUSD"&&symbol!="XAUUSD")||
