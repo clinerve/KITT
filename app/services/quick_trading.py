@@ -328,3 +328,38 @@ def calculate_dynamic_volume(*, equity: float, free_margin: float, risk_budget_p
         "estimated_margin": round(volume * margin_per_lot, 8),
         "reason": "SIZED_WITHIN_RISK_AND_MARGIN" if approved else "INSUFFICIENT_RISK_OR_MARGIN",
     }
+    return {
+        "approved": approved, "volume": volume if approved else 0.0,
+        "risk_cap": round(risk_cap, 8), "remaining_risk": round(remaining_risk, 8),
+        "remaining_margin": round(remaining_margin, 8),
+        "estimated_risk": round(volume * loss_per_lot, 8),
+        "estimated_margin": round(volume * margin_per_lot, 8),
+        "reason": "SIZED_WITHIN_RISK_AND_MARGIN" if approved else "INSUFFICIENT_RISK_OR_MARGIN",
+    }
+
+
+def calculate_quick_trade_volume(*, equity: float, free_margin: float,
+                                  risk_budget_percent: float, entry_price: float,
+                                  stop_loss: float, leverage: int, account_currency: str,
+                                  instrument: dict[str, Any], existing_risk: float = 0.0,
+                                  existing_margin: float = 0.0) -> dict[str, Any]:
+    broker_inputs = derive_broker_sizing_inputs(
+        entry_price=entry_price,
+        stop_loss=stop_loss,
+        leverage=leverage,
+        account_currency=account_currency,
+        instrument=instrument,
+    )
+    sizing = calculate_dynamic_volume(
+        equity=equity,
+        free_margin=free_margin,
+        risk_budget_percent=risk_budget_percent,
+        loss_per_lot=broker_inputs["loss_per_lot"],
+        margin_per_lot=broker_inputs["margin_per_lot"],
+        volume_min=broker_inputs["volume_min"],
+        volume_max=broker_inputs["volume_max"],
+        volume_step=broker_inputs["volume_step"],
+        existing_risk=existing_risk,
+        existing_margin=existing_margin,
+    )
+    return {"sizing": sizing, "broker_inputs": broker_inputs}
