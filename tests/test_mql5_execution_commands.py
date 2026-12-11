@@ -1,0 +1,116 @@
+import json
+import sqlite3
+from datetime import datetime, timedelta, timezone
+
+import pytest
+
+from app.live import execution_commands as commands
+
+
+@pytest.fixture
+def command_db(tmp_path, monkeypatch):
+    path = tmp_path / "commands.sqlite3"
+
+    def connection():
+        return sqlite3.connect(path, timeout=10)
+
+    monkeypatch.setattr(commands, "get_connection", connection)
+    with connection() as db:
+        db.execute("""
+            CREATE TABLE live_bridge_signals (
+                signal_id TEXT PRIMARY KEY, profile_id TEXT, broker TEXT, account_id TEXT,
+                setup_id TEXT, risk_assessment_json TEXT, symbol TEXT, direction TEXT,
+                entry_price REAL, stop_loss REAL, target_1 REAL, state TEXT, expires_at TEXT,
+                created_at TEXT
+            )
+        """)
+        db.execute("""
+            INSERT INTO live_bridge_signals VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?)
+        """, (
+            "signal-a", "profile-a", "HEADWAY", "12345", "setup-a",
+            json.dumps({"atr": 0.001}), "EURUSD", "BUY", 1.1000, 1.0990,
+            1.1020, "ACKNOWLEDGED",
+            (datetime.now(timezone.utc) + timedelta(minutes=10)).isoformat(),
+            datetime.now(timezone.utc).isoformat(),
+        ))
+    commands.initialise_execution_command_schema()
+    return connection
+
+
+@pytest.fixture
+def demo_account(monkeypatch):
+    monkeypatch.setattr(
+        commands, "get_profile_broker",
+        lambda profile_id: {
+            "broker": "HEADWAY", "account_id": "12345", "server_name": "Headway-Demo",
+        },
+    )
+    monkeypatch.setattr(
+        commands, "get_bridge_status",
+        lambda profile_id: {
+            "connected": True, "authenticated": True, "trading_allowed": True,
+            "account_snapshot_usable": True, "broker": "HEADWAY", "account_id": "12345",
+            "server": "Headway-Demo", "equity": 10000.0, "free_margin": 5000.0,
+            "instruments": [{
+                "symbol": "EURUSD", "quote_usable": True, "bid": 1.0999, "ask": 1.1001,
+                "trade_tick_size": 0.00001, "trade_tick_value": 1.0,
+                "trade_tick_value_loss": 1.0, "volume_min": 0.01,
+                "volume_max": 100.0, "volume_step": 0.01,
+                "margin_per_lot_buy": 1000.0, "margin_per_lot_sell": 1000.0,
+            }],
+        },
+    )
+    monkeypatch.setattr(
+        commands, "get_setup_lifecycle",
+        lambda setup_id: {"status": "ACTIVE"},
+    )
+
+
+def test_demo_execution_queue_risk_sizes_and_redelivers_idempotently(command_db, demo_account):
+    result = commands.poll_demo_execution_commands("profile-a")
+    assert result["count"] == 1
+    command = result["commands"][0]
+    assert command["volume"] == pytest.approx(0.25)
+    assert command["risk_percent"] == pytest.approx(0.25)
+    assert command["stop_loss"] == pytest.approx(1.0990)
+    assert command["take_profit"] == pytest.approx(1.1020)
+
+    retry = commands.poll_demo_execution_commands("profile-a")
+    assert retry["count"] == 1
+    assert retry["commands"][0]["command_id"] == command["command_id"]
+    with command_db() as db:
+        row = db.execute(
+            "SELECT state, delivery_count FROM mt5_execution_commands WHERE command_id=?",
+            (command["command_id"],),
+        ).fetchone()
+    assert row == ("DELIVERED", 2)
+
+
+def test_live_terminal_cannot_poll_demo_execution_commands(command_db, demo_account, monkeypatch):
+    original = commands.get_bridge_status
+    monkeypatch.setattr(
+        commands, "get_bridge_status",
+        lambda profile_id: {**original(profile_id), "server": "Headway-Live"},
+    )
+    with pytest.raises(ValueError, match="Demo/Trial"):
+        commands.poll_demo_execution_commands("profile-a")
+
+
+def test_demo_execution_rejects_risk_below_broker_minimum(command_db, demo_account, monkeypatch):
+    original = commands.get_bridge_status
+    monkeypatch.setattr(
+        commands, "get_bridge_status",
+        lambda profile_id: {
+            **original(profile_id),
+            "equity": 10.0,
+            "instruments": [{
+                **original(profile_id)["instruments"][0],
+                "volume_min": 0.10,
+            }],
+        },
+    )
+    result = commands.poll_demo_execution_commands("profile-a")
+    assert result["count"] == 0
+    with command_db() as db:
+        count = db.execute("SELECT COUNT(*) FROM mt5_execution_commands").fetchone()[0]
+    assert count == 0
