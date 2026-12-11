@@ -319,7 +319,10 @@ def reconcile_demo_execution_commands(
     if "demo" not in server and "trial" not in server:
         return {"matched": 0, "updated": 0}
     binding = get_profile_broker(profile_id)
-    if broker != binding.get("broker") or str(account_id) != str(binding.get("account_id") or ""):
+    expected_server = str(binding.get("server_name") or "").strip()
+    if (broker != binding.get("broker") or
+        str(account_id) != str(binding.get("account_id") or "") or
+        (expected_server and expected_server.casefold() != str(server_name).casefold())):
         return {"matched": 0, "updated": 0}
 
     evidence: dict[str, dict[str, Any]] = {}
