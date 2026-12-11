@@ -416,6 +416,13 @@
                 <button type="button" id="kittArmLiveQuick">Arm Live Quick Trading</button>
             </div>
         `) : "";
+        const liveDisarmPanel = environment === "REAL" && brokerAvailable && livePermission.armed === true ? `
+            <div class="kitt-zone-card">
+                <h3>Live Quick entries are armed</h3>
+                <p>New entries are permitted at ${Number(livePermission.risk_percent || 0.25).toFixed(2)}% risk per position. Disarming stops new entries but leaves protective position management available.</p>
+                <button type="button" id="kittLiveQuickDisarm">Disarm new Live entries</button>
+            </div>
+        ` : "";
         const brokerUnavailable = environment === "REAL" && !brokerAvailable ? `
             <div class="kitt-zone-card">
                 <h3>Live broker connection required</h3>
@@ -454,6 +461,7 @@
             </div>
             ${brokerUnavailable}
             ${liveArmPanel}
+            ${liveDisarmPanel}
             ${sessionPanel}
             <div class="kitt-quick-safety-note"><strong>${environment === "REAL" ? "LIVE EXECUTION IS RISK-GATED." : "DEMO EXECUTION AVAILABLE."}</strong> Broker entries are limited to fresh approved KITT signals, broker-calculated volume and this session's unique MT5 magic/comment identity. Live risk is capped at 0.25% per position. Protective closes remain available if Live entry permission is later disarmed.</div>
         `;
@@ -1010,6 +1018,21 @@ async function historyView() {
                 } catch (error) {
                     showMessage(error.message, true);
                     disarmLiveQuick.disabled = false;
+                }
+            });
+        }
+
+        const liveDisarm = $("kittLiveQuickDisarm");
+        if (liveDisarm) {
+            liveDisarm.addEventListener("click", async () => {
+                liveDisarm.disabled = true;
+                try {
+                    await api("/live-api/profiles/default/quick-execution/permission", { method: "DELETE" });
+                    showMessage("New Live entries disarmed. Existing Quick positions remain eligible for protective management.");
+                    await renderTab();
+                } catch (error) {
+                    showMessage(error.message, true);
+                    liveDisarm.disabled = false;
                 }
             });
         }
