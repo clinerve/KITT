@@ -1,0 +1,115 @@
+from datetime import datetime, timedelta, timezone
+
+import pytest
+
+from app.services import quick_trading
+
+
+@pytest.fixture
+def session_db(tmp_path, monkeypatch):
+    from app.db import database
+    monkeypatch.setattr(database, "DATABASE_PATH", tmp_path / "quick.db")
+    quick_trading.initialise_quick_session_schema()
+
+
+def test_session_target_range_and_hard_deadline(session_db):
+    now = datetime(2026, 12, 11, 12, 0, tzinfo=timezone.utc)
+    with pytest.raises(ValueError, match="between"):
+        quick_trading.start_quick_session("demo", 9, now=now)
+    session = quick_trading.start_quick_session("demo", 10, now=now)
+    assert session["status"] == "RUNNING"
+    assert datetime.fromisoformat(session["deadline_at"]) - now == timedelta(minutes=30)
+    assert session["profit_target"] == 10
+
+
+def test_one_active_session_per_account(session_db):
+    quick_trading.start_quick_session("demo", 50)
+    with pytest.raises(ValueError, match="already has an active"):
+        quick_trading.start_quick_session("demo", 100)
+
+
+def test_net_target_includes_realised_floating_and_costs(session_db):
+    session = quick_trading.start_quick_session("demo", 100)
+    updated = quick_trading.evaluate_quick_session(
+        session["id"], realised_pnl=60, floating_pnl=50, costs=10
+    )
+    assert updated["net_session_pnl"] == 100
+    assert updated["status"] == "CLOSING"
+    assert updated["close_reason"] == "PROFIT_TARGET_REACHED"
+
+
+def test_floating_loss_reduces_session_profit(session_db):
+    session = quick_trading.start_quick_session("demo", 100)
+    updated = quick_trading.evaluate_quick_session(
+        session["id"], realised_pnl=80, floating_pnl=-30, costs=5
+    )
+    assert updated["net_session_pnl"] == 45
+    assert updated["status"] == "RUNNING"
+
+
+def test_deadline_stops_session_without_target(session_db):
+    now = datetime(2026, 12, 11, 12, 0, tzinfo=timezone.utc)
+    session = quick_trading.start_quick_session("demo", 10, now=now)
+    updated = quick_trading.evaluate_quick_session(
+        session["id"], realised_pnl=0, floating_pnl=0, now=now + timedelta(minutes=30)
+    )
+    assert updated["status"] == "CLOSING"
+    assert updated["close_reason"] == "MAXIMUM_DURATION_REACHED"
+
+
+def test_completion_requires_confirmed_flat_session(session_db):
+    session = quick_trading.start_quick_session("demo", 10)
+    quick_trading.evaluate_quick_session(session["id"], realised_pnl=10, floating_pnl=0)
+    with pytest.raises(ValueError, match="remains open"):
+        quick_trading.complete_quick_session(session["id"], all_session_positions_closed=False)
+    assert quick_trading.complete_quick_session(
+        session["id"], all_session_positions_closed=True
+    )["status"] == "COMPLETED"
+
+
+def test_completed_session_is_immutable(session_db):
+    session = quick_trading.start_quick_session("demo", 10)
+    quick_trading.evaluate_quick_session(session["id"], realised_pnl=10, floating_pnl=0)
+    quick_trading.complete_quick_session(session["id"], all_session_positions_closed=True)
+    unchanged = quick_trading.evaluate_quick_session(
+        session["id"], realised_pnl=999, floating_pnl=999
+    )
+    assert unchanged["status"] == "COMPLETED"
+    assert unchanged["net_session_pnl"] == 10
+
+
+def test_dynamic_volume_respects_risk_margin_and_step():
+    result = quick_trading.calculate_dynamic_volume(
+        equity=10000, free_margin=500, risk_budget_percent=1,
+        loss_per_lot=100, margin_per_lot=200,
+        volume_min=0.01, volume_max=10, volume_step=0.01,
+    )
+    assert result["approved"] is True
+    assert result["volume"] == 0.05
+    assert result["estimated_risk"] == 5
+    assert result["estimated_margin"] == 10
+
+
+def test_dynamic_volume_rejects_exhausted_risk():
+    result = quick_trading.calculate_dynamic_volume(
+        equity=10000, free_margin=500, risk_budget_percent=1,
+        loss_per_lot=100, margin_per_lot=200,
+        volume_min=0.01, volume_max=10, volume_step=0.01, existing_risk=100,
+    )
+    assert result["approved"] is False
+    assert result["volume"] == 0
+
+
+@pytest.mark.parametrize("overrides", [
+    {"equity": float("nan")}, {"risk_budget_percent": 0},
+    {"loss_per_lot": 0}, {"volume_step": 0},
+])
+def test_dynamic_volume_rejects_invalid_metadata(overrides):
+    values = dict(
+        equity=10000, free_margin=500, risk_budget_percent=1,
+        loss_per_lot=100, margin_per_lot=200,
+        volume_min=0.01, volume_max=10, volume_step=0.01,
+    )
+    values.update(overrides)
+    with pytest.raises(ValueError):
+        quick_trading.calculate_dynamic_volume(**values)

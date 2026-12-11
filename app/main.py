@@ -39,6 +39,7 @@ from app.services.feed_monitor import initialise_feed_monitor
 from app.services.research_jobs import initialize_research_jobs_schema
 from app.services.research_worker import research_worker_manager
 from app.services.research_schedule_worker import research_schedule_worker
+from app.services.quick_trading import initialise_quick_session_schema
 
 from app.api.routes import router
 from app.api.dashboard import router as dashboard_router
@@ -65,6 +66,7 @@ async def lifespan(_app: FastAPI):
     initialize_execution_schema()
     initialise_broker_profile_schema()
     initialise_live_bridge_schema()
+    initialise_quick_session_schema()
 
     initialize_learning_schema()
     initialize_feedback_schema()

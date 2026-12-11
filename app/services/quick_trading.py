@@ -1,0 +1,240 @@
+from __future__ import annotations
+
+import math
+import uuid
+from datetime import datetime, timedelta, timezone
+from typing import Any
+
+from app.db.database import get_connection
+
+MIN_PROFIT_TARGET_USD = 10.0
+MAX_PROFIT_TARGET_USD = 500_000.0
+MAX_SESSION_SECONDS = 30 * 60
+ACTIVE_STATUSES = frozenset({"RUNNING", "CLOSING"})
+
+
+def _now() -> datetime:
+    return datetime.now(timezone.utc)
+
+
+def _iso(value: datetime) -> str:
+    if value.tzinfo is None:
+        raise ValueError("Session timestamps must include a timezone.")
+    return value.astimezone(timezone.utc).isoformat()
+
+
+def _parse(value: str) -> datetime:
+    parsed = datetime.fromisoformat(value.replace("Z", "+00:00"))
+    if parsed.tzinfo is None:
+        raise ValueError("Stored session timestamps must include a timezone.")
+    return parsed.astimezone(timezone.utc)
+
+
+def initialise_quick_session_schema() -> None:
+    with get_connection() as db:
+        db.execute("""
+            CREATE TABLE IF NOT EXISTS quick_trading_sessions (
+                id TEXT PRIMARY KEY,
+                account_id TEXT NOT NULL,
+                profit_target REAL NOT NULL,
+                started_at TEXT NOT NULL,
+                deadline_at TEXT NOT NULL,
+                status TEXT NOT NULL CHECK(status IN
+                    ('RUNNING', 'CLOSING', 'COMPLETED', 'FAILED')),
+                realised_pnl REAL NOT NULL DEFAULT 0,
+                floating_pnl REAL NOT NULL DEFAULT 0,
+                costs REAL NOT NULL DEFAULT 0,
+                net_session_pnl REAL NOT NULL DEFAULT 0,
+                close_reason TEXT,
+                close_requested_at TEXT,
+                completed_at TEXT,
+                failure_reason TEXT,
+                created_at TEXT NOT NULL,
+                updated_at TEXT NOT NULL
+            )
+        """)
+        db.execute("""
+            CREATE UNIQUE INDEX IF NOT EXISTS idx_quick_session_one_active
+            ON quick_trading_sessions(account_id)
+            WHERE status IN ('RUNNING', 'CLOSING')
+        """)
+        db.execute("""
+            CREATE INDEX IF NOT EXISTS idx_quick_sessions_account_started
+            ON quick_trading_sessions(account_id, started_at)
+        """)
+
+
+def _session_dict(row: Any) -> dict[str, Any] | None:
+    if row is None:
+        return None
+    result = dict(row)
+    result["target_reached"] = result["net_session_pnl"] >= result["profit_target"]
+    return result
+
+
+def start_quick_session(account_id: str, profit_target: float, *, now: datetime | None = None) -> dict[str, Any]:
+    if not isinstance(account_id, str) or not account_id.strip():
+        raise ValueError("An account ID is required.")
+    if isinstance(profit_target, bool):
+        raise ValueError("Profit target must be a finite USD amount.")
+    try:
+        target = float(profit_target)
+    except (TypeError, ValueError):
+        raise ValueError("Profit target must be a finite USD amount.")
+    if not math.isfinite(target) or not MIN_PROFIT_TARGET_USD <= target <= MAX_PROFIT_TARGET_USD:
+        raise ValueError("Profit target must be between $10 and $500,000.")
+    started = now or _now()
+    timestamp = _iso(started)
+    deadline = started.astimezone(timezone.utc) + timedelta(seconds=MAX_SESSION_SECONDS)
+    session_id = str(uuid.uuid4())
+    initialise_quick_session_schema()
+    try:
+        with get_connection() as db:
+            db.execute("""
+                INSERT INTO quick_trading_sessions (
+                    id, account_id, profit_target, started_at, deadline_at,
+                    status, created_at, updated_at
+                ) VALUES (?, ?, ?, ?, ?, 'RUNNING', ?, ?)
+            """, (session_id, account_id.strip(), target, timestamp, _iso(deadline), timestamp, timestamp))
+            row = db.execute("SELECT * FROM quick_trading_sessions WHERE id = ?", (session_id,)).fetchone()
+    except Exception as error:
+        if "idx_quick_session_one_active" in str(error) or "UNIQUE constraint failed" in str(error):
+            raise ValueError("This account already has an active Quick Trading session.") from error
+        raise
+    return _session_dict(row)
+
+
+def get_quick_session(session_id: str) -> dict[str, Any] | None:
+    initialise_quick_session_schema()
+    with get_connection() as db:
+        row = db.execute("SELECT * FROM quick_trading_sessions WHERE id = ?", (session_id,)).fetchone()
+    return _session_dict(row)
+
+
+def get_active_quick_session(account_id: str) -> dict[str, Any] | None:
+    initialise_quick_session_schema()
+    with get_connection() as db:
+        row = db.execute("""
+            SELECT * FROM quick_trading_sessions
+            WHERE account_id = ? AND status IN ('RUNNING', 'CLOSING')
+            ORDER BY started_at DESC LIMIT 1
+        """, (account_id,)).fetchone()
+    return _session_dict(row)
+
+
+def evaluate_quick_session(session_id: str, *, realised_pnl: float, floating_pnl: float,
+                           costs: float = 0.0, now: datetime | None = None) -> dict[str, Any]:
+    """Persist session-scoped net P/L and request closure at target/deadline; never sends orders."""
+    values = (realised_pnl, floating_pnl, costs)
+    try:
+        parsed = [float(value) for value in values]
+    except (TypeError, ValueError):
+        raise ValueError("Session P/L values must be finite numbers.")
+    if any(isinstance(value, bool) or not math.isfinite(value) for value in parsed):
+        raise ValueError("Session P/L values must be finite numbers.")
+    realised, floating, charges = parsed
+    if charges < 0:
+        raise ValueError("Costs cannot be negative.")
+    current = now or _now()
+    current_iso = _iso(current)
+    initialise_quick_session_schema()
+    with get_connection() as db:
+        db.execute("BEGIN IMMEDIATE")
+        row = db.execute("SELECT * FROM quick_trading_sessions WHERE id = ?", (session_id,)).fetchone()
+        if row is None:
+            raise ValueError("Quick Trading session was not found.")
+        if row["status"] != "RUNNING":
+            return _session_dict(row)
+        net = realised + floating - charges
+        reason = "PROFIT_TARGET_REACHED" if net >= float(row["profit_target"]) else None
+        if reason is None and current.astimezone(timezone.utc) >= _parse(row["deadline_at"]):
+            reason = "MAXIMUM_DURATION_REACHED"
+        status = "CLOSING" if reason else "RUNNING"
+        db.execute("""
+            UPDATE quick_trading_sessions
+            SET realised_pnl = ?, floating_pnl = ?, costs = ?, net_session_pnl = ?,
+                status = ?, close_reason = ?, close_requested_at = ?, updated_at = ?
+            WHERE id = ? AND status = 'RUNNING'
+        """, (realised, floating, charges, net, status, reason, current_iso if reason else None,
+              current_iso, session_id))
+        updated = db.execute("SELECT * FROM quick_trading_sessions WHERE id = ?", (session_id,)).fetchone()
+    return _session_dict(updated)
+
+
+def complete_quick_session(session_id: str, *, all_session_positions_closed: bool,
+                            now: datetime | None = None) -> dict[str, Any]:
+    """Complete only after an execution adapter confirms all session-owned positions are closed."""
+    if all_session_positions_closed is not True:
+        raise ValueError("Session cannot complete while any session position remains open.")
+    timestamp = _iso(now or _now())
+    initialise_quick_session_schema()
+    with get_connection() as db:
+        db.execute("BEGIN IMMEDIATE")
+        row = db.execute("SELECT * FROM quick_trading_sessions WHERE id = ?", (session_id,)).fetchone()
+        if row is None:
+            raise ValueError("Quick Trading session was not found.")
+        if row["status"] == "COMPLETED":
+            return _session_dict(row)
+        if row["status"] != "CLOSING":
+            raise ValueError("Quick Trading session must be closing before completion.")
+        db.execute("""
+            UPDATE quick_trading_sessions
+            SET status = 'COMPLETED', completed_at = ?, updated_at = ?
+            WHERE id = ? AND status = 'CLOSING'
+        """, (timestamp, timestamp, session_id))
+        updated = db.execute("SELECT * FROM quick_trading_sessions WHERE id = ?", (session_id,)).fetchone()
+    return _session_dict(updated)
+
+
+def fail_quick_session(session_id: str, reason: str) -> dict[str, Any]:
+    message = str(reason or "").strip()
+    if not message:
+        raise ValueError("A failure reason is required.")
+    timestamp = _iso(_now())
+    initialise_quick_session_schema()
+    with get_connection() as db:
+        db.execute("""
+            UPDATE quick_trading_sessions SET status = 'FAILED', failure_reason = ?, updated_at = ?
+            WHERE id = ? AND status IN ('RUNNING', 'CLOSING')
+        """, (message[:500], timestamp, session_id))
+        row = db.execute("SELECT * FROM quick_trading_sessions WHERE id = ?", (session_id,)).fetchone()
+    if row is None:
+        raise ValueError("Quick Trading session was not found.")
+    return _session_dict(row)
+
+
+def calculate_dynamic_volume(*, equity: float, free_margin: float, risk_budget_percent: float,
+                             loss_per_lot: float, margin_per_lot: float, volume_min: float,
+                             volume_max: float, volume_step: float, existing_risk: float = 0.0,
+                             existing_margin: float = 0.0) -> dict[str, Any]:
+    """Size from broker-derived loss/margin per lot; never infer leverage or contract values."""
+    values = {
+        "equity": equity, "free_margin": free_margin, "risk_budget_percent": risk_budget_percent,
+        "loss_per_lot": loss_per_lot, "margin_per_lot": margin_per_lot, "volume_min": volume_min,
+        "volume_max": volume_max, "volume_step": volume_step, "existing_risk": existing_risk,
+        "existing_margin": existing_margin,
+    }
+    for name, value in values.items():
+        if isinstance(value, bool) or not math.isfinite(float(value)):
+            raise ValueError(f"{name} must be a finite number.")
+    if equity <= 0 or free_margin < 0 or not 0 < risk_budget_percent <= 2:
+        raise ValueError("Equity, free margin or risk budget is outside safe bounds.")
+    if min(loss_per_lot, margin_per_lot, volume_min, volume_step) <= 0:
+        raise ValueError("Broker loss, margin and volume metadata must be positive.")
+    if volume_max < volume_min or min(existing_risk, existing_margin) < 0:
+        raise ValueError("Broker volume bounds or existing exposure are invalid.")
+    risk_cap = equity * risk_budget_percent / 100.0
+    remaining_risk = max(0.0, risk_cap - existing_risk)
+    remaining_margin = max(0.0, free_margin - existing_margin)
+    raw = min(remaining_risk / loss_per_lot, remaining_margin / margin_per_lot, volume_max)
+    steps = math.floor((raw - volume_min) / volume_step + 1e-12) if raw >= volume_min else -1
+    volume = round(min(volume_min + steps * volume_step, volume_max), 8) if steps >= 0 else 0.0
+    approved = volume >= volume_min
+    return {
+        "approved": approved, "volume": volume if approved else 0.0,
+        "risk_cap": round(risk_cap, 8), "remaining_risk": round(remaining_risk, 8),
+        "remaining_margin": round(remaining_margin, 8),
+        "estimated_risk": round(volume * loss_per_lot, 8),
+        "estimated_margin": round(volume * margin_per_lot, 8),
+        "reason": "SIZED_WITHIN_RISK_AND_MARGIN" if approved else "INSUFFICIENT_RISK_OR_MARGIN",
+    }
