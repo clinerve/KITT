@@ -193,3 +193,49 @@ def test_execution_reconciliation_ignores_live_or_wrong_server_evidence(command_
         }],
     )
     assert live == {"matched": 0, "updated": 0}
+
+
+def test_demo_position_management_queues_tightening_stop_and_partial_close(command_db, demo_account, monkeypatch):
+    original = commands.get_bridge_status
+    monkeypatch.setattr(commands, "get_bridge_status", lambda profile_id: {
+        **original(profile_id),
+        "positions": [{
+            "ticket": "90001", "symbol": "EURUSD", "direction": "BUY",
+            "volume": 0.25, "price_open": 1.1000, "price_current": 1.1010,
+            "stop_loss": 1.0990, "take_profit": 1.1030, "comment": "KITT:abcdef0123456789",
+        }],
+    })
+    modified = commands.queue_demo_position_management(
+        "profile-a", action="MODIFY", position_ticket="90001", stop_loss=1.1005,
+    )
+    assert modified["command_type"] == "MODIFY"
+    assert modified["state"] == "QUEUED"
+    closed = commands.queue_demo_position_management(
+        "profile-a", action="CLOSE", position_ticket="90001", close_volume=0.10,
+    )
+    assert closed["command_type"] == "CLOSE"
+    assert closed["requested_volume"] == pytest.approx(0.10)
+    delivered = commands.poll_demo_execution_commands("profile-a", terminal_id="terminal-a", limit=5)
+    by_type = {item["command_type"]: item for item in delivered["commands"]}
+    assert by_type["MODIFY"]["position_ticket"] == "90001"
+    assert by_type["CLOSE"]["close_volume"] == pytest.approx(0.10)
+
+
+def test_demo_position_management_refuses_looser_stop_and_oversized_close(command_db, demo_account, monkeypatch):
+    original = commands.get_bridge_status
+    monkeypatch.setattr(commands, "get_bridge_status", lambda profile_id: {
+        **original(profile_id),
+        "positions": [{
+            "ticket": "90001", "symbol": "EURUSD", "direction": "BUY",
+            "volume": 0.25, "price_open": 1.1000, "price_current": 1.1010,
+            "stop_loss": 1.1000, "take_profit": 1.1030, "comment": "KITT:abcdef0123456789",
+        }],
+    })
+    with pytest.raises(ValueError, match="tighten protection"):
+        commands.queue_demo_position_management(
+            "profile-a", action="MODIFY", position_ticket="90001", stop_loss=1.0995,
+        )
+    with pytest.raises(ValueError, match="within the current position"):
+        commands.queue_demo_position_management(
+            "profile-a", action="CLOSE", position_ticket="90001", close_volume=0.30,
+        )
