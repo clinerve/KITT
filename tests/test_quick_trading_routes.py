@@ -206,3 +206,29 @@ def test_reconcile_quick_session_pnl_route_maps_unsafe_snapshot_to_conflict(monk
     with pytest.raises(HTTPException) as error:
         quick_routes.reconcile_quick_session_broker_pnl("session-1")
     assert error.value.status_code == 409
+
+
+
+def test_confirm_quick_session_closure_route_is_server_verified_and_monitoring_only(monkeypatch):
+    expected = {
+        "session": {"id": "session-1", "status": "COMPLETED"},
+        "all_session_positions_closed": True,
+        "order_submission_enabled": False,
+        "position_closure_enabled": False,
+    }
+    monkeypatch.setattr(quick_routes, "confirm_quick_session_closure", lambda session_id: expected)
+    result = quick_routes.confirm_quick_session_broker_closure("session-1")
+    assert result["closure"] == expected
+    assert result["execution_enabled"] is False
+    assert result["order_submission_enabled"] is False
+    assert result["position_closure_enabled"] is False
+
+
+def test_confirm_quick_session_closure_route_maps_unverified_state_to_conflict(monkeypatch):
+    monkeypatch.setattr(
+        quick_routes, "confirm_quick_session_closure",
+        lambda session_id: (_ for _ in ()).throw(ValueError("Session still owns positions.")),
+    )
+    with pytest.raises(HTTPException) as error:
+        quick_routes.confirm_quick_session_broker_closure("session-1")
+    assert error.value.status_code == 409
