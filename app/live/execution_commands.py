@@ -484,24 +484,20 @@ def queue_quick_session_entry(profile_id: str, session_id: str, signal_id: str) 
 
 
 def _has_active_broker_quick_session(profile_id: str) -> bool:
-    """Detect a bound RUNNING Quick session so generic signal orders cannot steal its entries."""
+    """Block generic orders as soon as a broker Quick session is created, even before ownership bind completes."""
+    prefix = f"broker:{profile_id}:"
     with get_connection() as db:
-        tables = {
-            row["name"] for row in db.execute(
-                "SELECT name FROM sqlite_master WHERE type='table' AND name IN "
-                "('quick_trading_sessions','quick_session_execution_ownership')"
-            ).fetchall()
-        }
-        if tables != {"quick_trading_sessions", "quick_session_execution_ownership"}:
+        table = db.execute(
+            "SELECT 1 FROM sqlite_master WHERE type='table' AND name='quick_trading_sessions'"
+        ).fetchone()
+        if table is None:
             return False
         row = db.execute("""
-            SELECT 1
-            FROM quick_session_execution_ownership o
-            JOIN quick_trading_sessions s ON s.id=o.session_id
-            WHERE o.profile_id=? AND s.execution_mode='BROKER_MONITOR_ONLY'
-              AND s.status IN ('RUNNING','CLOSING')
+            SELECT 1 FROM quick_trading_sessions
+            WHERE substr(account_id,1,?)=? AND execution_mode='BROKER_MONITOR_ONLY'
+              AND status IN ('RUNNING','CLOSING')
             LIMIT 1
-        """, (profile_id,)).fetchone()
+        """, (len(prefix), prefix)).fetchone()
     return row is not None
 
 
