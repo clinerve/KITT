@@ -248,3 +248,38 @@ def test_quick_demo_runtime_does_not_trigger_target_from_stale_floating_pnl(
     assert result["session"]["net_session_pnl"] == pytest.approx(0.0)
     assert result["blocked_symbols"] == ["EURUSD"]
     assert demo_account.list_demo_positions(account["id"], "OPEN")[0]["id"] == position["position_id"]
+
+
+
+def test_quick_demo_deadline_stops_session_when_position_feed_is_stale(runtime_db, monkeypatch):
+    from datetime import timedelta
+    from app.db import database
+    from app.services import market_data
+
+    account = demo_account.create_demo_account(
+        name="Quick Demo Deadline With Stale Feed",
+        starting_balance=10_000,
+        leverage_ceiling=10,
+    )
+    session = quick_trading.start_quick_session(account["id"], 10)
+    position = _create_runtime_position(account, session)
+    demo_account.mark_simulated_position(position["position_id"], 1.12000)
+
+    expired_deadline = datetime.now(timezone.utc) - timedelta(seconds=5)
+    with database.get_connection() as db:
+        db.execute(
+            "UPDATE quick_trading_sessions SET deadline_at = ? WHERE id = ?",
+            (expired_deadline.isoformat(), session["id"]),
+        )
+
+    monkeypatch.setattr(market_data, "get_market_data", lambda *args, **kwargs: [])
+
+    result = quick_demo_runtime.process_quick_demo_session(
+        session["id"], source="mt5_bridge:headway:6475712",
+    )
+
+    assert result["status"] == "closing_waiting_for_fresh_price"
+    assert result["session"]["status"] == "CLOSING"
+    assert result["session"]["close_reason"] == "MAXIMUM_DURATION_REACHED"
+    assert result["session"]["net_session_pnl"] == pytest.approx(0.0)
+    assert result["open_session_position_count"] == 1
