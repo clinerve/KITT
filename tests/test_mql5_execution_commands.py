@@ -96,9 +96,8 @@ def test_live_terminal_cannot_poll_demo_execution_commands(command_db, demo_acco
         commands, "get_bridge_status",
         lambda profile_id: {**original(profile_id), "server": "Headway-Live"},
     )
-    result = commands.poll_demo_execution_commands("profile-a", terminal_id="terminal-a")
-    assert result["count"] == 0
-    assert result["live_order_submission_enabled"] is False
+    with pytest.raises(ValueError, match="matching authenticated Demo or Real MT5 terminal"):
+        commands.poll_demo_execution_commands("profile-a", terminal_id="terminal-a")
 
 
 def test_demo_execution_rejects_risk_below_broker_minimum(command_db, demo_account, monkeypatch):
