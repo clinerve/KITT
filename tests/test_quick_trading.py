@@ -419,3 +419,94 @@ def test_new_session_attempt_cannot_bypass_elapsed_unclosed_session(session_db):
     active = quick_trading.get_active_quick_session("demo")
     assert active["status"] == "CLOSING"
     assert active["close_reason"] == "MAXIMUM_DURATION_REACHED"
+
+
+
+def _usable_bridge_snapshot(*, trade_mode=4, quote_usable=True):
+    return {
+        "broker": "HEADWAY",
+        "account_id": "123456",
+        "connected": True,
+        "account_snapshot_usable": True,
+        "account_currency": "USD",
+        "equity": 15000.0,
+        "free_margin": 10000.0,
+        "leverage": 1000,
+        "instruments": [{
+            "symbol": "XAUUSD",
+            "bid": 2300.0,
+            "ask": 2300.2,
+            "tick_time_msc": 1765380000000,
+            "quote_usable": quote_usable,
+            "trade_mode": trade_mode,
+            "trade_tick_size": 0.01,
+            "trade_tick_value_loss": 1.0,
+            "contract_size": 100.0,
+            "margin_per_lot_buy": 230.0,
+            "margin_per_lot_sell": 231.0,
+            "currency_profit": "USD",
+            "currency_margin": "USD",
+            "volume_min": 0.01,
+            "volume_max": 100.0,
+            "volume_step": 0.01,
+        }],
+    }
+
+
+@pytest.mark.parametrize(
+    ("direction", "stop_loss", "expected_margin"),
+    [("BUY", 2295.0, 230.0), ("SELL", 2305.0, 231.0)],
+)
+def test_bridge_aware_sizing_uses_fresh_quote_and_directional_margin(
+    direction, stop_loss, expected_margin
+):
+    result = quick_trading.calculate_bridge_aware_volume(
+        bridge_snapshot=_usable_bridge_snapshot(),
+        symbol="XAUUSD",
+        direction=direction,
+        stop_loss=stop_loss,
+        risk_budget_percent=0.1,
+        existing_risk=0,
+    )
+    assert result["sizing"]["approved"] is True
+    assert result["broker_inputs"]["margin_per_lot"] == expected_margin
+    assert result["order_submission_enabled"] is False
+    assert result["account_id"] == "123456"
+
+
+def test_bridge_aware_sizing_rejects_stale_account_snapshot():
+    snapshot = _usable_bridge_snapshot()
+    snapshot["account_snapshot_usable"] = False
+    with pytest.raises(ValueError, match="Fresh broker account"):
+        quick_trading.calculate_bridge_aware_volume(
+            bridge_snapshot=snapshot,
+            symbol="XAUUSD",
+            direction="BUY",
+            stop_loss=2295,
+            risk_budget_percent=0.1,
+            existing_risk=0,
+        )
+
+
+def test_bridge_aware_sizing_rejects_stale_quote():
+    with pytest.raises(ValueError, match="quote is stale"):
+        quick_trading.calculate_bridge_aware_volume(
+            bridge_snapshot=_usable_bridge_snapshot(quote_usable=False),
+            symbol="XAUUSD",
+            direction="BUY",
+            stop_loss=2295,
+            risk_budget_percent=0.1,
+            existing_risk=0,
+        )
+
+
+def test_bridge_aware_sizing_respects_broker_directional_trade_mode():
+    with pytest.raises(ValueError, match="does not permit SELL"):
+        quick_trading.calculate_bridge_aware_volume(
+            bridge_snapshot=_usable_bridge_snapshot(trade_mode=1),
+            symbol="XAUUSD",
+            direction="SELL",
+            stop_loss=2305,
+            risk_budget_percent=0.1,
+            existing_risk=0,
+        )
