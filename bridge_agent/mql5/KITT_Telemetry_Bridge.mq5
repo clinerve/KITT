@@ -221,6 +221,9 @@ string BuildCandleBatch(const string canonical_symbol,
       "}";
 }
 
+string CanonicalSymbolForBroker(const string broker_symbol);
+void AppendJsonItem(string &array_json, const string item, int &count);
+
 string DealEntryName(const long entry_type)
 {
    if(entry_type == DEAL_ENTRY_IN)
@@ -307,8 +310,6 @@ string BuildDealHistorySnapshot()
    deals += "]";
    return deals;
 }
-
-void AppendJsonItem(string &array_json, const string item, int &count);
 
 string CanonicalSymbolForBroker(const string broker_symbol)
 {
