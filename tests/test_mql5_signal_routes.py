@@ -142,6 +142,7 @@ def test_demo_execution_poll_route_is_signed_and_terminal_bound(monkeypatch):
         live_routes, "poll_demo_execution_commands",
         lambda profile_id, terminal_id, limit: {
             "status": "success", "commands": [], "count": 0,
+            "demo_order_submission_enabled": True, "live_order_submission_enabled": False,
             "received_terminal_id": terminal_id,
         },
     )
@@ -158,6 +159,8 @@ def test_demo_execution_poll_route_is_signed_and_terminal_bound(monkeypatch):
 
 def test_demo_execution_ack_route_requires_signed_terminal_identity(monkeypatch):
     path = "/live-api/profiles/profile-a/bridge/execution/ack"
+    monkeypatch.setattr(live_routes, "get_bridge_status", lambda profile_id: {"account_trade_mode":"DEMO"})
+    monkeypatch.setattr(live_routes, "read_live_quick_execution_permission", lambda profile_id: {"armed":False})
     body = b'{"command_id":"command-a","terminal_id":"terminal-a","outcome":"UNKNOWN","reason":"uncertain"}'
     monkeypatch.setattr(live_routes.settings, "LIVE_BRIDGE_SHARED_SECRET", SECRET)
     monkeypatch.setattr(live_routes, "consume_bridge_nonce", lambda nonce: None)
@@ -183,6 +186,8 @@ def test_demo_execution_ack_route_requires_signed_terminal_identity(monkeypatch)
 
 def test_demo_position_management_route_requires_signed_request(monkeypatch):
     path = "/live-api/profiles/profile-a/bridge/positions/manage"
+    monkeypatch.setattr(live_routes, "get_bridge_status", lambda profile_id: {"account_trade_mode":"DEMO"})
+    monkeypatch.setattr(live_routes, "read_live_quick_execution_permission", lambda profile_id: {"armed":False})
     body = b'{"action":"MODIFY","position_ticket":"90001","stop_loss":1.1005}'
     monkeypatch.setattr(live_routes.settings, "LIVE_BRIDGE_SHARED_SECRET", SECRET)
     monkeypatch.setattr(live_routes, "consume_bridge_nonce", lambda nonce: None)
