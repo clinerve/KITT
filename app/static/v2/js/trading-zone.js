@@ -407,7 +407,7 @@
         return `
             <div class="kitt-zone-card">
                 <h3>Long Trading — unattended setup mode</h3>
-                <p>Long Trading monitors eligible research setups for EURUSD and XAUUSD and routes approved setups into the internal virtual Demo ledger. It can operate without a fixed profit target or 30-minute session window.</p>
+                <p>Long Trading monitors eligible buy and sell research setups for EURUSD and XAUUSD and routes approved setups into the internal virtual Demo ledger. It can operate without a fixed profit target or 30-minute session window.</p>
                 <div class="kitt-current-mode">
                     Long Trading status:
                     <strong>${escapeHTML(status)}</strong>
