@@ -20,6 +20,25 @@ inside MT5 first; the EA reads the authenticated terminal session.
 
 ## Compile and attach
 
+The repository includes a PowerShell compile helper that locates MetaEditor,
+runs a command-line compile, checks the compiler log for zero errors, and
+verifies that the EX5 output exists. From the KITT repository root, run:
+
+```powershell
+powershell -ExecutionPolicy Bypass -File .\bridge_agent\mql5\compile.ps1
+```
+
+If MetaEditor is installed in a non-standard location, pass its exact path:
+
+```powershell
+powershell -ExecutionPolicy Bypass -File .\bridge_agent\mql5\compile.ps1 -MetaEditorPath "C:\Path\To\metaeditor64.exe"
+```
+
+The compile log is written to the Windows temporary directory. Compiled
+`.ex5` files are ignored by Git and must not be committed.
+
+You can also compile manually:
+
 1. Open MetaTrader 5 and press F4 to open MetaEditor.
 2. In the KITT repository, open
    `bridge_agent/mql5/KITT_Telemetry_Bridge.mq5`.
