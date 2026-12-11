@@ -288,6 +288,7 @@ def submit_demo_setup(
     account_id: str | None = None,
     retry_rejected: bool = False,
     quick_session_id: str | None = None,
+    expected_source: str | None = None,
 ) -> dict[str, Any]:
     """Convert one PENDING research setup into one idempotent virtual-demo request."""
     from app.services.setup_engine import get_setup
@@ -298,6 +299,12 @@ def submit_demo_setup(
         raise ValueError("Research setup not found.")
     if setup.get("status") != "PENDING":
         raise ValueError("Only a PENDING research setup can enter demo simulation.")
+    if quick_session_id is not None and (
+        not isinstance(expected_source, str)
+        or not expected_source.strip()
+        or setup.get("source") != expected_source
+    ):
+        raise ValueError("Quick Trading setup source does not match the authenticated market feed.")
     if not autonomous_demo_allowed():
         raise ValueError(
             "Autonomous Demo permission is disabled; the setup was not queued."
@@ -335,6 +342,10 @@ def submit_demo_setup(
         profile = get_profile(account["id"])
     except ValueError:
         profile = None
+    if quick_session_id is not None and (
+        not profile or not profile.get("enabled")
+    ):
+        raise ValueError("Quick Trading requires an enabled DEMO sizing profile.")
     if profile and profile.get("enabled"):
         quantity = float(profile["quantity"])
         leverage = int(profile["leverage"])
