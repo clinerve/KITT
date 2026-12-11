@@ -233,3 +233,31 @@ def test_broker_sizing_rejects_currency_mismatch():
                 "volume_step": 0.01,
             },
         )
+
+
+
+def test_quick_trade_volume_combines_broker_metadata_and_risk_limits():
+    result = quick_trading.calculate_quick_trade_volume(
+        equity=15000,
+        free_margin=10000,
+        risk_budget_percent=0.1,
+        entry_price=2300,
+        stop_loss=2295,
+        leverage=1000,
+        account_currency="USD",
+        instrument={
+            "symbol": "XAUUSD",
+            "trade_tick_size": 0.01,
+            "trade_tick_value_loss": 1.0,
+            "contract_size": 100,
+            "currency_profit": "USD",
+            "currency_margin": "USD",
+            "volume_min": 0.01,
+            "volume_max": 100,
+            "volume_step": 0.01,
+        },
+    )
+    assert result["sizing"]["approved"] is True
+    assert result["sizing"]["volume"] == 0.03
+    assert result["sizing"]["estimated_risk"] == pytest.approx(15.0)
+    assert result["sizing"]["estimated_margin"] == pytest.approx(6.9)
