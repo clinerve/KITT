@@ -21,6 +21,15 @@ def stub_quick_demo(monkeypatch, result=None):
             "broker_orders_enabled": False,
         },
     )
+    monkeypatch.setattr(
+        "app.services.quick_session_ownership.process_active_quick_broker_sessions",
+        lambda: {
+            "status": "completed", "sessions_considered": 0,
+            "sessions_completed": 0, "results": [],
+            "order_submission_enabled": False,
+            "demo_position_management_enabled": True,
+        },
+    )
 
 
 def test_schedule_validates_identity_and_interval(tmp_path, monkeypatch):
@@ -472,3 +481,52 @@ def test_worker_blocks_research_and_setup_state_changes_without_authenticated_so
     assert status["cycles_failed"] == 1
     assert status["last_successful_poll_at"] is None
     assert "authenticated mt5 market source is unavailable" in status["last_error"].lower()
+
+
+def test_worker_processes_broker_quick_sessions_and_reports_management_health(monkeypatch):
+    stub_quick_demo(monkeypatch)
+    calls=[]
+    monkeypatch.setattr("app.services.research_schedule_worker.get_schedules",lambda:[])
+    monkeypatch.setattr(
+        "app.services.quick_session_ownership.process_active_quick_broker_sessions",
+        lambda: calls.append("broker-quick") or {
+            "status":"completed","sessions_considered":1,"sessions_completed":0,
+            "results":[{"status":"closing_commands_queued","session_id":"quick-broker-1"}],
+            "order_submission_enabled":False,"demo_position_management_enabled":True,
+        },
+    )
+    monkeypatch.setattr(
+        "app.services.demo_position_monitor.monitor_current_demo_account_positions",
+        lambda **kwargs:{"status":"no_open_positions","positions_checked":0},
+    )
+    worker=ResearchScheduleWorker()
+    result=worker.poll_once()
+    status=worker.status()
+    assert calls==["broker-quick"]
+    assert result["broker_quick"]["sessions_considered"]==1
+    assert status["broker_quick_cycles"]==1
+    assert status["broker_quick_failures"]==0
+    assert status["broker_quick_session_management_enabled"] is True
+    assert status["broker_position_closure_enabled"] is True
+
+
+def test_worker_marks_broker_quick_session_errors_as_failed_poll(monkeypatch):
+    stub_quick_demo(monkeypatch)
+    monkeypatch.setattr("app.services.research_schedule_worker.get_schedules",lambda:[])
+    monkeypatch.setattr(
+        "app.services.quick_session_ownership.process_active_quick_broker_sessions",
+        lambda:{
+            "status":"completed","sessions_considered":1,"sessions_completed":0,
+            "results":[{"status":"error","session_id":"quick-broker-1"}],
+        },
+    )
+    monkeypatch.setattr(
+        "app.services.demo_position_monitor.monitor_current_demo_account_positions",
+        lambda **kwargs:{"status":"no_open_positions","positions_checked":0},
+    )
+    worker=ResearchScheduleWorker()
+    worker.poll_once()
+    status=worker.status()
+    assert status["broker_quick_failures"]==1
+    assert status["last_successful_poll_at"] is None
+    assert "broker-bound Quick sessions" in status["last_error"]
