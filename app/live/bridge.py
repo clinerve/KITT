@@ -67,6 +67,7 @@ def initialise_live_bridge_schema() -> None:
             leverage INTEGER,
             used_margin REAL,
             free_margin REAL,
+            account_trade_mode INTEGER NOT NULL DEFAULT -1,
             server TEXT,
             platform TEXT NOT NULL DEFAULT 'MT5',
             last_seen_at TEXT NOT NULL,
@@ -78,6 +79,7 @@ def initialise_live_bridge_schema() -> None:
             ("leverage", "INTEGER"),
             ("used_margin", "REAL"),
             ("free_margin", "REAL"),
+            ("account_trade_mode", "INTEGER NOT NULL DEFAULT -1"),
         ):
             if column not in columns:
                 db.execute(f"ALTER TABLE live_bridge_heartbeats ADD COLUMN {column} {sql_type}")
@@ -178,8 +180,8 @@ def record_bridge_heartbeat(profile_id: str, payload: Any) -> dict[str, Any]:
         db.execute("""INSERT INTO live_bridge_heartbeats (
             profile_id, broker, account_id, terminal_connected, authenticated,
             trading_allowed, account_currency, balance, equity, leverage, used_margin,
-            free_margin, server, platform, last_seen_at, instruments_json
-        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+            free_margin, account_trade_mode, server, platform, last_seen_at, instruments_json
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
         ON CONFLICT(profile_id) DO UPDATE SET
             broker=excluded.broker, account_id=excluded.account_id,
             terminal_connected=excluded.terminal_connected, authenticated=excluded.authenticated,
@@ -191,7 +193,7 @@ def record_bridge_heartbeat(profile_id: str, payload: Any) -> dict[str, Any]:
             (profile_id, payload.broker, payload.account_id, int(payload.terminal_connected),
              int(payload.authenticated), int(payload.trading_allowed), payload.account_currency,
              payload.balance, payload.equity, payload.leverage, payload.used_margin, payload.free_margin,
-             payload.server, payload.platform, seen_at,
+             payload.account_trade_mode, payload.server, payload.platform, seen_at,
              json.dumps({"instruments": instruments, "errors": payload.instrument_errors,
                          "positions": positions,
                          "deal_history_truncated": payload.deal_history_truncated,
