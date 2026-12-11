@@ -33,6 +33,11 @@ def _strip_comments_and_strings(source: str) -> str:
                 output.append(" ")
                 index += 1
                 continue
+            if char == "'":
+                state = "character"
+                output.append(" ")
+                index += 1
+                continue
             output.append(char)
             index += 1
             continue
