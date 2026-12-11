@@ -97,30 +97,25 @@ def sync_mt5_candle_batches(
                 message="Closed MT5 candles synchronized into KITT market data.",
                 details={"source": source, "quality": quality},
             )
-            demo_runtime = None
+            demo_runtime = {
+                "source": source,
+                "mode": "INTERNAL_DEMO_ONLY",
+                "broker_orders_enabled": False,
+            }
             if timeframe == "M1":
                 try:
-                    # Update and close virtual positions before scanning/dispatching
-                    # new setups so a target/deadline cannot be crossed by one
-                    # extra entry in the same candle cycle.
-                    demo_monitor = monitor_current_demo_account_positions(source=source)
-                    quick_sessions = process_active_quick_demo_sessions(source=source)
-                    demo_learning = record_unobserved_demo_positions(limit=500)
-                    demo_runtime = {
-                        "monitor": demo_monitor,
-                        "quick_sessions": quick_sessions,
-                        "learning": demo_learning,
-                        "source": source,
-                        "mode": "INTERNAL_DEMO_ONLY",
-                        "broker_orders_enabled": False,
-                    }
+                    demo_runtime["monitor"] = monitor_current_demo_account_positions(source=source)
+                    demo_runtime["learning"] = record_unobserved_demo_positions(limit=500)
                 except Exception as demo_error:
-                    demo_runtime = {
-                        "status": "error",
-                        "error": str(demo_error)[:300],
-                        "source": source,
-                        "broker_orders_enabled": False,
-                    }
+                    demo_runtime["monitor_error"] = str(demo_error)[:300]
+
+            try:
+                # Run the session guard on every timeframe batch, using the
+                # latest fresh M1 candle. This prevents a higher-timeframe scan
+                # from dispatching after the Quick target/deadline was reached.
+                demo_runtime["quick_sessions"] = process_active_quick_demo_sessions(source=source)
+            except Exception as demo_error:
+                demo_runtime["quick_session_error"] = str(demo_error)[:300]
 
             try:
                 available_history = get_market_data(
