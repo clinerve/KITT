@@ -427,6 +427,7 @@ def _usable_bridge_snapshot(*, trade_mode=4, quote_usable=True):
         "broker": "HEADWAY",
         "account_id": "123456",
         "connected": True,
+        "trading_allowed": True,
         "account_snapshot_usable": True,
         "account_currency": "USD",
         "equity": 15000.0,
