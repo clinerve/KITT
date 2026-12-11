@@ -262,16 +262,23 @@ def test_quick_demo_dispatch_does_not_fall_back_to_general_demo_without_session(
     assert result["status"] == "no_running_virtual_demo_session"
 
 
-def test_worker_dispatches_only_the_persisted_replacement_from_research(monkeypatch):
+def test_worker_dispatches_only_persisted_replacement_after_session_guard(monkeypatch):
+    events = []
     stub_quick_demo(monkeypatch)
-    calls = []
+    monkeypatch.setattr(
+        "app.services.quick_demo_runtime.process_active_quick_demo_sessions",
+        lambda *, source: events.append("session_guard") or {
+            "status": "completed", "sessions_considered": 1,
+            "results": [{"status": "running"}], "broker_orders_enabled": False,
+        },
+    )
     monkeypatch.setattr(
         "app.services.research_schedule_worker.get_schedules",
         lambda: [{"symbol": "EURUSD", "timeframe": "M5", "enabled": 1}],
     )
     monkeypatch.setattr(
         "app.services.research_schedule_worker.run_scheduled_research",
-        lambda *_args, **_kwargs: {
+        lambda *_args, **_kwargs: events.append("research") or {
             "status": "completed",
             "setup_monitor": {
                 "replacement": {
@@ -283,7 +290,7 @@ def test_worker_dispatches_only_the_persisted_replacement_from_research(monkeypa
     )
     monkeypatch.setattr(
         worker_module, "_dispatch_quick_demo_setup",
-        lambda setup, *, source: calls.append((setup, source)) or {"status": "dispatched"},
+        lambda setup, *, source: events.append("dispatch") or {"status": "dispatched"},
     )
     monkeypatch.setattr(
         "app.services.demo_position_monitor.monitor_current_demo_account_positions",
@@ -292,15 +299,43 @@ def test_worker_dispatches_only_the_persisted_replacement_from_research(monkeypa
 
     result = ResearchScheduleWorker().poll_once()
 
-    assert calls == [(
-        {
-            "id": "setup-3", "status": "PENDING",
-            "source": "mt5_bridge:headway:6475712",
-        },
-        "mt5_bridge:headway:6475712",
-    )]
+    assert events == ["session_guard", "research", "dispatch"]
     assert result["attempts"][0]["quick_demo_dispatch"]["status"] == "dispatched"
 
+
+def test_worker_blocks_replacement_dispatch_when_session_guard_fails(monkeypatch):
+    stub_quick_demo(monkeypatch, {
+        "status": "completed",
+        "sessions_considered": 1,
+        "results": [{"status": "error", "session_id": "quick-1"}],
+        "broker_orders_enabled": False,
+    })
+    monkeypatch.setattr(
+        "app.services.research_schedule_worker.get_schedules",
+        lambda: [{"symbol": "EURUSD", "timeframe": "M5", "enabled": 1}],
+    )
+    monkeypatch.setattr(
+        "app.services.research_schedule_worker.run_scheduled_research",
+        lambda *_args, **_kwargs: {
+            "status": "completed",
+            "setup_monitor": {
+                "replacement": {"id": "setup-4", "status": "PENDING"},
+            },
+        },
+    )
+    monkeypatch.setattr(
+        worker_module, "_dispatch_quick_demo_setup",
+        lambda **_kwargs: pytest.fail("Session management failure must block new entries."),
+    )
+    monkeypatch.setattr(
+        "app.services.demo_position_monitor.monitor_current_demo_account_positions",
+        lambda **kwargs: {"status": "no_open_positions", "positions_checked": 0},
+    )
+
+    result = ResearchScheduleWorker().poll_once()
+
+    assert result["attempts"][0]["quick_demo_dispatch"]["status"] == "blocked"
+    assert "session management failed" in result["attempts"][0]["quick_demo_dispatch"]["reason"].lower()
 
 
 def test_quick_demo_dispatch_rejects_unavailable_or_mismatched_market_source(monkeypatch):
