@@ -180,6 +180,7 @@ def record_bridge_heartbeat(profile_id: str, payload: Any) -> dict[str, Any]:
              payload.balance, payload.equity, payload.server, payload.platform, seen_at,
              json.dumps({"instruments": instruments, "errors": payload.instrument_errors,
                          "positions": positions,
+                         "leverage": payload.leverage,
                          "deal_history_truncated": payload.deal_history_truncated},
                         separators=(",", ":"), allow_nan=False)))
         for deal in deals:
@@ -215,6 +216,7 @@ def get_bridge_status(profile_id: str) -> dict[str, Any]:
     result["instruments"] = market_snapshot.get("instruments", [])
     result["instrument_errors"] = market_snapshot.get("errors", {})
     result["positions"] = market_snapshot.get("positions", [])
+    result["leverage"] = market_snapshot.get("leverage")
     result["deal_history_truncated"] = bool(market_snapshot.get("deal_history_truncated", False))
     binding = get_profile_broker(profile_id)
     with get_connection() as db:
@@ -295,6 +297,7 @@ def get_bridge_market_status(profile_id: str) -> dict[str, Any]:
         "instruments": instruments,
         "instrument_errors": bridge.get("instrument_errors", {}),
         "positions": bridge.get("positions", []),
+        "leverage": bridge.get("leverage"),
         "deal_count": bridge.get("deal_count", 0),
         "latest_deal_time_msc": bridge.get("latest_deal_time_msc"),
         "deal_history_truncated": bridge.get("deal_history_truncated", False),
