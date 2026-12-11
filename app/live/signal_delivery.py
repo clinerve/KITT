@@ -1,7 +1,8 @@
-"""Account-scoped, read-only signal delivery for the MQL5 connector.
+"""Account-scoped, read-only signal delivery shared by Demo and Live MT5.
 
 Signals are published only by an internal caller that supplies an explicit
-risk approval reference. Polling and acknowledgement never submit orders.
+risk approval reference. Polling and acknowledgement never submit orders;
+execution permissions are enforced by a separate environment-specific gate.
 """
 from __future__ import annotations
 
@@ -25,20 +26,19 @@ def _now() -> datetime:
     return datetime.now(timezone.utc)
 
 
-def _matching_demo_terminal(binding: dict[str, Any], bridge: dict[str, Any]) -> bool:
+def _matching_terminal(binding: dict[str, Any], bridge: dict[str, Any]) -> bool:
+    """Require a fresh authenticated terminal; signal delivery is shared by Demo and Live."""
     server = str(bridge.get("server") or "").strip()
     expected_server = str(binding.get("server_name") or "").strip()
     server_matches = bool(server) and (
         not expected_server or server.casefold() == expected_server.casefold()
     )
-    is_demo_server = any(marker in server.casefold() for marker in ("demo", "trial"))
     return (
         bridge.get("connected") is True
         and bridge.get("authenticated") is True
         and bridge.get("broker") == binding.get("broker")
         and str(bridge.get("account_id") or "") == str(binding.get("account_id") or "")
         and server_matches
-        and is_demo_server
     )
 
 
@@ -104,8 +104,8 @@ def publish_approved_signal(
     bridge = get_bridge_status(profile_id)
     if not binding.get("broker") or not binding.get("account_id"):
         raise ValueError("A broker account must be bound to the profile.")
-    if not _matching_demo_terminal(binding, bridge):
-        raise ValueError("MQL5 signal delivery is restricted to a fresh, matching Demo/Trial terminal.")
+    if not _matching_terminal(binding, bridge):
+        raise ValueError("MQL5 signal delivery requires a fresh authenticated terminal matching the selected broker account.")
     if setup.get("symbol") not in {"EURUSD", "XAUUSD"}:
         raise ValueError("Only EURUSD and XAUUSD can be delivered.")
     if setup.get("direction") not in {"BUY", "SELL"}:
@@ -269,7 +269,7 @@ def poll_signals(profile_id: str, *, limit: int = 10) -> dict[str, Any]:
     binding = get_profile_broker(profile_id)
     bridge = get_bridge_status(profile_id)
     if not _matching_demo_terminal(binding, bridge):
-        raise ValueError("A fresh, matching Demo/Trial MT5 terminal is required for signal delivery.")
+        raise ValueError("A fresh authenticated MT5 terminal matching the selected broker account is required for signal delivery.")
 
     now = _now().isoformat()
     with get_connection() as db:
