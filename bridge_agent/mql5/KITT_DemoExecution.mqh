@@ -223,7 +223,8 @@ bool KITT_ManageDemoPosition(const string json,const string action)
    if(result.retcode==TRADE_RETCODE_DONE||result.retcode==TRADE_RETCODE_DONE_PARTIAL)
    {
       KITT_SendExecutionAck(id,"EXECUTED",ticket_text,
-         (action=="CLOSE"?result.price:tick.bid),result.volume,result.retcode,result.comment);
+         (action=="CLOSE"?result.price:tick.bid),
+         (action=="CLOSE"?result.volume:current_volume),result.retcode,result.comment);
       return true;
    }
    KITT_SendExecutionAck(id,"UNKNOWN",ticket_text,result.price,result.volume,result.retcode,
