@@ -1,12 +1,17 @@
 // KITT Demo-only execution transport. Included by KITT_Telemetry_Bridge.mq5.
 // This module deliberately refuses every real-account terminal.
-bool KITT_DemoExecutionAllowed()
+bool KITT_ExecutionAllowed()
 {
    string server = AccountInfoString(ACCOUNT_SERVER);
    StringToLower(server);
-   return EnableDemoOrderExecution &&
-      AccountInfoInteger(ACCOUNT_TRADE_MODE) == ACCOUNT_TRADE_MODE_DEMO &&
-      (StringFind(server, "demo") >= 0 || StringFind(server, "trial") >= 0) &&
+   long mode = AccountInfoInteger(ACCOUNT_TRADE_MODE);
+   bool demo_ok = EnableDemoOrderExecution &&
+      mode == ACCOUNT_TRADE_MODE_DEMO &&
+      (StringFind(server, "demo") >= 0 || StringFind(server, "trial") >= 0);
+   bool live_ok = EnableLiveOrderExecution &&
+      mode == ACCOUNT_TRADE_MODE_REAL &&
+      StringFind(server, "demo") < 0 && StringFind(server, "trial") < 0;
+   return (demo_ok || live_ok) &&
       TerminalInfoInteger(TERMINAL_CONNECTED) &&
       TerminalInfoInteger(TERMINAL_TRADE_ALLOWED) &&
       MQLInfoInteger(MQL_TRADE_ALLOWED) &&
@@ -15,6 +20,12 @@ bool KITT_DemoExecutionAllowed()
       IntegerToString(AccountInfoInteger(ACCOUNT_LOGIN)) == ExpectedAccountLogin &&
       AccountInfoString(ACCOUNT_SERVER) == ExpectedServerName &&
       AccountInfoString(ACCOUNT_SERVER) != "";
+}
+
+bool KITT_DemoExecutionAllowed()
+{
+   return AccountInfoInteger(ACCOUNT_TRADE_MODE) == ACCOUNT_TRADE_MODE_DEMO &&
+      KITT_ExecutionAllowed();
 }
 
 string KITT_TerminalInstanceId()
@@ -124,7 +135,7 @@ bool KITT_ManageDemoPosition(const string json,const string action)
       KITT_SendExecutionAck(id,"REJECTED","",0,0,0,"Position-management command expired.");
       return false;
    }
-   if(id==""||ticket==0||!KITT_DemoExecutionAllowed()||
+   if(id==""||ticket==0||!KITT_ExecutionAllowed()||
       broker!=BrokerCode||account!=ExpectedAccountLogin||server!=ExpectedServerName||
       (symbol!="EURUSD"&&symbol!="XAUUSD")||
       (direction!="BUY"&&direction!="SELL")||
@@ -273,7 +284,7 @@ bool KITT_ExecuteDemoCommand(const string json)
       !JsonReadNumber(json,"risk_cash",risk_cash))
       return false;
 
-   if(!KITT_DemoExecutionAllowed()) return false;
+   if(!KITT_ExecutionAllowed()) return false;
    if(broker != BrokerCode || account != ExpectedAccountLogin || server != ExpectedServerName ||
       (symbol != "EURUSD" && symbol != "XAUUSD") || (side != "BUY" && side != "SELL") ||
       !IsFinitePositive(volume) || !IsFinitePositive(entry) ||
@@ -432,7 +443,7 @@ bool KITT_ExecuteDemoCommand(const string json)
 
 bool KITT_PollDemoExecution()
 {
-   if(!EnableDemoOrderExecution||!KITT_DemoExecutionAllowed()) return true;
+   if(!EnableDemoOrderExecution||!KITT_ExecutionAllowed()) return true;
    if(g_last_execution_poll>0&&TimeLocal()-g_last_execution_poll<ExecutionPollSeconds)
       return true;
    string path="/live-api/profiles/"+ProfileId+"/bridge/execution/poll";
