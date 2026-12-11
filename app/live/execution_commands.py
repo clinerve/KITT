@@ -825,25 +825,65 @@ def reconcile_demo_execution_commands(
                 item = management_deals.get(str(row["command_id"])[:12])
             elif row["position_magic"] is not None and row["position_comment"]:
                 owner_tag = str(row["position_comment"])
-                item = None
+                matching_deals: list[dict[str, Any]] = []
                 for deal in deals:
                     comment = str(deal.get("comment") or "")
-                    if (deal.get("magic") == row["position_magic"]
+                    if not (
+                        deal.get("magic") == row["position_magic"]
                         and (comment == owner_tag or comment.startswith(owner_tag + ":"))
-                        and deal.get("entry") in {"IN", "INOUT"}):
-                        item = {"ticket": str(deal.get("ticket") or ""),
-                                "price": deal.get("price"), "volume": deal.get("volume"),
-                                "source": "SESSION_OWNED_DEAL"}
-                        break
+                        and deal.get("entry") in {"IN", "INOUT"}
+                    ):
+                        continue
+                    try:
+                        price_value = float(deal.get("price"))
+                        volume_value = float(deal.get("volume"))
+                        if math.isfinite(price_value) and price_value > 0 and math.isfinite(volume_value) and volume_value > 0:
+                            matching_deals.append({
+                                "ticket": str(deal.get("ticket") or ""),
+                                "price": price_value, "volume": volume_value,
+                            })
+                    except (TypeError, ValueError, OverflowError):
+                        continue
+                item = None
+                if matching_deals:
+                    total_volume = sum(float(value["volume"]) for value in matching_deals)
+                    weighted_price = sum(
+                        float(value["price"]) * float(value["volume"]) for value in matching_deals
+                    ) / total_volume
+                    item = {
+                        "ticket": ",".join(dict.fromkeys(value["ticket"] for value in matching_deals if value["ticket"])),
+                        "price": weighted_price, "volume": total_volume,
+                        "source": "SESSION_OWNED_DEAL",
+                    }
                 if item is None:
+                    matching_positions = []
                     for position in positions:
                         comment = str(position.get("comment") or "")
-                        if (position.get("magic") == row["position_magic"]
-                            and (comment == owner_tag or comment.startswith(owner_tag + ":"))):
-                            item = {"ticket": str(position.get("ticket") or ""),
-                                    "price": position.get("price_open"), "volume": position.get("volume"),
-                                    "source": "SESSION_OWNED_POSITION"}
-                            break
+                        if not (
+                            position.get("magic") == row["position_magic"]
+                            and (comment == owner_tag or comment.startswith(owner_tag + ":"))
+                        ):
+                            continue
+                        try:
+                            price_value = float(position.get("price_open"))
+                            volume_value = float(position.get("volume"))
+                            if math.isfinite(price_value) and price_value > 0 and math.isfinite(volume_value) and volume_value > 0:
+                                matching_positions.append({
+                                    "ticket": str(position.get("ticket") or ""),
+                                    "price": price_value, "volume": volume_value,
+                                })
+                        except (TypeError, ValueError, OverflowError):
+                            continue
+                    if matching_positions:
+                        total_volume = sum(float(value["volume"]) for value in matching_positions)
+                        weighted_price = sum(
+                            float(value["price"]) * float(value["volume"]) for value in matching_positions
+                        ) / total_volume
+                        item = {
+                            "ticket": ",".join(dict.fromkeys(value["ticket"] for value in matching_positions if value["ticket"])),
+                            "price": weighted_price, "volume": total_volume,
+                            "source": "SESSION_OWNED_POSITION",
+                        }
             else:
                 item = evidence.get(str(row["command_id"])[:16])
             if item is None:
