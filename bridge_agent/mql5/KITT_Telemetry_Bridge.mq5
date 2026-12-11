@@ -474,6 +474,8 @@ string BuildHeartbeatPayload(const bool include_candles)
    string leverage = identity_matches ? IntegerToString(AccountInfoInteger(ACCOUNT_LEVERAGE)) : "null";
    string balance = identity_matches ? DoubleToString(AccountInfoDouble(ACCOUNT_BALANCE), 2) : "null";
    string equity = identity_matches ? DoubleToString(AccountInfoDouble(ACCOUNT_EQUITY), 2) : "null";
+   string used_margin = identity_matches ? DoubleToString(AccountInfoDouble(ACCOUNT_MARGIN), 2) : "null";
+   string free_margin = identity_matches ? DoubleToString(AccountInfoDouble(ACCOUNT_MARGIN_FREE), 2) : "null";
 
    bool deal_history_truncated = false;
    string positions_json = (identity_matches ? BuildPositionSnapshot() : "[]");
@@ -488,6 +490,8 @@ string BuildHeartbeatPayload(const bool include_candles)
       "\"account_currency\":" + (identity_matches ? "\"" + JsonEscape(currency) + "\"" : "null") + "," +
       "\"balance\":" + balance + "," +
       "\"equity\":" + equity + "," +
+      "\"used_margin\":" + used_margin + "," +
+      "\"free_margin\":" + free_margin + "," +
       "\"leverage\":" + leverage + "," +
       "\"server\":" + (actual_server != "" ? "\"" + JsonEscape(actual_server) + "\"" : "null") + "," +
       "\"platform\":\"MT5\"," +
