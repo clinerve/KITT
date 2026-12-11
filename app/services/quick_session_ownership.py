@@ -361,6 +361,9 @@ def process_quick_broker_session(session_id: str) -> dict[str, Any]:
     ownership = get_quick_session_ownership(session_id)
     if ownership is None:
         raise ValueError("Quick Trading session has no persisted broker ownership identity.")
+    binding = get_profile_broker(ownership["profile_id"])
+    bridge = get_bridge_status(ownership["profile_id"])
+    entry_authorized = _execution_terminal(ownership["profile_id"], binding, bridge)
     now_iso = datetime.now(timezone.utc).isoformat()
     with get_connection() as db:
         candidates = db.execute("""
@@ -373,7 +376,7 @@ def process_quick_broker_session(session_id: str) -> dict[str, Any]:
             ownership["broker_account_id"], now_iso,
         )).fetchall()
     entry_commands: list[dict[str, Any]] = []
-    for candidate in candidates:
+    for candidate in (candidates if entry_authorized else []):
         try:
             entry_commands.append(queue_quick_session_entry(
                 ownership["profile_id"], session_id, str(candidate["signal_id"])
@@ -385,7 +388,7 @@ def process_quick_broker_session(session_id: str) -> dict[str, Any]:
         "status": "running", "session": session,
         "reconciliation": reconciliation, "close_commands": [],
         "entry_commands": entry_commands,
-        "order_submission_enabled": True,
+        "order_submission_enabled": entry_authorized,
         "position_closure_enabled": True,
     }
 
