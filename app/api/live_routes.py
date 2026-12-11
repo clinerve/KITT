@@ -48,6 +48,35 @@ class InstrumentSnapshot(BaseModel):
         return self
 
 
+class MT5PositionSnapshot(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    ticket: str = Field(min_length=1, max_length=32)
+    position_id: str = Field(min_length=1, max_length=32)
+    symbol: Literal["EURUSD", "XAUUSD"]
+    direction: Literal["BUY", "SELL"]
+    volume: float = Field(gt=0)
+    price_open: float = Field(gt=0)
+    price_current: float = Field(gt=0)
+    profit: float
+    swap: float
+    stop_loss: float | None = Field(default=None, ge=0)
+    take_profit: float | None = Field(default=None, ge=0)
+    magic: int
+    comment: str = Field(default="", max_length=128)
+    opened_at_msc: int = Field(gt=0)
+
+    @model_validator(mode="after")
+    def validate_position_values(self):
+        values = (self.volume, self.price_open, self.price_current, self.profit, self.swap)
+        if not all(math.isfinite(value) for value in values):
+            raise ValueError("MT5 position values must be finite.")
+        if self.stop_loss is not None and not math.isfinite(self.stop_loss):
+            raise ValueError("MT5 position stop loss must be finite.")
+        if self.take_profit is not None and not math.isfinite(self.take_profit):
+            raise ValueError("MT5 position take profit must be finite.")
+        return self
+
+
 class MT5Candle(BaseModel):
     model_config = ConfigDict(extra="forbid")
     timestamp: int = Field(gt=0)
@@ -97,12 +126,18 @@ class BridgeHeartbeatRequest(BaseModel):
     instruments: list[InstrumentSnapshot] = Field(default_factory=list, max_length=2)
     instrument_errors: dict[str, str] = Field(default_factory=dict)
     candle_batches: list[MT5CandleBatch] = Field(default_factory=list, max_length=16)
+    positions: list[MT5PositionSnapshot] = Field(default_factory=list, max_length=100)
 
     @model_validator(mode="after")
     def validate_candle_batch_keys(self):
         keys = [(item.symbol, item.timeframe) for item in self.candle_batches]
         if len(keys) != len(set(keys)):
             raise ValueError("Heartbeat contains duplicate symbol/timeframe candle batches.")
+        tickets = [item.ticket for item in self.positions]
+        if len(tickets) != len(set(tickets)):
+            raise ValueError("Heartbeat contains duplicate open-position tickets.")
+        if self.positions and not self.authenticated:
+            raise ValueError("Unauthenticated bridge heartbeats cannot report positions.")
         return self
 
 @router.get("/status")
