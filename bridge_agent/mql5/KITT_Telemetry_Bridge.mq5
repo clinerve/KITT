@@ -1008,6 +1008,10 @@ int OnInit()
       }
    }
    if(HeartbeatSeconds < 5 || HeartbeatSeconds > 300 ||
+      SignalPollSeconds < 1 || SignalPollSeconds > 120 ||
+      ExecutionPollSeconds < 1 || ExecutionPollSeconds > 120 ||
+      MaxExecutionSlippagePoints < 0 || MaxExecutionSlippagePoints > 100 ||
+      KittMagicNumber <= 0 ||
       CandleSyncSeconds < 30 || CandleSyncSeconds > 3600 ||
       HttpTimeoutMilliseconds < 1000 || HttpTimeoutMilliseconds > 60000 ||
       CandleHistoryBars < 30 || CandleHistoryBars > 500 ||
