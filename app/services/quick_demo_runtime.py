@@ -20,6 +20,7 @@ from app.services.quick_trading import (
     get_quick_session,
     list_active_quick_sessions,
     refresh_closing_quick_session_pnl,
+    request_quick_session_close_if_deadline,
 )
 
 
@@ -159,6 +160,10 @@ def process_quick_demo_session(session_id: str, *, source: str | None) -> dict[s
             session = evaluate_quick_session(
                 session_id, realised_pnl=realised, floating_pnl=floating, costs=0.0,
             )
+        else:
+            # A stale quote must never trigger the profit target from stale P/L,
+            # but the hard session deadline must still stop new entries.
+            session = request_quick_session_close_if_deadline(session_id)
 
     if session["status"] == "CLOSING":
         close_reason = f"QUICK_SESSION_{session.get('close_reason') or 'CLOSING'}"
