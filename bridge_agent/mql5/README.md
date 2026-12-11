@@ -108,9 +108,12 @@ The API now exposes two additional signed POST routes:
 Both routes use the existing timestamp, one-use nonce and HMAC-SHA256 request
 signature headers. The signature canonical string includes the exact HTTP
 method, URL path and raw JSON request body. The API refuses polling and
-acknowledgement unless the profile has a fresh authenticated MT5 Demo/Trial
-connection whose broker, account and configured server identity match its
-selected binding. Live/Real server names are blocked from signal delivery.
+acknowledgement unless the profile has a fresh authenticated MT5 connection
+whose broker, account and configured server identity match its selected
+binding. The same approved signal pipeline serves Demo and Live accounts.
+This does not grant either terminal permission to trade: order commands have
+a separate environment-specific execution gate, and Live order submission
+remains disabled until Demo validation is complete.
 
 Signal publication is an internal operation, not a public HTTP endpoint. The
 publisher requires an explicit upstream risk-approval flag and approval
@@ -120,7 +123,7 @@ the same profile/setup returns the original signal. This is a delivery
 contract only: receiving or acknowledging a signal does not authorize or
 submit a broker order.
 
-The EA now polls one signal after a successful heartbeat, parses the required fields, verifies broker/account identity, symbol allowlist, direction, KITT risk-approval flag, entry/stop geometry and expiry, then sends a signed `RECEIVED` or `REJECTED` acknowledgement. A valid acknowledgement means only that the read-only terminal received the signal; it does not authorize an order. If acknowledgement fails, the signal remains available for retry. The EA never sends an order request.
+The EA now polls one signal after a successful heartbeat, parses the required fields, verifies broker/account identity, symbol allowlist, direction, KITT risk-approval flag, entry/stop geometry and expiry, then sends a signed `RECEIVED` or `REJECTED` acknowledgement. Demo and Live terminals use this same signal contract. A valid acknowledgement means only that the terminal received the signal; it does not authorize an order. If acknowledgement fails, the signal remains available for retry. The current EA is still read-only and never sends an order request.
 
 ## Important execution boundary
 
