@@ -34,7 +34,15 @@ def signal_db(tmp_path, monkeypatch):
         lambda profile_id: {
             "connected": True, "authenticated": True,
             "broker": "HEADWAY", "account_id": "demo-123",
+            "instruments": [{
+                "symbol": "EURUSD", "quote_usable": True,
+                "bid": 1.1000, "ask": 1.1001,
+            }],
         },
+    )
+    monkeypatch.setattr(
+        delivery, "get_setup_lifecycle",
+        lambda setup_id: {"status": "PENDING"},
     )
     delivery.initialise_signal_delivery_schema()
     return path
@@ -252,3 +260,50 @@ def test_research_scan_delivery_gate_rejects_conflicting_context(signal_db, monk
     assert result["status"] == "not_eligible"
     assert "context_aligned" in result["failed_checks"]
     assert delivery.poll_signals("profile-a")["count"] == 0
+
+
+def test_poll_rejects_setup_invalidated_after_publication(signal_db, monkeypatch):
+    published = delivery.publish_approved_signal(
+        "profile-a", approved_setup(),
+        risk_assessment=approved_risk_assessment(), approval_ref="risk-009",
+    )
+    monkeypatch.setattr(
+        delivery, "get_setup_lifecycle",
+        lambda setup_id: {"status": "INVALIDATED"},
+    )
+    result = delivery.poll_signals("profile-a")
+    assert result["count"] == 0
+    with delivery.get_connection() as db:
+        row = db.execute(
+            "SELECT state, acknowledgement FROM live_bridge_signals WHERE signal_id=?",
+            (published["signal_id"],),
+        ).fetchone()
+    assert row["state"] == "REJECTED"
+    assert "no longer eligible" in json.loads(row["acknowledgement"])["reason"]
+
+
+def test_poll_rejects_signal_if_live_quote_has_crossed_stop(signal_db, monkeypatch):
+    published = delivery.publish_approved_signal(
+        "profile-a", approved_setup(),
+        risk_assessment=approved_risk_assessment(), approval_ref="risk-010",
+    )
+    monkeypatch.setattr(
+        delivery, "get_bridge_status",
+        lambda profile_id: {
+            "connected": True, "authenticated": True,
+            "broker": "HEADWAY", "account_id": "demo-123",
+            "instruments": [{
+                "symbol": "EURUSD", "quote_usable": True,
+                "bid": 1.0940, "ask": 1.0941,
+            }],
+        },
+    )
+    result = delivery.poll_signals("profile-a")
+    assert result["count"] == 0
+    with delivery.get_connection() as db:
+        row = db.execute(
+            "SELECT state, acknowledgement FROM live_bridge_signals WHERE signal_id=?",
+            (published["signal_id"],),
+        ).fetchone()
+    assert row["state"] == "REJECTED"
+    assert "crossed" in json.loads(row["acknowledgement"])["reason"]
