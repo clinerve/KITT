@@ -1,8 +1,6 @@
-# KITT MQL5 Telemetry Bridge
+# KITT MQL5 Connector
 
-This Expert Advisor sends authenticated, read-only MT5 telemetry directly from
-the MetaTrader 5 terminal to KITT. It is an alternative transport to the
-Windows Python MT5 telemetry agent. It does not submit, modify, or close trades.
+This Expert Advisor sends authenticated MT5 telemetry and approved signals directly from the MetaTrader 5 terminal to KITT. It includes an opt-in Demo-only market-order executor. Real-account order submission is hard-blocked in the EA and separately disabled on the server.
 
 ## What it sends
 
@@ -16,7 +14,10 @@ Windows Python MT5 telemetry agent. It does not submit, modify, or close trades.
   with KITT's existing `/live-api/profiles/{profile_id}/bridge/heartbeat` route.
 
 It deliberately does not send broker passwords or investor passwords. Log in
-inside MT5 first; the EA reads the authenticated terminal session.
+inside MT5 first; the EA reads the authenticated terminal session. The order
+executor requires both `EnableDemoOrderExecution=true` and an MT5 Demo account
+whose server name contains `demo` or `trial`; it also verifies the exact broker,
+account login and server configured in the EA.
 
 ## Compile and attach
 
@@ -66,6 +67,10 @@ You can also compile manually:
 - `HeartbeatSeconds`: 15 (telemetry cadence; independent of signal polling).
 - `CandleSyncSeconds`: 60.
 - `SignalPollSeconds`: 2 (allowed range 1–120 seconds). A one-second EA scheduler keeps signal polling independent from the slower telemetry heartbeat.
+- `EnableDemoOrderExecution`: `false` by default. Set to `true` only on the selected MT5 Demo/Trial account after KITT and the EA have passed the pre-execution checks.
+- `ExecutionPollSeconds`: 2 (allowed range 1–120 seconds).
+- `MaxExecutionSlippagePoints`: 20 (allowed range 0–100).
+- `KittMagicNumber`: `6121101` (positive identifier used to tag KITT orders).
 - `CandleHistoryBars`: 300.
 - `DealHistoryLookbackHours`: 2 (allowed range 1–24 hours).
 
@@ -125,11 +130,37 @@ submit a broker order.
 
 The EA now polls one signal after a successful heartbeat, parses the required fields, verifies broker/account identity, symbol allowlist, direction, KITT risk-approval flag, entry/stop geometry and expiry, then sends a signed `RECEIVED` or `REJECTED` acknowledgement. Demo and Live terminals use this same signal contract. A valid acknowledgement means only that the terminal received the signal; it does not authorize an order. If acknowledgement fails, the signal remains available for retry. The current EA is still read-only and never sends an order request.
 
-## Important execution boundary
+## Demo execution channel
 
-This EA is **telemetry-only**. It has no order-send, order-modify, or
-position-close implementation. KITT's live order endpoint remains blocked and
-the Quick Trading session screen remains monitoring-only.
+The EA includes `KITT_DemoExecution.mqh`, which polls the authenticated
+`/bridge/execution/poll` endpoint separately from signal delivery and telemetry.
+The server creates commands only after the approved signal has been received,
+rechecks the setup and quote, sizes volume from a 0.25% equity risk budget using
+broker tick-value-loss, tick size, volume step and margin metadata, and sends
+commands only to a matching fresh Demo/Trial account. The risk budget is capped
+at 0.50%; if broker minimum volume would exceed the budget, no command is sent.
+
+Before `OrderSend`, the EA independently checks Demo account mode, terminal and
+account trade permissions, exact account/server identity, command expiry,
+entry-price drift, symbol trade mode, volume constraints, SL/TP stop geometry,
+free margin and MT5 `OrderCheck`. It writes a persistent terminal global-variable
+marker before `OrderSend`; uncertain outcomes are reported as `UNKNOWN` and are
+not automatically retried. This prevents duplicate submission after a lost
+response, but uncertain cases require broker reconciliation.
+
+`EnableDemoOrderExecution` remains **false by default**. The EA does not enable
+itself or submit any order until explicitly enabled on a Demo terminal. The
+server execution-command queue rejects Live/Real terminals regardless of EA
+input. No Live order submission path is active. Position modification and
+closure management are not included in this first execution slice; those are
+separate follow-up capabilities and must be built before unattended Quick
+Trading can be considered complete.
+
+## Validation boundary
+
+Automated CI checks the Python command lifecycle and static MQL5 contracts, but
+cannot compile MQL5 or prove broker execution. MetaEditor compilation and
+controlled MT5 Demo tests remain mandatory before enabling the EA input.
 
 The MQL5 source must be compiled in MetaEditor and its signed heartbeat verified
 against a local KITT instance before replacing the existing Python bridge.
