@@ -160,7 +160,7 @@ def get_long_trading_ownership(profile_id: str) -> dict[str, Any] | None:
         row = db.execute("""SELECT * FROM long_trading_account_ownership
             WHERE profile_id=? AND broker=? AND broker_account_id=? AND lower(server_name)=lower(?)""",
             (profile_id, binding.get("broker"), str(binding.get("account_id") or ""),
-             str(binding.get("server_name") or "")).fetchone()
+             str(binding.get("server_name") or ""))).fetchone()
     return dict(row) if row else None
 
 
