@@ -119,8 +119,11 @@ Use the exact names shown in that account's MT5 Market Watch. The defaults are
 exactly `EURUSD` and `XAUUSD`; a missing symbol is reported as unavailable,
 not silently mapped to a similar instrument.
 
-KITT records bid, ask, tick timestamp, precision, point, tick size/value,
-minimum/maximum/step volume, trade mode and Market Watch visibility. Quotes
+KITT records bid, ask, tick timestamp, precision, point, tick size/value and
+directional tick values, contract size, MT5-calculated BUY/SELL margin per lot,
+profit/margin currencies, minimum/maximum/step volume, trade mode and Market
+Watch visibility. The account heartbeat also carries currency, balance, equity,
+used/free margin and leverage. Quotes
 older than 30 seconds are marked unusable for time-sensitive preflight. These
 specifications are telemetry only: they do not approve an order or replace
 independent risk, margin, stop-distance and execution checks.
