@@ -1,5 +1,15 @@
 # KITT MT5 Bridge Agent (telemetry-only)
 
+## Alternative: native MQL5 telemetry bridge
+
+A read-only Expert Advisor is available at
+[`mql5/KITT_Telemetry_Bridge.mq5`](mql5/KITT_Telemetry_Bridge.mq5), with
+setup instructions in [`mql5/README.md`](mql5/README.md). It sends the same
+authenticated heartbeat format directly from the MT5 terminal. It is not yet
+compiled or validated in MetaEditor; keep the existing Python bridge available
+until the EA is compiled and its telemetry is verified locally.
+
+
 ## MT5 broker-server timestamp offset
 
 MT5 chart and history timestamps use broker-server time. KITT's freshness checks
