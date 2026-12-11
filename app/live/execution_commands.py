@@ -216,6 +216,8 @@ def initialise_execution_command_schema() -> None:
             db.execute("ALTER TABLE mt5_execution_commands ADD COLUMN position_magic INTEGER")
         if "position_comment" not in columns:
             db.execute("ALTER TABLE mt5_execution_commands ADD COLUMN position_comment TEXT")
+        if "quick_session_id" not in columns:
+            db.execute("ALTER TABLE mt5_execution_commands ADD COLUMN quick_session_id TEXT")
         db.execute("""
             UPDATE mt5_execution_commands
             SET state='EXPIRED', updated_at=?
@@ -328,6 +330,111 @@ def _create_for_signal(profile_id: str, signal: dict[str, Any], risk_percent: fl
     return dict(row)
 
 
+def queue_quick_session_entry(profile_id: str, session_id: str, signal_id: str) -> dict[str, Any]:
+    """Queue a session-owned Quick entry on Demo or an explicitly armed Live account."""
+    from app.services.quick_session_ownership import (
+        get_quick_session_ownership, identify_session_positions, reconcile_quick_session_pnl,
+    )
+    from app.services.quick_trading import get_quick_session
+
+    if not isinstance(signal_id, str) or not signal_id.strip() or len(signal_id) > 64:
+        raise ValueError("A valid approved signal ID is required.")
+    session = get_quick_session(session_id)
+    if not session or session.get("status") != "RUNNING":
+        raise ValueError("Quick Trading session is not RUNNING; no new entries are allowed.")
+    if session.get("execution_mode") != "BROKER_MONITOR_ONLY":
+        raise ValueError("Broker Quick entries require a broker-bound Quick session.")
+    ownership = get_quick_session_ownership(session_id)
+    if not ownership or ownership.get("profile_id") != profile_id:
+        raise ValueError("Quick session is not bound to this broker profile.")
+    binding = get_profile_broker(profile_id)
+    bridge = get_bridge_status(profile_id)
+    if not _execution_terminal(profile_id, binding, bridge):
+        raise ValueError("Quick entries require a matching Demo terminal or explicitly armed matching Live terminal.")
+    if (
+        bridge.get("broker") != ownership["broker"]
+        or str(bridge.get("account_id") or "") != ownership["broker_account_id"]
+        or str(bridge.get("server") or "").casefold() != ownership["server_name"].casefold()
+    ):
+        raise ValueError("Quick session broker identity no longer matches the connected MT5 account.")
+
+    reconciliation = reconcile_quick_session_pnl(session_id)
+    if reconciliation["session"].get("status") != "RUNNING":
+        raise ValueError("Quick Trading target or deadline has been reached; new entries are stopped.")
+    positions = identify_session_positions(session_id, bridge)["owned_positions"]
+    if len(positions) >= 2:
+        raise ValueError("Quick Trading has reached its two-position concurrency limit.")
+    with get_connection() as db:
+        signal_row = db.execute(
+            "SELECT * FROM live_bridge_signals WHERE profile_id=? AND signal_id=?",
+            (profile_id, signal_id),
+        ).fetchone()
+    if signal_row is None:
+        raise ValueError("Approved MT5 signal was not found for this profile.")
+    signal = dict(signal_row)
+    if signal.get("state") != "ACKNOWLEDGED":
+        raise ValueError("The MT5 terminal must acknowledge this approved signal before Quick execution.")
+    if signal.get("broker") != ownership["broker"] or str(signal.get("account_id")) != ownership["broker_account_id"]:
+        raise ValueError("Signal broker/account does not match the Quick session.")
+    if any(position.get("symbol") == signal.get("symbol") for position in positions):
+        raise ValueError("Quick Trading already has a session-owned position in this instrument.")
+    lifecycle = get_setup_lifecycle(signal["setup_id"])
+    if str((lifecycle or {}).get("status") or "").upper() not in {"PENDING", "ACTIVE"}:
+        raise ValueError("Setup lifecycle is no longer eligible for Quick execution.")
+    instrument = next((item for item in bridge.get("instruments", []) if item.get("symbol") == signal["symbol"]), None)
+    if not isinstance(instrument, dict) or instrument.get("quote_usable") is not True:
+        raise ValueError("A fresh usable quote is required for a Quick entry.")
+    bid, ask = float(instrument["bid"]), float(instrument["ask"])
+    atr = float(json.loads(signal["risk_assessment_json"]).get("atr") or 0)
+    midpoint = (bid + ask) / 2
+    if atr <= 0 or abs(midpoint-float(signal["entry_price"])) > atr*0.5:
+        raise ValueError("Quick entry quote moved outside the approved 0.5 ATR drift limit.")
+    target = signal.get("target_1")
+    if target is None:
+        raise ValueError("Quick entry requires an approved first take-profit.")
+    target = float(target)
+    if (signal["direction"] == "BUY" and (bid <= float(signal["stop_loss"]) or target <= ask)) or (
+        signal["direction"] == "SELL" and (ask >= float(signal["stop_loss"]) or target >= bid)
+    ):
+        raise ValueError("Quick entry stop or target geometry is no longer valid.")
+    sizing = _size_from_snapshot(
+        signal, bridge, instrument, _execution_risk_percent(profile_id, bridge)
+    )
+    now = _now()
+    signal_expiry = datetime.fromisoformat(str(signal["expires_at"]).replace("Z","+00:00"))
+    session_deadline = datetime.fromisoformat(str(session["deadline_at"]).replace("Z","+00:00"))
+    expires = min(signal_expiry, session_deadline, now + timedelta(minutes=2))
+    if signal_expiry.tzinfo is None or session_deadline.tzinfo is None or expires <= now:
+        raise ValueError("Quick entry signal or session has expired.")
+    command_id = uuid.uuid4().hex
+    with get_connection() as db:
+        existing = db.execute(
+            "SELECT * FROM mt5_execution_commands WHERE profile_id=? AND signal_id=?",
+            (profile_id, signal_id),
+        ).fetchone()
+        if existing:
+            if existing["quick_session_id"] != session_id:
+                raise ValueError("This signal is already assigned to another execution workflow.")
+            return dict(existing)
+        db.execute("""
+            INSERT INTO mt5_execution_commands (
+                command_id,profile_id,signal_id,broker,account_id,server_name,
+                command_type,quick_session_id,position_magic,position_comment,
+                symbol,direction,volume,entry_price,max_entry_deviation,stop_loss,take_profit,
+                risk_percent,risk_cash,estimated_margin,state,expires_at,created_at,updated_at
+            ) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)
+        """, (
+            command_id,profile_id,signal_id,ownership["broker"],ownership["broker_account_id"],
+            ownership["server_name"],"OPEN",session_id,ownership["magic_number"],
+            ownership["comment_tag"],signal["symbol"],signal["direction"],sizing["volume"],
+            signal["entry_price"],atr*0.5,signal["stop_loss"],target,sizing["risk_percent"],
+            sizing["risk_cash"],sizing["estimated_margin"],"QUEUED",expires.isoformat(),
+            now.isoformat(),now.isoformat(),
+        ))
+        row = db.execute("SELECT * FROM mt5_execution_commands WHERE command_id=?",(command_id,)).fetchone()
+    return dict(row)
+
+
 def poll_demo_execution_commands(profile_id: str, *, terminal_id: str, limit: int = 1) -> dict[str, Any]:
     if not isinstance(terminal_id, str) or not terminal_id.strip() or len(terminal_id) > 128:
         raise ValueError("A stable terminal instance ID is required for command delivery.")
@@ -364,7 +471,7 @@ def poll_demo_execution_commands(profile_id: str, *, terminal_id: str, limit: in
             SELECT * FROM mt5_execution_commands
             WHERE profile_id=? AND state IN ('QUEUED','DELIVERED') AND expires_at>?
               AND (terminal_id IS NULL OR terminal_id=?)
-              AND (?=0 OR command_type IN ('MODIFY','CLOSE'))
+              AND (?=0 OR command_type IN ('MODIFY','CLOSE') OR quick_session_id IS NOT NULL)
             ORDER BY CASE WHEN command_type='OPEN' THEN 1 ELSE 0 END ASC,
                      created_at ASC LIMIT ?
         """, (profile_id, now, terminal_id, int(is_live), limit)).fetchall()
@@ -388,6 +495,7 @@ def poll_demo_execution_commands(profile_id: str, *, terminal_id: str, limit: in
                     "close_volume": item["close_volume"],
                     "position_magic": item["position_magic"],
                     "position_comment": item["position_comment"],
+                    "quick_session_id": item["quick_session_id"],
                     "signal_id": item["signal_id"],
                     "broker": item["broker"],
                     "account_id": item["account_id"],
