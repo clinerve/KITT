@@ -1,0 +1,292 @@
+"""Demo-only, risk-sized MT5 execution command queue.
+
+The queue is deliberately separate from signal delivery. Commands are created
+only after a signal has been acknowledged by a matching Demo/Trial terminal.
+Live accounts can receive research signals but can never poll this queue.
+"""
+from __future__ import annotations
+
+import json
+import math
+import uuid
+from datetime import datetime, timezone
+from typing import Any
+
+from app.db.database import get_connection
+from app.live.accounts import get_profile_broker
+from app.live.bridge import get_bridge_status
+from app.live.signal_delivery import _matching_terminal
+from app.services.setup_lifecycle import get_setup as get_setup_lifecycle
+
+DEFAULT_RISK_PERCENT = 0.25
+MAX_RISK_PERCENT = 0.50
+MAX_MARGIN_FRACTION = 0.50
+
+
+def _now() -> datetime:
+    return datetime.now(timezone.utc)
+
+
+def _demo_terminal(binding: dict[str, Any], bridge: dict[str, Any]) -> bool:
+    server = str(bridge.get("server") or "").strip().casefold()
+    return (
+        _matching_terminal(binding, bridge)
+        and ("demo" in server or "trial" in server)
+        and bridge.get("account_snapshot_usable") is True
+        and bridge.get("trading_allowed") is True
+    )
+
+
+def initialise_execution_command_schema() -> None:
+    with get_connection() as db:
+        db.execute("""
+            CREATE TABLE IF NOT EXISTS mt5_execution_commands (
+                command_id TEXT PRIMARY KEY,
+                profile_id TEXT NOT NULL,
+                signal_id TEXT NOT NULL,
+                broker TEXT NOT NULL,
+                account_id TEXT NOT NULL,
+                server_name TEXT NOT NULL,
+                symbol TEXT NOT NULL CHECK(symbol IN ('EURUSD','XAUUSD')),
+                direction TEXT NOT NULL CHECK(direction IN ('BUY','SELL')),
+                volume REAL NOT NULL,
+                entry_price REAL NOT NULL,
+                stop_loss REAL NOT NULL,
+                take_profit REAL NOT NULL,
+                risk_percent REAL NOT NULL,
+                risk_cash REAL NOT NULL,
+                estimated_margin REAL NOT NULL,
+                state TEXT NOT NULL CHECK(state IN
+                    ('QUEUED','DELIVERED','ACCEPTED','REJECTED','UNKNOWN','EXECUTED','EXPIRED')),
+                delivery_count INTEGER NOT NULL DEFAULT 0,
+                terminal_ticket TEXT,
+                fill_price REAL,
+                filled_volume REAL,
+                retcode INTEGER,
+                result_json TEXT NOT NULL DEFAULT '{}',
+                expires_at TEXT NOT NULL,
+                created_at TEXT NOT NULL,
+                updated_at TEXT NOT NULL,
+                UNIQUE(profile_id, signal_id)
+            )
+        """)
+        db.execute("""CREATE INDEX IF NOT EXISTS idx_mt5_execution_commands_poll
+            ON mt5_execution_commands(profile_id, state, expires_at, created_at)""")
+
+
+def _size_from_snapshot(
+    signal: dict[str, Any], bridge: dict[str, Any], instrument: dict[str, Any],
+    risk_percent: float,
+) -> dict[str, float]:
+    if not math.isfinite(risk_percent) or not 0.01 <= risk_percent <= MAX_RISK_PERCENT:
+        raise ValueError("Demo order risk must be between 0.01% and 0.50%.")
+    equity = float(bridge.get("equity") or 0)
+    free_margin = float(bridge.get("free_margin") or 0)
+    tick_size = float(instrument.get("trade_tick_size") or 0)
+    tick_value = float(instrument.get("trade_tick_value_loss") or instrument.get("trade_tick_value") or 0)
+    volume_min = float(instrument.get("volume_min") or 0)
+    volume_max = float(instrument.get("volume_max") or 0)
+    volume_step = float(instrument.get("volume_step") or 0)
+    margin_per_lot = float(
+        instrument.get("margin_per_lot_buy" if signal["direction"] == "BUY" else "margin_per_lot_sell") or 0
+    )
+    entry = float(signal["entry_price"])
+    stop = float(signal["stop_loss"])
+    values = (equity, free_margin, tick_size, tick_value, volume_min, volume_max, volume_step, margin_per_lot, entry, stop)
+    if not all(math.isfinite(v) and v > 0 for v in values):
+        raise ValueError("Fresh account and broker contract values are required for Demo sizing.")
+    distance = abs(entry - stop)
+    if distance <= 0:
+        raise ValueError("A non-zero stop distance is mandatory.")
+    risk_cash = equity * risk_percent / 100.0
+    loss_per_lot = (distance / tick_size) * tick_value
+    if not math.isfinite(loss_per_lot) or loss_per_lot <= 0:
+        raise ValueError("Broker tick-value risk calculation is invalid.")
+    raw_volume = risk_cash / loss_per_lot
+    steps = math.floor((raw_volume + 1e-12) / volume_step)
+    volume = round(steps * volume_step, 8)
+    if volume < volume_min:
+        raise ValueError("Minimum broker volume would exceed the configured Demo risk budget.")
+    if volume > volume_max:
+        raise ValueError("Risk-sized volume exceeds the broker maximum; command rejected rather than capped.")
+    estimated_margin = margin_per_lot * volume
+    if estimated_margin > free_margin * MAX_MARGIN_FRACTION:
+        raise ValueError("Estimated margin exceeds 50% of available free margin.")
+    return {
+        "volume": volume,
+        "risk_cash": risk_cash,
+        "estimated_margin": estimated_margin,
+        "risk_percent": risk_percent,
+    }
+
+
+def _create_for_signal(profile_id: str, signal: dict[str, Any], risk_percent: float) -> dict[str, Any]:
+    binding = get_profile_broker(profile_id)
+    bridge = get_bridge_status(profile_id)
+    if not _demo_terminal(binding, bridge):
+        raise ValueError("Only a fresh, trading-enabled matching MT5 Demo/Trial terminal can receive execution commands.")
+    if signal["state"] != "ACKNOWLEDGED":
+        raise ValueError("The terminal must acknowledge the approved signal before execution is queued.")
+    if signal["broker"] != binding.get("broker") or str(signal["account_id"]) != str(binding.get("account_id")):
+        raise ValueError("Signal broker/account no longer matches the selected Demo account.")
+    lifecycle = get_setup_lifecycle(signal["setup_id"])
+    if str((lifecycle or {}).get("status") or "").upper() not in {"PENDING", "ACTIVE"}:
+        raise ValueError("Setup lifecycle is no longer eligible for execution.")
+    instrument = next((x for x in bridge.get("instruments", []) if x.get("symbol") == signal["symbol"]), None)
+    if not isinstance(instrument, dict) or instrument.get("quote_usable") is not True:
+        raise ValueError("A fresh usable quote is required before Demo execution.")
+    bid, ask = float(instrument["bid"]), float(instrument["ask"])
+    if signal["direction"] == "BUY" and bid <= float(signal["stop_loss"]):
+        raise ValueError("BUY stop-loss has already been crossed.")
+    if signal["direction"] == "SELL" and ask >= float(signal["stop_loss"]):
+        raise ValueError("SELL stop-loss has already been crossed.")
+    atr = float(json.loads(signal["risk_assessment_json"]).get("atr") or 0)
+    midpoint = (bid + ask) / 2
+    if atr <= 0 or abs(midpoint - float(signal["entry_price"])) > atr * 0.5:
+        raise ValueError("Current quote has moved outside the approved entry-drift limit.")
+    target = signal.get("target_1")
+    if target is None:
+        raise ValueError("A first take-profit target is mandatory for broker execution.")
+    target = float(target)
+    if (signal["direction"] == "BUY" and target <= ask) or (signal["direction"] == "SELL" and target >= bid):
+        raise ValueError("First take-profit target is no longer on the correct side of market.")
+    sizing = _size_from_snapshot(signal, bridge, instrument, risk_percent)
+    now = _now().isoformat()
+    command_id = uuid.uuid4().hex
+    with get_connection() as db:
+        db.execute("""
+            INSERT OR IGNORE INTO mt5_execution_commands (
+                command_id, profile_id, signal_id, broker, account_id, server_name,
+                symbol, direction, volume, entry_price, stop_loss, take_profit,
+                risk_percent, risk_cash, estimated_margin, state, expires_at,
+                created_at, updated_at
+            ) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)
+        """, (
+            command_id, profile_id, signal["signal_id"], binding["broker"],
+            str(binding["account_id"]), str(bridge["server"]), signal["symbol"],
+            signal["direction"], sizing["volume"], signal["entry_price"],
+            signal["stop_loss"], target, sizing["risk_percent"], sizing["risk_cash"],
+            sizing["estimated_margin"], "QUEUED", signal["expires_at"], now, now,
+        ))
+        row = db.execute(
+            "SELECT * FROM mt5_execution_commands WHERE profile_id=? AND signal_id=?",
+            (profile_id, signal["signal_id"]),
+        ).fetchone()
+    return dict(row)
+
+
+def poll_demo_execution_commands(profile_id: str, *, limit: int = 1) -> dict[str, Any]:
+    if isinstance(limit, bool) or not isinstance(limit, int) or not 1 <= limit <= 5:
+        raise ValueError("Execution command poll limit must be between 1 and 5.")
+    binding = get_profile_broker(profile_id)
+    bridge = get_bridge_status(profile_id)
+    if not _demo_terminal(binding, bridge):
+        raise ValueError("Execution commands are available only to a fresh matching Demo/Trial terminal.")
+    now = _now().isoformat()
+    with get_connection() as db:
+        db.execute("""
+            UPDATE mt5_execution_commands SET state='EXPIRED', updated_at=?
+            WHERE profile_id=? AND state IN ('QUEUED','DELIVERED') AND expires_at<=?
+        """, (now, profile_id, now))
+        eligible = db.execute("""
+            SELECT s.* FROM live_bridge_signals s
+            LEFT JOIN mt5_execution_commands c
+              ON c.profile_id=s.profile_id AND c.signal_id=s.signal_id
+            WHERE s.profile_id=? AND s.state='ACKNOWLEDGED' AND s.expires_at>?
+              AND c.command_id IS NULL
+            ORDER BY s.created_at ASC LIMIT ?
+        """, (profile_id, now, limit)).fetchall()
+    created = []
+    for signal_row in eligible:
+        try:
+            created.append(_create_for_signal(profile_id, dict(signal_row), DEFAULT_RISK_PERCENT))
+        except ValueError:
+            # A rejected candidate is not a command; signal remains auditable.
+            continue
+    with get_connection() as db:
+        rows = db.execute("""
+            SELECT * FROM mt5_execution_commands
+            WHERE profile_id=? AND state IN ('QUEUED','DELIVERED') AND expires_at>?
+            ORDER BY created_at ASC LIMIT ?
+        """, (profile_id, now, limit)).fetchall()
+        commands = []
+        for row in rows:
+            item = dict(row)
+            updated = db.execute("""
+                UPDATE mt5_execution_commands
+                SET state='DELIVERED', delivery_count=delivery_count+1, updated_at=?
+                WHERE command_id=? AND state IN ('QUEUED','DELIVERED') AND expires_at>?
+            """, (now, item["command_id"], now)).rowcount
+            if updated:
+                item["state"] = "DELIVERED"
+                item["delivery_count"] += 1
+                commands.append({
+                    "command_id": item["command_id"],
+                    "signal_id": item["signal_id"],
+                    "broker": item["broker"],
+                    "account_id": item["account_id"],
+                    "server_name": item["server_name"],
+                    "symbol": item["symbol"],
+                    "direction": item["direction"],
+                    "volume": item["volume"],
+                    "entry_price": item["entry_price"],
+                    "stop_loss": item["stop_loss"],
+                    "take_profit": item["take_profit"],
+                    "risk_percent": item["risk_percent"],
+                    "expires_at": item["expires_at"],
+                })
+    return {
+        "status": "success",
+        "commands": commands,
+        "count": len(commands),
+        "broker_order_submission_enabled": False,
+    }
+
+
+def acknowledge_demo_execution_command(
+    profile_id: str, command_id: str, *, outcome: str,
+    terminal_ticket: str = "", fill_price: float | None = None,
+    filled_volume: float | None = None, retcode: int | None = None,
+    reason: str = "",
+) -> dict[str, Any]:
+    allowed = {"ACCEPTED", "REJECTED", "UNKNOWN", "EXECUTED"}
+    if outcome not in allowed:
+        raise ValueError("Unsupported Demo execution command outcome.")
+    if len(reason) > 240 or len(terminal_ticket) > 32:
+        raise ValueError("Execution acknowledgement field is too long.")
+    for name, value in (("fill_price", fill_price), ("filled_volume", filled_volume)):
+        if value is not None and (not math.isfinite(float(value)) or float(value) <= 0):
+            raise ValueError(f"{name} must be finite and positive.")
+    now = _now().isoformat()
+    binding = get_profile_broker(profile_id)
+    bridge = get_bridge_status(profile_id)
+    if not _demo_terminal(binding, bridge):
+        raise ValueError("Only the matching authenticated Demo/Trial terminal can acknowledge execution.")
+    with get_connection() as db:
+        row = db.execute(
+            "SELECT * FROM mt5_execution_commands WHERE profile_id=? AND command_id=?",
+            (profile_id, command_id),
+        ).fetchone()
+        if row is None:
+            raise ValueError("Execution command does not exist for this profile.")
+        if row["broker"] != binding["broker"] or str(row["account_id"]) != str(binding["account_id"]):
+            raise ValueError("Execution command belongs to a different account.")
+        if row["state"] in {"EXECUTED", "REJECTED", "UNKNOWN", "EXPIRED"}:
+            if row["state"] == outcome:
+                return {"command_id": command_id, "state": row["state"], "idempotent": True}
+            raise ValueError("Execution command is already in a terminal state.")
+        if row["state"] != "DELIVERED":
+            raise ValueError("Execution command must be delivered before acknowledgement.")
+        if outcome == "EXECUTED" and (not terminal_ticket or fill_price is None or filled_volume is None):
+            raise ValueError("Executed acknowledgement requires broker ticket, fill price and filled volume.")
+        db.execute("""
+            UPDATE mt5_execution_commands
+            SET state=?, terminal_ticket=?, fill_price=?, filled_volume=?,
+                retcode=?, result_json=?, updated_at=?
+            WHERE command_id=? AND profile_id=? AND state='DELIVERED'
+        """, (
+            outcome, terminal_ticket or None, fill_price, filled_volume, retcode,
+            json.dumps({"reason": reason, "outcome": outcome}, sort_keys=True),
+            now, command_id, profile_id,
+        ))
+    return {"command_id": command_id, "state": outcome, "idempotent": False}
