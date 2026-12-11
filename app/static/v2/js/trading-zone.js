@@ -317,22 +317,27 @@
         const result = await api(`/quick-api/accounts/${encodeURIComponent(state.account.id)}/sessions/active`);
         state.quickSession = result.session || null;
         const session = state.quickSession;
-        const sessionPanel = session ? `
+        let displaySession = session;
+        if (!displaySession) {
+            const latest = await api(`/quick-api/accounts/${encodeURIComponent(state.account.id)}/sessions/latest`);
+            displaySession = latest.session || null;
+        }
+        const sessionPanel = displaySession ? `
             <div class="kitt-quick-session">
                 <div class="kitt-quick-session-heading">
-                    <strong>Session ${escapeHTML(session.status)}</strong>
-                    <span>${escapeHTML(session.close_reason || "No close request")}</span>
+                    <strong>Session ${escapeHTML(displaySession.status)}</strong>
+                    <span>${escapeHTML(displaySession.close_reason || "No close request")}</span>
                 </div>
                 <div class="kitt-quick-metrics">
-                    <div><span>Net session P/L</span><strong>USD ${Number(session.net_session_pnl || 0).toFixed(2)}</strong></div>
-                    <div><span>Profit target</span><strong>USD ${Number(session.profit_target).toFixed(2)}</strong></div>
-                    <div><span>Realised P/L</span><strong>USD ${Number(session.realised_pnl || 0).toFixed(2)}</strong></div>
-                    <div><span>Floating P/L</span><strong>USD ${Number(session.floating_pnl || 0).toFixed(2)}</strong></div>
-                    <div><span>Costs</span><strong>USD ${Number(session.costs || 0).toFixed(2)}</strong></div>
-                    <div><span>Time remaining</span><strong id="kittQuickRemaining" data-status="${escapeHTML(session.status)}" data-remaining="${Number(session.remaining_seconds || 0)}">${Math.floor(Number(session.remaining_seconds || 0) / 60).toString().padStart(2, "0")}:${(Number(session.remaining_seconds || 0) % 60).toString().padStart(2, "0")}</strong></div>
-                    <div><span>Deadline</span><strong>${escapeHTML(new Date(session.deadline_at).toLocaleString())}</strong></div>
+                    <div><span>Net session P/L</span><strong>USD ${Number(displaySession.net_session_pnl || 0).toFixed(2)}</strong></div>
+                    <div><span>Profit target</span><strong>USD ${Number(displaySession.profit_target).toFixed(2)}</strong></div>
+                    <div><span>Realised P/L</span><strong>USD ${Number(displaySession.realised_pnl || 0).toFixed(2)}</strong></div>
+                    <div><span>Floating P/L</span><strong>USD ${Number(displaySession.floating_pnl || 0).toFixed(2)}</strong></div>
+                    <div><span>Costs</span><strong>USD ${Number(displaySession.costs || 0).toFixed(2)}</strong></div>
+                    <div><span>Time remaining</span><strong id="kittQuickRemaining" data-status="${escapeHTML(displaySession.status)}" data-remaining="${Number(displaySession.remaining_seconds || 0)}">${Math.floor(Number(displaySession.remaining_seconds || 0) / 60).toString().padStart(2, "0")}:${(Number(displaySession.remaining_seconds || 0) % 60).toString().padStart(2, "0")}</strong></div>
+                    <div><span>Deadline</span><strong>${escapeHTML(new Date(displaySession.deadline_at).toLocaleString())}</strong></div>
                 </div>
-                <p class="kitt-small-note">Execution mode: ${escapeHTML(session.execution_mode || "VIRTUAL_DEMO")}. Virtual Demo P/L is calculated only from positions linked to this session. Broker-monitor sessions remain read-only.</p>
+                <p class="kitt-small-note">Execution mode: ${escapeHTML(displaySession.execution_mode || "VIRTUAL_DEMO")}. Virtual Demo P/L is calculated only from positions linked to this session. Broker-monitor sessions remain read-only.</p>
             </div>
         ` : `<div class="kitt-quick-session-empty">No active Quick Trading session for this demo account.</div>`;
         return `
