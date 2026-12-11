@@ -14,6 +14,7 @@ from typing import Any
 from app.db.database import get_connection
 from app.live.accounts import get_profile_broker
 from app.live.bridge import get_bridge_status
+from app.services.setup_engine import market_data_freshness, MIN_SETUP_SCORE
 
 SIGNAL_STATES = {"QUEUED", "DELIVERED", "ACKNOWLEDGED", "REJECTED", "EXPIRED"}
 ACK_STATES = {"RECEIVED", "REJECTED"}
@@ -62,12 +63,21 @@ def publish_approved_signal(
     profile_id: str,
     setup: dict[str, Any],
     *,
-    risk_approved: bool,
+    risk_assessment: dict[str, Any],
     approval_ref: str,
 ) -> dict[str, Any]:
-    """Publish a setup only after an upstream risk gate explicitly approves it."""
-    if risk_approved is not True or not approval_ref or len(approval_ref) > 160:
-        raise ValueError("An explicit risk approval and approval reference are required.")
+    """Publish only when the internal delivery-risk gate explicitly approves."""
+    if (
+        not isinstance(risk_assessment, dict)
+        or risk_assessment.get("decision") != "approved_for_delivery"
+        or risk_assessment.get("execution_enabled") is not False
+        or not isinstance(risk_assessment.get("checks"), dict)
+        or not risk_assessment["checks"]
+        or not all(value is True for value in risk_assessment["checks"].values())
+        or not approval_ref
+        or len(approval_ref) > 160
+    ):
+        raise ValueError("A complete approved delivery-risk assessment is required.")
     binding = get_profile_broker(profile_id)
     if not binding.get("broker") or not binding.get("account_id"):
         raise ValueError("A broker account must be bound to the profile.")
@@ -135,6 +145,81 @@ def publish_approved_signal(
             (profile_id, str(setup["id"])),
         ).fetchone()
     return dict(row)
+
+
+def publish_research_scan_if_eligible(
+    profile_id: str, scan_result: dict[str, Any]
+) -> dict[str, Any]:
+    """Run the strict research/context/feed gate, then publish one account-bound signal."""
+    setup = scan_result.get("setup") if isinstance(scan_result, dict) else None
+    context = scan_result.get("setup_context") if isinstance(scan_result, dict) else None
+    if not isinstance(setup, dict) or not isinstance(context, dict):
+        return {"status": "not_eligible", "reason": "A complete setup and context assessment are required."}
+
+    binding = get_profile_broker(profile_id)
+    bridge = get_bridge_status(profile_id)
+    source = f"mt5_ea:{str(binding.get('broker') or '').lower()}:{binding.get('account_id') or ''}"
+    instrument = next(
+        (item for item in bridge.get("instruments", []) if item.get("symbol") == setup.get("symbol")),
+        None,
+    )
+    freshness = market_data_freshness(
+        setup.get("candle_timestamp"), str(setup.get("timeframe") or "")
+    )
+    entry = float(setup.get("entry_price") or 0)
+    atr = float(setup.get("atr") or 0)
+    score = int(setup.get("score") or 0)
+    checks = {
+        "pending_directional_setup": setup.get("status") == "PENDING" and setup.get("direction") in {"BUY", "SELL"},
+        "context_aligned": context.get("status") == "context_aligned",
+        "quality_threshold": score >= MIN_SETUP_SCORE,
+        "approved_instrument": setup.get("symbol") in {"EURUSD", "XAUUSD"},
+        "matching_mql5_market_source": setup.get("source") == source and bool(binding.get("account_id")),
+        "fresh_authenticated_terminal": bridge.get("connected") is True and bridge.get("authenticated") is True,
+        "fresh_usable_symbol_quote": isinstance(instrument, dict) and instrument.get("quote_usable") is True,
+        "fresh_closed_candle": freshness.get("status") == "fresh",
+        "finite_entry_and_atr": math.isfinite(entry) and entry > 0 and math.isfinite(atr) and atr > 0,
+        "volatility_within_limit": math.isfinite(entry) and entry > 0 and math.isfinite(atr) and atr > 0 and (atr / entry * 100) <= 2.0,
+    }
+    if isinstance(instrument, dict) and entry > 0 and atr > 0:
+        bid = float(instrument.get("bid") or 0)
+        ask = float(instrument.get("ask") or 0)
+        midpoint = (bid + ask) / 2 if bid > 0 and ask >= bid else 0
+        checks["entry_drift_within_half_atr"] = midpoint > 0 and abs(midpoint - entry) <= atr * 0.5
+    else:
+        checks["entry_drift_within_half_atr"] = False
+
+    stop = float(setup.get("stop_loss") or 0)
+    risk_distance = abs(entry - stop)
+    checks["stop_geometry_within_atr_limit"] = (
+        math.isfinite(stop) and stop > 0 and risk_distance > 0 and atr > 0
+        and risk_distance <= atr * 2.5
+        and ((setup.get("direction") == "BUY" and stop < entry)
+             or (setup.get("direction") == "SELL" and stop > entry))
+    )
+    assessment = {
+        "decision": "approved_for_delivery" if all(checks.values()) else "rejected",
+        "checks": checks,
+        "execution_enabled": False,
+        "research_only": True,
+        "feed_age_seconds": freshness.get("age_seconds"),
+        "risk_model": "ATR volatility, stop geometry and entry-drift gate; no position sizing or broker execution.",
+    }
+    if assessment["decision"] != "approved_for_delivery":
+        return {
+            "status": "not_eligible",
+            "risk_assessment": assessment,
+            "failed_checks": [name for name, passed in checks.items() if not passed],
+        }
+
+    approval_ref = "delivery-" + uuid.uuid4().hex
+    signal = publish_approved_signal(
+        profile_id,
+        setup,
+        risk_assessment=assessment,
+        approval_ref=approval_ref,
+    )
+    return {"status": "published", "signal_id": signal["signal_id"], "risk_assessment": assessment}
 
 
 def poll_signals(profile_id: str, *, limit: int = 10) -> dict[str, Any]:
