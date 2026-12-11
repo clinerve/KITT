@@ -637,3 +637,74 @@
         grid-template-columns: 1fr;
     }
 }
+
+/* Quick Trading session controls — monitoring-only until trusted execution is connected. */
+.kitt-quick-session,
+.kitt-quick-session-empty,
+.kitt-quick-safety-note {
+    margin: 15px 0;
+    padding: 18px;
+    border: 1px solid #e7ecf2;
+    border-radius: 12px;
+    background: #ffffff;
+}
+.kitt-quick-session-heading {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: space-between;
+    gap: 10px;
+    margin-bottom: 14px;
+    color: #293b56;
+}
+.kitt-quick-session-heading span,
+.kitt-quick-target-note {
+    color: #788599;
+    font-size: 11px;
+}
+.kitt-quick-metrics {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 10px;
+}
+.kitt-quick-metrics > div {
+    min-width: 0;
+    padding: 12px;
+    background: #f8fafc;
+    border-radius: 9px;
+}
+.kitt-quick-metrics span {
+    display: block;
+    margin-bottom: 7px;
+    color: #788599;
+    font-size: 10px;
+}
+.kitt-quick-metrics strong {
+    display: block;
+    overflow-wrap: anywhere;
+    color: #293b56;
+    font-size: 14px;
+}
+.kitt-quick-target-note {
+    align-self: center;
+    line-height: 1.5;
+}
+.kitt-quick-safety-note {
+    color: #7a5b27;
+    background: #fffaf0;
+    border-color: #f0e2c3;
+    font-size: 12px;
+    line-height: 1.6;
+}
+.kitt-quick-session-empty {
+    color: #788599;
+    font-size: 13px;
+}
+.kitt-zone-card button:disabled {
+    cursor: not-allowed;
+    opacity: 0.55;
+}
+@media (max-width: 650px) {
+    .kitt-quick-metrics {
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+    }
+}
