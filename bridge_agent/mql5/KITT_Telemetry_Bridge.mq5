@@ -17,7 +17,7 @@ input string EurUsdSymbol = "EURUSD";
 input string XauUsdSymbol = "XAUUSD";
 input int HeartbeatSeconds = 15;
 input int CandleSyncSeconds = 60;
-input int SignalPollSeconds = 15;
+input int SignalPollSeconds = 2;
 input int CandleHistoryBars = 300;
 input int DealHistoryLookbackHours = 2;
 input int HttpTimeoutMilliseconds = 10000;
@@ -26,6 +26,7 @@ long g_nonce_counter = 0;
 long g_server_utc_offset_seconds = 0;
 datetime g_last_candle_sync = 0;
 datetime g_last_signal_poll = 0;
+datetime g_last_heartbeat_success = 0;
 string g_api_url = "";
 string g_endpoint_path = "";
 string g_signal_poll_path = "";
@@ -1020,7 +1021,8 @@ int OnInit()
 
    g_endpoint_path = "/live-api/profiles/" + ProfileId + "/bridge/heartbeat";
    g_signal_poll_path = "/live-api/profiles/" + ProfileId + "/bridge/signals/poll";
-   EventSetTimer(HeartbeatSeconds);
+   // One-second scheduler keeps command/signal polling independent from telemetry cadence.
+   EventSetTimer(1);
    Print("KITT telemetry bridge initialized in READ-ONLY mode. No trade operations are available.");
    return INIT_SUCCEEDED;
 }
@@ -1032,7 +1034,18 @@ void OnDeinit(const int reason)
 
 void OnTimer()
 {
-   if(SendHeartbeat())
+   datetime now = TimeLocal();
+   bool heartbeat_due = (g_last_heartbeat_success == 0 ||
+                         (now - g_last_heartbeat_success) >= HeartbeatSeconds);
+   if(heartbeat_due)
+   {
+      if(SendHeartbeat())
+         g_last_heartbeat_success = now;
+   }
+
+   // Poll independently at a short interval; never use a stale terminal session.
+   if(g_last_heartbeat_success > 0 &&
+      (now - g_last_heartbeat_success) <= 90)
       SendSignalPoll();
 }
 
