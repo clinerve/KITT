@@ -165,6 +165,29 @@ def get_active_quick_session(account_id: str) -> dict[str, Any] | None:
     return _session_dict(row)
 
 
+def list_active_quick_sessions(execution_mode: str | None = None) -> list[dict[str, Any]]:
+    expire_quick_sessions()
+    initialise_quick_session_schema()
+    with get_connection() as db:
+        if execution_mode is None:
+            rows = db.execute(
+                """SELECT * FROM quick_trading_sessions
+                   WHERE status IN ('RUNNING', 'CLOSING')
+                   ORDER BY started_at ASC"""
+            ).fetchall()
+        else:
+            mode = str(execution_mode).strip().upper()
+            if mode not in {"VIRTUAL_DEMO", "BROKER_MONITOR_ONLY"}:
+                raise ValueError("Unsupported Quick Trading execution mode.")
+            rows = db.execute(
+                """SELECT * FROM quick_trading_sessions
+                   WHERE status IN ('RUNNING', 'CLOSING') AND execution_mode = ?
+                   ORDER BY started_at ASC""",
+                (mode,),
+            ).fetchall()
+    return [_session_dict(row) for row in rows]
+
+
 def evaluate_quick_session(session_id: str, *, realised_pnl: float, floating_pnl: float,
                            costs: float = 0.0, now: datetime | None = None) -> dict[str, Any]:
     """Persist session-scoped net P/L and request closure at target/deadline; never sends orders."""
