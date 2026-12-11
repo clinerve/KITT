@@ -77,7 +77,7 @@ def test_demo_execution_queue_risk_sizes_and_redelivers_idempotently(command_db,
     assert command["stop_loss"] == pytest.approx(1.0990)
     assert command["take_profit"] == pytest.approx(1.1020)
 
-    retry = commands.poll_demo_execution_commands("profile-a")
+    retry = commands.poll_demo_execution_commands("profile-a", terminal_id="terminal-a")
     assert retry["count"] == 1
     assert retry["commands"][0]["command_id"] == command["command_id"]
     with command_db() as db:
@@ -96,7 +96,7 @@ def test_live_terminal_cannot_poll_demo_execution_commands(command_db, demo_acco
         lambda profile_id: {**original(profile_id), "server": "Headway-Live"},
     )
     with pytest.raises(ValueError, match="Demo/Trial"):
-        commands.poll_demo_execution_commands("profile-a")
+        commands.poll_demo_execution_commands("profile-a", terminal_id="terminal-a")
 
 
 def test_demo_execution_rejects_risk_below_broker_minimum(command_db, demo_account, monkeypatch):
@@ -112,7 +112,7 @@ def test_demo_execution_rejects_risk_below_broker_minimum(command_db, demo_accou
             }],
         },
     )
-    result = commands.poll_demo_execution_commands("profile-a")
+    result = commands.poll_demo_execution_commands("profile-a", terminal_id="terminal-a")
     assert result["count"] == 0
     with command_db() as db:
         count = db.execute("SELECT COUNT(*) FROM mt5_execution_commands").fetchone()[0]
@@ -120,7 +120,7 @@ def test_demo_execution_rejects_risk_below_broker_minimum(command_db, demo_accou
 
 
 def test_execution_acknowledgement_is_idempotent_and_requires_fill_evidence(command_db, demo_account):
-    command = commands.poll_demo_execution_commands("profile-a")["commands"][0]
+    command = commands.poll_demo_execution_commands("profile-a", terminal_id="terminal-a")["commands"][0]
     first = commands.acknowledge_demo_execution_command(
         "profile-a", command["command_id"], terminal_id="terminal-a", outcome="EXECUTED",
         terminal_ticket="90001", fill_price=1.1001, filled_volume=0.25,
@@ -136,7 +136,7 @@ def test_execution_acknowledgement_is_idempotent_and_requires_fill_evidence(comm
 
 
 def test_execution_acknowledgement_rejects_missing_fill_evidence(command_db, demo_account):
-    command = commands.poll_demo_execution_commands("profile-a")["commands"][0]
+    command = commands.poll_demo_execution_commands("profile-a", terminal_id="terminal-a")["commands"][0]
     with pytest.raises(ValueError, match="broker ticket"):
         commands.acknowledge_demo_execution_command(
             "profile-a", command["command_id"], terminal_id="terminal-a", outcome="EXECUTED",
