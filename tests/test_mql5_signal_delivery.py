@@ -372,3 +372,30 @@ def test_acknowledgement_rejects_signal_from_previous_account_binding(signal_db,
         delivery.acknowledge_signal(
             "profile-a", published["signal_id"], outcome="RECEIVED",
         )
+
+
+
+def test_research_scan_delivery_gate_blocks_real_terminal(signal_db, monkeypatch):
+    monkeypatch.setattr(
+        delivery, "get_bridge_status",
+        lambda profile_id: {
+            "connected": True, "authenticated": True,
+            "broker": "HEADWAY", "account_id": "demo-123", "server": "Headway-Live",
+            "instruments": [{
+                "symbol": "EURUSD", "quote_usable": True,
+                "bid": 1.0999, "ask": 1.1001,
+            }],
+        },
+    )
+    monkeypatch.setattr(
+        delivery, "market_data_freshness",
+        lambda timestamp, timeframe: {"status": "fresh", "age_seconds": 10},
+    )
+    scan = {
+        "setup": approved_setup(atr=0.001, stop_loss=1.0985, source="mt5_ea:headway:demo-123"),
+        "setup_context": {"status": "context_aligned"},
+    }
+    result = delivery.publish_research_scan_if_eligible("profile-a", scan)
+    assert result["status"] == "not_eligible"
+    assert "fresh_authenticated_demo_terminal" in result["failed_checks"]
+    assert delivery.poll_signals("profile-a")["count"] == 0
