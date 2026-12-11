@@ -210,13 +210,14 @@ def get_bridge_status(profile_id: str) -> dict[str, Any]:
     result["deal_history_truncated"] = bool(market_snapshot.get("deal_history_truncated", False))
     binding = get_profile_broker(profile_id)
     with get_connection() as db:
-        deal_rows = db.execute(
-            """SELECT payload_json FROM live_bridge_deals
-               WHERE profile_id = ? AND broker = ? AND account_id = ?
-               ORDER BY time_msc DESC LIMIT 1000""",
+        deal_summary = db.execute(
+            """SELECT COUNT(*) AS deal_count, MAX(time_msc) AS latest_deal_time_msc
+               FROM live_bridge_deals
+               WHERE profile_id = ? AND broker = ? AND account_id = ?""",
             (profile_id, result["broker"], result["account_id"]),
-        ).fetchall()
-    result["deals"] = [json.loads(row["payload_json"]) for row in deal_rows]
+        ).fetchone()
+    result["deal_count"] = int(deal_summary["deal_count"] or 0)
+    result["latest_deal_time_msc"] = deal_summary["latest_deal_time_msc"]
     identity_matches = (binding.get("broker") == result["broker"] and binding.get("account_id") == result["account_id"])
     last_seen = datetime.fromisoformat(result["last_seen_at"])
     age = max(0.0, (datetime.now(timezone.utc) - last_seen).total_seconds())
@@ -243,8 +244,37 @@ def get_bridge_status(profile_id: str) -> dict[str, Any]:
         result["authenticated"] = False
         result["trading_allowed"] = False
         result["positions"] = []
-        result["deals"] = []
+        result["deal_count"] = 0
+        result["latest_deal_time_msc"] = None
     return result
+
+
+def get_bridge_deal_history(profile_id: str, limit: int = 500) -> dict[str, Any]:
+    if isinstance(limit, bool) or not isinstance(limit, int) or not 1 <= limit <= 1000:
+        raise ValueError("Deal history limit must be between 1 and 1000.")
+    bridge = get_bridge_status(profile_id)
+    if bridge.get("status") == "PROFILE_BINDING_MISMATCH" or bridge.get("status") == "NOT_PAIRED":
+        return {
+            "profile_id": profile_id,
+            "deals": [],
+            "deal_count": 0,
+            "deal_history_truncated": bridge.get("deal_history_truncated", False),
+            "connected": False,
+        }
+    with get_connection() as db:
+        rows = db.execute(
+            """SELECT payload_json FROM live_bridge_deals
+               WHERE profile_id = ? AND broker = ? AND account_id = ?
+               ORDER BY time_msc DESC LIMIT ?""",
+            (profile_id, bridge["broker"], bridge["account_id"], limit),
+        ).fetchall()
+    return {
+        "profile_id": profile_id,
+        "deals": [json.loads(row["payload_json"]) for row in rows],
+        "deal_count": bridge.get("deal_count", 0),
+        "deal_history_truncated": bridge.get("deal_history_truncated", False),
+        "connected": bridge.get("connected", False),
+    }
 
 
 def get_bridge_market_status(profile_id: str) -> dict[str, Any]:
@@ -257,7 +287,8 @@ def get_bridge_market_status(profile_id: str) -> dict[str, Any]:
         "instruments": instruments,
         "instrument_errors": bridge.get("instrument_errors", {}),
         "positions": bridge.get("positions", []),
-        "deals": bridge.get("deals", []),
+        "deal_count": bridge.get("deal_count", 0),
+        "latest_deal_time_msc": bridge.get("latest_deal_time_msc"),
         "deal_history_truncated": bridge.get("deal_history_truncated", False),
         "market_data_only": True,
         "order_submission_enabled": False,
