@@ -181,12 +181,14 @@ class SignalAcknowledgementRequest(BaseModel):
 
 class ExecutionCommandPollRequest(BaseModel):
     model_config = ConfigDict(extra="forbid")
+    terminal_id: str = Field(min_length=1, max_length=128)
     limit: int = Field(default=1, ge=1, le=5)
 
 
 class ExecutionCommandAcknowledgementRequest(BaseModel):
     model_config = ConfigDict(extra="forbid")
     command_id: str = Field(min_length=1, max_length=64)
+    terminal_id: str = Field(min_length=1, max_length=128)
     outcome: Literal["EXECUTED", "REJECTED", "UNKNOWN"]
     terminal_ticket: str = Field(default="", max_length=32)
     fill_price: float | None = Field(default=None, gt=0, allow_inf_nan=False)
@@ -381,7 +383,7 @@ async def poll_demo_execution(profile_id: str, payload: ExecutionCommandPollRequ
     """Deliver idempotent, risk-sized commands to a matching Demo/Trial MT5 terminal."""
     await _authenticate_signal_request(profile_id, request)
     try:
-        result = poll_demo_execution_commands(profile_id, limit=payload.limit)
+        result = poll_demo_execution_commands(profile_id, terminal_id=payload.terminal_id, limit=payload.limit)
     except ValueError as error:
         raise HTTPException(status_code=409, detail=str(error)) from error
     return {
@@ -398,7 +400,7 @@ async def acknowledge_demo_execution(
     await _authenticate_signal_request(profile_id, request)
     try:
         result = acknowledge_demo_execution_command(
-            profile_id, payload.command_id, outcome=payload.outcome,
+            profile_id, payload.command_id, terminal_id=payload.terminal_id, outcome=payload.outcome,
             terminal_ticket=payload.terminal_ticket, fill_price=payload.fill_price,
             filled_volume=payload.filled_volume, retcode=payload.retcode,
             reason=payload.reason,
