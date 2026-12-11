@@ -93,7 +93,8 @@ def read_live_quick_execution_permission(profile_id: str) -> dict[str, Any]:
                 (_now().isoformat(), profile_id),
             )
         result["armed"] = 0
-    result["armed"] = bool(result["armed"] and identity_matches and terminal_ready)
+    result["configured_armed"] = bool(result["armed"] and identity_matches)
+    result["armed"] = bool(result["configured_armed"] and terminal_ready)
     result["account_mode"] = bridge.get("account_trade_mode", "UNKNOWN")
     result["terminal_ready"] = terminal_ready
     return result
