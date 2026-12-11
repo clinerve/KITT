@@ -16,6 +16,7 @@ from app.services.mt5_candle_sync import sync_mt5_candle_batches
 from app.live.signal_delivery import acknowledge_signal, poll_signals
 from app.live.execution_commands import (
     acknowledge_demo_execution_command, poll_demo_execution_commands,
+    reconcile_demo_execution_commands,
 )
 
 router = APIRouter(prefix="/live-api", tags=["KITT LIVE Integration"])
@@ -309,11 +310,18 @@ async def bridge_heartbeat(profile_id: str, payload: BridgeHeartbeatRequest, req
         bridge = record_bridge_heartbeat(profile_id, payload)
     except ValueError as error:
         raise HTTPException(status_code=409, detail=str(error))
+    execution_reconciliation = reconcile_demo_execution_commands(
+        profile_id, broker=payload.broker, account_id=payload.account_id,
+        server_name=payload.server or "",
+        positions=[item.model_dump() for item in payload.positions],
+        deals=[item.model_dump() for item in payload.deals],
+    )
     candle_sync = sync_mt5_candle_batches(payload.broker, payload.account_id, payload.candle_batches, profile_id=profile_id) if payload.candle_batches else {
         "provider": "mt5_ea", "batch_count": 0, "accepted_batches": 0,
         "rejected_batches": 0, "results": [],
     }
     return {"status": "accepted", "bridge": bridge, "market_sync": candle_sync,
+            "execution_reconciliation": execution_reconciliation,
             "order_submission_enabled": False,
             "message": "Signed bridge telemetry accepted. Closed candles are imported for research; this endpoint cannot submit or authorize LIVE orders."}
 
