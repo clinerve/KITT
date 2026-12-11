@@ -54,6 +54,7 @@ def initialise_queue_schema() -> None:
                 symbol TEXT NOT NULL,
                 direction TEXT NOT NULL,
                 quantity REAL NOT NULL,
+                quantity_unit TEXT NOT NULL DEFAULT 'UNITS',
                 entry_price REAL NOT NULL,
                 stop_loss REAL NOT NULL,
                 target_price REAL,
@@ -80,6 +81,8 @@ def initialise_queue_schema() -> None:
             )
         if "quick_session_id" not in columns:
             db.execute("ALTER TABLE kitt_demo_queue ADD COLUMN quick_session_id TEXT")
+        if "quantity_unit" not in columns:
+            db.execute("ALTER TABLE kitt_demo_queue ADD COLUMN quantity_unit TEXT NOT NULL DEFAULT 'UNITS'")
 
         # Keep every rejected attempt for audit while allowing an explicit,
         # separately identified retry. One setup may have only one row per attempt.
@@ -222,11 +225,11 @@ def submit_demo_request(
             """
             INSERT OR IGNORE INTO kitt_demo_queue (
                 id, account_id, symbol, direction,
-                quantity, entry_price, stop_loss,
+                quantity, quantity_unit, entry_price, stop_loss,
                 target_price, leverage, status, setup_id, attempt, quick_session_id,
                 request_data, created_at, updated_at
             )
-            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 'RECEIVED', ?, ?, ?, ?, ?, ?)
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'RECEIVED', ?, ?, ?, ?, ?, ?)
             """,
             (
                 request_id,
@@ -234,6 +237,7 @@ def submit_demo_request(
                 symbol,
                 direction,
                 values["quantity"],
+                quantity_unit,
                 values["entry_price"],
                 values["stop_loss"],
                 payload["target_price"],
