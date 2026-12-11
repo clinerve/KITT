@@ -669,6 +669,7 @@ def monitor_and_refresh_setups(
     symbol: str,
     timeframe: str,
     limit: int = 500,
+    source: str | None = None,
 ) -> dict[str, Any]:
     """Invalidate breached setups only from fresh verified data, then search for a replacement."""
     from app.services.setup_lifecycle import list_setups as list_lifecycle_setups
@@ -676,7 +677,9 @@ def monitor_and_refresh_setups(
 
     symbol = symbol.strip().upper()
     timeframe = timeframe.strip().upper()
-    candles = get_market_data(symbol, timeframe, min(max(int(limit), 100), 5000))
+    candles = get_market_data(
+        symbol, timeframe, min(max(int(limit), 100), 5000), source=source,
+    )
     if not candles:
         return {
             "status": "feed_unavailable",
@@ -719,7 +722,7 @@ def monitor_and_refresh_setups(
             )
             invalidated.append(setup["setup_id"])
 
-    replacement = generate_setup(symbol, timeframe, limit)
+    replacement = generate_setup(symbol, timeframe, limit, source=source)
     return {
         "status": "completed",
         "latest_close": latest_close,
