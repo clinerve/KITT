@@ -317,3 +317,18 @@ def test_start_quick_session_passes_broker_monitor_mode_without_enabling_executi
     assert result["execution_enabled"] is False
     assert result["session"]["execution_mode"] == "BROKER_MONITOR_ONLY"
     assert result["order_submission_enabled"] is False
+
+
+
+def test_latest_quick_session_route_returns_final_session_without_enabling_execution(monkeypatch):
+    expected = {"id": "session-1", "status": "COMPLETED", "net_session_pnl": 30.0}
+    monkeypatch.setattr(
+        quick_routes, "get_account",
+        lambda account_id: {"id": account_id, "enabled": 1, "currency": "USD"},
+    )
+    monkeypatch.setattr(quick_routes, "get_latest_quick_session", lambda account_id: expected)
+    result = quick_routes.read_latest_quick_session("demo-1")
+    assert result["session"] == expected
+    assert result["execution_enabled"] is False
+    assert result["order_submission_enabled"] is False
+    assert result["position_closure_enabled"] is False
