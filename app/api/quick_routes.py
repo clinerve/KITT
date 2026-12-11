@@ -5,7 +5,11 @@ from typing import Literal
 from app.services.demo_account import get_account
 from app.live.bridge import get_bridge_status
 from app.live.accounts import get_profile_broker
-from app.live.execution_commands import queue_quick_session_entry, read_live_quick_execution_permission
+from app.live.execution_commands import (
+    ensure_no_unowned_pending_open_commands,
+    queue_quick_session_entry,
+    read_live_quick_execution_permission,
+)
 from app.services.quick_session_ownership import (
     bind_quick_session_ownership,
     get_quick_session_ownership,
