@@ -226,7 +226,8 @@ def poll_demo_execution_commands(profile_id: str, *, terminal_id: str, limit: in
             SELECT * FROM mt5_execution_commands
             WHERE profile_id=? AND state IN ('QUEUED','DELIVERED') AND expires_at>?
               AND (terminal_id IS NULL OR terminal_id=?)
-            ORDER BY created_at ASC LIMIT ?
+            ORDER BY CASE WHEN command_type='OPEN' THEN 1 ELSE 0 END ASC,
+                     created_at ASC LIMIT ?
         """, (profile_id, now, terminal_id, limit)).fetchall()
         commands = []
         for row in rows:
