@@ -298,7 +298,7 @@ def reconcile_long_position_ledger(profile_id: str, bridge_snapshot: dict[str, A
     matched = identify_long_positions(profile_id, bridge_snapshot)
     ownership = matched["ownership"]
     now = _now()
-    open_tickets = {str(p["ticket"]) for p in matched["owned_positions"]}
+    open_tickets = {str(p.get("position_id") or p["ticket"]) for p in matched["owned_positions"]}
     # Deals must carry both ownership tags; never attribute account-wide P/L by symbol alone.
     totals: dict[str, dict[str, float]] = {}
     for d in deals:
@@ -324,7 +324,7 @@ def reconcile_long_position_ledger(profile_id: str, bridge_snapshot: dict[str, A
             bucket[key] += value
     with get_connection() as db:
         for p in matched["owned_positions"]:
-            ticket = str(p["ticket"])
+            ticket = str(p.get("position_id") or p["ticket"])
             symbol = str(p.get("symbol") or "")
             direction = str(p.get("type") or p.get("direction") or "").upper()
             direction = "BUY" if direction in {"BUY","0"} else "SELL" if direction in {"SELL","1"} else ""
