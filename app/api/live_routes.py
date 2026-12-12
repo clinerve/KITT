@@ -2,6 +2,7 @@ from fastapi import APIRouter, HTTPException, Request
 from pydantic import BaseModel, Field, ConfigDict, model_validator
 from typing import Any, Literal
 import math
+from datetime import datetime, timezone
 from app.core.config import settings
 from app.live.broker import (
     BrokerOrderRequest, get_live_integration_status,
@@ -615,7 +616,7 @@ async def bridge_heartbeat(profile_id: str, payload: BridgeHeartbeatRequest, req
             if not market_open:
                 blockers.append("MARKET_SESSION_NOT_OPEN")
             evidence = {
-                "checked_at": session.get("checked_at") or __import__("datetime").datetime.now(__import__("datetime").timezone.utc).isoformat(),
+                "checked_at": session.get("checked_at") or datetime.now(timezone.utc).isoformat(),
                 "market_state": session.get("state", "UNKNOWN"),
                 "market_reason": session.get("reason", "SESSION_STATE_UNAVAILABLE"),
                 "account_snapshot_complete": account_snapshot_complete,
