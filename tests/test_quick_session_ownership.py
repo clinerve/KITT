@@ -167,6 +167,22 @@ def test_reconciliation_rejects_duplicate_position_tickets(isolated_db, monkeypa
         })
 
 
+def test_reconciliation_rejects_duplicate_stable_position_identifiers(isolated_db, monkeypatch):
+    session_id = _dependencies(monkeypatch)
+    binding = ownership.bind_quick_session_ownership(session_id, "default")
+    first = {
+        "ticket": "1001", "position_id": "9001", "symbol": "XAUUSD",
+        "magic": binding["magic_number"], "comment": binding["comment_tag"],
+    }
+    second = {**first, "ticket": "1002"}
+    with pytest.raises(ValueError, match="duplicate stable position identifiers"):
+        ownership.identify_session_positions(session_id, {
+            "profile_id": "default", "broker": "HEADWAY", "account_id": "6475712",
+            "server": "Headway-Demo", "connected": True, "authenticated": True,
+            "positions": [first, second],
+        })
+
+
 def test_reconciliation_requires_existing_session_ownership(isolated_db):
     with pytest.raises(ValueError, match="no persisted broker ownership"):
         ownership.identify_session_positions(str(uuid.uuid4()), {})
