@@ -1,6 +1,6 @@
 # KITT MQL5 Connector
 
-This Expert Advisor sends authenticated MT5 telemetry and approved signals directly from the MetaTrader 5 terminal to KITT. It includes an enabled-by-default Demo executor and a separately disabled-by-default Live Quick Trading executor. Live execution requires both the EA input and an explicit account-bound KITT permission; it is restricted to active Quick sessions.
+This Expert Advisor is KITT's sole MT5 terminal connector. It sends authenticated telemetry and approved signals directly from MetaTrader 5 to KITT, and supports Demo execution plus Live execution behind explicit server-side account-bound authorization. Live execution requires both the EA input and an explicit account-bound KITT permission; it is restricted to active Quick sessions.
 
 ## What it sends
 
@@ -70,12 +70,12 @@ You can also compile manually:
 - `CandleSyncSeconds`: 60.
 - `SignalPollSeconds`: 2 (allowed range 1–120 seconds). A one-second EA scheduler keeps signal polling independent from the slower telemetry heartbeat.
 - `EnableDemoOrderExecution`: `true` by default. Demo execution still requires an exact matching Demo/Trial account and server.
-- `EnableLiveOrderExecution`: `false` by default. Leave disabled unless Live Quick has been deliberately armed in KITT for the exact selected Real account. Both the EA switch and the KITT permission must be enabled; either one being off blocks Live commands.
+- `EnableLiveOrderExecution`: `true` by default. This only makes the EA pathway available; a REAL account still requires explicit KITT account-bound arming and all independent execution/risk checks.
 - `ExecutionPollSeconds`: 2 (allowed range 1–120 seconds).
 - `MaxExecutionSlippagePoints`: 20 (allowed range 0–100).
 - `KittMagicNumber`: `6121101` (positive identifier used to tag KITT orders).
 - `CandleHistoryBars`: 300.
-- `DealHistoryLookbackHours`: 2 (allowed range 1–24 hours).
+- `DealHistoryLookbackHours`: 2160 (90-day bootstrap; allowed range 1–2160 hours).
 
 The EA rejects an empty/short secret, unsupported broker code, missing expected
 account/server, unsafe timing values, and non-HTTPS remote URLs.
@@ -155,7 +155,7 @@ marker before `OrderSend`; uncertain outcomes are reported as `UNKNOWN` and are
 not automatically retried. This prevents duplicate submission after a lost
 response, but uncertain cases require broker reconciliation.
 
-`EnableDemoOrderExecution` is **true by default** and `EnableLiveOrderExecution` is **false by default**. Demo entries require the actual MT5 Demo account mode, a Demo/Trial server and exact broker/login/server/terminal checks. Live Quick entries require the actual Real account mode, the exact broker/login/server, an explicitly armed KITT permission capped at 0.25% risk per position, and the EA Live input. The server delivers Live OPEN commands only when the command is bound to an active Quick session. Turning off Live entry permission blocks new OPEN commands but does not disable protective MODIFY/CLOSE commands for existing session-owned positions.
+`EnableDemoOrderExecution` and `EnableLiveOrderExecution` are **true by default**. The Live input is not authorization: real-money entries remain blocked unless KITT explicitly arms the exact Real account. Demo entries require the actual MT5 Demo account mode, a Demo/Trial server and exact broker/login/server/terminal checks. Live Quick entries require the actual Real account mode, the exact broker/login/server, an explicitly armed KITT permission capped at 0.25% risk per position, and the EA Live input. The server delivers Live OPEN commands only when the command is bound to an active Quick session. Turning off Live entry permission blocks new OPEN commands but does not disable protective MODIFY/CLOSE commands for existing session-owned positions.
 
 ## Quick and Long Trading command compatibility
 
@@ -174,7 +174,7 @@ cannot compile MQL5 or prove broker execution. MetaEditor compilation and
 controlled MT5 Demo tests remain mandatory before enabling the EA input.
 
 The MQL5 source must be compiled in MetaEditor and its signed heartbeat verified
-against a local KITT instance before replacing the existing Python bridge.
+against a local KITT instance as the sole MT5 terminal connector.
 This repository's automated CI cannot compile an MQL5 Expert Advisor; a
 successful Python test suite is not evidence that MetaEditor compilation or
 broker-terminal integration has passed.
