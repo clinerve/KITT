@@ -880,3 +880,27 @@ def test_command_reconciliation_requires_exact_mt5_server_binding(command_db, de
             (command["command_id"],),
         ).fetchone()
     assert row["state"] == "UNKNOWN"
+
+
+def test_execution_acknowledgement_requires_exact_broker_server(command_db, demo_account):
+    command = commands.poll_demo_execution_commands(
+        "profile-a", terminal_id="terminal-server-ack"
+    )["commands"][0]
+    with command_db() as db:
+        db.execute(
+            "UPDATE mt5_execution_commands SET server_name='Headway-OtherServer' WHERE command_id=?",
+            (command["command_id"],),
+        )
+
+    with pytest.raises(ValueError, match="different broker server"):
+        commands.acknowledge_demo_execution_command(
+            "profile-a", command["command_id"], terminal_id="terminal-server-ack",
+            outcome="REJECTED", reason="test",
+        )
+
+    with command_db() as db:
+        row = db.execute(
+            "SELECT state FROM mt5_execution_commands WHERE command_id=?",
+            (command["command_id"],),
+        ).fetchone()
+    assert row["state"] == "DELIVERED"

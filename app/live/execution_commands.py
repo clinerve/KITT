@@ -752,6 +752,10 @@ def acknowledge_demo_execution_command(
             raise ValueError("The matching terminal is not authorized for this command type.")
         if row["broker"] != binding["broker"] or str(row["account_id"]) != str(binding["account_id"]):
             raise ValueError("Execution command belongs to a different account.")
+        expected_server = str(binding.get("server_name") or "").strip()
+        command_server = str(row["server_name"] or "").strip()
+        if not expected_server or not command_server or command_server.casefold() != expected_server.casefold():
+            raise ValueError("Execution command belongs to a different broker server.")
         if row["terminal_id"] != terminal_id:
             raise ValueError("Execution command is leased to a different MT5 terminal instance.")
         if row["state"] in {"EXECUTED", "REJECTED", "EXPIRED"}:
