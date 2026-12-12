@@ -384,7 +384,8 @@ def get_bridge_deal_history(
             "profile_id": profile_id,
             "deals": [],
             "deal_count": 0,
-            "deal_history_truncated": bridge.get("deal_history_truncated", False),
+            "deal_history_truncated": bridge.get("deal_history_truncated", True),
+            "deal_history_audit_truncated": bridge.get("deal_history_audit_truncated", True),
             "connected": False,
         }
     time_filter = " AND time_msc >= ?" if since_time_msc is not None else ""
@@ -392,7 +393,8 @@ def get_bridge_deal_history(
     if not server_name:
         return {
             "profile_id": profile_id, "deals": [], "deal_count": 0,
-            "deal_history_truncated": True, "connected": False,
+            "deal_history_truncated": True, "deal_history_audit_truncated": True,
+            "connected": False,
         }
     parameters: tuple[Any, ...] = (profile_id, bridge["broker"], bridge["account_id"], server_name)
     if since_time_msc is not None:
@@ -414,7 +416,8 @@ def get_bridge_deal_history(
         "deals": [json.loads(row["payload_json"]) for row in rows],
         "deal_count": int(count_row["deal_count"] or 0) if since_time_msc is not None
                      else bridge.get("deal_count", 0),
-        "deal_history_truncated": bridge.get("deal_history_truncated", False),
+        "deal_history_truncated": bridge.get("deal_history_truncated", True),
+        "deal_history_audit_truncated": bridge.get("deal_history_audit_truncated", True),
         "connected": bridge.get("connected", False),
     }
 
