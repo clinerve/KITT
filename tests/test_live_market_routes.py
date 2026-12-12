@@ -72,7 +72,11 @@ def test_market_session_route_uses_only_fresh_broker_session_state(
             "quote_usable": False,
         }],
     }
-    monkeypatch.setattr(feed_routes, "get_bridge_status", lambda profile_id: bridge)
+    def fake_bridge_status(profile_id):
+        captured["bridge_profile_id"] = profile_id
+        return bridge
+
+    monkeypatch.setattr(feed_routes, "get_bridge_status", fake_bridge_status)
     monkeypatch.setattr(
         feed_routes, "get_market_data",
         lambda **kwargs: [{"timestamp": "2026-12-14T15:00:00+00:00"}],
@@ -93,8 +97,10 @@ def test_market_session_route_uses_only_fresh_broker_session_state(
 
     monkeypatch.setattr(feed_routes, "get_market_session", fake_session)
     monkeypatch.setattr(feed_routes, "record_market_session_state", lambda session: {"persisted": True})
-    monkeypatch.setattr(feed_routes, "get_market_recovery_evidence", lambda profile_id, symbol: {
-        "items": [{
+    def fake_recovery_evidence(profile_id, symbol):
+        captured["recovery_profile_id"] = profile_id
+        captured["recovery_symbol"] = symbol
+        return {"items": [{
             "evidence": {
                 "bridge_last_seen_at": "2026-12-14T15:00:00+00:00",
                 "broker": "HEADWAY",
@@ -105,8 +111,8 @@ def test_market_session_route_uses_only_fresh_broker_session_state(
                 "long_reconciliation_ready": True,
                 "candles_fresh": True,
             }
-        }]
-    })
+        }]}
+    monkeypatch.setattr(feed_routes, "get_market_recovery_evidence", fake_recovery_evidence)
     monkeypatch.setattr(
         feed_routes, "build_market_session_policy",
         lambda session, **kwargs: {
@@ -116,8 +122,11 @@ def test_market_session_route_uses_only_fresh_broker_session_state(
         },
     )
 
-    result = feed_routes.market_session("EURUSD")
+    result = feed_routes.market_session("EURUSD", profile_id="headway-profile")
 
+    assert captured["bridge_profile_id"] == "headway-profile"
+    assert captured["recovery_profile_id"] == "headway-profile"
+    assert captured["recovery_symbol"] == "EURUSD"
     assert captured["broker_session_open"] is expected_override
     assert result["policy"]["quotes_fresh"] is False
     assert result["policy"]["candles_fresh"] is True

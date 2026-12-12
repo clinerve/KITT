@@ -134,9 +134,12 @@ def scan_history(
 
 
 @router.get("/market-session/{symbol}")
-def market_session(symbol: str):
+def market_session(symbol: str, profile_id: str = "default"):
     try:
-        bridge = get_bridge_status("default")
+        profile_id = str(profile_id or "").strip()
+        if not profile_id or len(profile_id) > 120:
+            raise ValueError("A valid broker profile ID is required.")
+        bridge = get_bridge_status(profile_id)
         instrument = next(
             (item for item in bridge.get("instruments", []) if item.get("symbol") == symbol.strip().upper()),
             {},
@@ -159,7 +162,7 @@ def market_session(symbol: str):
             market_data_freshness(latest_candles[-1].get("timestamp"), "M1")
             if latest_candles else {"status": "no_data"}
         )
-        stored = get_market_recovery_evidence("default", session["symbol"])
+        stored = get_market_recovery_evidence(profile_id, session["symbol"])
         recovery = stored["items"][0]["evidence"] if stored.get("items") else {}
         snapshot_complete = (
             bridge.get("connected") is True
