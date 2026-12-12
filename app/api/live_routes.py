@@ -13,12 +13,14 @@ from app.live.bridge import (BridgeAuthenticationError, consume_bridge_nonce, ge
 from app.live.accounts import (DEFAULT_PROFILE_ID, bind_profile_broker, get_profile_broker,
                                list_broker_options, unbind_profile_broker)
 from app.services.mt5_candle_sync import sync_mt5_candle_batches
+from app.services.long_trading_ownership import arm_live_long_execution, read_live_long_execution_permission, reconcile_long_position_ledger
 from app.live.signal_delivery import acknowledge_signal, poll_signals
 from app.live.execution_commands import (
     acknowledge_demo_execution_command, poll_demo_execution_commands,
     reconcile_demo_execution_commands,
     queue_demo_position_management, arm_live_quick_execution,
     read_live_quick_execution_permission,
+    queue_long_trading_entry,
 )
 
 router = APIRouter(prefix="/live-api", tags=["KITT LIVE Integration"])
@@ -197,6 +199,16 @@ class LiveQuickExecutionArmRequest(BaseModel):
     risk_percent: float = Field(default=0.25, ge=0.01, le=0.25, allow_inf_nan=False)
 
 
+class LongExecutionQueueRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    signal_id: str = Field(min_length=1, max_length=64)
+
+class LiveLongExecutionArmRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    confirm_live_risk: bool
+    risk_percent: float = Field(default=0.25, ge=0.01, le=0.25, allow_inf_nan=False)
+
+
 class ExecutionCommandPollRequest(BaseModel):
     model_config = ConfigDict(extra="forbid")
     terminal_id: str = Field(min_length=1, max_length=128)
@@ -313,6 +325,32 @@ def set_quick_execution_permission(profile_id: str, payload: LiveQuickExecutionA
     return {"status": "success", "permission": permission}
 
 
+@router.post("/profiles/{profile_id}/long-execution/permission")
+def arm_long_execution_permission(profile_id: str, payload: LiveLongExecutionArmRequest):
+    if payload.confirm_live_risk is not True:
+        raise HTTPException(status_code=409, detail="Explicit Long Live-risk confirmation is required.")
+    try:
+        permission = arm_live_long_execution(profile_id, armed=True, risk_percent=payload.risk_percent)
+    except ValueError as error:
+        raise HTTPException(status_code=409, detail=str(error)) from error
+    return {"status": "success", "permission": permission}
+
+@router.delete("/profiles/{profile_id}/long-execution/permission")
+def disarm_long_execution_permission(profile_id: str):
+    try:
+        return {"status": "success", **arm_live_long_execution(profile_id, armed=False)}
+    except ValueError as error:
+        raise HTTPException(status_code=409, detail=str(error)) from error
+
+@router.post("/profiles/{profile_id}/long-execution/queue")
+async def queue_long_execution(profile_id: str, payload: LongExecutionQueueRequest, request: Request):
+    await _authenticate_signal_request(profile_id, request)
+    try:
+        command = queue_long_trading_entry(profile_id, payload.signal_id)
+    except ValueError as error:
+        raise HTTPException(status_code=409, detail=str(error)) from error
+    return {"status": "accepted", "command": command, "owner_strategy": "LONG"}
+
 @router.delete("/profiles/{profile_id}/quick-execution/permission")
 def disarm_quick_execution_permission(profile_id: str):
     try:
@@ -359,12 +397,22 @@ async def bridge_heartbeat(profile_id: str, payload: BridgeHeartbeatRequest, req
         positions=[item.model_dump() for item in payload.positions],
         deals=[item.model_dump() for item in payload.deals],
     )
+    long_reconciliation = None
+    if not payload.deal_history_truncated:
+        try:
+            long_reconciliation = reconcile_long_position_ledger(
+                profile_id, get_bridge_status(profile_id), [item.model_dump() for item in payload.deals]
+            )
+        except ValueError:
+            # Missing ownership or ambiguous/incomplete broker evidence must not break telemetry ingestion.
+            long_reconciliation = {"status": "blocked", "reason": "Long ownership or broker evidence is not yet reconcilable."}
     candle_sync = sync_mt5_candle_batches(payload.broker, payload.account_id, payload.candle_batches, profile_id=profile_id) if payload.candle_batches else {
         "provider": "mt5_ea", "batch_count": 0, "accepted_batches": 0,
         "rejected_batches": 0, "results": [],
     }
     return {"status": "accepted", "bridge": bridge, "market_sync": candle_sync,
             "execution_reconciliation": execution_reconciliation,
+            "long_position_reconciliation": long_reconciliation,
             "order_submission_enabled": False,
             "message": "Signed bridge telemetry accepted. Closed candles are imported for research; this endpoint cannot submit or authorize LIVE orders."}
 
