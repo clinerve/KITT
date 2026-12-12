@@ -515,17 +515,17 @@ def test_bridge_deal_history_filters_and_counts_only_session_window(tmp_path, mo
     bridge_module.initialise_live_bridge_schema()
     monkeypatch.setattr(bridge_module, "get_bridge_status", lambda profile_id: {
         "status": "CONNECTED", "connected": True, "broker": "HEADWAY",
-        "account_id": "account-1", "deal_count": 1200,
+        "account_id": "account-1", "server": "Headway-Demo", "deal_count": 1200,
         "deal_history_truncated": False,
     })
     with database.get_connection() as db:
         for index, timestamp in enumerate((1000, 2000, 3000, 4000)):
             deal = {"ticket": str(index + 1), "time_msc": timestamp}
             db.execute("""INSERT INTO live_bridge_deals (
-                profile_id, broker, account_id, ticket, position_id, symbol,
+                profile_id, broker, account_id, server_name, ticket, position_id, symbol,
                 time_msc, payload_json, first_seen_at, last_seen_at
-            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""", (
-                "default", "HEADWAY", "account-1", str(index + 1), "position-1",
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""", (
+                "default", "HEADWAY", "account-1", "Headway-Demo", str(index + 1), "position-1",
                 "XAUUSD", timestamp, json.dumps(deal), "now", "now",
             ))
 
@@ -662,3 +662,29 @@ def test_bridge_persists_verified_demo_account_mode():
         with get_connection() as db:
             db.execute("DELETE FROM live_bridge_heartbeats WHERE profile_id = ?", (profile_id,))
             db.execute("DELETE FROM live_broker_profiles WHERE profile_id = ?", (profile_id,))
+
+
+
+def test_legacy_deal_rows_without_server_attribution_are_excluded(tmp_path, monkeypatch):
+    import json
+    from app.db import database
+    from app.live import bridge as bridge_module
+
+    monkeypatch.setattr(database, "DATABASE_PATH", tmp_path / "legacy-deals.db")
+    bridge_module.initialise_live_bridge_schema()
+    monkeypatch.setattr(bridge_module, "get_bridge_status", lambda profile_id: {
+        "status": "CONNECTED", "connected": True, "broker": "HEADWAY",
+        "account_id": "account-1", "server": "Headway-Demo", "deal_count": 0,
+        "deal_history_truncated": False,
+    })
+    with database.get_connection() as db:
+        db.execute("""INSERT INTO live_bridge_deals (
+            profile_id, broker, account_id, ticket, position_id, symbol,
+            time_msc, payload_json, first_seen_at, last_seen_at
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""", (
+            "default", "HEADWAY", "account-1", "legacy-ticket", "position-1",
+            "XAUUSD", 1000, json.dumps({"ticket": "legacy-ticket"}), "now", "now",
+        ))
+    result = bridge_module.get_bridge_deal_history("default", limit=10)
+    assert result["deals"] == []
+    assert result["deal_count"] == 0

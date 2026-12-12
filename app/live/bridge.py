@@ -97,8 +97,12 @@ def initialise_live_bridge_schema() -> None:
             first_seen_at TEXT NOT NULL,
             last_seen_at TEXT NOT NULL,
             PRIMARY KEY (profile_id, ticket))""")
-        db.execute("""CREATE INDEX IF NOT EXISTS idx_live_bridge_deals_profile_time
-            ON live_bridge_deals(profile_id, time_msc DESC)""")
+        deal_columns = {row["name"] for row in db.execute("PRAGMA table_info(live_bridge_deals)").fetchall()}
+        if "server_name" not in deal_columns:
+            # Legacy rows have no trustworthy server attribution and remain unassigned.
+            db.execute("ALTER TABLE live_bridge_deals ADD COLUMN server_name TEXT")
+        db.execute("""CREATE INDEX IF NOT EXISTS idx_live_bridge_deals_profile_server_time
+            ON live_bridge_deals(profile_id, broker, account_id, server_name, time_msc DESC)""")
 
 def record_bridge_heartbeat(profile_id: str, payload: Any) -> dict[str, Any]:
     binding = get_profile_broker(profile_id)
@@ -203,19 +207,20 @@ def record_bridge_heartbeat(profile_id: str, payload: Any) -> dict[str, Any]:
                         separators=(",", ":"), allow_nan=False)))
         for deal in deals:
             db.execute("""INSERT INTO live_bridge_deals (
-                profile_id, broker, account_id, ticket, position_id, symbol,
+                profile_id, broker, account_id, server_name, ticket, position_id, symbol,
                 time_msc, payload_json, first_seen_at, last_seen_at
-            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
             ON CONFLICT(profile_id, ticket) DO UPDATE SET
                 broker=excluded.broker,
                 account_id=excluded.account_id,
+                server_name=excluded.server_name,
                 position_id=excluded.position_id,
                 symbol=excluded.symbol,
                 time_msc=excluded.time_msc,
                 payload_json=excluded.payload_json,
                 last_seen_at=excluded.last_seen_at""",
-                (profile_id, payload.broker, payload.account_id, deal["ticket"],
-                 deal["position_id"], deal["symbol"], deal["time_msc"],
+                (profile_id, payload.broker, payload.account_id, str(payload.server or "").strip(),
+                 deal["ticket"], deal["position_id"], deal["symbol"], deal["time_msc"],
                  json.dumps(deal, separators=(",", ":"), allow_nan=False), seen_at, seen_at))
         retention_cutoff = int(time.time() * 1000) - (90 * 24 * 60 * 60 * 1000)
         db.execute("DELETE FROM live_bridge_deals WHERE time_msc < ?", (retention_cutoff,))
@@ -242,12 +247,19 @@ def get_bridge_status(profile_id: str) -> dict[str, Any]:
         deal_summary = db.execute(
             """SELECT COUNT(*) AS deal_count, MAX(time_msc) AS latest_deal_time_msc
                FROM live_bridge_deals
-               WHERE profile_id = ? AND broker = ? AND account_id = ?""",
-            (profile_id, result["broker"], result["account_id"]),
+               WHERE profile_id = ? AND broker = ? AND account_id = ? AND server_name = ?""",
+            (profile_id, result["broker"], result["account_id"], str(result.get("server") or "").strip()),
         ).fetchone()
     result["deal_count"] = int(deal_summary["deal_count"] or 0)
     result["latest_deal_time_msc"] = deal_summary["latest_deal_time_msc"]
-    identity_matches = (binding.get("broker") == result["broker"] and binding.get("account_id") == result["account_id"])
+    expected_server = str(binding.get("server_name") or "").strip()
+    observed_server = str(result.get("server") or "").strip()
+    identity_matches = (
+        binding.get("broker") == result["broker"]
+        and str(binding.get("account_id") or "") == str(result["account_id"] or "")
+        and bool(observed_server)
+        and (not expected_server or observed_server.casefold() == expected_server.casefold())
+    )
     last_seen = datetime.fromisoformat(result["last_seen_at"])
     age = max(0.0, (datetime.now(timezone.utc) - last_seen).total_seconds())
     fresh = age <= HEARTBEAT_TTL_SECONDS
@@ -314,18 +326,24 @@ def get_bridge_deal_history(
             "connected": False,
         }
     time_filter = " AND time_msc >= ?" if since_time_msc is not None else ""
-    parameters: tuple[Any, ...] = (profile_id, bridge["broker"], bridge["account_id"])
+    server_name = str(bridge.get("server") or "").strip()
+    if not server_name:
+        return {
+            "profile_id": profile_id, "deals": [], "deal_count": 0,
+            "deal_history_truncated": True, "connected": False,
+        }
+    parameters: tuple[Any, ...] = (profile_id, bridge["broker"], bridge["account_id"], server_name)
     if since_time_msc is not None:
         parameters += (since_time_msc,)
     with get_connection() as db:
         count_row = db.execute(
             """SELECT COUNT(*) AS deal_count FROM live_bridge_deals
-               WHERE profile_id = ? AND broker = ? AND account_id = ?""" + time_filter,
+               WHERE profile_id = ? AND broker = ? AND account_id = ? AND server_name = ?""" + time_filter,
             parameters,
         ).fetchone()
         rows = db.execute(
             """SELECT payload_json FROM live_bridge_deals
-               WHERE profile_id = ? AND broker = ? AND account_id = ?""" + time_filter + """
+               WHERE profile_id = ? AND broker = ? AND account_id = ? AND server_name = ?""" + time_filter + """
                ORDER BY time_msc ASC LIMIT ?""",
             parameters + (limit,),
         ).fetchall()
