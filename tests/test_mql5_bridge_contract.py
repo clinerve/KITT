@@ -341,3 +341,9 @@ def test_mql5_position_management_validates_identity_and_quote_before_mutation()
     assert "(long)TimeTradeServer()-(long)tick.time < -5" in manage
     assert "!IsFinitePositive(point)||!IsFinitePositive(tick_size)" in manage
     assert "MathRound(sl/tick_size)*tick_size" in manage
+
+
+def test_mql5_default_deal_history_lookback_passes_startup_validation():
+    source = SOURCE.read_text(encoding="utf-8")
+    assert "input int DealHistoryLookbackHours = 2160;" in source
+    assert "DealHistoryLookbackHours < 1 || DealHistoryLookbackHours > 2160" in source
