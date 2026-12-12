@@ -454,7 +454,8 @@ def test_demo_account_metrics_recover_after_partial_position_close(runtime_db, m
     assert float(account_row["balance"]) == pytest.approx(after_close["balance"])
     assert float(account_row["equity"]) == pytest.approx(after_close["equity"])
     assert [row["event_type"] for row in ledger] == [
-        "POSITION_OPENED", "POSITION_OPENED", "POSITION_CLOSED",
+        "ACCOUNT_CREATED", "POSITION_OPENED", "POSITION_OPENED",
+        "POSITION_CLOSED",
     ]
     assert ledger[-1]["reference_id"] == first["position_id"]
     assert float(ledger[-1]["amount"]) == pytest.approx(15.00)
