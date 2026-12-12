@@ -434,6 +434,9 @@ def reconcile_long_position_ledger(profile_id: str, bridge_snapshot: dict[str, A
         entry = str(d.get("entry") or "").upper()
         if entry not in {"IN", "OUT", "OUT_BY", "INOUT"}:
             raise ValueError("Owned broker deal has an unsupported entry classification.")
+        direction = str(d.get("direction") or "").upper()
+        if direction not in {"BUY", "SELL"}:
+            raise ValueError("Owned broker deal has an unsupported direction.")
         try:
             deal_volume = float(d.get("volume"))
         except (TypeError, ValueError, OverflowError) as error:
@@ -443,7 +446,9 @@ def reconcile_long_position_ledger(profile_id: str, bridge_snapshot: dict[str, A
         bucket = totals.setdefault(ticket, {
             "gross": 0.0, "commission": 0.0, "swap": 0.0, "fees": 0.0,
             "entry_volume": 0.0, "exit_volume": 0.0, "has_inout": False,
+            "signed_volume": 0.0,
         })
+        bucket["signed_volume"] += deal_volume if direction == "BUY" else -deal_volume
         if entry == "IN":
             bucket["entry_volume"] += deal_volume
         elif entry in {"OUT", "OUT_BY"}:
@@ -520,8 +525,14 @@ def reconcile_long_position_ledger(profile_id: str, bridge_snapshot: dict[str, A
                 continue
             entry_volume = float(totals[ticket].get("entry_volume", 0.0))
             exit_volume = float(totals[ticket].get("exit_volume", 0.0))
+            signed_volume = float(totals[ticket].get("signed_volume", 0.0))
             tolerance = max(1e-8, entry_volume * 1e-6)
-            if entry_volume <= 0 or exit_volume + tolerance < entry_volume:
+            # MT5 deal direction is the transaction side. Summing signed deal
+            # volume reconstructs residual net exposure, including INOUT
+            # reversals: the reversal deal closes the old side and opens only
+            # its excess volume on the opposite side.
+            if (entry_volume <= 0 or exit_volume + tolerance < entry_volume
+                    or abs(signed_volume) > tolerance):
                 held_partial_closures += 1
                 continue
             values = totals[ticket]

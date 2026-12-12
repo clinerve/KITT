@@ -59,11 +59,14 @@ def _insert_open_ledger(connect, owner, ticket):
 
 
 def _owned_deal(owner, ticket, entry, *, volume=0.10, profit=0.0,
-                commission=0.0, swap=0.0, fee=0.0):
+                commission=0.0, swap=0.0, fee=0.0, direction=None):
+    if direction is None:
+        direction = "BUY" if entry == "IN" else "SELL"
     return {
         "ticket": "deal-" + ticket + "-" + entry,
         "position_id": ticket,
         "entry": entry,
+        "direction": direction,
         "volume": volume,
         "profit": profit,
         "commission": commission,
@@ -304,13 +307,13 @@ def test_cumulative_partial_exits_do_not_close_against_remaining_volume(ledger_e
 
 
 
-def test_netting_reversal_does_not_falsely_close_long_ledger(ledger_env):
+def test_netting_reversal_replays_directional_residual_and_confirms_close(ledger_env):
     owner, bridge, connect = ledger_env
     _insert_open_ledger(connect, owner, "7020")
     deals = [
-        _owned_deal(owner, "7020", "IN", volume=0.10),
-        _owned_deal(owner, "7020", "INOUT", volume=0.15, profit=1.20),
-        _owned_deal(owner, "7020", "OUT", volume=0.05, profit=0.40),
+        _owned_deal(owner, "7020", "IN", volume=0.10, direction="BUY"),
+        _owned_deal(owner, "7020", "INOUT", volume=0.15, profit=1.20, direction="SELL"),
+        _owned_deal(owner, "7020", "OUT", volume=0.05, profit=0.40, direction="BUY"),
     ]
     result = ownership.reconcile_long_position_ledger(
         "profile-ledger", bridge, deals, positions_complete=True,
@@ -318,6 +321,25 @@ def test_netting_reversal_does_not_falsely_close_long_ledger(ledger_env):
     with connect() as db:
         row = db.execute(
             "SELECT status FROM long_trading_position_ledger WHERE position_ticket='7020'"
+        ).fetchone()
+    assert row["status"] == "CLOSED"
+    assert result["held_partial_closure_count"] == 0
+    assert result["closure_accounting_status"] == "complete"
+
+
+def test_netting_reversal_with_residual_opposite_exposure_stays_open(ledger_env):
+    owner, bridge, connect = ledger_env
+    _insert_open_ledger(connect, owner, "7021")
+    deals = [
+        _owned_deal(owner, "7021", "IN", volume=0.10, direction="BUY"),
+        _owned_deal(owner, "7021", "INOUT", volume=0.15, direction="SELL"),
+    ]
+    result = ownership.reconcile_long_position_ledger(
+        "profile-ledger", bridge, deals, positions_complete=True,
+    )
+    with connect() as db:
+        row = db.execute(
+            "SELECT status FROM long_trading_position_ledger WHERE position_ticket='7021'"
         ).fetchone()
     assert row["status"] == "OPEN"
     assert result["held_partial_closure_count"] == 1
