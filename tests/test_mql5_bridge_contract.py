@@ -312,3 +312,15 @@ def test_mql5_execution_validates_symbol_divisors_before_normalization():
     assert "step>max_volume" in module
     assert "digits<0||digits>10" in module
 
+
+
+def test_mql5_position_close_validates_volume_step_before_normalization():
+    module = (SOURCE.parent / "KITT_DemoExecution.mqh").read_text(encoding="utf-8")
+    close = module.index('else if(action=="CLOSE")')
+    validation = module.index("!IsFinitePositive(step)", close)
+    normalization = module.index("MathFloor((volume+1e-10)/step)", close)
+    assert validation < normalization
+    assert "!IsFinitePositive(minimum)" in module[close:normalization]
+    assert "!IsFinitePositive(maximum)" in module[close:normalization]
+    assert "minimum>maximum" in module[close:normalization]
+    assert "step>maximum" in module[close:normalization]
