@@ -146,3 +146,19 @@ def test_open_long_position_reconciles_partial_exit_and_floating_pnl(ledger_env)
     assert row["swap"] == pytest.approx(-0.03)
     assert row["fees"] == pytest.approx(-0.01)
     assert row["net_pnl"] == pytest.approx(1.73)
+
+def test_missing_exit_deal_keeps_ledger_open_even_with_complete_position_snapshot(ledger_env):
+    """A short telemetry history window must never invent a closure or final P/L."""
+    owner, bridge, connect = ledger_env
+    _insert_open_ledger(connect, owner, "7004")
+    result = ownership.reconcile_long_position_ledger(
+        "profile-ledger", bridge, [], positions_complete=True,
+    )
+    with connect() as db:
+        row = db.execute(
+            "SELECT status,net_pnl FROM long_trading_position_ledger WHERE position_ticket='7004'"
+        ).fetchone()
+    assert row["status"] == "OPEN"
+    assert row["net_pnl"] == pytest.approx(0.0)
+    assert result["open_position_count"] == 0
+    assert result["closure_accounting_status"] == "complete"
