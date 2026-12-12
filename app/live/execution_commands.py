@@ -446,58 +446,37 @@ def queue_quick_session_entry(profile_id: str, session_id: str, signal_id: str) 
     if reconciliation["session"].get("status") != "RUNNING":
         raise ValueError("Quick Trading target or deadline has been reached; new entries are stopped.")
     positions = identify_session_positions(session_id, bridge)["owned_positions"]
-    with get_connection() as db:
-        pending = db.execute("""
-            SELECT COUNT(*) AS count FROM mt5_execution_commands
-            WHERE profile_id=? AND quick_session_id=? AND command_type='OPEN'
-              AND state IN ('QUEUED','DELIVERED','UNKNOWN') AND expires_at>?
-        """, (profile_id, session_id, _now().isoformat())).fetchone()
-        pending_count = int(pending["count"] or 0)
-    if len(positions) + pending_count >= 2:
-        raise ValueError("Quick Trading has reached its two-position concurrency limit, including pending entries.")
-    with get_connection() as db:
-        signal_row = db.execute(
-            "SELECT * FROM live_bridge_signals WHERE profile_id=? AND signal_id=?",
-            (profile_id, signal_id),
-        ).fetchone()
-    if signal_row is None:
-        raise ValueError("Approved MT5 signal was not found for this profile.")
-    signal = dict(signal_row)
-    if signal.get("state") != "ACKNOWLEDGED":
-        raise ValueError("The MT5 terminal must acknowledge this approved signal before Quick execution.")
-    if signal.get("broker") != ownership["broker"] or str(signal.get("account_id")) != ownership["broker_account_id"]:
-        raise ValueError("Signal broker/account does not match the Quick session.")
-    if any(position.get("symbol") == signal.get("symbol") for position in bridge.get("positions", [])):
-        raise ValueError("An existing position on this instrument must be closed before a Quick entry can be opened.")
-    lifecycle = get_setup_lifecycle(signal["setup_id"])
-    if str((lifecycle or {}).get("status") or "").upper() not in {"PENDING", "ACTIVE"}:
-        raise ValueError("Setup lifecycle is no longer eligible for Quick execution.")
-    instrument = next((item for item in bridge.get("instruments", []) if item.get("symbol") == signal["symbol"]), None)
-    if not isinstance(instrument, dict) or instrument.get("quote_usable") is not True:
-        raise ValueError("A fresh usable quote is required for a Quick entry.")
-    bid, ask = float(instrument["bid"]), float(instrument["ask"])
-    atr = float(json.loads(signal["risk_assessment_json"]).get("atr") or 0)
-    midpoint = (bid + ask) / 2
-    if atr <= 0 or abs(midpoint-float(signal["entry_price"])) > atr*0.5:
-        raise ValueError("Quick entry quote moved outside the approved 0.5 ATR drift limit.")
-    target = signal.get("target_1")
-    if target is None:
-        raise ValueError("Quick entry requires an approved first take-profit.")
-    target = float(target)
-    if (signal["direction"] == "BUY" and (bid <= float(signal["stop_loss"]) or target <= ask)) or (
-        signal["direction"] == "SELL" and (ask >= float(signal["stop_loss"]) or target >= bid)
-    ):
-        raise ValueError("Quick entry stop or target geometry is no longer valid.")
-    sizing = _size_from_snapshot(
-        signal, bridge, instrument, _execution_risk_percent(profile_id, bridge)
-    )
     now = _now()
     signal_expiry = datetime.fromisoformat(str(signal["expires_at"]).replace("Z","+00:00"))
     session_deadline = datetime.fromisoformat(str(session["deadline_at"]).replace("Z","+00:00"))
     expires = min(signal_expiry, session_deadline, now + timedelta(minutes=2))
     if signal_expiry.tzinfo is None or session_deadline.tzinfo is None or expires <= now:
         raise ValueError("Quick entry signal or session has expired.")
+
+    command_id = uuid.uuid4().hex
     with get_connection() as db:
+        # Serialize the per-session position cap, per-symbol pending check,
+        # idempotency lookup and insert so concurrent scans cannot race into
+        # two entries for the same instrument.
+        db.execute("BEGIN IMMEDIATE")
+        existing = db.execute(
+            "SELECT * FROM mt5_execution_commands WHERE profile_id=? AND signal_id=?",
+            (profile_id, signal_id),
+        ).fetchone()
+        if existing:
+            if existing["quick_session_id"] != session_id:
+                raise ValueError("This signal is already assigned to another execution workflow.")
+            return dict(existing)
+
+        pending = db.execute("""
+            SELECT COUNT(*) AS count FROM mt5_execution_commands
+            WHERE profile_id=? AND quick_session_id=? AND command_type='OPEN'
+              AND state IN ('QUEUED','DELIVERED','UNKNOWN') AND expires_at>?
+        """, (profile_id, session_id, now.isoformat())).fetchone()
+        pending_count = int(pending["count"] or 0)
+        if len(positions) + pending_count >= 2:
+            raise ValueError("Quick Trading has reached its two-position concurrency limit, including pending entries.")
+
         outstanding = db.execute("""
             SELECT command_id, state, signal_id FROM mt5_execution_commands
             WHERE profile_id=? AND quick_session_id=? AND command_type='OPEN'
@@ -507,16 +486,7 @@ def queue_quick_session_entry(profile_id: str, session_id: str, signal_id: str) 
         """, (profile_id, session_id, signal["symbol"], signal_id, now.isoformat())).fetchone()
         if outstanding:
             raise ValueError("A Quick entry for this instrument is already pending broker confirmation.")
-        existing = db.execute(
-            "SELECT * FROM mt5_execution_commands WHERE profile_id=? AND signal_id=?",
-            (profile_id, signal_id),
-        ).fetchone()
-        if existing:
-            if existing["quick_session_id"] != session_id:
-                raise ValueError("This signal is already assigned to another execution workflow.")
-            return dict(existing)
-    command_id = uuid.uuid4().hex
-    with get_connection() as db:
+
         db.execute("""
             INSERT INTO mt5_execution_commands (
                 command_id,profile_id,signal_id,broker,account_id,server_name,
