@@ -458,6 +458,20 @@ def read_bridge_deal_history(profile_id: str, limit: int = 500):
         raise HTTPException(status_code=422, detail=str(error)) from error
 
 
+def broker_deal_history_is_complete(payload: BridgeHeartbeatRequest, history: dict[str, Any]) -> bool:
+    """Require both independent MT5 history lanes and the persisted account history to be complete."""
+    deal_count = int(history.get("deal_count") or 0)
+    deals = history.get("deals") or []
+    return (
+        not payload.deal_history_truncated
+        and not payload.deal_history_audit_truncated
+        and not history.get("deal_history_truncated", True)
+        and not history.get("deal_history_audit_truncated", True)
+        and deal_count <= 10000
+        and len(deals) == deal_count
+    )
+
+
 @router.post("/profiles/{profile_id}/bridge/heartbeat")
 async def bridge_heartbeat(profile_id: str, payload: BridgeHeartbeatRequest, request: Request):
     timestamp = request.headers.get("X-KITT-Timestamp", "")
@@ -482,9 +496,7 @@ async def bridge_heartbeat(profile_id: str, payload: BridgeHeartbeatRequest, req
     long_reconciliation = None
     try:
         history = get_bridge_deal_history(profile_id, limit=10000)
-        if (not payload.deal_history_truncated and not history.get("deal_history_truncated")
-                and int(history.get("deal_count") or 0) <= 10000
-                and len(history.get("deals") or []) == int(history.get("deal_count") or 0)):
+        if broker_deal_history_is_complete(payload, history):
             long_reconciliation = reconcile_long_position_ledger(
                 profile_id, get_bridge_status(profile_id), history["deals"],
                 positions_complete=(payload.authenticated and payload.terminal_connected
