@@ -374,7 +374,7 @@ def test_mql5_deal_history_cursor_isolated_by_server_identity():
     assert "DealHistoryServerKey()" in function
     assert "server_key" in function
     server_key_start = source.index("string DealHistoryServerKey()")
-    server_key_end = source.index("\\nstring DealHistoryCursorPrefix", server_key_start)
+    server_key_end = source.index("\nstring DealHistoryCursorPrefix", server_key_start)
     server_key_function = source[server_key_start:server_key_end]
     assert "AccountInfoString(ACCOUNT_SERVER)" in server_key_function
     assert 'string prefix = "KITT_DH_" + BrokerCode + "_" + IntegerToString(login) + "_";' in function
@@ -396,7 +396,7 @@ def test_mql5_deal_history_cursor_uses_collision_resistant_server_identity():
 def test_mql5_deal_history_read_failures_hold_cursor_before_advancing():
     source = SOURCE.read_text(encoding="utf-8")
     start = source.index("string BuildDealHistorySnapshot")
-    end = source.index("\\nstring CanonicalSymbolForBroker", start)
+    end = source.index("\nstring CanonicalSymbolForBroker", start)
     history = source[start:end]
     assert history.count("truncated = true;") >= 4
     assert "if(ticket == 0)" in history
