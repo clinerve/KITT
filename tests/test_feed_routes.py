@@ -24,3 +24,34 @@ def test_feed_status_passes_exact_source_filter(monkeypatch):
     }
     assert result["source_filter"] == "mt5_ea:headway:6475712"
     assert result["feeds"][0]["status"] == "failed"
+
+
+
+def test_recovery_owner_uses_quick_when_long_is_not_configured():
+    owner, ready = feed_routes._active_recovery_owner(
+        {"enabled": False, "configured_enabled": False},
+        quick_ready=True,
+        long_ready=False,
+    )
+    assert owner == "QUICK"
+    assert ready is True
+
+
+def test_recovery_owner_uses_long_when_long_is_configured():
+    owner, ready = feed_routes._active_recovery_owner(
+        {"enabled": True, "configured_enabled": True},
+        quick_ready=True,
+        long_ready=False,
+    )
+    assert owner == "LONG"
+    assert ready is False
+
+
+def test_recovery_owner_does_not_fall_back_to_quick_when_long_is_temporarily_paused():
+    owner, ready = feed_routes._active_recovery_owner(
+        {"enabled": False, "configured_enabled": True},
+        quick_ready=True,
+        long_ready=False,
+    )
+    assert owner == "LONG"
+    assert ready is False
