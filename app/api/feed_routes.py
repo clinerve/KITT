@@ -14,6 +14,8 @@ from app.services.market_snapshot import build_market_snapshot
 from app.services.live_market_monitor import scan_live_market
 from app.services.scan_deduplication import list_research_scans
 from app.services.market_sessions import (get_market_session, build_market_session_policy, record_market_session_state, get_market_session_state)
+from app.services.market_data import get_market_data
+from app.services.setup_engine import market_data_freshness
 from app.live.bridge import get_bridge_status
 
 
@@ -150,6 +152,13 @@ def market_session(symbol: str):
         )
         session = get_market_session(symbol, broker_session_open=broker_session_open)
         record_market_session_state(session)
+        latest_candles = get_market_data(
+            symbol=session["symbol"], timeframe="M1", limit=1, closed_only=True,
+        )
+        candle_freshness = (
+            market_data_freshness(latest_candles[-1].get("timestamp"), "M1")
+            if latest_candles else {"status": "no_data"}
+        )
         policy = build_market_session_policy(
             session,
             quotes_fresh=instrument.get("quote_fresh") is True and instrument.get("quote_usable") is True,
@@ -159,8 +168,9 @@ def market_session(symbol: str):
                 and bridge.get("account_snapshot_usable") is True
                 and bridge.get("positions_truncated") is False
             ),
+            candles_fresh=candle_freshness.get("status") == "fresh",
         )
-        return {"session": session, "policy": policy}
+        return {"session": session, "policy": policy, "candle_freshness": candle_freshness}
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc))
 
