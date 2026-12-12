@@ -134,13 +134,18 @@ def scan_history(
 @router.get("/market-session/{symbol}")
 def market_session(symbol: str):
     try:
-        session = get_market_session(symbol)
-        record_market_session_state(session)
         bridge = get_bridge_status("default")
         instrument = next(
-            (item for item in bridge.get("instruments", []) if item.get("symbol") == session["symbol"]),
+            (item for item in bridge.get("instruments", []) if item.get("symbol") == symbol.strip().upper()),
             {},
         )
+        broker_session_open = (
+            instrument.get("trade_session_open")
+            if instrument.get("trade_session_known") is True
+            else None
+        )
+        session = get_market_session(symbol, broker_session_open=broker_session_open)
+        record_market_session_state(session)
         policy = build_market_session_policy(
             session,
             quotes_fresh=instrument.get("quote_fresh") is True and instrument.get("quote_usable") is True,
