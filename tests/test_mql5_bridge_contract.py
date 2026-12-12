@@ -217,8 +217,8 @@ def test_execution_module_separately_gates_demo_and_live_account_modes():
     assert "EnableLiveOrderExecution" in source
     assert "EnableLiveLongExecution" in source
     assert "input bool EnableDemoOrderExecution = true;" in SOURCE.read_text(encoding="utf-8")
-    assert "input bool EnableLiveOrderExecution = false;" in SOURCE.read_text(encoding="utf-8")
-    assert "input bool EnableLiveLongExecution = false;" in SOURCE.read_text(encoding="utf-8")
+    assert "input bool EnableLiveOrderExecution = true;" in SOURCE.read_text(encoding="utf-8")
+    assert "input bool EnableLiveLongExecution = true;" in SOURCE.read_text(encoding="utf-8")
     assert "ACCOUNT_TRADE_MODE_DEMO" in source
     assert "ACCOUNT_TRADE_MODE_REAL" in source
     assert "bool live_ok = (EnableLiveOrderExecution || EnableLiveLongExecution)" in source
