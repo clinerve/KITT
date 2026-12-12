@@ -12,15 +12,17 @@ from app.live.bridge import (
     get_bridge_market_status, get_bridge_status, record_bridge_heartbeat,
     verify_bridge_signature,
 )
-from app.services.market_sessions import get_market_session, record_market_session_state
+from app.services.market_sessions import (get_market_session, record_market_session_state, record_market_recovery_evidence)
 from app.live.accounts import (DEFAULT_PROFILE_ID, bind_profile_broker, get_profile_broker,
                                list_broker_options, unbind_profile_broker)
 from app.services.mt5_candle_sync import sync_mt5_candle_batches
+from app.services.market_data import get_market_data
+from app.services.setup_engine import market_data_freshness
 from app.services.long_trading_ownership import (arm_live_long_execution, read_live_long_execution_permission, reconcile_long_position_ledger, bind_long_trading_account, get_long_trading_ownership, read_long_trading_risk_limits, set_long_trading_risk_limits, read_long_trading_activation, set_long_trading_activation)
 from app.live.signal_delivery import acknowledge_signal, poll_signals
 from app.live.execution_commands import (
     acknowledge_demo_execution_command, poll_demo_execution_commands,
-    reconcile_demo_execution_commands,
+    reconcile_demo_execution_commands, get_execution_command_reconciliation_status,
     queue_demo_position_management, arm_live_quick_execution,
     read_live_quick_execution_permission,
     queue_long_trading_entry, queue_long_position_management,
@@ -546,12 +548,100 @@ async def bridge_heartbeat(profile_id: str, payload: BridgeHeartbeatRequest, req
         "provider": "mt5_ea", "batch_count": 0, "accepted_batches": 0,
         "rejected_batches": 0, "results": [],
     }
+    current_bridge = get_bridge_status(profile_id)
+    account_snapshot_complete = (
+        payload.terminal_connected is True
+        and payload.authenticated is True
+        and current_bridge.get("connected") is True
+        and current_bridge.get("authenticated") is True
+        and current_bridge.get("account_snapshot_usable") is True
+        and current_bridge.get("positions_truncated") is False
+        and payload.positions_truncated is False
+    )
+    execution_status = get_execution_command_reconciliation_status(
+        profile_id, broker=payload.broker, account_id=payload.account_id,
+        server_name=payload.server or "",
+    )
+    try:
+        long_active = read_long_trading_activation(profile_id).get("enabled") is True
+    except Exception:
+        long_active = False
+    long_ready = (
+        not long_active
+        or (
+            isinstance(long_reconciliation, dict)
+            and long_reconciliation.get("ownership_verified") is True
+            and long_reconciliation.get("positions_complete") is True
+            and long_reconciliation.get("closure_accounting_status") == "complete"
+        )
+    )
+    recovery_states = []
+    for symbol in ("EURUSD", "XAUUSD"):
+        try:
+            instrument = next(
+                (item for item in current_bridge.get("instruments", [])
+                 if item.get("symbol") == symbol), {},
+            )
+            candles = get_market_data(
+                symbol=symbol, timeframe="M1", limit=1, closed_only=True,
+            )
+            freshness = (
+                market_data_freshness(candles[-1].get("timestamp"), "M1")
+                if candles else {"status": "no_data"}
+            )
+            quotes_fresh = instrument.get("quote_fresh") is True and instrument.get("quote_usable") is True
+            candles_fresh = freshness.get("status") == "fresh"
+            blockers = []
+            if not account_snapshot_complete:
+                blockers.append("COMPLETE_AUTHENTICATED_POSITION_SNAPSHOT_REQUIRED")
+            if not quotes_fresh:
+                blockers.append("FRESH_BROKER_QUOTES_REQUIRED")
+            if not candles_fresh:
+                blockers.append("FRESH_CLOSED_CANDLES_REQUIRED")
+            if execution_status.get("unresolved_count", 0):
+                blockers.append("QUICK_LONG_EXECUTION_COMMANDS_UNRESOLVED")
+            if not long_ready:
+                blockers.append("LONG_POSITION_LEDGER_RECONCILIATION_REQUIRED")
+            session = next((item for item in market_sessions if item.get("symbol") == symbol), {})
+            market_open = session.get("state") == "OPEN"
+            if not market_open:
+                blockers.append("MARKET_SESSION_NOT_OPEN")
+            evidence = {
+                "checked_at": session.get("checked_at") or __import__("datetime").datetime.now(__import__("datetime").timezone.utc).isoformat(),
+                "market_state": session.get("state", "UNKNOWN"),
+                "market_reason": session.get("reason", "SESSION_STATE_UNAVAILABLE"),
+                "account_snapshot_complete": account_snapshot_complete,
+                "quotes_fresh": quotes_fresh,
+                "candle_freshness": freshness,
+                "candles_fresh": candles_fresh,
+                "execution_command_reconciliation": execution_status,
+                "long_trading_required": long_active,
+                "long_position_reconciliation": long_reconciliation if long_active else {"status": "not_required"},
+                "quick_reconciliation_ready": account_snapshot_complete and execution_status.get("unresolved_count", 0) == 0,
+                "long_reconciliation_ready": long_ready,
+                "resume_ready": not blockers,
+                "new_positions_allowed": not blockers,
+                "resume_blockers": blockers,
+                "order_submission_enabled": False,
+            }
+            record_market_recovery_evidence(profile_id, symbol, evidence)
+            recovery_states.append({"symbol": symbol, **evidence})
+        except Exception as recovery_error:
+            recovery_states.append({
+                "symbol": symbol, "resume_ready": False,
+                "new_positions_allowed": False,
+                "resume_blockers": ["RECOVERY_EVIDENCE_UNAVAILABLE"],
+                "error": str(recovery_error)[:200],
+                "order_submission_enabled": False,
+            })
     return {"status": "accepted", "bridge": bridge, "market_sync": candle_sync,
             "market_sessions": market_sessions,
             "execution_reconciliation": execution_reconciliation,
+            "execution_reconciliation_status": execution_status,
             "long_position_reconciliation": long_reconciliation,
+            "market_recovery": recovery_states,
             "order_submission_enabled": False,
-            "message": "Signed bridge telemetry accepted. Closed candles are imported for research; this endpoint cannot submit or authorize LIVE orders."}
+            "message": "Signed bridge telemetry accepted. Quick and Long recovery evidence is persisted separately; this endpoint cannot submit or authorize LIVE orders."}
 
 
 
