@@ -545,10 +545,18 @@ async def bridge_heartbeat(profile_id: str, payload: BridgeHeartbeatRequest, req
     try:
         history = get_bridge_deal_history(profile_id, limit=10000)
         if broker_deal_history_is_complete(payload, history):
+            position_snapshot = get_bridge_status(profile_id)
             long_reconciliation = reconcile_long_position_ledger(
-                profile_id, get_bridge_status(profile_id), history["deals"],
-                positions_complete=(payload.authenticated and payload.terminal_connected
-                                   and not payload.positions_truncated),
+                profile_id, position_snapshot, history["deals"],
+                positions_complete=(
+                    payload.authenticated is True
+                    and payload.terminal_connected is True
+                    and payload.positions_truncated is False
+                    and position_snapshot.get("connected") is True
+                    and position_snapshot.get("authenticated") is True
+                    and position_snapshot.get("account_snapshot_usable") is True
+                    and position_snapshot.get("positions_truncated") is False
+                ),
             )
         else:
             long_reconciliation = {"status": "blocked", "reason": "Broker deal history is incomplete; Long closure accounting is held open."}
