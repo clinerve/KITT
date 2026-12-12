@@ -17,6 +17,7 @@ from app.services.quick_demo_runtime import process_active_quick_demo_sessions
 from app.services.demo_position_monitor import monitor_current_demo_account_positions
 from app.services.learning import record_unobserved_demo_positions
 from app.services.market_sessions import get_market_session, build_market_session_policy, record_market_session_state
+from app.services.setup_engine import market_data_freshness
 from app.live.bridge import get_bridge_status
 
 SUPPORTED_TIMEFRAMES = {
@@ -185,14 +186,16 @@ def sync_mt5_candle_batches(
                         )
                         research_scan["market_session"] = market_session
                         research_scan["session_policy"] = session_policy
-                        if market_session["state"] == "OPEN" and quotes_fresh:
+                        candle_freshness = market_data_freshness(latest_timestamp, timeframe)
+                        research_scan["candle_freshness"] = candle_freshness
+                        if market_session["state"] == "OPEN" and candle_freshness.get("status") == "fresh":
                             research_scan["demo_dispatch"] = dispatch_research_setup_to_demo_if_enabled(
                                 research_scan.get("setup"), source=source,
                             )
                         else:
                             research_scan["demo_dispatch"] = {
-                                "status": "held_session_or_quote_gate",
-                                "reason": market_session["reason"] if market_session["state"] != "OPEN" else "FRESH_QUOTES_REQUIRED",
+                                "status": "held_session_or_candle_gate",
+                                "reason": market_session["reason"] if market_session["state"] != "OPEN" else candle_freshness.get("status", "CANDLE_NOT_FRESH"),
                             }
                         if profile_id and session_policy["allow_new_positions"]:
                             try:
