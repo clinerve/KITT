@@ -1,9 +1,21 @@
 # KITT MT5 bridge
-## Local signer (Windows)
-1. Keep `LIVE_BRIDGE_SHARED_SECRET` in the KITT root `.env`; never paste it into EA inputs.
-2. Install: `python -m pip install -r bridge_agent/python/requirements.txt`
-3. From the KITT repository root run: `python bridge_agent/python/kitt_local_signer.py`
-4. It binds only to `127.0.0.1:8765`, reads the active account through MetaTrader5, recognizes Headway/Exness, checks heartbeat identity and restricts execution signing to MT5 demo accounts.
-5. The EA should send signed requests to the KITT API (normally `http://127.0.0.1:8000`) after obtaining headers from the local signer.
 
-The first integration test must remain telemetry-only; keep every EA execution switch disabled. The backend HMAC secret is not embedded in the EA. Loopback is not a strong boundary against other processes running as the same Windows user; do not expose port 8765 to the network.
+## Windows setup
+
+1. Keep `LIVE_BRIDGE_SHARED_SECRET` in the KITT root `.env`. Do not enter it in MT5.
+2. Install the signer dependency from the KITT root:
+   `\.venv\Scripts\python.exe -m pip install -r bridge_agent\python\requirements.txt`
+3. Start the signer in its own PowerShell window:
+   `\.venv\Scripts\python.exe bridge_agent\python\kitt_local_signer.py`
+4. In MT5, open **Tools → Options → Expert Advisors** and allow WebRequest URLs:
+   - `http://127.0.0.1:8000` (KITT API)
+   - `http://127.0.0.1:8765` (local signer)
+5. Compile and attach `KITT_Telemetry_Bridge.mq5`. Inputs no longer ask for a shared secret, broker code, account login, or server name; these are discovered from the connected MT5 terminal.
+6. Keep all three execution switches disabled for the first telemetry test.
+
+The signer binds only to `127.0.0.1:8765`, independently reads the active account through the MetaTrader5 Python package, recognizes Headway/Exness, verifies heartbeat identity, and refuses to sign execution requests unless the active MT5 account is Demo. The EA obtains the HMAC signature from the signer and sends the signed request to the KITT API (normally `http://127.0.0.1:8000`).
+
+Run signer unit tests with:
+`\.venv\Scripts\python.exe -m unittest discover -s bridge_agent\python -p test_local_signer.py -v`
+
+**Security boundary:** the backend HMAC secret is not embedded in the EA. The signer is loopback-only and route-restricted, but another process running as the same Windows user can call a loopback service. Do not expose port 8765 to the network.
