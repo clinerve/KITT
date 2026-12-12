@@ -403,3 +403,74 @@ def test_mql5_deal_history_read_failures_hold_cursor_before_advancing():
     assert "if(time_msc <= 0)" in history
     assert "supported-symbol trade deal with an unknown entry classification" in history
     assert "break;" in history
+
+
+def test_mql5_audit_history_lane_has_independent_account_server_scoped_checkpoint():
+    source = SOURCE.read_text(encoding="utf-8")
+    assert "void LoadDealHistoryAuditCursor(" in source
+    assert "void PersistDealHistoryAuditCursor()" in source
+    assert 'string valid_key = prefix + "_AV";' in source
+    assert 'string start_key = prefix + "_AS";' in source
+    assert 'string time_key = prefix + "_AT";' in source
+    assert 'string ticket_key = prefix + "_AD";' in source
+    load = source[source.index("void LoadDealHistoryAuditCursor"):source.index("void PersistDealHistoryAuditCursor")]
+    persist = source[source.index("void PersistDealHistoryAuditCursor"):source.index("string BuildAuditDealHistorySnapshot")]
+    assert "DealHistoryCursorPrefix()" in load
+    assert "DealHistoryCursorPrefix()" in persist
+    assert "GlobalVariablesFlush()" in persist
+    assert 'GlobalVariableSet(valid_key, 0.0)' in persist
+    assert 'GlobalVariableSet(valid_key, 1.0)' in persist
+
+
+def test_mql5_audit_lane_pages_bounded_windows_and_revisits_rolling_horizon():
+    source = SOURCE.read_text(encoding="utf-8")
+    start = source.index("string BuildAuditDealHistorySnapshot")
+    end = source.index("string BuildDealHistorySnapshot", start)
+    audit = source[start:end]
+    assert "const long window_seconds = 24 * 60 * 60;" in audit
+    assert "HistorySelect((datetime)window_start, (datetime)window_end)" in audit
+    assert "if(deal_count >= 500)" in audit
+    assert "g_pending_audit_page_time_msc = time_msc;" in audit
+    assert "g_pending_audit_page_ticket = (long)ticket;" in audit
+    assert "long next_start = window_end + 1;" in audit
+    assert "next_start = horizon_start;" in audit
+    assert "truncated = false;" in audit
+    assert "time_msc < page_time_msc" in audit
+    assert "time_msc == page_time_msc && (long)ticket <= page_ticket" in audit
+
+
+def test_mql5_audit_lane_does_not_advance_past_unreadable_or_malformed_deals():
+    source = SOURCE.read_text(encoding="utf-8")
+    start = source.index("string BuildAuditDealHistorySnapshot")
+    end = source.index("string BuildDealHistorySnapshot", start)
+    audit = source[start:end]
+    assert "if(ticket == 0)" in audit
+    assert "if(time_msc <= 0)" in audit
+    assert "if(entry == \"\" || !IsFinitePositive(volume)" in audit
+    assert "page_incomplete = true;" in audit
+    assert "if(!page_incomplete)" in audit
+    assert "g_pending_audit_page_time_msc = time_msc;" in audit
+    assert "g_pending_audit_window_start = next_start;" in audit
+
+
+def test_mql5_audit_cursor_is_persisted_only_after_accepted_heartbeat():
+    source = SOURCE.read_text(encoding="utf-8")
+    start = source.index("bool SendHeartbeat()")
+    end = source.index("bool JsonReadString", start)
+    heartbeat = source[start:end]
+    accepted = heartbeat.index("if(status < 200 || status >= 300)")
+    audit_persist = heartbeat.index("PersistDealHistoryAuditCursor();")
+    assert accepted < audit_persist
+    assert "BuildAuditDealHistorySnapshot(deal_history_audit_truncated)" in source
+    assert '"\\"audit_deals\\":" + audit_deals_json' in source
+    assert '"\\"deal_history_audit_truncated\\":" + (deal_history_audit_truncated ? "true" : "false")' in source
+
+
+def test_mql5_forward_deal_cursor_remains_separate_from_rotating_audit_cursor():
+    source = SOURCE.read_text(encoding="utf-8")
+    forward = source[source.index("void PersistDealHistoryCursor"):source.index("void LoadDealHistoryAuditCursor")]
+    audit = source[source.index("void PersistDealHistoryAuditCursor"):source.index("string BuildAuditDealHistorySnapshot")]
+    assert 'string valid_key = prefix + "_V";' in forward
+    assert 'string valid_key = prefix + "_AV";' in audit
+    assert "PersistDealHistoryCursor();" in source
+    assert "PersistDealHistoryAuditCursor();" in source
