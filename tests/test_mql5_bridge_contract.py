@@ -324,3 +324,18 @@ def test_mql5_position_close_validates_volume_step_before_normalization():
     assert "!IsFinitePositive(maximum)" in module[close:normalization]
     assert "minimum>maximum" in module[close:normalization]
     assert "step>maximum" in module[close:normalization]
+
+
+def test_mql5_position_management_validates_identity_and_quote_before_mutation():
+    module = (SOURCE.parent / "KITT_DemoExecution.mqh").read_text(encoding="utf-8")
+    start = module.index("bool KITT_ManageDemoPosition")
+    end = module.index("bool KITT_ExecuteDemoCommand", start)
+    manage = module[start:end]
+    assert "IntegerToString((long)ticket)!=ticket_text" in manage
+    assert "!IsFinitePositive(position_magic)" in manage
+    assert "position_magic>2147483647.0" in manage
+    assert "MathFloor(position_magic)!=position_magic" in manage
+    assert "!IsFinitePositive(tick.bid)||!IsFinitePositive(tick.ask)" in manage
+    assert "(long)TimeTradeServer()-(long)tick.time < -5" in manage
+    assert "!IsFinitePositive(point)||!IsFinitePositive(tick_size)" in manage
+    assert "MathRound(sl/tick_size)*tick_size" in manage
