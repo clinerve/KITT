@@ -371,8 +371,12 @@ def test_mql5_deal_history_cursor_isolated_by_server_identity():
     start = source.index("string DealHistoryCursorPrefix()")
     end = source.index("\nvoid LoadDealHistoryCursor", start)
     function = source[start:end]
-    assert "AccountInfoString(ACCOUNT_SERVER)" in function
+    assert "DealHistoryServerKey()" in function
     assert "server_key" in function
+    server_key_start = source.index("string DealHistoryServerKey()")
+    server_key_end = source.index("\\nstring DealHistoryCursorPrefix", server_key_start)
+    server_key_function = source[server_key_start:server_key_end]
+    assert "AccountInfoString(ACCOUNT_SERVER)" in server_key_function
     assert 'string prefix = "KITT_DH_" + BrokerCode + "_" + IntegerToString(login) + "_";' in function
     assert "int max_server_length = 60 - StringLen(prefix);" in function
     assert "server_key = StringSubstr(server_key, 0, max_server_length);" in function
@@ -391,8 +395,9 @@ def test_mql5_deal_history_cursor_uses_collision_resistant_server_identity():
 
 def test_mql5_deal_history_read_failures_hold_cursor_before_advancing():
     source = SOURCE.read_text(encoding="utf-8")
-    history = source[source.index("string BuildDealHistorySnapshot"):
-                     source.index("string CanonicalSymbolForBroker")]
+    start = source.index("string BuildDealHistorySnapshot")
+    end = source.index("\\nstring CanonicalSymbolForBroker", start)
+    history = source[start:end]
     assert history.count("truncated = true;") >= 4
     assert "if(ticket == 0)" in history
     assert "if(time_msc <= 0)" in history
