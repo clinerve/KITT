@@ -87,7 +87,7 @@ def get_market_session(
     if state == "CLOSED":
         # Find the next Sunday 17:00 New York opening, DST-aware.
         days_until_sunday = (6 - weekday) % 7
-        if days_until_sunday == 0:
+        if days_until_sunday == 0 and weekday != 6:
             days_until_sunday = 7
         next_open_date = local.date() + timedelta(days=days_until_sunday)
         next_transition = datetime.combine(next_open_date, WEEKLY_OPEN, tzinfo=NEW_YORK)

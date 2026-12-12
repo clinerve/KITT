@@ -17,7 +17,6 @@ from app.services.quick_demo_runtime import process_active_quick_demo_sessions
 from app.services.demo_position_monitor import monitor_current_demo_account_positions
 from app.services.learning import record_unobserved_demo_positions
 from app.services.market_sessions import get_market_session, build_market_session_policy
-from app.live.bridge import get_bridge_status
 
 SUPPORTED_TIMEFRAMES = {
     "M1", "M5", "M15", "M30", "H1", "H4", "D1", "W1"
@@ -164,25 +163,10 @@ def sync_mt5_candle_batches(
                             research_scan.get("setup"), source=source,
                         )
                         market_session = get_market_session(symbol)
-                        bridge_snapshot = get_bridge_status(profile_id) if profile_id else {}
-                        symbol_snapshot = next(
-                            (item for item in bridge_snapshot.get("instruments", [])
-                             if item.get("symbol") == symbol),
-                            {},
-                        )
-                        quotes_fresh = (
-                            symbol_snapshot.get("quote_fresh") is True
-                            and symbol_snapshot.get("quote_usable") is True
-                        )
-                        positions_reconciled = (
-                            bridge_snapshot.get("connected") is True
-                            and bridge_snapshot.get("authenticated") is True
-                            and bridge_snapshot.get("account_snapshot_usable") is True
-                        )
                         session_policy = build_market_session_policy(
                             market_session,
-                            quotes_fresh=quotes_fresh,
-                            positions_reconciled=positions_reconciled,
+                            quotes_fresh=False,
+                            positions_reconciled=False,
                         )
                         research_scan["market_session"] = market_session
                         research_scan["session_policy"] = session_policy
@@ -206,7 +190,7 @@ def sync_mt5_candle_batches(
                                 }
                         elif profile_id:
                             research_scan["mql5_signal_delivery"] = {
-                                "status": "held_session_or_recovery_gate",
+                                "status": "held_market_closed",
                                 "reason": market_session["reason"],
                                 "new_positions_allowed": False,
                                 "existing_positions_policy": session_policy["existing_positions_policy"],

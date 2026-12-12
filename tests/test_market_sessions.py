@@ -20,6 +20,8 @@ def test_weekend_is_normal_market_closure(stamp):
     assert session["reason"] == "WEEKEND_CLOSURE"
     assert session["new_positions_allowed"] is False
     assert session["existing_positions_policy"] == "PRESERVE_AND_RECONCILE"
+    if stamp == "2026-12-13T15:00:00Z":
+        assert session["next_transition_at"] == "2026-12-13T22:00:00+00:00"
 
 
 def test_friday_preclose_blocks_new_entries():
