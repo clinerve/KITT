@@ -1,0 +1,69 @@
+from contextlib import contextmanager
+import sqlite3
+
+import pytest
+
+from app.services import long_trading_ownership as ownership
+
+
+@pytest.fixture
+def long_db(tmp_path, monkeypatch):
+    path = tmp_path / "long-activation.db"
+
+    @contextmanager
+    def connect():
+        db = sqlite3.connect(path)
+        db.row_factory = sqlite3.Row
+        try:
+            yield db
+            db.commit()
+        finally:
+            db.close()
+
+    monkeypatch.setattr(ownership, "get_connection", connect)
+    binding = {
+        "broker": "HEADWAY",
+        "account_id": "demo-100",
+        "server_name": "Headway-Demo",
+    }
+    bridge = {
+        "profile_id": "profile-a",
+        "connected": True,
+        "authenticated": True,
+        "broker": "HEADWAY",
+        "account_id": "demo-100",
+        "server": "Headway-Demo",
+        "account_trade_mode": "DEMO",
+        "account_snapshot_usable": True,
+        "trading_allowed": True,
+    }
+    monkeypatch.setattr(ownership, "get_profile_broker", lambda profile_id: binding)
+    monkeypatch.setattr(ownership, "get_bridge_status", lambda profile_id: bridge)
+    ownership.initialise_long_trading_schema()
+    ownership.bind_long_trading_account("profile-a")
+    return binding, bridge
+
+
+def test_long_demo_activation_is_persistent_and_account_bound(long_db):
+    activation = ownership.set_long_trading_activation("profile-a", enabled=True)
+    assert activation["enabled"] is True
+    assert activation["account_mode"] == "DEMO"
+    readback = ownership.read_long_trading_activation("profile-a")
+    assert readback["enabled"] is True
+    disabled = ownership.set_long_trading_activation("profile-a", enabled=False)
+    assert disabled["enabled"] is False
+
+
+def test_long_real_activation_requires_its_separate_permission(long_db):
+    _, bridge = long_db
+    bridge["account_trade_mode"] = "REAL"
+    bridge["server"] = "Headway-Live"
+    bridge["account_id"] = "live-100"
+    bridge["profile_id"] = "profile-a"
+    binding = ownership.get_profile_broker("profile-a")
+    binding["account_id"] = "live-100"
+    binding["server_name"] = "Headway-Live"
+    with ownership.get_connection() as db:
+        db.execute("UPDATE long_trading_account_ownership SET broker_account_id='live-100',server_name='Headway-Live'")
+    with pytest.raises(ValueError, match="separate account-bound Live permission"):
+        ownership.set_long_trading_activation("profile-a", enabled=True)
