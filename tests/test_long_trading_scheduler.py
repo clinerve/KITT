@@ -44,7 +44,7 @@ def test_long_candidate_uses_context_gate_and_publishes_only_when_active(monkeyp
         },
     }
     result = worker._publish_long_candidate(
-        setup, source="mt5_bridge:headway:demo-1", research_result=report,
+        setup, source="mt5_ea:headway:demo-1", research_result=report,
     )
     assert result["status"] == "published"
     assert captured["research"]["evidence_inputs"]["primary_trend"] == "bullish"
@@ -107,3 +107,45 @@ def test_scheduler_queues_only_acknowledged_signals_without_existing_commands(mo
     assert result["queued"] == 2
     assert queued == ["signal-1", "signal-2"]
     assert result["order_submission_enabled"] is True
+
+
+def test_selected_market_source_uses_mql5_ea_provider_after_legacy_agent_retirement(monkeypatch):
+    from app.services import research_schedule_worker as worker
+
+    monkeypatch.setattr(
+        "app.live.accounts.get_profile_broker",
+        lambda profile_id: {
+            "broker": "HEADWAY", "account_id": "demo-1",
+            "server_name": "Headway-Demo",
+        },
+    )
+    monkeypatch.setattr(
+        "app.live.bridge.get_bridge_status",
+        lambda profile_id: {
+            "connected": True, "authenticated": True,
+            "broker": "HEADWAY", "account_id": "demo-1",
+        },
+    )
+
+    assert worker._quick_demo_market_source() == "mt5_ea:headway:demo-1"
+
+
+def test_selected_market_source_rejects_mismatched_terminal_identity(monkeypatch):
+    from app.services import research_schedule_worker as worker
+
+    monkeypatch.setattr(
+        "app.live.accounts.get_profile_broker",
+        lambda profile_id: {
+            "broker": "HEADWAY", "account_id": "demo-1",
+            "server_name": "Headway-Demo",
+        },
+    )
+    monkeypatch.setattr(
+        "app.live.bridge.get_bridge_status",
+        lambda profile_id: {
+            "connected": True, "authenticated": True,
+            "broker": "HEADWAY", "account_id": "other-account",
+        },
+    )
+
+    assert worker._quick_demo_market_source() is None
