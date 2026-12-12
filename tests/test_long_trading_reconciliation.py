@@ -35,6 +35,7 @@ def ledger_env(tmp_path, monkeypatch):
         "account_trade_mode": "DEMO",
         "account_snapshot_usable": True,
         "trading_allowed": True,
+        "positions": [],
     }
     monkeypatch.setattr(ownership, "get_connection", connect)
     monkeypatch.setattr(ownership, "get_profile_broker", lambda profile_id: binding)
