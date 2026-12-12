@@ -141,7 +141,11 @@ def market_session(symbol: str):
         )
         broker_session_open = (
             instrument.get("trade_session_open")
-            if instrument.get("trade_session_known") is True
+            if (
+                bridge.get("connected") is True
+                and bridge.get("authenticated") is True
+                and instrument.get("trade_session_known") is True
+            )
             else None
         )
         session = get_market_session(symbol, broker_session_open=broker_session_open)
