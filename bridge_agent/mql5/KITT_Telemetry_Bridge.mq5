@@ -694,6 +694,15 @@ string BuildDealHistorySnapshot(bool &truncated)
    }
 
    int total = HistoryDealsTotal();
+   KITTDealHistoryRef history_refs[];
+   if(ArrayResize(history_refs, total) < 0)
+   {
+      truncated = true;
+      deals += "]";
+      return deals;
+   }
+
+   int history_ref_count = 0;
    for(int i = 0; i < total; i++)
    {
       ulong ticket = HistoryDealGetTicket(i);
@@ -711,6 +720,25 @@ string BuildDealHistorySnapshot(bool &truncated)
          truncated = true;
          break;
       }
+      history_refs[history_ref_count].time_msc = time_msc;
+      history_refs[history_ref_count].ticket = ticket;
+      history_ref_count++;
+   }
+
+   // Do not process a partial index snapshot: an unreadable row could sort
+   // before or after the last item and make a cursor advance unsafe.
+   if(truncated)
+   {
+      deals += "]";
+      return deals;
+   }
+   if(history_ref_count > 1)
+      SortKITTDealHistoryRefs(history_refs, 0, history_ref_count - 1);
+
+   for(int i = 0; i < history_ref_count; i++)
+   {
+      ulong ticket = history_refs[i].ticket;
+      long time_msc = history_refs[i].time_msc;
       if(cursor_time_msc > 0 &&
          (time_msc < cursor_time_msc ||
           (time_msc == cursor_time_msc && (long)ticket <= cursor_ticket)))
