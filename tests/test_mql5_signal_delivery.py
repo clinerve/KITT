@@ -80,6 +80,23 @@ def approved_setup(**overrides):
     return setup
 
 
+
+def test_long_signal_ownership_is_persisted_and_not_defaulted_to_quick(signal_db):
+    signal = delivery.publish_approved_signal(
+        "profile-a", approved_setup(),
+        risk_assessment=approved_risk_assessment(),
+        approval_ref="long-risk-001",
+        owner_strategy="LONG",
+    )
+    assert signal["owner_strategy"] == "LONG"
+    with delivery.get_connection() as db:
+        row = db.execute(
+            "SELECT owner_strategy FROM live_bridge_signals WHERE signal_id=?",
+            (signal["signal_id"],),
+        ).fetchone()
+    assert row["owner_strategy"] == "LONG"
+
+
 def test_signal_publish_requires_explicit_risk_approval(signal_db):
     with pytest.raises(ValueError, match="complete approved delivery-risk assessment"):
         delivery.publish_approved_signal(
