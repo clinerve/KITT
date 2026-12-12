@@ -796,7 +796,10 @@ def test_delivered_long_open_can_be_acknowledged_after_runtime_is_disabled(comma
     )["commands"][0]
     with command_db() as db:
         db.execute(
-            "UPDATE mt5_execution_commands SET owner_strategy='LONG', long_account_id=? WHERE command_id=?",
+            """UPDATE mt5_execution_commands
+               SET owner_strategy='LONG', long_account_id=?, state='UNKNOWN',
+                   result_json='{"reason":"Long runtime disabled after broker delivery","reconciliation_required":true}'
+               WHERE command_id=?""",
             ("KL0123456789", command["command_id"]),
         )
     monkeypatch.setattr(
