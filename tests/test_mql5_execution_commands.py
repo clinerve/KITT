@@ -112,6 +112,19 @@ def test_execution_schema_persists_distinct_strategy_ownership_columns(command_d
     assert {"owner_strategy", "long_account_id", "quick_session_id"}.issubset(columns)
 
 
+
+def test_generic_demo_execution_poller_never_claims_long_owned_signal(command_db, demo_account):
+    with command_db() as db:
+        db.execute(
+            "UPDATE live_bridge_signals SET owner_strategy='LONG' WHERE signal_id='signal-a'"
+        )
+    result = commands.poll_demo_execution_commands("profile-a", terminal_id="terminal-a")
+    assert result["count"] == 0
+    with command_db() as db:
+        count = db.execute("SELECT COUNT(*) FROM mt5_execution_commands").fetchone()[0]
+    assert count == 0
+
+
 def test_demo_execution_queue_risk_sizes_and_redelivers_idempotently(command_db, demo_account):
     result = commands.poll_demo_execution_commands("profile-a", terminal_id="terminal-a")
     assert result["count"] == 1
