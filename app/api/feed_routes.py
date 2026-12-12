@@ -13,7 +13,7 @@ from app.services.live_market_feed import ingest_market_data
 from app.services.market_snapshot import build_market_snapshot
 from app.services.live_market_monitor import scan_live_market
 from app.services.scan_deduplication import list_research_scans
-from app.services.market_sessions import (get_market_session, build_market_session_policy, record_market_session_state, get_market_session_state)
+from app.services.market_sessions import (get_market_session, build_market_session_policy, record_market_session_state, get_market_session_state, get_market_recovery_evidence)
 from app.services.market_data import get_market_data
 from app.services.setup_engine import market_data_freshness
 from app.live.bridge import get_bridge_status
@@ -159,18 +159,38 @@ def market_session(symbol: str):
             market_data_freshness(latest_candles[-1].get("timestamp"), "M1")
             if latest_candles else {"status": "no_data"}
         )
+        stored = get_market_recovery_evidence("default", session["symbol"])
+        recovery = stored["items"][0]["evidence"] if stored.get("items") else {}
+        snapshot_complete = (
+            bridge.get("connected") is True
+            and bridge.get("authenticated") is True
+            and bridge.get("account_snapshot_usable") is True
+            and bridge.get("positions_truncated") is False
+        )
+        command_clear = (
+            recovery.get("execution_command_reconciliation", {}).get("unresolved_count") == 0
+        )
+        quick_reconciled = recovery.get("quick_reconciliation_ready") is True and command_clear
+        long_reconciled = recovery.get("long_reconciliation_ready") is True
         policy = build_market_session_policy(
             session,
             quotes_fresh=instrument.get("quote_fresh") is True and instrument.get("quote_usable") is True,
-            positions_reconciled=(
-                bridge.get("connected") is True
-                and bridge.get("authenticated") is True
-                and bridge.get("account_snapshot_usable") is True
-                and bridge.get("positions_truncated") is False
+            positions_reconciled=snapshot_complete and quick_reconciled and long_reconciled,
+            candles_fresh=(
+                candle_freshness.get("status") == "fresh"
+                and recovery.get("candles_fresh") is True
             ),
-            candles_fresh=candle_freshness.get("status") == "fresh",
         )
-        return {"session": session, "policy": policy, "candle_freshness": candle_freshness}
+        policy["quick_reconciliation_ready"] = quick_reconciled
+        policy["long_reconciliation_ready"] = long_reconciled
+        policy["recovery_evidence_available"] = bool(recovery)
+        if not recovery:
+            policy["resume_blockers"].append("SIGNED_HEARTBEAT_RECOVERY_EVIDENCE_REQUIRED")
+        return {
+            "session": session, "policy": policy,
+            "candle_freshness": candle_freshness,
+            "recovery_evidence": recovery,
+        }
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc))
 
