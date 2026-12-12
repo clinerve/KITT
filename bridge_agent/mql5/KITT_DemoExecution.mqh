@@ -286,9 +286,10 @@ bool KITT_ExecuteDemoCommand(const string json)
    string command_type="";
    if(JsonReadString(json,"command_type",command_type)&&command_type!="OPEN")
       return KITT_ManageDemoPosition(json,command_type);
-   string id="", broker="", account="", server="", symbol="", side="", expiry="", position_comment="";
+   string id="", broker="", account="", server="", symbol="", side="", expiry="", position_comment="", owner_strategy="";
    double volume=0, entry=0, max_deviation=0, sl=0, tp=0, risk_cash=0, position_magic=0;
    if(!JsonReadString(json,"command_id",id) ||
+      !JsonReadString(json,"owner_strategy",owner_strategy) ||
       !JsonReadString(json,"broker",broker) ||
       !JsonReadString(json,"account_id",account) ||
       !JsonReadString(json,"server_name",server) ||
@@ -313,7 +314,8 @@ bool KITT_ExecuteDemoCommand(const string json)
       KITT_SendExecutionAck(id,"REJECTED","",0,0,0,"EA entry switch or account-mode permission is disabled.");
       return false;
    }
-   if(broker != BrokerCode || account != ExpectedAccountLogin || server != ExpectedServerName ||
+   if((owner_strategy!="QUICK" && owner_strategy!="LONG") ||
+      broker != BrokerCode || account != ExpectedAccountLogin || server != ExpectedServerName ||
       (symbol != "EURUSD" && symbol != "XAUUSD") || (side != "BUY" && side != "SELL") ||
       !IsFinitePositive(volume) || !IsFinitePositive(entry) ||
       !IsFinitePositive(max_deviation) || !IsFinitePositive(sl) || !IsFinitePositive(tp) ||
