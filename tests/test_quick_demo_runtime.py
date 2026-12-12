@@ -598,3 +598,66 @@ def test_quick_demo_closing_session_recovers_after_interrupted_multi_position_cl
     }
     assert recovered["broker_orders_enabled"] is False
     assert recovered["broker_position_closure_enabled"] is False
+
+
+
+@pytest.mark.parametrize(
+    ("direction", "stop_loss", "target_price", "market_price", "expected_reason"),
+    [
+        ("BUY", 1.09000, 1.20000, 1.08000, "STOP_REFERENCE_REACHED"),
+        ("BUY", 1.09000, 1.20000, 1.21000, "TARGET_REFERENCE_REACHED"),
+        ("SELL", 1.11000, 1.00000, 1.12000, "STOP_REFERENCE_REACHED"),
+        ("SELL", 1.11000, 1.00000, 0.99000, "TARGET_REFERENCE_REACHED"),
+    ],
+)
+def test_quick_demo_session_enforces_directional_stop_and_target_references(
+    runtime_db, monkeypatch, direction, stop_loss, target_price,
+    market_price, expected_reason,
+):
+    monkeypatch.setattr(
+        "app.services.learning.record_demo_learning_observation",
+        lambda position_id: {"status": "recorded"},
+    )
+    account = demo_account.create_demo_account(
+        name="Quick Demo Stop Target Validation",
+        starting_balance=10_000,
+        leverage_ceiling=10,
+    )
+    session = quick_trading.start_quick_session(account["id"], 10_000)
+    opened = demo_account.open_simulated_position(
+        account_id=account["id"],
+        symbol="EURUSD",
+        direction=direction,
+        quantity=1000,
+        entry_price=1.10000,
+        leverage=10,
+        stop_loss=stop_loss,
+        target_price=target_price,
+        quick_session_id=session["id"],
+        setup_id=f"{direction}-{expected_reason}",
+    )
+    trading_control.set_control("AUTONOMOUS_DEMO")
+    _fresh_feed(monkeypatch, close_price=market_price)
+
+    result = quick_demo_runtime.process_quick_demo_session(
+        session["id"], source="mt5_bridge:headway:6475712",
+    )
+
+    assert result["status"] == "running"
+    assert result["session"]["status"] == "RUNNING"
+    assert result["open_session_position_count"] == 0
+    assert len(result["positions_closed"]) == 1
+    assert result["positions_closed"][0]["position_id"] == opened["position_id"]
+    closed = demo_account.list_demo_positions(account["id"], "CLOSED")
+    assert len(closed) == 1
+    assert closed[0]["close_price"] == pytest.approx(market_price)
+    with demo_account.connect() as db:
+        event = db.execute(
+            """SELECT description FROM kitt_demo_ledger
+               WHERE account_id = ? AND event_type = 'POSITION_CLOSED'
+                 AND reference_id = ?""",
+            (account["id"], opened["position_id"]),
+        ).fetchone()
+    assert event["description"] == expected_reason
+    assert result["broker_orders_enabled"] is False
+    assert result["broker_position_closure_enabled"] is False
