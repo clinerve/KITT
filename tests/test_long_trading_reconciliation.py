@@ -44,10 +44,26 @@ def test_long_reconciliation_rejects_missing_audit_completeness_evidence():
         deal_history_audit_truncated=False,
         deal_history_audit_lookback_hours=2160,
     )
-    history = {"deal_count": 0, "deals": [], "deal_history_truncated": False,
-               "deal_history_audit_truncated": False,
-               "deal_history_audit_lookback_hours": 2160}
+    # A zero-deal list without the independent audit-lane metadata is not
+    # proof that the terminal completed the full broker-history scan.
+    history = {"deal_count": 0, "deals": [], "deal_history_truncated": False}
     assert broker_deal_history_is_complete(payload, history) is False
+
+
+def test_long_reconciliation_accepts_proven_empty_history_window():
+    payload = BridgeHeartbeatRequest(
+        broker="HEADWAY", account_id="demo-200", terminal_connected=True,
+        authenticated=True, deal_history_truncated=False,
+        deal_history_audit_truncated=False,
+        deal_history_audit_lookback_hours=2160,
+    )
+    history = {
+        "deal_count": 0, "deals": [],
+        "deal_history_truncated": False,
+        "deal_history_audit_truncated": False,
+        "deal_history_audit_lookback_hours": 2160,
+    }
+    assert broker_deal_history_is_complete(payload, history) is True
 
 
 def test_long_reconciliation_rejects_deal_history_count_mismatch():
