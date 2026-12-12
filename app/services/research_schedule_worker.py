@@ -150,9 +150,14 @@ def _publish_long_candidate(setup: dict | None, *, source: str | None,
     }
     context = assess_setup_context(setup, research, price_action)
     from app.live.signal_delivery import publish_research_scan_if_eligible
-    result = publish_research_scan_if_eligible(
-        "default", {"setup": setup, "setup_context": context},
-    )
+    try:
+        result = publish_research_scan_if_eligible(
+            "default", {"setup": setup, "setup_context": context},
+            owner_strategy="LONG",
+        )
+    except ValueError as error:
+        return {"status": "not_published", "reason": str(error)[:220],
+                "setup_context": context, "setup_id": setup.get("id")}
     return {**result, "setup_context": context, "setup_id": setup.get("id")}
 
 
