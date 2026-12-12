@@ -60,6 +60,7 @@ def initialise_signal_delivery_schema() -> None:
                 owner_strategy TEXT NOT NULL DEFAULT 'QUICK' CHECK(owner_strategy IN ('QUICK','LONG')),
                 broker TEXT NOT NULL,
                 account_id TEXT NOT NULL,
+                server_name TEXT NOT NULL DEFAULT '',
                 setup_id TEXT NOT NULL,
                 approval_ref TEXT NOT NULL,
                 risk_assessment_json TEXT NOT NULL DEFAULT '{}',
@@ -89,6 +90,8 @@ def initialise_signal_delivery_schema() -> None:
             db.execute("ALTER TABLE live_bridge_signals ADD COLUMN risk_assessment_json TEXT NOT NULL DEFAULT '{}'")
         if "owner_strategy" not in columns:
             db.execute("ALTER TABLE live_bridge_signals ADD COLUMN owner_strategy TEXT NOT NULL DEFAULT 'QUICK'")
+        if "server_name" not in columns:
+            db.execute("ALTER TABLE live_bridge_signals ADD COLUMN server_name TEXT NOT NULL DEFAULT ''")
         db.execute("""CREATE INDEX IF NOT EXISTS idx_live_bridge_signals_poll
             ON live_bridge_signals(profile_id, state, expires_at, created_at)""")
 
@@ -173,15 +176,16 @@ def publish_approved_signal(
     with get_connection() as db:
         db.execute("""
             INSERT OR IGNORE INTO live_bridge_signals (
-                signal_id, profile_id, owner_strategy, broker, account_id, setup_id, approval_ref,
-                risk_assessment_json, symbol, direction, timeframe, entry_price, stop_loss,
+                signal_id, profile_id, owner_strategy, broker, account_id, server_name,
+                setup_id, approval_ref, risk_assessment_json, symbol, direction, timeframe, entry_price, stop_loss,
                 target_1, target_2, target_3, score, strategy_name,
                 strategy_version, candle_timestamp, expires_at, state,
                 created_at, updated_at
-            ) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)
+            ) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)
         """, (
             signal_id, profile_id, owner_strategy, binding["broker"], str(binding["account_id"]),
-            str(setup["id"]), approval_ref, json.dumps(risk_assessment, sort_keys=True),
+            str(bridge.get("server") or ""), str(setup["id"]), approval_ref,
+            json.dumps(risk_assessment, sort_keys=True),
             setup["symbol"], direction,
             str(setup["timeframe"]), numeric["entry_price"], numeric["stop_loss"],
             setup.get("target_1"), setup.get("target_2"), setup.get("target_3"),
@@ -308,6 +312,8 @@ def poll_signals(profile_id: str, *, limit: int = 10) -> dict[str, Any]:
         rejection_reason = ""
         if item["broker"] != binding["broker"] or str(item["account_id"]) != str(binding["account_id"]):
             rejection_reason = "Profile broker/account binding changed after this signal was created."
+        elif str(item.get("server_name") or "").casefold() != str(bridge.get("server") or "").strip().casefold():
+            rejection_reason = "Profile MT5 server binding changed after this signal was created."
         elif lifecycle_status not in {"PENDING", "ACTIVE"}:
             rejection_reason = (
                 "KITT setup lifecycle is missing or no longer eligible "
@@ -420,8 +426,9 @@ def acknowledge_signal(
         if (
             row["broker"] != binding.get("broker")
             or str(row["account_id"]) != str(binding.get("account_id") or "")
+            or str(row["server_name"] or "").casefold() != str(bridge.get("server") or "").casefold()
         ):
-            raise ValueError("Signal belongs to a different broker/account binding.")
+            raise ValueError("Signal belongs to a different broker/account/server binding.")
         if not _matching_terminal(binding, bridge):
             raise ValueError("A fresh authenticated MT5 terminal matching the selected broker account is required to acknowledge signals.")
         if row["state"] in {"ACKNOWLEDGED", "REJECTED", "EXPIRED"}:

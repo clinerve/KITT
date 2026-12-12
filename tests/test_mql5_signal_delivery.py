@@ -423,3 +423,63 @@ def test_research_scan_publishes_for_live_terminal_but_never_enables_execution(s
     polled = delivery.poll_signals("profile-a")
     assert polled["count"] == 1
     assert polled["order_submission_enabled"] is False
+
+
+def test_signal_is_rejected_after_same_account_moves_to_another_mt5_server(signal_db, monkeypatch):
+    published = delivery.publish_approved_signal(
+        "profile-a", approved_setup(),
+        risk_assessment=approved_risk_assessment(), approval_ref="server-bound-signal",
+    )
+    delivery.poll_signals("profile-a")
+    monkeypatch.setattr(
+        delivery, "get_profile_broker",
+        lambda profile_id: {
+            "broker": "HEADWAY", "account_id": "demo-123", "server_name": "Headway-Live",
+        },
+    )
+    monkeypatch.setattr(
+        delivery, "get_bridge_status",
+        lambda profile_id: {
+            "connected": True, "authenticated": True,
+            "broker": "HEADWAY", "account_id": "demo-123", "server": "Headway-Live",
+            "instruments": [{
+                "symbol": "EURUSD", "quote_usable": True,
+                "bid": 1.1000, "ask": 1.1001,
+            }],
+        },
+    )
+    result = delivery.poll_signals("profile-a")
+    assert result["count"] == 0
+    with delivery.get_connection() as db:
+        row = db.execute(
+            "SELECT state,server_name,acknowledgement FROM live_bridge_signals WHERE signal_id=?",
+            (published["signal_id"],),
+        ).fetchone()
+    assert row["state"] == "REJECTED"
+    assert row["server_name"] == "Headway-Demo"
+    assert "server binding changed" in json.loads(row["acknowledgement"])["reason"]
+
+
+def test_signal_acknowledgement_rejects_same_account_on_different_server(signal_db, monkeypatch):
+    published = delivery.publish_approved_signal(
+        "profile-a", approved_setup(),
+        risk_assessment=approved_risk_assessment(), approval_ref="server-bound-ack",
+    )
+    delivery.poll_signals("profile-a")
+    monkeypatch.setattr(
+        delivery, "get_profile_broker",
+        lambda profile_id: {
+            "broker": "HEADWAY", "account_id": "demo-123", "server_name": "Headway-Live",
+        },
+    )
+    monkeypatch.setattr(
+        delivery, "get_bridge_status",
+        lambda profile_id: {
+            "connected": True, "authenticated": True,
+            "broker": "HEADWAY", "account_id": "demo-123", "server": "Headway-Live",
+        },
+    )
+    with pytest.raises(ValueError, match="broker/account/server binding"):
+        delivery.acknowledge_signal(
+            "profile-a", published["signal_id"], outcome="RECEIVED",
+        )
