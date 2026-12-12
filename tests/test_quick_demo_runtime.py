@@ -661,3 +661,59 @@ def test_quick_demo_session_enforces_directional_stop_and_target_references(
     assert event["description"] == expected_reason
     assert result["broker_orders_enabled"] is False
     assert result["broker_position_closure_enabled"] is False
+
+
+
+def test_concurrent_quick_demo_close_realises_position_and_ledger_once(
+    runtime_db, monkeypatch,
+):
+    from concurrent.futures import ThreadPoolExecutor
+    from threading import Barrier
+
+    monkeypatch.setattr(
+        "app.services.learning.record_demo_learning_observation",
+        lambda position_id: {"status": "recorded"},
+    )
+    account = demo_account.create_demo_account(
+        name="Concurrent Quick Demo Close",
+        starting_balance=10_000,
+        leverage_ceiling=10,
+    )
+    opened = demo_account.open_simulated_position(
+        account_id=account["id"],
+        symbol="EURUSD",
+        direction="BUY",
+        quantity=1000,
+        entry_price=1.10000,
+        leverage=10,
+        stop_loss=1.09000,
+        target_price=1.20000,
+    )
+    barrier = Barrier(2)
+
+    def close_position():
+        barrier.wait(timeout=5)
+        try:
+            return demo_account.close_simulated_position(
+                opened["position_id"], 1.11500, "CONCURRENT_TEST_CLOSE",
+            )
+        except ValueError as error:
+            return {"status": "already_closed", "error": str(error)}
+
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        results = list(pool.map(lambda _: close_position(), range(2)))
+
+    assert sum(item["status"] == "closed" for item in results) == 1
+    assert sum(item["status"] == "already_closed" for item in results) == 1
+    assert demo_account.get_account(account["id"])["balance"] == pytest.approx(10_015.0)
+    closed = demo_account.list_demo_positions(account["id"], "CLOSED")
+    assert len(closed) == 1
+    assert closed[0]["realised_pnl"] == pytest.approx(15.0)
+    with demo_account.connect() as db:
+        events = db.execute(
+            """SELECT COUNT(*) AS total FROM kitt_demo_ledger
+               WHERE account_id = ? AND event_type = 'POSITION_CLOSED'
+                 AND reference_id = ?""",
+            (account["id"], opened["position_id"]),
+        ).fetchone()
+    assert events["total"] == 1
