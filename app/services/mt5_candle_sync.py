@@ -206,7 +206,7 @@ def sync_mt5_candle_batches(
                                 }
                         elif profile_id:
                             research_scan["mql5_signal_delivery"] = {
-                                "status": "held_market_closed",
+                                "status": "held_session_or_recovery_gate",
                                 "reason": market_session["reason"],
                                 "new_positions_allowed": False,
                                 "existing_positions_policy": session_policy["existing_positions_policy"],

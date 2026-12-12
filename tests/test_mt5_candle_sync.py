@@ -359,7 +359,7 @@ def test_profile_signal_delivery_is_held_when_market_is_closed(monkeypatch):
 
     scan = result["results"][0]["research_scan"]
     assert scan["market_session"]["state"] == "CLOSED"
-    assert scan["mql5_signal_delivery"]["status"] == "held_market_closed"
+    assert scan["mql5_signal_delivery"]["status"] == "held_session_or_recovery_gate"
     assert scan["session_policy"]["allow_new_positions"] is False
     assert published == []
 
@@ -403,6 +403,6 @@ def test_open_market_signal_delivery_still_requires_fresh_quotes_and_reconciliat
 
     scan = result["results"][0]["research_scan"]
     assert scan["session_policy"]["allow_new_positions"] is False
-    assert scan["mql5_signal_delivery"]["status"] == "held_market_closed"
+    assert scan["mql5_signal_delivery"]["status"] == "held_session_or_recovery_gate"
     assert "FRESH_QUOTES_REQUIRED" in scan["session_policy"]["resume_blockers"]
     assert published == []
