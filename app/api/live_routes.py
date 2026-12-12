@@ -562,7 +562,7 @@ async def acknowledge_bridge_signal(
 
 @router.post("/profiles/{profile_id}/bridge/positions/manage")
 async def manage_demo_position(profile_id: str, payload: PositionManagementRequest, request: Request):
-    """Queue a guarded stop modification or partial/full close for a KITT-managed Demo or Live Quick position."""
+    """Queue a guarded stop modification or partial/full close for a KITT-managed Demo or Live position."""
     await _authenticate_signal_request(profile_id, request)
     try:
         result = queue_demo_position_management(
@@ -578,7 +578,7 @@ async def manage_demo_position(profile_id: str, payload: PositionManagementReque
 
 @router.post("/profiles/{profile_id}/bridge/execution/poll")
 async def poll_demo_execution(profile_id: str, payload: ExecutionCommandPollRequest, request: Request):
-    """Deliver idempotent, risk-sized commands to a matching Demo or explicitly armed Live Quick terminal."""
+    """Deliver idempotent, risk-sized commands to a matching Demo or separately armed Live Quick/Long terminal."""
     await _authenticate_signal_request(profile_id, request)
     try:
         result = poll_demo_execution_commands(profile_id, terminal_id=payload.terminal_id, limit=payload.limit)
