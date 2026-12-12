@@ -193,7 +193,12 @@ def test_mql5_signal_poll_is_authenticated_and_read_only():
     source = SOURCE.read_text(encoding="utf-8")
     poll = source[source.index("bool SendSignalPoll()"):source.index("bool IsSafeApiBaseUrl")]
     assert r'string payload = "{\"limit\":1}";' in poll
-    assert "HmacSha256(SharedSecret, canonical, signature)" in poll
+    assert 'HmacSha256("", canonical, signature)' in poll
+    assert 'AgentBaseUrl+"/sign"' in source
+    assert "input string SharedSecret" not in source
+    assert "input string BrokerCode" not in source
+    assert "input string ExpectedAccountLogin" not in source
+    assert "input string ExpectedServerName" not in source
     assert 'WebRequest("POST"' in poll
     assert 'Comment("KITT approved signal received (no trade submitted)' in source
     assert "OrderSend(" not in poll
