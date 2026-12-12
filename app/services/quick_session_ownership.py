@@ -401,6 +401,52 @@ def process_quick_broker_session(session_id: str) -> dict[str, Any]:
     }
 
 
+def reconcile_active_quick_broker_sessions(profile_id: str) -> dict[str, Any]:
+    """Reconcile active broker Quick sessions without queuing entries or exits."""
+    from app.services.quick_trading import list_active_quick_sessions
+
+    if not isinstance(profile_id, str) or not profile_id.strip():
+        raise ValueError("A broker profile is required for Quick reconciliation.")
+    results: list[dict[str, Any]] = []
+    for session in list_active_quick_sessions("BROKER_MONITOR_ONLY"):
+        session_id = str(session.get("id") or "")
+        try:
+            ownership = get_quick_session_ownership(session_id)
+            if ownership is None:
+                results.append({
+                    "session_id": session_id, "status": "blocked",
+                    "reason": "ACTIVE_QUICK_SESSION_OWNERSHIP_MISSING",
+                })
+                continue
+            if ownership.get("profile_id") != profile_id:
+                continue
+            reconciliation = reconcile_quick_session_pnl(session_id)
+            if reconciliation.get("ownership_verified") is not True:
+                raise ValueError("Quick position ownership could not be verified.")
+            results.append({
+                "session_id": session_id, "status": "reconciled",
+                "owned_position_count": reconciliation.get("owned_position_count", 0),
+                "reconciled_deal_count": reconciliation.get("reconciled_deal_count", 0),
+                "net_session_pnl": reconciliation.get("net_session_pnl"),
+            })
+        except Exception as error:
+            results.append({
+                "session_id": session_id, "status": "blocked",
+                "reason": str(error)[:240],
+            })
+    blocked = [item for item in results if item.get("status") != "reconciled"]
+    return {
+        "status": "blocked" if blocked else "complete",
+        "profile_id": profile_id,
+        "sessions_considered": len(results),
+        "sessions_reconciled": len(results) - len(blocked),
+        "blocked_sessions": blocked,
+        "results": results,
+        "order_submission_enabled": False,
+        "position_management_enabled": False,
+    }
+
+
 def process_active_quick_broker_sessions() -> dict[str, Any]:
     """Run target/deadline and account-bound closure management for active broker Quick sessions."""
     from app.services.quick_trading import list_active_quick_sessions
