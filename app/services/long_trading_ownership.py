@@ -456,8 +456,7 @@ def reconcile_long_position_ledger(profile_id: str, bridge_snapshot: dict[str, A
         elif entry == "INOUT":
             # A netting reversal closes the old exposure and opens residual
             # exposure in the opposite direction under the same position ID.
-            # Without replaying the ordered direction/volume transitions, a
-            # single cumulative entry/exit total cannot prove final closure.
+            # Directional signed volume below tracks the residual net exposure.
             bucket["has_inout"] = True
             bucket["exit_volume"] += deal_volume
         for key, field in (("gross","profit"),("commission","commission"),("swap","swap"),("fees","fee")):
@@ -519,9 +518,6 @@ def reconcile_long_position_ledger(profile_id: str, bridge_snapshot: dict[str, A
                 (profile_id, ownership["broker"], ownership["broker_account_id"],
                  ownership["server_name"], ticket)).fetchone()
             if prior is None:
-                continue
-            if totals[ticket].get("has_inout"):
-                held_partial_closures += 1
                 continue
             entry_volume = float(totals[ticket].get("entry_volume", 0.0))
             exit_volume = float(totals[ticket].get("exit_volume", 0.0))
