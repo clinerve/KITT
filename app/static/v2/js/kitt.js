@@ -237,6 +237,12 @@
       } else if (!recoveryAvailable) {
         phase = "WAITING FOR SIGNED MT5 HEARTBEAT";
         tone = "amber";
+      } else if (blockers.includes("COMPLETE_AUTHENTICATED_POSITION_SNAPSHOT_REQUIRED")) {
+        phase = "WAITING FOR COMPLETE MT5 POSITION SNAPSHOT";
+        tone = "amber";
+      } else if (blockers.includes("QUICK_LONG_EXECUTION_COMMANDS_UNRESOLVED")) {
+        phase = "RECONCILING EXECUTION COMMANDS";
+        tone = "amber";
       } else if (candleState !== "fresh") {
         phase = "WAITING FOR FRESH CLOSED CANDLES";
         tone = "amber";
