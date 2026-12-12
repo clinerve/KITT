@@ -202,7 +202,7 @@ def record_bridge_heartbeat(profile_id: str, payload: Any) -> dict[str, Any]:
     if positions and not (payload.authenticated and payload.terminal_connected):
         raise ValueError("Disconnected or unauthenticated bridge heartbeats cannot report positions.")
     deals = []
-    for item in payload.deals:
+    for item in [*payload.deals, *payload.audit_deals]:
         if item.symbol not in SUPPORTED_MARKET_SYMBOLS:
             raise ValueError("Bridge deal history may contain only EURUSD and XAUUSD.")
         if not item.ticket or not item.position_id or item.volume <= 0:
@@ -258,6 +258,7 @@ def record_bridge_heartbeat(profile_id: str, payload: Any) -> dict[str, Any]:
                          "positions": positions,
                          "positions_truncated": payload.positions_truncated,
                          "deal_history_truncated": payload.deal_history_truncated,
+                         "deal_history_audit_truncated": payload.deal_history_audit_truncated,
                          "account_trade_mode": payload.account_trade_mode},
                         separators=(",", ":"), allow_nan=False)))
         for deal in deals:
@@ -296,6 +297,7 @@ def get_bridge_status(profile_id: str) -> dict[str, Any]:
     result["positions"] = market_snapshot.get("positions", [])
     result["positions_truncated"] = bool(market_snapshot.get("positions_truncated", False))
     result["deal_history_truncated"] = bool(market_snapshot.get("deal_history_truncated", False))
+    result["deal_history_audit_truncated"] = bool(market_snapshot.get("deal_history_audit_truncated", True))
     result["account_trade_mode"] = market_snapshot.get("account_trade_mode", "UNKNOWN")
     binding = get_profile_broker(profile_id)
     with get_connection() as db:
@@ -429,6 +431,7 @@ def get_bridge_market_status(profile_id: str) -> dict[str, Any]:
         "deal_count": bridge.get("deal_count", 0),
         "latest_deal_time_msc": bridge.get("latest_deal_time_msc"),
         "deal_history_truncated": bridge.get("deal_history_truncated", False),
+        "deal_history_audit_truncated": bridge.get("deal_history_audit_truncated", True),
         "market_data_only": True,
         "order_submission_enabled": False,
     }
