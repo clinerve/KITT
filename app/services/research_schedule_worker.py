@@ -28,7 +28,7 @@ def _quick_demo_market_source() -> str | None:
         or str(bridge.get("account_id") or "") != account_id
     ):
         return None
-    return f"mt5_bridge:{broker.lower()}:{account_id}"
+    return f"mt5_ea:{broker.lower()}:{account_id}"
 
 
 def _dispatch_quick_demo_setup(setup: dict | None, *, source: str | None) -> dict:
