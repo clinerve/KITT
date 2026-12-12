@@ -838,6 +838,7 @@ def reconcile_demo_execution_commands(
                 "price": deal_price,
                 "volume": deal_volume,
                 "magic": deal.get("magic"),
+                "comment": comment,
             }
     positions_by_ticket = {str(p.get("ticket")): p for p in positions}
     matched = updated = 0
@@ -946,6 +947,15 @@ def reconcile_demo_execution_commands(
                 continue
             if row["command_type"] == "CLOSE":
                 if item.get("magic") != row["position_magic"]:
+                    continue
+                # Session-owned Quick/Long closes must retain their immutable
+                # strategy tag. Legacy KITT positions use the EA's KITT-MGMT tag.
+                original_tag = str(row["position_comment"] or "").split(":", 1)[0]
+                observed_comment = str(item.get("comment") or "")
+                if original_tag.startswith(("KQ", "KL")):
+                    if not observed_comment.startswith(original_tag + ":"):
+                        continue
+                elif not observed_comment.startswith("KITT-MGMT:"):
                     continue
                 try:
                     if float(item["volume"]) + 1e-8 < float(row["close_volume"] or 0):
