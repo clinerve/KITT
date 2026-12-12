@@ -190,21 +190,15 @@ def sync_mt5_candle_batches(
                             and bridge_snapshot.get("account_snapshot_usable") is True
                             and bridge_snapshot.get("positions_truncated") is False
                         )
+                        candle_freshness = market_data_freshness(latest_timestamp, timeframe)
                         session_policy = build_market_session_policy(
                             market_session,
                             quotes_fresh=quotes_fresh,
                             positions_reconciled=positions_reconciled,
+                            candles_fresh=candle_freshness.get("status") == "fresh",
                         )
                         research_scan["market_session"] = market_session
-                        candle_freshness = market_data_freshness(latest_timestamp, timeframe)
                         research_scan["candle_freshness"] = candle_freshness
-                        if candle_freshness.get("status") != "fresh":
-                            session_policy["allow_new_positions"] = False
-                            session_policy["allow_live_scanning"] = False
-                            session_policy["resume_ready"] = False
-                            session_policy["resume_blockers"] = list(session_policy.get("resume_blockers") or [])
-                            if "FRESH_CANDLES_REQUIRED" not in session_policy["resume_blockers"]:
-                                session_policy["resume_blockers"].append("FRESH_CANDLES_REQUIRED")
                         research_scan["session_policy"] = session_policy
                         if market_session["state"] == "OPEN" and candle_freshness.get("status") == "fresh":
                             research_scan["demo_dispatch"] = dispatch_research_setup_to_demo_if_enabled(
