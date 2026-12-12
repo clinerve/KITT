@@ -904,3 +904,39 @@ def test_execution_acknowledgement_requires_exact_broker_server(command_db, demo
             (command["command_id"],),
         ).fetchone()
     assert row["state"] == "DELIVERED"
+
+
+def test_pending_command_from_previous_account_is_not_delivered_after_profile_switch(
+    command_db, demo_account, monkeypatch,
+):
+    original_binding = commands.get_profile_broker
+    original_bridge = commands.get_bridge_status
+    command = commands.poll_demo_execution_commands(
+        "profile-a", terminal_id="stable-terminal",
+    )["commands"][0]
+
+    monkeypatch.setattr(
+        commands, "get_profile_broker",
+        lambda profile_id: {
+            "broker": "HEADWAY", "account_id": "other-999",
+            "server_name": "Headway-Demo",
+        },
+    )
+    monkeypatch.setattr(
+        commands, "get_bridge_status",
+        lambda profile_id: {
+            **original_bridge(profile_id),
+            "account_id": "other-999",
+        },
+    )
+    result = commands.poll_demo_execution_commands(
+        "profile-a", terminal_id="stable-terminal",
+    )
+    assert result["count"] == 0
+    with command_db() as db:
+        row = db.execute(
+            "SELECT state,account_id FROM mt5_execution_commands WHERE command_id=?",
+            (command["command_id"],),
+        ).fetchone()
+    assert row["state"] == "DELIVERED"
+    assert row["account_id"] == "12345"

@@ -627,7 +627,9 @@ def poll_demo_execution_commands(profile_id: str, *, terminal_id: str, limit: in
         ).fetchone()
         query = """
             SELECT * FROM mt5_execution_commands
-            WHERE profile_id=? AND state IN ('QUEUED','DELIVERED') AND expires_at>?
+            WHERE profile_id=? AND broker=? AND account_id=?
+              AND lower(server_name)=lower(?)
+              AND state IN ('QUEUED','DELIVERED') AND expires_at>?
               AND (terminal_id IS NULL OR terminal_id=?)
               AND (
                     (?=1 AND owner_strategy='QUICK')
@@ -654,7 +656,8 @@ def poll_demo_execution_commands(profile_id: str, *, terminal_id: str, limit: in
                      created_at ASC LIMIT ?
         """
         rows = db.execute(
-            query, (profile_id, now, terminal_id, int(not is_live),
+            query, (profile_id, binding["broker"], str(binding["account_id"]),
+                    str(bridge["server"]), now, terminal_id, int(not is_live),
                     int(not is_live and long_runtime_enabled), int(not is_live), int(is_live),
                     int(is_live and live_armed), int(live_long_armed), limit)
         ).fetchall()
