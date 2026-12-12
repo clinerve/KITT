@@ -197,6 +197,20 @@ def set_long_trading_risk_limits(profile_id: str, *, risk_percent: float,
     return read_long_trading_risk_limits(profile_id)
 
 
+def _ensure_long_research_schedules() -> list[dict[str, Any]]:
+    """Create conservative defaults only on a brand-new scheduler; respect configured schedules."""
+    from app.services.research_scheduler import configure_schedule, get_schedules
+    schedules = get_schedules()
+    if not schedules:
+        for symbol in ("XAUUSD", "EURUSD"):
+            configure_schedule(symbol, "M15", True, 15)
+            configure_schedule(symbol, "H1", True, 60)
+        schedules = get_schedules()
+    if not any(item.get("enabled") for item in schedules):
+        raise ValueError("Enable at least one research schedule before activating unattended Long Trading.")
+    return schedules
+
+
 def set_long_trading_activation(profile_id: str, *, enabled: bool) -> dict[str, Any]:
     """Persist Long runtime activation against the exact currently selected broker account."""
     initialise_long_trading_schema()
@@ -233,6 +247,7 @@ def set_long_trading_activation(profile_id: str, *, enabled: bool) -> dict[str, 
             raise ValueError("Long Live activation requires its separate account-bound Live permission.")
     elif mode != "DEMO":
         raise ValueError("Long activation supports verified Demo accounts or separately authorized Real accounts only.")
+    _ensure_long_research_schedules()
     now = _now()
     with get_connection() as db:
         db.execute("""INSERT INTO long_trading_runtime_state
