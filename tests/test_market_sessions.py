@@ -71,6 +71,17 @@ def test_open_market_still_requires_validated_feed_and_reconciliation():
     assert policy["allow_new_positions"] is True
 
 
+
+def test_open_market_remains_blocked_until_fresh_candles_arrive():
+    session = get_market_session("EURUSD", now=_utc("2026-12-14T15:00:00Z"))
+    policy = build_market_session_policy(
+        session, quotes_fresh=True, positions_reconciled=True, candles_fresh=False,
+    )
+    assert policy["allow_new_positions"] is False
+    assert policy["resume_ready"] is False
+    assert "FRESH_CANDLES_REQUIRED" in policy["resume_blockers"]
+
+
 def test_naive_clock_and_unsupported_symbol_are_rejected():
     with pytest.raises(ValueError, match="timezone-aware"):
         get_market_session("EURUSD", now=datetime(2026, 12, 14, 15, 0))
