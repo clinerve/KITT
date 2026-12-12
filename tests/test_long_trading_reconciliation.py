@@ -1,0 +1,147 @@
+from contextlib import contextmanager
+import sqlite3
+
+import pytest
+
+from app.services import long_trading_ownership as ownership
+
+
+@pytest.fixture
+def ledger_env(tmp_path, monkeypatch):
+    path = tmp_path / "long-ledger.db"
+
+    @contextmanager
+    def connect():
+        db = sqlite3.connect(path)
+        db.row_factory = sqlite3.Row
+        try:
+            yield db
+            db.commit()
+        finally:
+            db.close()
+
+    binding = {
+        "broker": "HEADWAY",
+        "account_id": "demo-200",
+        "server_name": "Headway-Demo",
+    }
+    bridge = {
+        "profile_id": "profile-ledger",
+        "connected": True,
+        "authenticated": True,
+        "broker": "HEADWAY",
+        "account_id": "demo-200",
+        "server": "Headway-Demo",
+        "account_trade_mode": "DEMO",
+        "account_snapshot_usable": True,
+        "trading_allowed": True,
+    }
+    monkeypatch.setattr(ownership, "get_connection", connect)
+    monkeypatch.setattr(ownership, "get_profile_broker", lambda profile_id: binding)
+    monkeypatch.setattr(ownership, "get_bridge_status", lambda profile_id: bridge)
+    ownership.initialise_long_trading_schema()
+    owner = ownership.bind_long_trading_account("profile-ledger")
+    return owner, bridge, connect
+
+
+def _insert_open_ledger(connect, owner, ticket):
+    with connect() as db:
+        db.execute(
+            """INSERT INTO long_trading_position_ledger
+            (profile_id,broker,broker_account_id,server_name,position_ticket,symbol,
+             direction,volume,entry_price,status,opened_at,last_reconciled_at)
+            VALUES (?,?,?,?,?,?,?,?,?,'OPEN','2026-12-12T00:00:00+00:00',
+                    '2026-12-12T00:00:00+00:00')""",
+            ("profile-ledger", owner["broker"], owner["broker_account_id"],
+             owner["server_name"], ticket, "EURUSD", "BUY", 0.10, 1.1000),
+        )
+
+
+def _owned_deal(owner, ticket, entry, *, volume=0.10, profit=0.0,
+                commission=0.0, swap=0.0, fee=0.0):
+    return {
+        "ticket": "deal-" + ticket + "-" + entry,
+        "position_id": ticket,
+        "entry": entry,
+        "volume": volume,
+        "profit": profit,
+        "commission": commission,
+        "swap": swap,
+        "fee": fee,
+        "magic": owner["magic_number"],
+        "comment": owner["comment_tag"] + ":abcdef012345",
+    }
+
+
+def test_truncated_position_snapshot_never_marks_missing_long_ticket_closed(ledger_env):
+    owner, bridge, connect = ledger_env
+    _insert_open_ledger(connect, owner, "7001")
+    result = ownership.reconcile_long_position_ledger(
+        "profile-ledger", bridge,
+        [_owned_deal(owner, "7001", "OUT", profit=2.0)],
+        positions_complete=False,
+    )
+    with connect() as db:
+        row = db.execute(
+            "SELECT status FROM long_trading_position_ledger WHERE position_ticket='7001'"
+        ).fetchone()
+    assert row["status"] == "OPEN"
+    assert result["positions_complete"] is False
+    assert result["closure_accounting_status"] == "held_open_incomplete_position_snapshot"
+
+
+def test_complete_snapshot_can_reconcile_confirmed_long_closure_with_costs(ledger_env):
+    owner, bridge, connect = ledger_env
+    _insert_open_ledger(connect, owner, "7002")
+    deals = [
+        _owned_deal(owner, "7002", "IN", commission=-0.20),
+        _owned_deal(owner, "7002", "OUT", profit=3.50, commission=-0.10,
+                    swap=-0.05, fee=-0.02),
+    ]
+    result = ownership.reconcile_long_position_ledger(
+        "profile-ledger", bridge, deals, positions_complete=True,
+    )
+    with connect() as db:
+        row = db.execute(
+            """SELECT status,gross_pnl,commission,swap,fees,net_pnl
+            FROM long_trading_position_ledger WHERE position_ticket='7002'"""
+        ).fetchone()
+    assert result["closure_accounting_status"] == "complete"
+    assert row["status"] == "CLOSED"
+    assert row["gross_pnl"] == pytest.approx(3.50)
+    assert row["commission"] == pytest.approx(-0.30)
+    assert row["swap"] == pytest.approx(-0.05)
+    assert row["fees"] == pytest.approx(-0.02)
+    assert row["net_pnl"] == pytest.approx(3.13)
+
+
+def test_open_long_position_reconciles_partial_exit_and_floating_pnl(ledger_env):
+    owner, bridge, _ = ledger_env
+    position = {
+        "ticket": "7003", "position_id": "7003", "symbol": "EURUSD",
+        "type": "BUY", "volume": 0.06, "price_open": 1.1000,
+        "profit": 1.25, "swap": -0.03, "magic": owner["magic_number"],
+        "comment": owner["comment_tag"] + ":abcdef012345",
+    }
+    bridge = {**bridge, "positions": [position]}
+    deals = [
+        _owned_deal(owner, "7003", "IN", volume=0.10, commission=-0.20),
+        _owned_deal(owner, "7003", "OUT", volume=0.04, profit=0.80,
+                    commission=-0.08, fee=-0.01),
+    ]
+    result = ownership.reconcile_long_position_ledger(
+        "profile-ledger", bridge, deals, positions_complete=True,
+    )
+    with ownership.get_connection() as db:
+        row = db.execute(
+            """SELECT status,volume,gross_pnl,commission,swap,fees,net_pnl
+            FROM long_trading_position_ledger WHERE position_ticket='7003'"""
+        ).fetchone()
+    assert result["open_position_count"] == 1
+    assert row["status"] == "OPEN"
+    assert row["volume"] == pytest.approx(0.06)
+    assert row["gross_pnl"] == pytest.approx(2.05)
+    assert row["commission"] == pytest.approx(-0.28)
+    assert row["swap"] == pytest.approx(-0.03)
+    assert row["fees"] == pytest.approx(-0.01)
+    assert row["net_pnl"] == pytest.approx(1.73)
