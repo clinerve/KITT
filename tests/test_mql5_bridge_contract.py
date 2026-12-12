@@ -439,6 +439,22 @@ def test_mql5_audit_lane_pages_bounded_windows_and_revisits_rolling_horizon():
     assert "time_msc == page_time_msc && (long)ticket <= page_ticket" in audit
 
 
+def test_mql5_audit_lane_sorts_history_by_time_and_ticket_before_paging():
+    source = _source()
+    start = source.index("string BuildAuditDealHistorySnapshot")
+    end = source.index("string BuildDealHistorySnapshot", start)
+    audit = source[start:end]
+    assert "struct KITTDealHistoryRef" in source
+    assert "void SortKITTDealHistoryRefs" in source
+    assert "SortKITTDealHistoryRefs(history_refs, 0, history_ref_count - 1)" in audit
+    assert "history_refs[i].time_msc = time_msc;" in audit
+    assert "history_refs[i].ticket = ticket;" in audit
+    assert "ulong ticket = history_refs[i].ticket;" in audit
+    assert "long time_msc = history_refs[i].time_msc;" in audit
+    assert "HistoryDealGetTicket(i)" in audit
+    assert "The platform API documents indexed history access, but does not promise chronological index order." in audit
+
+
 def test_mql5_audit_lane_does_not_advance_past_unreadable_or_malformed_deals():
     source = SOURCE.read_text(encoding="utf-8")
     start = source.index("string BuildAuditDealHistorySnapshot")
