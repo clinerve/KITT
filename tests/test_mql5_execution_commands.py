@@ -70,6 +70,36 @@ def demo_account(monkeypatch):
 
 
 
+
+def test_long_queue_uses_independent_owner_and_is_idempotent(command_db, demo_account, monkeypatch):
+    from app.services import long_trading_ownership as long_owner
+
+    ownership = {
+        "profile_id": "profile-a", "broker": "HEADWAY",
+        "broker_account_id": "12345", "server_name": "Headway-Demo",
+        "magic_number": 7654321, "comment_tag": "KL0123456789",
+    }
+    limits = {
+        "risk_percent": 0.25, "max_positions": 3,
+        "max_total_risk_percent": 1.0,
+    }
+    monkeypatch.setattr(long_owner, "get_long_trading_ownership", lambda profile_id: ownership)
+    monkeypatch.setattr(long_owner, "read_long_trading_risk_limits", lambda profile_id: limits)
+    monkeypatch.setattr(long_owner, "identify_long_positions", lambda profile_id, snapshot: {
+        "ownership": ownership, "owned_positions": [], "owned_position_count": 0,
+        "ownership_verified": True,
+    })
+    command = commands.queue_long_trading_entry("profile-a", "signal-a")
+    assert command["owner_strategy"] == "LONG"
+    assert command["long_account_id"] == ownership["comment_tag"]
+    assert command["quick_session_id"] is None
+    assert command["position_magic"] == ownership["magic_number"]
+    assert command["position_comment"] == ownership["comment_tag"]
+    retry = commands.queue_long_trading_entry("profile-a", "signal-a")
+    assert retry["command_id"] == command["command_id"]
+    assert retry["owner_strategy"] == "LONG"
+
+
 def test_execution_schema_persists_distinct_strategy_ownership_columns(command_db):
     with command_db() as db:
         columns = {row["name"] for row in db.execute("PRAGMA table_info(mt5_execution_commands)")}
