@@ -1005,6 +1005,7 @@ def test_bridge_persists_rotating_audit_deals_idempotently():
             deals=[audit_deal],
             audit_deals=[audit_deal],
             deal_history_audit_truncated=True,
+            deal_history_audit_lookback_hours=2160,
         )
         record_bridge_heartbeat(profile_id, overlap_payload)
         history = get_bridge_deal_history(profile_id, limit=10)
