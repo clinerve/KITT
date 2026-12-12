@@ -645,7 +645,11 @@ async def bridge_heartbeat(profile_id: str, payload: BridgeHeartbeatRequest, req
             if not market_open:
                 blockers.append("MARKET_SESSION_NOT_OPEN")
             evidence = {
-                "checked_at": session.get("checked_at") or datetime.now(timezone.utc).isoformat(),
+                "checked_at": datetime.now(timezone.utc).isoformat(),
+                "bridge_last_seen_at": current_bridge.get("last_seen_at"),
+                "broker": current_bridge.get("broker"),
+                "account_id": str(current_bridge.get("account_id") or ""),
+                "server": str(current_bridge.get("server") or ""),
                 "market_state": session.get("state", "UNKNOWN"),
                 "market_reason": session.get("reason", "SESSION_STATE_UNAVAILABLE"),
                 "account_snapshot_complete": account_snapshot_complete,
