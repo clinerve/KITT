@@ -69,6 +69,13 @@ def demo_account(monkeypatch):
     )
 
 
+
+def test_execution_schema_persists_distinct_strategy_ownership_columns(command_db):
+    with command_db() as db:
+        columns = {row["name"] for row in db.execute("PRAGMA table_info(mt5_execution_commands)")}
+    assert {"owner_strategy", "long_account_id", "quick_session_id"}.issubset(columns)
+
+
 def test_demo_execution_queue_risk_sizes_and_redelivers_idempotently(command_db, demo_account):
     result = commands.poll_demo_execution_commands("profile-a", terminal_id="terminal-a")
     assert result["count"] == 1
