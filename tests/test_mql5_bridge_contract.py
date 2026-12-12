@@ -494,6 +494,7 @@ def test_mql5_audit_cursor_is_persisted_only_after_accepted_heartbeat():
     assert "BuildAuditDealHistorySnapshot(deal_history_audit_truncated)" in source
     assert '"\\"audit_deals\\":" + audit_deals_json' in source
     assert '"\\"deal_history_audit_truncated\\":" + (deal_history_audit_truncated ? "true" : "false")' in source
+    assert '"\\"deal_history_audit_lookback_hours\\":" + IntegerToString(MathMax(1, DealHistoryLookbackHours))' in source
 
 
 def test_mql5_forward_deal_cursor_remains_separate_from_rotating_audit_cursor():

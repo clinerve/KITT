@@ -986,6 +986,7 @@ def test_bridge_persists_rotating_audit_deals_idempotently():
             authenticated=True,
             audit_deals=[audit_deal],
             deal_history_audit_truncated=True,
+            deal_history_audit_lookback_hours=2160,
         )
 
         # A lost terminal checkpoint causes a replay; the account-scoped
@@ -1011,6 +1012,7 @@ def test_bridge_persists_rotating_audit_deals_idempotently():
         assert [deal["ticket"] for deal in history["deals"]] == ["998877665"]
         assert history["deals"][0]["commission"] == -0.9
         assert history["deal_history_audit_truncated"] is True
+        assert history["deal_history_audit_lookback_hours"] == 2160
 
         with get_connection() as db:
             snapshot = db.execute(
@@ -1020,6 +1022,7 @@ def test_bridge_persists_rotating_audit_deals_idempotently():
         import json
         stored = json.loads(snapshot["instruments_json"])
         assert stored["deal_history_audit_truncated"] is True
+        assert stored["deal_history_audit_lookback_hours"] == 2160
     finally:
         with get_connection() as db:
             db.execute("DELETE FROM live_bridge_deals WHERE profile_id=?", (profile_id,))

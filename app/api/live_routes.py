@@ -264,6 +264,8 @@ class BridgeHeartbeatRequest(BaseModel):
     # Independent rotating backfill lane; shares the same idempotent broker deal identity.
     audit_deals: list[MT5DealSnapshot] = Field(default_factory=list, max_length=500)
     deal_history_audit_truncated: bool = True
+    # Explicit scope of the rotating audit scan; zero means legacy/unknown.
+    deal_history_audit_lookback_hours: int = Field(default=0, ge=0, le=2160)
     # Legacy EAs do not prove that their broker deal-history window is complete.
     deal_history_truncated: bool = True
 

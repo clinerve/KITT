@@ -264,6 +264,7 @@ def record_bridge_heartbeat(profile_id: str, payload: Any) -> dict[str, Any]:
                          "positions_truncated": payload.positions_truncated,
                          "deal_history_truncated": payload.deal_history_truncated,
                          "deal_history_audit_truncated": payload.deal_history_audit_truncated,
+                         "deal_history_audit_lookback_hours": payload.deal_history_audit_lookback_hours,
                          "account_trade_mode": payload.account_trade_mode},
                         separators=(",", ":"), allow_nan=False)))
         for deal in deals:
@@ -303,6 +304,7 @@ def get_bridge_status(profile_id: str) -> dict[str, Any]:
     result["positions_truncated"] = bool(market_snapshot.get("positions_truncated", False))
     result["deal_history_truncated"] = bool(market_snapshot.get("deal_history_truncated", False))
     result["deal_history_audit_truncated"] = bool(market_snapshot.get("deal_history_audit_truncated", True))
+    result["deal_history_audit_lookback_hours"] = int(market_snapshot.get("deal_history_audit_lookback_hours", 0) or 0)
     result["account_trade_mode"] = market_snapshot.get("account_trade_mode", "UNKNOWN")
     binding = get_profile_broker(profile_id)
     with get_connection() as db:
@@ -364,6 +366,8 @@ def get_bridge_status(profile_id: str) -> dict[str, Any]:
         result["deal_count"] = 0
         result["latest_deal_time_msc"] = None
         result["deal_history_truncated"] = True
+        result["deal_history_audit_truncated"] = True
+        result["deal_history_audit_lookback_hours"] = 0
     return result
 
 
@@ -386,6 +390,7 @@ def get_bridge_deal_history(
             "deal_count": 0,
             "deal_history_truncated": bridge.get("deal_history_truncated", True),
             "deal_history_audit_truncated": bridge.get("deal_history_audit_truncated", True),
+            "deal_history_audit_lookback_hours": bridge.get("deal_history_audit_lookback_hours", 0),
             "connected": False,
         }
     time_filter = " AND time_msc >= ?" if since_time_msc is not None else ""
@@ -394,6 +399,7 @@ def get_bridge_deal_history(
         return {
             "profile_id": profile_id, "deals": [], "deal_count": 0,
             "deal_history_truncated": True, "deal_history_audit_truncated": True,
+            "deal_history_audit_lookback_hours": 0,
             "connected": False,
         }
     parameters: tuple[Any, ...] = (profile_id, bridge["broker"], bridge["account_id"], server_name)
@@ -418,6 +424,7 @@ def get_bridge_deal_history(
                      else bridge.get("deal_count", 0),
         "deal_history_truncated": bridge.get("deal_history_truncated", True),
         "deal_history_audit_truncated": bridge.get("deal_history_audit_truncated", True),
+        "deal_history_audit_lookback_hours": bridge.get("deal_history_audit_lookback_hours", 0),
         "connected": bridge.get("connected", False),
     }
 
@@ -440,6 +447,7 @@ def get_bridge_market_status(profile_id: str) -> dict[str, Any]:
         "latest_deal_time_msc": bridge.get("latest_deal_time_msc"),
         "deal_history_truncated": bridge.get("deal_history_truncated", False),
         "deal_history_audit_truncated": bridge.get("deal_history_audit_truncated", True),
+        "deal_history_audit_lookback_hours": bridge.get("deal_history_audit_lookback_hours", 0),
         "market_data_only": True,
         "order_submission_enabled": False,
     }

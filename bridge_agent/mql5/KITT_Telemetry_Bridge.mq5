@@ -1022,7 +1022,8 @@ string BuildHeartbeatPayload(const bool include_candles)
       "\"deals\":" + deals_json + "," +
       "\"deal_history_truncated\":" + (deal_history_truncated ? "true" : "false") + "," +
       "\"audit_deals\":" + audit_deals_json + "," +
-      "\"deal_history_audit_truncated\":" + (deal_history_audit_truncated ? "true" : "false") +
+      "\"deal_history_audit_truncated\":" + (deal_history_audit_truncated ? "true" : "false") + "," +
+      "\"deal_history_audit_lookback_hours\":" + IntegerToString(MathMax(1, DealHistoryLookbackHours)) +
       "}";
 }
 
