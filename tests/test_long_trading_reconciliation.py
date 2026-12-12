@@ -301,3 +301,24 @@ def test_cumulative_partial_exits_do_not_close_against_remaining_volume(ledger_e
     assert row["volume"] == pytest.approx(0.06)
     assert result["held_partial_closure_count"] == 1
     assert result["closure_accounting_status"] == "held_open_insufficient_exit_volume"
+
+
+
+def test_netting_reversal_does_not_falsely_close_long_ledger(ledger_env):
+    owner, bridge, connect = ledger_env
+    _insert_open_ledger(connect, owner, "7020")
+    deals = [
+        _owned_deal(owner, "7020", "IN", volume=0.10),
+        _owned_deal(owner, "7020", "INOUT", volume=0.15, profit=1.20),
+        _owned_deal(owner, "7020", "OUT", volume=0.05, profit=0.40),
+    ]
+    result = ownership.reconcile_long_position_ledger(
+        "profile-ledger", bridge, deals, positions_complete=True,
+    )
+    with connect() as db:
+        row = db.execute(
+            "SELECT status FROM long_trading_position_ledger WHERE position_ticket='7020'"
+        ).fetchone()
+    assert row["status"] == "OPEN"
+    assert result["held_partial_closure_count"] == 1
+    assert result["closure_accounting_status"] == "held_open_netting_reversal_requires_review"

@@ -442,11 +442,18 @@ def reconcile_long_position_ledger(profile_id: str, bridge_snapshot: dict[str, A
             raise ValueError("Owned broker deal volume must be finite and positive.")
         bucket = totals.setdefault(ticket, {
             "gross": 0.0, "commission": 0.0, "swap": 0.0, "fees": 0.0,
-            "entry_volume": 0.0, "exit_volume": 0.0,
+            "entry_volume": 0.0, "exit_volume": 0.0, "has_inout": False,
         })
         if entry == "IN":
             bucket["entry_volume"] += deal_volume
-        elif entry in {"OUT", "OUT_BY", "INOUT"}:
+        elif entry in {"OUT", "OUT_BY"}:
+            bucket["exit_volume"] += deal_volume
+        elif entry == "INOUT":
+            # A netting reversal closes the old exposure and opens residual
+            # exposure in the opposite direction under the same position ID.
+            # Without replaying the ordered direction/volume transitions, a
+            # single cumulative entry/exit total cannot prove final closure.
+            bucket["has_inout"] = True
             bucket["exit_volume"] += deal_volume
         for key, field in (("gross","profit"),("commission","commission"),("swap","swap"),("fees","fee")):
             try:
@@ -508,6 +515,9 @@ def reconcile_long_position_ledger(profile_id: str, bridge_snapshot: dict[str, A
                  ownership["server_name"], ticket)).fetchone()
             if prior is None:
                 continue
+            if totals[ticket].get("has_inout"):
+                held_partial_closures += 1
+                continue
             entry_volume = float(totals[ticket].get("entry_volume", 0.0))
             exit_volume = float(totals[ticket].get("exit_volume", 0.0))
             tolerance = max(1e-8, entry_volume * 1e-6)
@@ -531,6 +541,8 @@ def reconcile_long_position_ledger(profile_id: str, bridge_snapshot: dict[str, A
             (profile_id,ownership["broker"],ownership["broker_account_id"],ownership["server_name"])).fetchall()
     closure_status = (
         "held_open_incomplete_position_snapshot" if not positions_complete else
+        "held_open_netting_reversal_requires_review"
+        if any(values.get("has_inout") for values in totals.values()) and held_partial_closures else
         "held_open_insufficient_exit_volume" if held_partial_closures else "complete"
     )
     return {"ownership_verified": True, "open_position_count": len(open_tickets),
