@@ -1157,7 +1157,7 @@ int OnInit()
    g_signal_poll_path = "/live-api/profiles/" + ProfileId + "/bridge/signals/poll";
    // One-second scheduler keeps command/signal polling independent from telemetry cadence.
    EventSetTimer(1);
-   Print("KITT MQL5 connector initialized. Demo order execution is enabled with independent Demo checks; Real accounts are hard-blocked.");
+   Print("KITT MQL5 connector initialized. Demo execution is enabled; Live execution is available but requires server-side account-bound arming.");
    return INIT_SUCCEEDED;
 }
 
