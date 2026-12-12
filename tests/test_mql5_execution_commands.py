@@ -1256,3 +1256,62 @@ def test_modify_reconciliation_resolves_only_exactly_owned_position(
         ).fetchone()
     assert row["state"] == "EXECUTED"
     assert row["terminal_ticket"] == "99022"
+
+
+@pytest.mark.parametrize("action", ["CLOSE", "MODIFY"])
+def test_expired_unknown_management_command_blocks_duplicate_retry(
+    command_db, demo_account, monkeypatch, action,
+):
+    command_id = "ccddeeff00112233445566778899aabb"
+    position = {
+        "ticket": "99031", "symbol": "EURUSD", "direction": "BUY",
+        "volume": 0.10, "price_open": 1.1000, "price_current": 1.1010,
+        "stop_loss": 1.0990, "take_profit": 1.1030,
+        "magic": 123456, "comment": "KQABCDEF1234",
+    }
+    original = commands.get_bridge_status
+    monkeypatch.setattr(commands, "get_bridge_status", lambda profile_id: {
+        **original(profile_id), "positions": [position],
+    })
+    past = (datetime.now(timezone.utc) - timedelta(minutes=10)).isoformat()
+    now = datetime.now(timezone.utc).isoformat()
+    with command_db() as db:
+        db.execute(
+            """INSERT INTO mt5_execution_commands
+            (command_id,profile_id,signal_id,broker,account_id,server_name,
+             command_type,owner_strategy,position_ticket,close_volume,
+             position_magic,position_comment,symbol,direction,volume,entry_price,
+             max_entry_deviation,stop_loss,take_profit,risk_percent,risk_cash,
+             estimated_margin,state,expires_at,created_at,updated_at)
+            VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)""",
+            (
+                command_id, "profile-a", "position:99031:" + command_id,
+                "HEADWAY", "12345", "Headway-Demo", action, "QUICK", "99031",
+                0.10 if action == "CLOSE" else None, 123456, "KQABCDEF1234",
+                "EURUSD", "BUY", 0.10, 1.1010, 0.0, 1.0990, 1.1030,
+                0.0, 0.0, 0.0, "UNKNOWN", past, now, now,
+            ),
+        )
+    if action == "CLOSE":
+        retry = commands.queue_demo_position_management(
+            "profile-a", action="CLOSE", position_ticket="99031",
+            close_volume=0.10, owner_magic=123456,
+            owner_comment="KQABCDEF1234",
+        )
+    else:
+        retry = commands.queue_demo_position_management(
+            "profile-a", action="MODIFY", position_ticket="99031",
+            stop_loss=1.1005, take_profit=1.1030,
+            owner_magic=123456, owner_comment="KQABCDEF1234",
+        )
+    assert retry["command_id"] == command_id
+    assert retry["state"] == "UNKNOWN"
+    assert retry["already_queued"] is True
+    with command_db() as db:
+        rows = db.execute(
+            """SELECT COUNT(*) AS count FROM mt5_execution_commands
+            WHERE profile_id='profile-a' AND position_ticket='99031'
+              AND command_type=?""",
+            (action,),
+        ).fetchone()
+    assert rows["count"] == 1
