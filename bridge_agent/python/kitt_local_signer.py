@@ -21,7 +21,7 @@ def canonical(ts,nonce,method,path,body):
 def sign(secret,ts,nonce,method,path,body):
     return hmac.new(secret.encode(),canonical(ts,nonce,method,path,body),hashlib.sha256).hexdigest()
 def validate(data,secret,profile,account,now=None):
-    if not isinstance(data,dict) or data.get("method")!="POST" or not isinstance(data.get("path"),str) or not isinstance(data.get("body"),str):raise ValueError("expected POST method, path and JSON body")
+    if not isinstance(data,dict) or data.get("method")!="POST" or not isinstance(data.get("path"),str) or not isinstance(data.get("body"),str):raise ValueError("expected POST method, path and JSON body")\n    ts=str(data.get("timestamp",""));nonce=str(data.get("nonce",""))\n    if not ts.isdigit() or abs(int(time.time() if now is None else now)-int(ts))>60:raise ValueError("timestamp outside allowed clock window")\n    if not re.fullmatch(r"[A-Za-z0-9_-]{16,128}",nonce):raise ValueError("invalid request nonce")
     path=data["path"];m=ROUTE.fullmatch(path)
     if not m or m.group("profile")!=profile:raise ValueError("route/profile not allowed")
     body=data["body"].encode()
