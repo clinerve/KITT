@@ -677,6 +677,7 @@ def poll_demo_execution_commands(profile_id: str, *, terminal_id: str, limit: in
         "demo_order_submission_enabled": bridge.get("account_trade_mode") == "DEMO",
         "live_quick_order_submission_enabled": is_live and live_armed,
         "live_long_order_submission_enabled": is_live and live_long_armed,
+        "live_order_submission_enabled": is_live and (live_armed or live_long_armed),
     }
 
 
