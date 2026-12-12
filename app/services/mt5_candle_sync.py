@@ -185,14 +185,14 @@ def sync_mt5_candle_batches(
                         )
                         research_scan["market_session"] = market_session
                         research_scan["session_policy"] = session_policy
-                        if market_session["state"] == "OPEN":
+                        if market_session["state"] == "OPEN" and quotes_fresh:
                             research_scan["demo_dispatch"] = dispatch_research_setup_to_demo_if_enabled(
                                 research_scan.get("setup"), source=source,
                             )
                         else:
                             research_scan["demo_dispatch"] = {
-                                "status": "held_market_closed",
-                                "reason": market_session["reason"],
+                                "status": "held_session_or_quote_gate",
+                                "reason": market_session["reason"] if market_session["state"] != "OPEN" else "FRESH_QUOTES_REQUIRED",
                             }
                         if profile_id and session_policy["allow_new_positions"]:
                             try:
