@@ -9,10 +9,12 @@ import re
 import time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
+from threading import Lock
 
 ROUTE = re.compile(r"^/live-api/profiles/(?P<profile>[A-Za-z0-9_-]{1,64})/bridge/(?P<route>heartbeat|signals/poll|signals/ack|execution/poll|execution/ack)$")
 NONCE = re.compile(r"^[A-Za-z0-9_-]{16,128}$")
 MAX_BODY = 8 * 1024 * 1024
+MT5_LOCK = Lock()
 
 
 def load_env(path: Path) -> None:
@@ -64,6 +66,8 @@ def validate(data: dict, secret: str, profile: str, account: dict, now: int | No
     if len(body) > MAX_BODY:
         raise ValueError("payload too large")
     payload = json.loads(body)
+    if not isinstance(payload, dict):
+        raise ValueError("bridge payload must be a JSON object")
     login, server = str(account.get("login") or ""), str(account.get("server") or "")
     broker = classify_broker(server, str(account.get("company") or ""))
     if not login.isdigit() or not server or not broker:
@@ -78,17 +82,20 @@ def validate(data: dict, secret: str, profile: str, account: dict, now: int | No
 
 
 def mt5_account() -> dict:
-    import MetaTrader5 as mt5
-    if not mt5.initialize():
-        raise RuntimeError(f"MT5 initialize failed: {mt5.last_error()}")
-    try:
-        info = mt5.account_info()
-        if info is None:
-            raise RuntimeError(f"MT5 account unavailable: {mt5.last_error()}")
-        return {"login": str(info.login), "server": str(info.server),
-                "company": str(info.company), "trade_mode": str(info.trade_mode)}
-    finally:
-        mt5.shutdown()
+    # MetaTrader5 is a process-global API. Serialize initialize/read/shutdown so
+    # concurrent HTTP requests cannot tear down one another's terminal session.
+    with MT5_LOCK:
+        import MetaTrader5 as mt5
+        if not mt5.initialize():
+            raise RuntimeError(f"MT5 initialize failed: {mt5.last_error()}")
+        try:
+            info = mt5.account_info()
+            if info is None:
+                raise RuntimeError(f"MT5 account unavailable: {mt5.last_error()}")
+            return {"login": str(info.login), "server": str(info.server),
+                    "company": str(info.company), "trade_mode": str(info.trade_mode)}
+        finally:
+            mt5.shutdown()
 
 
 class Handler(BaseHTTPRequestHandler):
