@@ -45,3 +45,46 @@ def test_live_scan_route_maps_invalid_request_to_bad_request(monkeypatch):
 
     assert error.value.status_code == 400
     assert error.value.detail == "Unsupported instrument."
+
+
+@pytest.mark.parametrize(
+    "connected, expected_override",
+    [(True, False), (False, None)],
+)
+def test_market_session_route_uses_only_fresh_broker_session_state(
+    monkeypatch, connected, expected_override,
+):
+    captured = {}
+    bridge = {
+        "connected": connected,
+        "authenticated": connected,
+        "instruments": [{
+            "symbol": "EURUSD",
+            "trade_session_known": True,
+            "trade_session_open": False,
+            "quote_fresh": False,
+            "quote_usable": False,
+        }],
+    }
+    monkeypatch.setattr(feed_routes, "get_bridge_status", lambda profile_id: bridge)
+
+    def fake_session(symbol, broker_session_open=None):
+        captured["broker_session_open"] = broker_session_open
+        return {
+            "symbol": symbol,
+            "state": "CLOSED" if broker_session_open is False else "OPEN",
+            "reason": "BROKER_REPORTED_CLOSED" if broker_session_open is False else "SCHEDULE_FALLBACK",
+            "existing_positions_policy": "PRESERVE_AND_RECONCILE",
+        }
+
+    monkeypatch.setattr(feed_routes, "get_market_session", fake_session)
+    monkeypatch.setattr(feed_routes, "record_market_session_state", lambda session: {"persisted": True})
+    monkeypatch.setattr(
+        feed_routes, "build_market_session_policy",
+        lambda session, **kwargs: {"allow_new_positions": False, "quotes_fresh": kwargs["quotes_fresh"]},
+    )
+
+    result = feed_routes.market_session("EURUSD")
+
+    assert captured["broker_session_open"] is expected_override
+    assert result["policy"]["quotes_fresh"] is False
