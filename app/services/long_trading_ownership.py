@@ -413,6 +413,7 @@ def reconcile_long_position_ledger(profile_id: str, bridge_snapshot: dict[str, A
     open_tickets = {str(p.get("position_id") or p["ticket"]) for p in matched["owned_positions"]}
     # Deals must carry both ownership tags; never attribute account-wide P/L by symbol alone.
     totals: dict[str, dict[str, float]] = {}
+    seen_deal_tickets: set[str] = set()
     for d in deals:
         if not isinstance(d, dict):
             raise ValueError("Broker deal history contains malformed data.")
@@ -423,14 +424,30 @@ def reconcile_long_position_ledger(profile_id: str, bridge_snapshot: dict[str, A
             raise ValueError("Broker deal has ambiguous Long ownership tags.")
         if not (magic_ok and comment_ok):
             continue
+        deal_ticket = str(d.get("ticket") or "")
+        if not deal_ticket or deal_ticket in seen_deal_tickets:
+            raise ValueError("Owned broker deal history contains a missing or duplicate deal ticket.")
+        seen_deal_tickets.add(deal_ticket)
         ticket = str(d.get("position_id") or d.get("position_ticket") or "")
         if not ticket:
             raise ValueError("Owned broker deal is missing its position identifier.")
+        entry = str(d.get("entry") or "").upper()
+        if entry not in {"IN", "OUT", "OUT_BY", "INOUT"}:
+            raise ValueError("Owned broker deal has an unsupported entry classification.")
+        try:
+            deal_volume = float(d.get("volume"))
+        except (TypeError, ValueError, OverflowError) as error:
+            raise ValueError("Owned broker deal has an invalid volume.") from error
+        if not math.isfinite(deal_volume) or deal_volume <= 0:
+            raise ValueError("Owned broker deal volume must be finite and positive.")
         bucket = totals.setdefault(ticket, {"gross": 0.0, "commission": 0.0, "swap": 0.0, "fees": 0.0, "exit_volume": 0.0})
-        if d.get("entry") in {"OUT", "OUT_BY", "INOUT"}:
-            bucket["exit_volume"] += float(d.get("volume") or 0.0)
+        if entry in {"OUT", "OUT_BY", "INOUT"}:
+            bucket["exit_volume"] += deal_volume
         for key, field in (("gross","profit"),("commission","commission"),("swap","swap"),("fees","fee")):
-            value = float(d.get(field) or 0.0)
+            try:
+                value = float(d.get(field) or 0.0)
+            except (TypeError, ValueError, OverflowError) as error:
+                raise ValueError("Broker deal contains an invalid P/L or cost value.") from error
             if not math.isfinite(value):
                 raise ValueError("Broker deal contains a non-finite P/L or cost value.")
             bucket[key] += value
@@ -440,13 +457,23 @@ def reconcile_long_position_ledger(profile_id: str, bridge_snapshot: dict[str, A
             symbol = str(p.get("symbol") or "")
             direction = str(p.get("type") or p.get("direction") or "").upper()
             direction = "BUY" if direction in {"BUY","0"} else "SELL" if direction in {"SELL","1"} else ""
-            volume, price = float(p.get("volume") or 0), float(p.get("price_open") or p.get("open_price") or 0)
-            if symbol not in {"EURUSD","XAUUSD"} or direction not in {"BUY","SELL"} or volume <= 0 or price <= 0:
-                raise ValueError("Owned open position is missing valid instrument, direction, volume or entry price.")
+            try:
+                volume = float(p.get("volume") or 0)
+                price = float(p.get("price_open") or p.get("open_price") or 0)
+                floating_profit = float(p.get("profit") or 0)
+                floating_swap = float(p.get("swap") or 0)
+            except (TypeError, ValueError, OverflowError) as error:
+                raise ValueError("Owned open position contains invalid numeric fields.") from error
+            if (symbol not in {"EURUSD","XAUUSD"} or direction not in {"BUY","SELL"}
+                or not all(math.isfinite(value) for value in (volume, price, floating_profit, floating_swap))
+                or volume <= 0 or price <= 0):
+                raise ValueError("Owned open position is missing valid instrument, direction, volume, entry price or finite P/L.")
             costs = totals.get(ticket, {})
-            gross = float(costs.get("gross", 0)) + float(p.get("profit") or 0)
+            gross = float(costs.get("gross", 0)) + floating_profit
             commission = float(costs.get("commission", 0))
-            swap = float(p.get("swap") if p.get("swap") is not None else costs.get("swap", 0))
+            # Realised swap from partial exits and current floating swap are
+            # distinct amounts; both belong in the position's net P/L.
+            swap = float(costs.get("swap", 0)) + floating_swap
             fees = float(costs.get("fees", 0))
             db.execute("""INSERT INTO long_trading_position_ledger
                 (profile_id,broker,broker_account_id,server_name,position_ticket,symbol,direction,volume,
