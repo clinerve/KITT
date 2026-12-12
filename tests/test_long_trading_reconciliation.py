@@ -516,6 +516,15 @@ def test_netting_reversal_with_residual_opposite_exposure_stays_open(ledger_env)
 def test_long_ledger_reconciliation_is_order_independent_and_replay_safe(ledger_env):
     owner, bridge, connect = ledger_env
     _insert_open_ledger(connect, owner, "7024")
+    # A complete snapshot must confirm the residual 0.06-lot position after
+    # the broker reports a 0.04-lot partial exit from the original 0.10 lot.
+    position = {
+        "ticket": "7024", "position_id": "7024", "symbol": "EURUSD",
+        "type": "BUY", "volume": 0.06, "price_open": 1.1000,
+        "profit": 0.0, "swap": 0.0, "magic": owner["magic_number"],
+        "comment": owner["comment_tag"] + ":abcdef012345",
+    }
+    bridge = {**bridge, "positions": [position]}
     deals = [
         _owned_deal(owner, "7024", "IN", volume=0.10, commission=-0.10),
         _owned_deal(owner, "7024", "OUT", volume=0.04, profit=0.60, commission=-0.04),
@@ -536,7 +545,7 @@ def test_long_ledger_reconciliation_is_order_independent_and_replay_safe(ledger_
                FROM long_trading_position_ledger WHERE position_ticket='7024'"""
         ).fetchone()
     assert row["status"] == "OPEN"
-    assert row["volume"] == pytest.approx(0.10)
+    assert row["volume"] == pytest.approx(0.06)
     assert row["gross_pnl"] == pytest.approx(0.60)
     assert row["commission"] == pytest.approx(-0.14)
     assert row["net_pnl"] == pytest.approx(0.46)
