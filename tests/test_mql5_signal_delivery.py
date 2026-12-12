@@ -385,7 +385,7 @@ def test_acknowledgement_rejects_signal_from_previous_account_binding(signal_db,
         delivery, "get_profile_broker",
         lambda profile_id: {"broker": "HEADWAY", "account_id": "new-demo-account"},
     )
-    with pytest.raises(ValueError, match="different broker/account binding"):
+    with pytest.raises(ValueError, match="different broker/account/server binding"):
         delivery.acknowledge_signal(
             "profile-a", published["signal_id"], outcome="RECEIVED",
         )

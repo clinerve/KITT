@@ -944,3 +944,32 @@ def test_pending_command_from_previous_account_is_not_delivered_after_profile_sw
         ).fetchone()
     assert row["state"] == "QUEUED"
     assert row["account_id"] == "12345"
+
+
+def test_delivered_command_timeout_is_quarantined_until_broker_reconciliation(
+    command_db, demo_account, monkeypatch,
+):
+    command = commands.poll_demo_execution_commands(
+        "profile-a", terminal_id="terminal-a",
+    )["commands"][0]
+    future = datetime.now(timezone.utc) + timedelta(minutes=5)
+    monkeypatch.setattr(commands, "_now", lambda: future)
+
+    retry = commands.poll_demo_execution_commands(
+        "profile-a", terminal_id="terminal-a",
+    )
+    assert retry["count"] == 0
+    with command_db() as db:
+        row = db.execute(
+            "SELECT state,result_json,terminal_id FROM mt5_execution_commands WHERE command_id=?",
+            (command["command_id"],),
+        ).fetchone()
+    assert row["state"] == "UNKNOWN"
+    assert row["terminal_id"] == "terminal-a"
+    assert json.loads(row["result_json"])["reconciliation_required"] is True
+
+    # UNKNOWN is never reissued as a fresh order after a restart or timeout.
+    retry_again = commands.poll_demo_execution_commands(
+        "profile-a", terminal_id="terminal-a",
+    )
+    assert retry_again["count"] == 0
