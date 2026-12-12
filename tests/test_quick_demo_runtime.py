@@ -516,3 +516,85 @@ def test_repeated_quick_demo_monitor_cycles_do_not_realise_positions_twice(
         first["position_id"]: 1,
         second["position_id"]: 1,
     }
+
+
+
+def test_quick_demo_closing_session_recovers_after_interrupted_multi_position_close(
+    runtime_db, monkeypatch
+):
+    monkeypatch.setattr(
+        "app.services.learning.record_demo_learning_observation",
+        lambda position_id: {"status": "recorded"},
+    )
+    account = demo_account.create_demo_account(
+        name="Quick Demo Interrupted Close Recovery",
+        starting_balance=10_000,
+        leverage_ceiling=10,
+    )
+    session = quick_trading.start_quick_session(account["id"], 10)
+    first = _create_runtime_position(
+        account, session, quantity=1000, setup_id="recovery-setup-1",
+    )
+    second = _create_runtime_position(
+        account, session, quantity=2000, setup_id="recovery-setup-2",
+    )
+    trading_control.set_control("AUTONOMOUS_DEMO")
+    _fresh_feed(monkeypatch, close_price=1.12000)
+
+    real_close = quick_demo_runtime.close_simulated_position
+    attempted = []
+
+    def interrupt_second_close(position_id, close_price, reason):
+        attempted.append(position_id)
+        if position_id == second["position_id"]:
+            raise ValueError("simulated worker interruption before close")
+        return real_close(position_id, close_price, reason)
+
+    monkeypatch.setattr(
+        quick_demo_runtime, "close_simulated_position", interrupt_second_close,
+    )
+    interrupted = quick_demo_runtime.process_quick_demo_session(
+        session["id"], source="mt5_bridge:headway:6475712",
+    )
+
+    assert attempted == [first["position_id"], second["position_id"]]
+    assert interrupted["status"] == "closing_waiting_for_fresh_price"
+    assert interrupted["session"]["status"] == "CLOSING"
+    assert interrupted["open_session_position_count"] == 1
+    assert {item["id"] for item in demo_account.list_demo_positions(
+        account["id"], "CLOSED",
+    )} == {first["position_id"]}
+    assert [item["id"] for item in demo_account.list_demo_positions(
+        account["id"], "OPEN",
+    )] == [second["position_id"]]
+
+    # Restore the real close operation, as a replacement worker would use.
+    monkeypatch.setattr(
+        quick_demo_runtime, "close_simulated_position", real_close,
+    )
+    recovered = quick_demo_runtime.process_quick_demo_session(
+        session["id"], source="mt5_bridge:headway:6475712",
+    )
+
+    assert recovered["status"] == "completed"
+    assert recovered["session"]["status"] == "COMPLETED"
+    assert recovered["open_session_position_count"] == 0
+    assert demo_account.account_metrics(account["id"])["balance"] == pytest.approx(
+        10_060.0,
+    )
+    assert demo_account.account_metrics(account["id"])["open_positions"] == 0
+
+    with demo_account.connect() as db:
+        close_events = db.execute(
+            """SELECT reference_id, COUNT(*) AS total
+               FROM kitt_demo_ledger
+               WHERE account_id = ? AND event_type = 'POSITION_CLOSED'
+               GROUP BY reference_id""",
+            (account["id"],),
+        ).fetchall()
+    assert {row["reference_id"]: row["total"] for row in close_events} == {
+        first["position_id"]: 1,
+        second["position_id"]: 1,
+    }
+    assert recovered["broker_orders_enabled"] is False
+    assert recovered["broker_position_closure_enabled"] is False
