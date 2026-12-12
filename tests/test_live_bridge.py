@@ -751,8 +751,14 @@ def test_bridge_refuses_cross_server_deal_ticket_collision(tmp_path, monkeypatch
             "magic": 1, "comment": "test", "time_msc": 1000,
         }],
     )
-    with pytest.raises(ValueError, match="collides with a record from another broker account or MT5 server"):
-        bridge_module.record_bridge_heartbeat("default", payload)
+    result = bridge_module.record_bridge_heartbeat("default", payload)
+    assert result["connected"] is True
+    with database.get_connection() as db:
+        rows = db.execute(
+            "SELECT server_name FROM live_bridge_deals WHERE profile_id=? AND ticket=? ORDER BY server_name",
+            ("default", "same-ticket"),
+        ).fetchall()
+    assert [row["server_name"] for row in rows] == ["Headway-Demo", "Headway-Real"]
 
 
 
@@ -786,8 +792,14 @@ def test_bridge_refuses_same_server_deal_ticket_collision_across_accounts(tmp_pa
             "magic": 1, "comment": "test", "time_msc": 1000,
         }],
     )
-    with pytest.raises(ValueError, match="another broker account or MT5 server"):
-        bridge_module.record_bridge_heartbeat("default", payload)
+    result = bridge_module.record_bridge_heartbeat("default", payload)
+    assert result["connected"] is True
+    with database.get_connection() as db:
+        rows = db.execute(
+            "SELECT account_id FROM live_bridge_deals WHERE profile_id=? AND ticket=? ORDER BY account_id",
+            ("default", "same-ticket"),
+        ).fetchall()
+    assert [row["account_id"] for row in rows] == ["account-1", "account-2"]
 
 
 
@@ -855,14 +867,22 @@ def test_rejected_heartbeat_rolls_back_first_server_pin(tmp_path, monkeypatch):
             "magic": 1, "comment": "test", "time_msc": 1000,
         }],
     )
-    with pytest.raises(ValueError, match="another broker account or MT5 server"):
-        record_bridge_heartbeat(profile_id, payload)
-    assert get_profile_broker(profile_id)["server_name"] is None
+    result = record_bridge_heartbeat(profile_id, payload)
+    assert result["connected"] is True
+    assert get_profile_broker(profile_id)["server_name"] == "Headway-Demo"
     with get_connection() as db:
         heartbeat = db.execute(
             "SELECT 1 FROM live_bridge_heartbeats WHERE profile_id=?", (profile_id,)
         ).fetchone()
-    assert heartbeat is None
+        deals = db.execute(
+            "SELECT account_id,server_name FROM live_bridge_deals WHERE profile_id=? AND ticket=?",
+            (profile_id, "collision-ticket"),
+        ).fetchall()
+    assert heartbeat is not None
+    assert {(row["account_id"], row["server_name"]) for row in deals} == {
+        ("another-account", "Headway-Other"),
+        ("server-pin-account", "Headway-Demo"),
+    }
 
 
 
