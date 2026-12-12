@@ -505,7 +505,12 @@ async def bridge_heartbeat(profile_id: str, payload: BridgeHeartbeatRequest, req
             instrument = next((item for item in payload.instruments if item.symbol == symbol), None)
             broker_session_open = (
                 instrument.trade_session_open
-                if instrument is not None and instrument.trade_session_known
+                if (
+                    payload.terminal_connected is True
+                    and payload.authenticated is True
+                    and instrument is not None
+                    and instrument.trade_session_known
+                )
                 else None
             )
             session = get_market_session(symbol, broker_session_open=broker_session_open)
