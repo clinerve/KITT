@@ -5,7 +5,7 @@
 
 KITT is an independent market-intelligence, historical-research and virtual paper-simulation workspace built with FastAPI, SQLite and a responsive browser dashboard.
 
-**Target operating architecture:** KITT has two isolated environments: DEMO (an internal virtual account) and LIVE (a separately connected broker account). Both are intended to consume the shared market-intelligence pipeline, while account balances, positions, orders, fills, histories, risk state and permissions remain strictly isolated. DEMO simulation is implemented. The market-data adapter and 60-second monitor polling are implemented but require a configured endpoint and end-to-end provider validation. LIVE is currently a `NOT_CONNECTED` placeholder: a broker adapter, live order lifecycle, reconciliation and LIVE-mode controls are not yet implemented. Do not represent the target architecture as already operational.
+**Operating architecture:** KITT has isolated DEMO and LIVE environments. DEMO includes an internal SQLite virtual ledger. LIVE is a selectable capability, not proof of a connected broker or permission to trade. The authenticated MT5 Expert Advisor bridge, account-bound telemetry, candle synchronization, signal delivery and guarded execution-command transport are implemented in the integration branch. A fresh authenticated terminal, exact broker/account/server binding, verified current market data, complete reconciliation and explicit environment-specific permissions are still required. Broker order execution remains disabled by default; never treat a successful API health check or EA compile as proof of broker readiness.
 
 ## Quick start
 
@@ -25,7 +25,7 @@ On Windows, activate the environment with `.venv\\Scripts\\activate`.
 
 ## Market data configuration
 
-KITT does not ship fabricated market prices or a preconfigured market-data vendor. Configure a trusted HTTPS JSON candle endpoint in `.env`:
+KITT does not ship fabricated market prices or a preconfigured external market-data vendor. The authenticated MT5 EA can supply broker candles when its account identity and telemetry are verified. An optional trusted HTTPS JSON candle endpoint can also be configured in `.env`:
 
 - `KITT_MARKET_DATA_URL`: HTTPS endpoint. KITT appends `symbol`, `timeframe` and `limit` query parameters.
 - `KITT_MARKET_DATA_TOKEN`: optional bearer token.
@@ -68,7 +68,7 @@ When **Autonomous Demo** permission is enabled, the control API can dispatch a b
 - Scheduled research cycles re-check active/pending setup validity only against fresh, timestamp-validated candles. A setup whose stop reference is crossed is terminally invalidated and recorded in lifecycle history; the cycle then searches for a fresh qualifying setup. Stale, malformed, future-dated or missing data never invalidates a setup or creates a replacement. During the standard New York FX weekend closure, stale data is reported as `market_closed` rather than treated as a feed failure.
 - A persistent in-process schedule worker starts with the API, polls enabled schedules every 15 seconds, and exposes health at `GET /scheduler-api/worker`. The Market Analysis workspace includes controls for enabling/disabling per-symbol/timeframe schedules and inspecting worker health. It runs scheduled research/setup monitoring and checks open virtual demo positions against fresh stored M1 candle closes. It does not use stale/closed-market data, and it cannot submit broker orders. The host still needs a process supervisor/restart policy for genuine 24/7 availability. A persistent, account-scoped demo sizing profile is available in Trading Zone. When enabled, it supplies quantity and leverage to setup dispatch, caps setups considered per cycle, and enforces a concurrent virtual-position ceiling. Direct queue requests that conflict with the enabled profile are rejected. The concurrent-position ceiling is rechecked inside a serialized SQLite write transaction, preventing simultaneous requests from exceeding the configured cap. The central demo risk gate still applies; the profile does not enable unattended dispatch. Unattended demo dispatch remains disabled until its complete lifecycle and recovery tests are accepted.
 
-DEMO dispatch remains virtual and uses the internal demo ledger. `GET /control-api/environments` describes the current environment contract; LIVE reports `NOT_CONNECTED` until a broker adapter, account reconciliation, order lifecycle, risk controls and explicit LIVE permission are implemented and tested. The intended future LIVE bridge must reuse the market-intelligence pipeline without sharing DEMO account state or routing DEMO orders to a broker.
+DEMO dispatch remains virtual and uses the internal demo ledger. `GET /control-api/environments` describes the environment contract. The LIVE bridge is present but reports disconnected/not-ready until a matching MT5 terminal is authenticated and account-bound, market data is fresh, broker state is reconciled, and all independent risk and execution gates pass. DEMO and LIVE account state remain isolated.
 
 ## Always-on deployment
 
@@ -98,8 +98,8 @@ git diff --check
 ## Safety and data integrity
 
 - Demo balances, fills, positions, leverage and P&L are virtual simulation values only.
-- LIVE is currently a disconnected placeholder; there is no broker execution adapter or live order route.
-- Market feed health must be established by actual ingestion, not merely by endpoint configuration.
+- LIVE capability selection does not imply broker connectivity or execution readiness. Keep all EA execution inputs false during integration and validation.
+- Market feed health must be established by fresh, authenticated ingestion for the intended broker account; stale or rejected candles must remain visible as warnings/failures.
 - Missing data is represented as unavailable; KITT must not invent candles, prices, volume, spread or account values.
 - Backtest and strategy results are research observations, not promises of future performance.
 

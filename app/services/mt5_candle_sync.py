@@ -4,7 +4,7 @@ from __future__ import annotations
 import csv
 import io
 import time
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from typing import Any
 
 from app.services.data_quality import inspect_candles
@@ -45,6 +45,7 @@ def sync_mt5_candle_batches(
     results: list[dict[str, Any]] = []
 
     for batch in batches:
+        timestamp_diagnostics: dict[str, Any] | None = None
         symbol = batch.symbol
         timeframe = batch.timeframe
         try:
@@ -73,8 +74,26 @@ def sync_mt5_candle_batches(
                 raise ValueError("Candle timestamp is missing.")
             if any(right <= left for left, right in zip(timestamps, timestamps[1:])):
                 raise ValueError("MT5 candles must be strictly chronological with no duplicates.")
-            if any(item.timestamp() > time.time() + 60 for item in timestamps):
-                raise ValueError("MT5 candle timestamps cannot be in the future.")
+            checked_at = datetime.now(timezone.utc)
+            future_timestamps = [
+                item for item in timestamps
+                if item > checked_at + timedelta(seconds=60)
+            ]
+            timestamp_diagnostics = {
+                "checked_at_utc": checked_at.isoformat(),
+                "earliest_candle_utc": min(timestamps).isoformat(),
+                "latest_candle_utc": max(timestamps).isoformat(),
+                "future_tolerance_seconds": 60,
+                "future_timestamp_count": len(future_timestamps),
+                "maximum_future_seconds": round(
+                    max((item - checked_at).total_seconds() for item in future_timestamps), 3
+                ) if future_timestamps else 0,
+            }
+            if future_timestamps:
+                raise ValueError(
+                    "MT5 candle timestamps cannot be in the future "
+                    f"(latest is {timestamp_diagnostics['maximum_future_seconds']} seconds ahead)."
+                )
 
             quality = inspect_candles(candles, timeframe)
             if quality["status"] == "failed":
@@ -96,7 +115,7 @@ def sync_mt5_candle_batches(
                 received_count=len(candles),
                 latest_timestamp=latest_timestamp,
                 message="Closed MT5 candles synchronized into KITT market data.",
-                details={"source": source, "quality": quality},
+                details={"source": source, "quality": quality, "timestamp_diagnostics": timestamp_diagnostics},
             )
             demo_runtime = {
                 "source": source,
@@ -186,6 +205,7 @@ def sync_mt5_candle_batches(
                 "demo_runtime": demo_runtime,
                 "received": len(candles),
                 "quality": quality,
+                "timestamp_diagnostics": timestamp_diagnostics,
                 "import": imported,
             })
         except (KeyError, TypeError, ValueError, OverflowError) as error:
@@ -195,7 +215,7 @@ def sync_mt5_candle_batches(
                 timeframe=timeframe,
                 status="failed",
                 message=str(error)[:500],
-                details={"source": source},
+                details={"source": source, "timestamp_diagnostics": timestamp_diagnostics},
             )
             results.append({
                 "symbol": symbol,
@@ -203,6 +223,7 @@ def sync_mt5_candle_batches(
                 "status": "rejected",
                 "received": len(getattr(batch, "candles", [])),
                 "error": str(error)[:300],
+                "timestamp_diagnostics": timestamp_diagnostics,
             })
 
     accepted = sum(item["status"] in {"healthy", "warning"} for item in results)

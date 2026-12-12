@@ -89,6 +89,11 @@ def test_mt5_candle_sync_rejects_future_timestamps(monkeypatch):
     assert result["results"][0]["status"] == "rejected"
     assert called is False
     assert feed_events[0]["status"] == "failed"
+    diagnostics = result["results"][0]["timestamp_diagnostics"]
+    assert diagnostics["future_timestamp_count"] == 30
+    assert diagnostics["future_tolerance_seconds"] == 60
+    assert diagnostics["maximum_future_seconds"] > 0
+    assert feed_events[0]["details"]["timestamp_diagnostics"] == diagnostics
 
 
 def test_mt5_candle_sync_rejects_bad_batch_without_stopping_other_batches(monkeypatch):
