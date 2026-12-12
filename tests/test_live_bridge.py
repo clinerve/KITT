@@ -688,3 +688,32 @@ def test_legacy_deal_rows_without_server_attribution_are_excluded(tmp_path, monk
     result = bridge_module.get_bridge_deal_history("default", limit=10)
     assert result["deals"] == []
     assert result["deal_count"] == 0
+
+
+
+def test_bridge_deal_history_isolated_by_exact_mt5_server(tmp_path, monkeypatch):
+    import json
+    from app.db import database
+    from app.live import bridge as bridge_module
+
+    monkeypatch.setattr(database, "DATABASE_PATH", tmp_path / "server-isolation.db")
+    bridge_module.initialise_live_bridge_schema()
+    monkeypatch.setattr(bridge_module, "get_bridge_status", lambda profile_id: {
+        "status": "CONNECTED", "connected": True, "broker": "HEADWAY",
+        "account_id": "account-1", "server": "Headway-Demo", "deal_count": 1,
+        "deal_history_truncated": False,
+    })
+    with database.get_connection() as db:
+        for ticket, server in (("demo-deal", "Headway-Demo"), ("other-deal", "Headway-Real")):
+            deal = {"ticket": ticket, "time_msc": 2000}
+            db.execute("""INSERT INTO live_bridge_deals (
+                profile_id, broker, account_id, server_name, ticket, position_id, symbol,
+                time_msc, payload_json, first_seen_at, last_seen_at
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""", (
+                "default", "HEADWAY", "account-1", server, ticket, "position-1",
+                "XAUUSD", 2000, json.dumps(deal), "now", "now",
+            ))
+
+    result = bridge_module.get_bridge_deal_history("default", limit=10)
+    assert [deal["ticket"] for deal in result["deals"]] == ["demo-deal"]
+    assert result["deal_count"] == 1
