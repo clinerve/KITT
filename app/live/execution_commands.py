@@ -1127,6 +1127,8 @@ def queue_long_trading_entry(profile_id: str, signal_id: str) -> dict[str, Any]:
     if row is None:
         raise ValueError("Approved setup signal was not found.")
     signal = dict(row)
+    if signal.get("owner_strategy") != "LONG":
+        raise ValueError("This acknowledged signal is not assigned to Long Trading.")
     if signal.get("state") != "ACKNOWLEDGED":
         raise ValueError("The terminal must acknowledge the setup before Long execution.")
     if signal.get("broker") != ownership["broker"] or str(signal.get("account_id")) != ownership["broker_account_id"]:
