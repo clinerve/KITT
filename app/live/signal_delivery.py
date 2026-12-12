@@ -57,6 +57,7 @@ def initialise_signal_delivery_schema() -> None:
             CREATE TABLE IF NOT EXISTS live_bridge_signals (
                 signal_id TEXT PRIMARY KEY,
                 profile_id TEXT NOT NULL,
+                owner_strategy TEXT NOT NULL DEFAULT 'QUICK' CHECK(owner_strategy IN ('QUICK','LONG')),
                 broker TEXT NOT NULL,
                 account_id TEXT NOT NULL,
                 setup_id TEXT NOT NULL,
@@ -86,6 +87,8 @@ def initialise_signal_delivery_schema() -> None:
         columns = {row["name"] for row in db.execute("PRAGMA table_info(live_bridge_signals)").fetchall()}
         if "risk_assessment_json" not in columns:
             db.execute("ALTER TABLE live_bridge_signals ADD COLUMN risk_assessment_json TEXT NOT NULL DEFAULT '{}'")
+        if "owner_strategy" not in columns:
+            db.execute("ALTER TABLE live_bridge_signals ADD COLUMN owner_strategy TEXT NOT NULL DEFAULT 'QUICK'")
         db.execute("""CREATE INDEX IF NOT EXISTS idx_live_bridge_signals_poll
             ON live_bridge_signals(profile_id, state, expires_at, created_at)""")
 
@@ -96,8 +99,11 @@ def publish_approved_signal(
     *,
     risk_assessment: dict[str, Any],
     approval_ref: str,
+    owner_strategy: str = "QUICK",
 ) -> dict[str, Any]:
     """Publish only when the internal delivery-risk gate explicitly approves."""
+    if owner_strategy not in {"QUICK", "LONG"}:
+        raise ValueError("Signal owner strategy must be QUICK or LONG.")
     if (
         not isinstance(risk_assessment, dict)
         or risk_assessment.get("decision") != "approved_for_delivery"
@@ -167,14 +173,14 @@ def publish_approved_signal(
     with get_connection() as db:
         db.execute("""
             INSERT OR IGNORE INTO live_bridge_signals (
-                signal_id, profile_id, broker, account_id, setup_id, approval_ref,
+                signal_id, profile_id, owner_strategy, broker, account_id, setup_id, approval_ref,
                 risk_assessment_json, symbol, direction, timeframe, entry_price, stop_loss,
                 target_1, target_2, target_3, score, strategy_name,
                 strategy_version, candle_timestamp, expires_at, state,
                 created_at, updated_at
-            ) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)
+            ) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)
         """, (
-            signal_id, profile_id, binding["broker"], str(binding["account_id"]),
+            signal_id, profile_id, owner_strategy, binding["broker"], str(binding["account_id"]),
             str(setup["id"]), approval_ref, json.dumps(risk_assessment, sort_keys=True),
             setup["symbol"], direction,
             str(setup["timeframe"]), numeric["entry_price"], numeric["stop_loss"],
@@ -188,11 +194,13 @@ def publish_approved_signal(
             "SELECT * FROM live_bridge_signals WHERE profile_id=? AND setup_id=?",
             (profile_id, str(setup["id"])),
         ).fetchone()
+    if row["owner_strategy"] != owner_strategy:
+        raise ValueError("This setup is already assigned to a different execution strategy.")
     return dict(row)
 
 
 def publish_research_scan_if_eligible(
-    profile_id: str, scan_result: dict[str, Any]
+    profile_id: str, scan_result: dict[str, Any], *, owner_strategy: str = "LONG"
 ) -> dict[str, Any]:
     """Run the strict research/context/feed gate, then publish one account-bound signal."""
     setup = scan_result.get("setup") if isinstance(scan_result, dict) else None
@@ -267,6 +275,7 @@ def publish_research_scan_if_eligible(
         setup,
         risk_assessment=assessment,
         approval_ref=approval_ref,
+        owner_strategy=owner_strategy,
     )
     return {"status": "published", "signal_id": signal["signal_id"], "risk_assessment": assessment}
 
@@ -360,6 +369,7 @@ def poll_signals(profile_id: str, *, limit: int = 10) -> dict[str, Any]:
         signals.append({
             "signal_id": item["signal_id"],
             "setup_id": item["setup_id"],
+            "owner_strategy": item["owner_strategy"],
             "broker": item["broker"],
             "account_id": item["account_id"],
             "risk_approved": True,
