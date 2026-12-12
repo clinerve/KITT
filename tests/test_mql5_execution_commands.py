@@ -1158,3 +1158,101 @@ def test_live_modify_remains_deliverable_after_all_entry_permissions_are_off(
     assert command["command_type"] == "MODIFY"
     assert command["stop_loss"] == pytest.approx(1.1005)
     assert delivered["live_order_submission_enabled"] is False
+
+
+@pytest.mark.parametrize("ownership_override", [
+    {"magic": 123457, "comment": "KQABCDEF1234"},
+    {"magic": 123456, "comment": "KQFOREIGN9999"},
+])
+def test_modify_reconciliation_requires_exact_position_ownership(
+    command_db, demo_account, monkeypatch, ownership_override,
+):
+    command_id = "aabbccddeeff00112233445566778899"
+    position = {
+        "ticket": "99021", "symbol": "EURUSD", "direction": "BUY",
+        "volume": 0.10, "price_open": 1.1000, "price_current": 1.1010,
+        "stop_loss": 1.1005, "take_profit": 1.1030,
+        "magic": ownership_override["magic"],
+        "comment": ownership_override["comment"],
+    }
+    original = commands.get_bridge_status
+    monkeypatch.setattr(commands, "get_bridge_status", lambda profile_id: {
+        **original(profile_id), "positions": [position],
+    })
+    with command_db() as db:
+        db.execute(
+            """INSERT INTO mt5_execution_commands
+            (command_id,profile_id,signal_id,broker,account_id,server_name,
+             command_type,position_ticket,position_magic,position_comment,
+             symbol,direction,volume,entry_price,max_entry_deviation,stop_loss,
+             take_profit,risk_percent,risk_cash,estimated_margin,state,
+             expires_at,created_at,updated_at)
+            VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)""",
+            (
+                command_id, "profile-a", "modify:" + command_id, "HEADWAY",
+                "12345", "Headway-Demo", "MODIFY", "99021", 123456,
+                "KQABCDEF1234", "EURUSD", "BUY", 0.10, 1.1010, 0.0,
+                1.1005, 1.1030, 0.0, 0.0, 0.0, "UNKNOWN",
+                (datetime.now(timezone.utc) + timedelta(minutes=1)).isoformat(),
+                datetime.now(timezone.utc).isoformat(),
+                datetime.now(timezone.utc).isoformat(),
+            ),
+        )
+    result = commands.reconcile_demo_execution_commands(
+        "profile-a", broker="HEADWAY", account_id="12345",
+        server_name="Headway-Demo", positions=[position], deals=[],
+    )
+    assert result == {"matched": 0, "updated": 0}
+    with command_db() as db:
+        row = db.execute(
+            "SELECT state FROM mt5_execution_commands WHERE command_id=?",
+            (command_id,),
+        ).fetchone()
+    assert row["state"] == "UNKNOWN"
+
+
+def test_modify_reconciliation_resolves_only_exactly_owned_position(
+    command_db, demo_account, monkeypatch,
+):
+    command_id = "bbccddeeff00112233445566778899aa"
+    position = {
+        "ticket": "99022", "symbol": "EURUSD", "direction": "BUY",
+        "volume": 0.10, "price_open": 1.1000, "price_current": 1.1010,
+        "stop_loss": 1.1005, "take_profit": 1.1030,
+        "magic": 123456, "comment": "KQABCDEF1234",
+    }
+    original = commands.get_bridge_status
+    monkeypatch.setattr(commands, "get_bridge_status", lambda profile_id: {
+        **original(profile_id), "positions": [position],
+    })
+    with command_db() as db:
+        db.execute(
+            """INSERT INTO mt5_execution_commands
+            (command_id,profile_id,signal_id,broker,account_id,server_name,
+             command_type,position_ticket,position_magic,position_comment,
+             symbol,direction,volume,entry_price,max_entry_deviation,stop_loss,
+             take_profit,risk_percent,risk_cash,estimated_margin,state,
+             expires_at,created_at,updated_at)
+            VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)""",
+            (
+                command_id, "profile-a", "modify:" + command_id, "HEADWAY",
+                "12345", "Headway-Demo", "MODIFY", "99022", 123456,
+                "KQABCDEF1234", "EURUSD", "BUY", 0.10, 1.1010, 0.0,
+                1.1005, 1.1030, 0.0, 0.0, 0.0, "UNKNOWN",
+                (datetime.now(timezone.utc) + timedelta(minutes=1)).isoformat(),
+                datetime.now(timezone.utc).isoformat(),
+                datetime.now(timezone.utc).isoformat(),
+            ),
+        )
+    result = commands.reconcile_demo_execution_commands(
+        "profile-a", broker="HEADWAY", account_id="12345",
+        server_name="Headway-Demo", positions=[position], deals=[],
+    )
+    assert result == {"matched": 1, "updated": 1}
+    with command_db() as db:
+        row = db.execute(
+            "SELECT state,terminal_ticket FROM mt5_execution_commands WHERE command_id=?",
+            (command_id,),
+        ).fetchone()
+    assert row["state"] == "EXECUTED"
+    assert row["terminal_ticket"] == "99022"

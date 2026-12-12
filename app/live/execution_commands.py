@@ -883,6 +883,16 @@ def reconcile_demo_execution_commands(
                 position = positions_by_ticket.get(str(row["position_ticket"] or ""))
                 if position is None:
                     continue
+                # A matching ticket and stop/target values are not sufficient:
+                # require the exact immutable strategy ownership tags before
+                # resolving an uncertain protective modification.
+                if (
+                    row["position_magic"] is None
+                    or not row["position_comment"]
+                    or position.get("magic") != row["position_magic"]
+                    or str(position.get("comment") or "") != str(row["position_comment"])
+                ):
+                    continue
                 try:
                     actual_sl = float(position.get("stop_loss") or 0)
                     actual_tp = float(position.get("take_profit") or 0)
