@@ -7,6 +7,9 @@ from __future__ import annotations
 
 from datetime import datetime, time, timedelta, timezone
 from zoneinfo import ZoneInfo
+import json
+
+from app.db.database import get_connection
 
 SUPPORTED_SYMBOLS = {"EURUSD", "XAUUSD"}
 NEW_YORK = ZoneInfo("America/New_York")
@@ -149,3 +152,83 @@ def build_market_session_policy(
         ],
         "order_submission_enabled": False,
     }
+
+
+
+def initialise_market_session_schema() -> None:
+    """Persist latest session state and append only real transitions."""
+    with get_connection() as db:
+        db.execute("""
+            CREATE TABLE IF NOT EXISTS market_session_state (
+                symbol TEXT PRIMARY KEY, state TEXT NOT NULL, reason TEXT NOT NULL,
+                schedule_source TEXT NOT NULL, checked_at TEXT NOT NULL,
+                payload_json TEXT NOT NULL
+            )
+        """)
+        db.execute("""
+            CREATE TABLE IF NOT EXISTS market_session_events (
+                id INTEGER PRIMARY KEY AUTOINCREMENT, symbol TEXT NOT NULL,
+                previous_state TEXT, current_state TEXT NOT NULL, reason TEXT NOT NULL,
+                occurred_at TEXT NOT NULL, payload_json TEXT NOT NULL
+            )
+        """)
+        db.execute("""
+            CREATE INDEX IF NOT EXISTS idx_market_session_events_symbol_time
+            ON market_session_events(symbol, occurred_at DESC)
+        """)
+
+
+def record_market_session_state(session: dict) -> dict:
+    """Persist current state and record transitions without poll-noise duplicates."""
+    symbol = str(session.get("symbol") or "").upper()
+    state = str(session.get("state") or "").upper()
+    reason = str(session.get("reason") or "UNKNOWN")
+    checked_at = str(session.get("checked_at") or datetime.now(timezone.utc).isoformat())
+    if symbol not in SUPPORTED_SYMBOLS or state not in {"OPEN", "PRE_CLOSE", "CLOSED", "REOPENING"}:
+        raise ValueError("Invalid market session state.")
+    initialise_market_session_schema()
+    payload = json.dumps(session, sort_keys=True, default=str)
+    with get_connection() as db:
+        previous = db.execute(
+            "SELECT state, reason FROM market_session_state WHERE symbol = ?", (symbol,)
+        ).fetchone()
+        previous_state = previous["state"] if previous else None
+        db.execute("""
+            INSERT INTO market_session_state
+                (symbol, state, reason, schedule_source, checked_at, payload_json)
+            VALUES (?, ?, ?, ?, ?, ?)
+            ON CONFLICT(symbol) DO UPDATE SET
+                state=excluded.state, reason=excluded.reason,
+                schedule_source=excluded.schedule_source,
+                checked_at=excluded.checked_at, payload_json=excluded.payload_json
+        """, (symbol, state, reason, str(session.get("schedule_source") or "UNKNOWN"), checked_at, payload))
+        if previous_state != state or (previous and previous["reason"] != reason):
+            db.execute("""
+                INSERT INTO market_session_events
+                    (symbol, previous_state, current_state, reason, occurred_at, payload_json)
+                VALUES (?, ?, ?, ?, ?, ?)
+            """, (symbol, previous_state, state, reason, checked_at, payload))
+    return {"symbol": symbol, "state": state, "reason": reason, "persisted": True}
+
+
+def get_market_session_state(symbol: str | None = None) -> dict:
+    """Return persisted state; absence never implies the market is open."""
+    initialise_market_session_schema()
+    with get_connection() as db:
+        rows = db.execute(
+            "SELECT * FROM market_session_state WHERE symbol = ? ORDER BY symbol"
+            if symbol else "SELECT * FROM market_session_state ORDER BY symbol",
+            (symbol.strip().upper(),) if symbol else (),
+        ).fetchall()
+    items = []
+    for row in rows:
+        try:
+            payload = json.loads(row["payload_json"])
+        except (TypeError, json.JSONDecodeError):
+            payload = {}
+        items.append({
+            "symbol": row["symbol"], "state": row["state"], "reason": row["reason"],
+            "schedule_source": row["schedule_source"], "checked_at": row["checked_at"],
+            "session": payload,
+        })
+    return {"items": items, "count": len(items)}

@@ -16,7 +16,8 @@ from app.services.demo_pending_queue import dispatch_research_setup_to_demo_if_e
 from app.services.quick_demo_runtime import process_active_quick_demo_sessions
 from app.services.demo_position_monitor import monitor_current_demo_account_positions
 from app.services.learning import record_unobserved_demo_positions
-from app.services.market_sessions import get_market_session, build_market_session_policy
+from app.services.market_sessions import get_market_session, build_market_session_policy, record_market_session_state
+from app.live.bridge import get_bridge_status
 
 SUPPORTED_TIMEFRAMES = {
     "M1", "M5", "M15", "M30", "H1", "H4", "D1", "W1"
@@ -159,25 +160,45 @@ def sync_mt5_candle_batches(
                         source=source,
                     )
                     if research_scan.get("status") in {"completed", "completed_with_warnings"}:
-                        research_scan["demo_dispatch"] = dispatch_research_setup_to_demo_if_enabled(
-                            research_scan.get("setup"), source=source,
-                        )
                         market_session = get_market_session(symbol)
+                        record_market_session_state(market_session)
+                        bridge_snapshot = get_bridge_status(profile_id) if profile_id else {}
+                        symbol_snapshot = next(
+                            (item for item in bridge_snapshot.get("instruments", [])
+                             if item.get("symbol") == symbol),
+                            {},
+                        )
+                        quotes_fresh = (
+                            symbol_snapshot.get("quote_fresh") is True
+                            and symbol_snapshot.get("quote_usable") is True
+                        )
+                        positions_reconciled = (
+                            bridge_snapshot.get("connected") is True
+                            and bridge_snapshot.get("authenticated") is True
+                            and bridge_snapshot.get("account_snapshot_usable") is True
+                            and bridge_snapshot.get("positions_truncated") is False
+                        )
                         session_policy = build_market_session_policy(
                             market_session,
-                            quotes_fresh=False,
-                            positions_reconciled=False,
+                            quotes_fresh=quotes_fresh,
+                            positions_reconciled=positions_reconciled,
                         )
                         research_scan["market_session"] = market_session
                         research_scan["session_policy"] = session_policy
+                        if market_session["state"] == "OPEN":
+                            research_scan["demo_dispatch"] = dispatch_research_setup_to_demo_if_enabled(
+                                research_scan.get("setup"), source=source,
+                            )
+                        else:
+                            research_scan["demo_dispatch"] = {
+                                "status": "held_market_closed",
+                                "reason": market_session["reason"],
+                            }
                         if profile_id and session_policy["allow_new_positions"]:
                             try:
                                 from app.live.signal_delivery import publish_research_scan_if_eligible
                                 from app.services.long_trading_ownership import read_long_trading_activation
 
-                                # One setup has one immutable execution owner. When Long
-                                # Trading is active, publish it as LONG at first delivery;
-                                # otherwise preserve the existing Quick signal route.
                                 long_activation = read_long_trading_activation(profile_id)
                                 signal_owner = "LONG" if long_activation.get("enabled") is True else "QUICK"
                                 research_scan["mql5_signal_delivery"] = publish_research_scan_if_eligible(
@@ -190,10 +211,11 @@ def sync_mt5_candle_batches(
                                 }
                         elif profile_id:
                             research_scan["mql5_signal_delivery"] = {
-                                "status": "held_market_closed",
+                                "status": "held_session_or_recovery_gate",
                                 "reason": market_session["reason"],
                                 "new_positions_allowed": False,
                                 "existing_positions_policy": session_policy["existing_positions_policy"],
+                                "resume_blockers": session_policy["resume_blockers"],
                             }
                     if research_scan.get("status") == "already_processed":
                         previous = research_scan.pop("original_result", None) or {}

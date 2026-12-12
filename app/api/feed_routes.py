@@ -13,7 +13,7 @@ from app.services.live_market_feed import ingest_market_data
 from app.services.market_snapshot import build_market_snapshot
 from app.services.live_market_monitor import scan_live_market
 from app.services.scan_deduplication import list_research_scans
-from app.services.market_sessions import get_market_session, build_market_session_policy
+from app.services.market_sessions import (get_market_session, build_market_session_policy, record_market_session_state, get_market_session_state)
 
 
 router = APIRouter(prefix="/feed-api", tags=["Market Data Feed"])
@@ -134,6 +134,7 @@ def scan_history(
 def market_session(symbol: str):
     try:
         session = get_market_session(symbol)
+        record_market_session_state(session)
         return {
             "session": session,
             "policy": build_market_session_policy(
@@ -144,3 +145,9 @@ def market_session(symbol: str):
         }
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc))
+
+
+
+@router.get("/market-session")
+def market_session_states():
+    return get_market_session_state()
