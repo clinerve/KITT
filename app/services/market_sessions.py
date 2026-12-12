@@ -132,7 +132,7 @@ def get_market_session(
         "next_transition_at": next_transition.astimezone(timezone.utc).isoformat() if next_transition else None,
         "resume_requires": (
             ["fresh_quotes", "position_reconciliation", "valid_candles"]
-            if state in {"CLOSED", "REOPENING"} else []
+            if state in {"CLOSED", "PRE_CLOSE", "REOPENING"} else []
         ),
         "schedule_warning": schedule_warning,
     }
