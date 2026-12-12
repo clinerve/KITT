@@ -469,79 +469,92 @@
         let activeSession = null;
         if (state.account) {
             try {
-                const active = await api(
-                    `/quick-api/accounts/${encodeURIComponent(state.account.id)}/sessions/active`
-                );
+                const active = await api("/quick-api/accounts/" + encodeURIComponent(state.account.id) + "/sessions/active");
                 activeSession = active.session || null;
                 state.quickSession = activeSession;
             } catch (error) {
-                // Keep the permission controls visible; report session status as unknown.
                 activeSession = { status: "UNKNOWN", error: error.message };
             }
         }
-        const sessionActive = Boolean(
-            activeSession && ["RUNNING", "CLOSING"].includes(activeSession.status)
-        );
-        const quickActive = Boolean(
-            sessionActive && activeSession.execution_mode === "VIRTUAL_DEMO"
-        );
-        const brokerMonitorActive = Boolean(
-            sessionActive && activeSession.execution_mode === "BROKER_MONITOR_ONLY"
-        );
+        const sessionActive = Boolean(activeSession && ["RUNNING", "CLOSING"].includes(activeSession.status));
+        const quickActive = Boolean(sessionActive && activeSession.execution_mode === "VIRTUAL_DEMO");
+        const brokerMonitorActive = Boolean(sessionActive && activeSession.execution_mode === "BROKER_MONITOR_ONLY");
         const profileEnabled = Boolean(state.sizingProfile?.enabled);
         const longActive = mode === "AUTONOMOUS_DEMO" && profileEnabled && !sessionActive;
-        const status = quickActive
-            ? "QUICK TRADING HAS PRIORITY"
-            : brokerMonitorActive
-                ? "BROKER MONITOR SESSION ACTIVE"
-                : activeSession?.status === "UNKNOWN"
-                    ? "SESSION STATUS UNKNOWN"
-                    : longActive
-                        ? "LONG TRADING ACTIVE"
-                        : mode !== "AUTONOMOUS_DEMO"
-                            ? "MONITOR ONLY"
-                            : !profileEnabled
-                                ? "SIZING PROFILE REQUIRED"
-                                : "LONG TRADING READY";
+        const status = quickActive ? "QUICK TRADING HAS PRIORITY"
+            : brokerMonitorActive ? "BROKER MONITOR SESSION ACTIVE"
+            : activeSession?.status === "UNKNOWN" ? "SESSION STATUS UNKNOWN"
+            : longActive ? "VIRTUAL LONG TRADING ACTIVE"
+            : mode !== "AUTONOMOUS_DEMO" ? "MONITOR ONLY"
+            : !profileEnabled ? "SIZING PROFILE REQUIRED" : "VIRTUAL LONG TRADING READY";
         const sessionNotice = quickActive
-            ? `<p class="kitt-small-note">Quick Trading session ${escapeHTML(activeSession.status)} is active. Eligible setups are assigned to that session; Long Trading does not create separate positions until the Quick session ends.</p>`
+            ? '<p class="kitt-small-note">Quick Trading session ' + escapeHTML(activeSession.status) + ' is active. Virtual Long Trading waits until the Quick session ends.</p>'
             : brokerMonitorActive
-                ? `<p class="kitt-small-note">A broker-bound Quick session is active. Session-scoped MT5 entries and protective closures are managed separately from virtual Long Trading.</p>`
+                ? '<p class="kitt-small-note">A broker-bound Quick session is active. Its MT5 entries and protective closures remain isolated from Long Trading.</p>'
                 : activeSession?.status === "UNKNOWN"
-                    ? `<p class="kitt-small-note">Active session status could not be verified. New setup dispatch remains subject to the server-side session guard.</p>`
+                    ? '<p class="kitt-small-note">Active session status could not be verified. New virtual entries remain subject to the server-side session guard.</p>'
                     : "";
-        return `
-            <div class="kitt-zone-card">
-                <h3>Long Trading — unattended setup mode</h3>
-                <p>Long Trading monitors eligible buy and sell research setups for EURUSD and XAUUSD and routes approved setups into the internal virtual Demo ledger. It can operate without a fixed profit target or 30-minute session window.</p>
-                <div class="kitt-current-mode">
-                    Long Trading status:
-                    <strong>${escapeHTML(status)}</strong>
-                </div>
-                <p>To run unattended, enable Autonomous Demo and save an enabled account sizing profile. KITT still applies its risk checks and manages simulated stop-loss/take-profit levels from fresh market data. No broker orders are submitted.</p>
-                <p class="kitt-small-note">Saved sizing profile: ${profileEnabled ? "ENABLED" : "DISABLED"}. ${quickActive ? "Quick Trading currently takes priority." : "A running Quick Trading session, when created, takes priority over Long Trading."}</p>
-                ${sessionNotice}
-                <label>
-                    Long Trading permission
-                    <select id="kittOperatingMode">
-                        <option value="MONITOR_ONLY"
-                            ${mode === "MONITOR_ONLY" ? "selected" : ""}>
-                            Monitor Only — do not open virtual positions
-                        </option>
-                        <option value="AUTONOMOUS_DEMO"
-                            ${mode === "AUTONOMOUS_DEMO" ? "selected" : ""}>
-                            Autonomous Demo — allow setup-based virtual entries
-                        </option>
-                    </select>
-                </label>
-                <button id="kittSaveMode" type="button">
-                    Save Long Trading permission
-                </button>
-                <p class="kitt-small-note">This permission controls KITT's internal simulation only. Live broker execution remains disabled.</p>
-            </div>
-        `;
-    }
 
+        let binding = null, bridge = null, ownership = null;
+        let activation = { enabled: false, reason: "Long Trading has not been activated." };
+        try {
+            const results = await Promise.all([
+                api("/live-api/profiles/default/broker", { noCache: true }),
+                api("/live-api/profiles/default/bridge/status", { noCache: true }),
+                api("/live-api/profiles/default/long-execution/ownership", { noCache: true }),
+                api("/live-api/profiles/default/long-execution/activation", { noCache: true })
+            ]);
+            binding = results[0].binding || null;
+            bridge = results[1].bridge || null;
+            ownership = results[2].ownership || null;
+            activation = results[3].activation || activation;
+        } catch (error) {
+            activation = { ...activation, reason: error.message || "Broker status is unavailable." };
+        }
+        const brokerReady = Boolean(binding?.broker && binding?.account_id && binding?.server_name &&
+            bridge?.connected === true && bridge?.authenticated === true &&
+            bridge?.trading_allowed === true && bridge?.account_snapshot_usable === true &&
+            String(bridge?.server || "").toLowerCase() === String(binding?.server_name || "").toLowerCase());
+        const accountMode = String(bridge?.account_trade_mode || "UNKNOWN").toUpperCase();
+        const brokerLabel = binding
+            ? escapeHTML(binding.broker) + " · " + escapeHTML(binding.account_id) + " · " + escapeHTML(binding.server_name)
+            : "No broker account paired";
+        const runtimeLabel = activation.enabled ? "ACTIVE — " + escapeHTML(accountMode)
+            : activation.configured_enabled ? "PAUSED — account or permission check failed" : "OFF";
+        const runtimeAction = activation.enabled ? "Disable broker Long Trading" : "Enable broker Long Trading";
+        const ownershipLabel = ownership
+            ? "Bound · Magic " + escapeHTML(ownership.magic_number) + " · " + escapeHTML(ownership.comment_tag)
+            : "Not yet bound to this MT5 account";
+        return '<div class="kitt-zone-card">' +
+            '<h3>Long Trading — unattended setup mode</h3>' +
+            '<p>Virtual Long Trading monitors eligible buy and sell research setups for EURUSD and XAUUSD in the internal Demo ledger. It remains separate from the broker-connected Long engine below.</p>' +
+            '<div class="kitt-current-mode">Virtual Long Trading status: <strong>' + escapeHTML(status) + '</strong></div>' +
+            '<p>Enable Autonomous Demo and save an enabled sizing profile to run the internal simulation. This mode does not submit MT5 orders.</p>' +
+            '<p class="kitt-small-note">Saved virtual sizing profile: ' + (profileEnabled ? "ENABLED" : "DISABLED") + '. ' +
+            (quickActive ? "Quick Trading currently takes priority." : "A running Quick Trading session, when created, takes priority over Virtual Long Trading.") + '</p>' +
+            sessionNotice +
+            '<label>Virtual Long Trading permission<select id="kittOperatingMode">' +
+            '<option value="MONITOR_ONLY" ' + (mode === "MONITOR_ONLY" ? "selected" : "") + '>Monitor Only — do not open virtual positions</option>' +
+            '<option value="AUTONOMOUS_DEMO" ' + (mode === "AUTONOMOUS_DEMO" ? "selected" : "") + '>Autonomous Demo — allow setup-based virtual entries</option>' +
+            '</select></label>' +
+            '<button id="kittSaveMode" type="button">Save Virtual Long Trading permission</button>' +
+            '</div>' +
+            '<div class="kitt-zone-card">' +
+            '<h3>Broker-connected Long Trading — MQL5</h3>' +
+            '<p>The scheduler scans approved setups, publishes them to the terminal, and queues an entry only after the terminal acknowledges the setup and KITT Long risk checks pass.</p>' +
+            '<div class="kitt-current-mode">Broker account: <strong>' + brokerLabel + '</strong></div>' +
+            '<p class="kitt-small-note">Terminal: ' + (brokerReady ? "Authenticated and account-matched" : "Not ready — pair the selected broker and connect its matching MT5 terminal.") + '</p>' +
+            '<p class="kitt-small-note">Ownership: ' + ownershipLabel + '</p>' +
+            '<p class="kitt-small-note">Runtime: <strong>' + runtimeLabel + '</strong>' +
+            (activation.reason ? " · " + escapeHTML(activation.reason) : "") + '</p>' +
+            '<p class="kitt-small-note">Account mode: ' + escapeHTML(accountMode) + '. Long Live requires its own separate permission and the MQL5 Live Long switch. Quick permission is never reused.</p>' +
+            '<div class="kitt-zone-actions">' +
+            '<button id="kittLongBind" type="button" ' + (brokerReady ? "" : "disabled") + '>Bind Long ownership</button>' +
+            '<button id="kittLongActivation" type="button" ' + (brokerReady ? "" : "disabled") + '>' + runtimeAction + '</button>' +
+            '</div>' +
+            '<p class="kitt-small-note">Disabling Long pauses new entries and quarantines pending commands. Existing positions remain identifiable for protective management and reconciliation.</p>' +
+            '</div>';
+    }
     
 async function positionsView() {
     if (!state.account) {
@@ -1055,6 +1068,51 @@ async function historyView() {
 
         if (refresh) {
             refresh.addEventListener("click", loadAccount);
+        }
+
+        const bindLong = $("kittLongBind");
+        if (bindLong) {
+            bindLong.addEventListener("click", async () => {
+                bindLong.disabled = true;
+                try {
+                    const result = await api("/live-api/profiles/default/long-execution/ownership/bind", { method: "POST" });
+                    showMessage("Long ownership bound to " + result.ownership.broker + " " + result.ownership.broker_account_id + ".");
+                    await renderTab();
+                } catch (error) {
+                    showMessage(error.message, true);
+                } finally {
+                    bindLong.disabled = false;
+                }
+            });
+        }
+
+        const longActivation = $("kittLongActivation");
+        if (longActivation) {
+            longActivation.addEventListener("click", async () => {
+                longActivation.disabled = true;
+                try {
+                    const current = await api("/live-api/profiles/default/long-execution/activation", { noCache: true });
+                    const enabled = current.activation?.enabled === true;
+                    if (!enabled) {
+                        const ownership = await api("/live-api/profiles/default/long-execution/ownership", { noCache: true });
+                        if (!ownership.ownership) {
+                            await api("/live-api/profiles/default/long-execution/ownership/bind", { method: "POST" });
+                        }
+                    }
+                    const result = await api("/live-api/profiles/default/long-execution/activation", {
+                        method: "PUT",
+                        body: JSON.stringify({ enabled: !enabled })
+                    });
+                    showMessage(result.activation.enabled
+                        ? "Broker-connected Long Trading is active. Approved setups will be scanned automatically."
+                        : "Broker-connected Long Trading is disabled. New entries are paused.");
+                    await renderTab();
+                } catch (error) {
+                    showMessage(error.message, true);
+                } finally {
+                    longActivation.disabled = false;
+                }
+            });
         }
 
         const saveMode = $("kittSaveMode");
