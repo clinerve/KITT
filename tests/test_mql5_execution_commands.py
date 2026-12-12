@@ -1007,10 +1007,6 @@ def test_broker_replacement_quarantines_old_commands_even_if_profile_switches_ba
         db.execute("INSERT INTO live_quick_execution_permissions VALUES ('profile-a',1,'old')")
         db.execute("INSERT INTO live_long_execution_permissions VALUES ('profile-a',1,'old')")
         db.execute("INSERT INTO long_trading_runtime_state VALUES ('profile-a',1,'old')")
-        db.execute(
-            "INSERT INTO quick_trading_sessions VALUES (?,?,?,?,?,?,?)",
-            ("quick-a","broker:profile-a:12345","BROKER_MONITOR_ONLY","RUNNING",None,None,"old"),
-        )
     accounts.bind_profile_broker(
         "profile-a", "HEADWAY", "12345", server_name="Headway-Demo",
     )
@@ -1028,6 +1024,11 @@ def test_broker_replacement_quarantines_old_commands_even_if_profile_switches_ba
     )
     assert delivered["count"] == 2
     queued_id, delivered_id = [item["command_id"] for item in delivered["commands"]]
+    with command_db() as db:
+        db.execute(
+            "INSERT INTO quick_trading_sessions VALUES (?,?,?,?,?,?,?)",
+            ("quick-a","broker:profile-a:12345","BROKER_MONITOR_ONLY","RUNNING",None,None,"old"),
+        )
     with command_db() as db:
         db.execute(
             "UPDATE mt5_execution_commands SET state='QUEUED',terminal_id=NULL WHERE command_id=?",
