@@ -20,7 +20,7 @@ from app.live.execution_commands import (
     reconcile_demo_execution_commands,
     queue_demo_position_management, arm_live_quick_execution,
     read_live_quick_execution_permission,
-    queue_long_trading_entry,
+    queue_long_trading_entry, queue_long_position_management,
 )
 
 router = APIRouter(prefix="/live-api", tags=["KITT LIVE Integration"])
@@ -341,6 +341,19 @@ def disarm_long_execution_permission(profile_id: str):
         return {"status": "success", **arm_live_long_execution(profile_id, armed=False)}
     except ValueError as error:
         raise HTTPException(status_code=409, detail=str(error)) from error
+
+@router.post("/profiles/{profile_id}/long-execution/positions/manage")
+async def manage_long_position(profile_id: str, payload: PositionManagementRequest, request: Request):
+    await _authenticate_signal_request(profile_id, request)
+    try:
+        command = queue_long_position_management(
+            profile_id, action=payload.action, position_ticket=payload.position_ticket,
+            stop_loss=payload.stop_loss, take_profit=payload.take_profit,
+            close_volume=payload.close_volume,
+        )
+    except ValueError as error:
+        raise HTTPException(status_code=409, detail=str(error)) from error
+    return {"status": "accepted", "command": command, "owner_strategy": "LONG"}
 
 @router.post("/profiles/{profile_id}/long-execution/queue")
 async def queue_long_execution(profile_id: str, payload: LongExecutionQueueRequest, request: Request):
