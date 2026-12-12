@@ -19,7 +19,9 @@ def runtime_db(tmp_path, monkeypatch):
     return path
 
 
-def _create_runtime_position(account, session, *, quantity=1000.0):
+def _create_runtime_position(
+    account, session, *, quantity=1000.0, setup_id="quick-setup-1",
+):
     return demo_account.open_simulated_position(
         account_id=account["id"],
         symbol="EURUSD",
@@ -30,7 +32,7 @@ def _create_runtime_position(account, session, *, quantity=1000.0):
         stop_loss=1.09000,
         target_price=1.20000,
         quick_session_id=session["id"],
-        setup_id="quick-setup-1",
+        setup_id=setup_id,
     )
 
 
@@ -477,7 +479,9 @@ def test_repeated_quick_demo_monitor_cycles_do_not_realise_positions_twice(
     )
     session = quick_trading.start_quick_session(account["id"], 10)
     first = _create_runtime_position(account, session, quantity=1000)
-    second = _create_runtime_position(account, session, quantity=2000)
+    second = _create_runtime_position(
+        account, session, quantity=2000, setup_id="quick-setup-2",
+    )
     trading_control.set_control("AUTONOMOUS_DEMO")
     _fresh_feed(monkeypatch, close_price=1.12000)
 
