@@ -1074,3 +1074,87 @@ def test_broker_replacement_quarantines_old_commands_even_if_profile_switches_ba
     assert commands.poll_demo_execution_commands(
         "profile-a", terminal_id="terminal-a", limit=5,
     )["count"] == 0
+
+
+def test_terminal_reconnect_and_restart_reuses_original_lease_without_duplicate_order(
+    command_db, demo_account, monkeypatch,
+):
+    # The EA derives this stable ID from its terminal data directory, so a
+    # restart of the same MT5 installation presents the same identity.
+    terminal_id = "stable-terminal-data-path-fingerprint"
+    first = commands.poll_demo_execution_commands(
+        "profile-a", terminal_id=terminal_id,
+    )
+    assert first["count"] == 1
+    command_id = first["commands"][0]["command_id"]
+
+    original_gate = commands._position_management_terminal
+    monkeypatch.setattr(commands, "_position_management_terminal", lambda *args: False)
+    with pytest.raises(ValueError, match="matching authenticated Demo or Real MT5 terminal"):
+        commands.poll_demo_execution_commands(
+            "profile-a", terminal_id=terminal_id,
+        )
+
+    with command_db() as db:
+        row = db.execute(
+            "SELECT state,terminal_id,delivery_count FROM mt5_execution_commands WHERE command_id=?",
+            (command_id,),
+        ).fetchone()
+    assert row["state"] == "DELIVERED"
+    assert row["terminal_id"] == terminal_id
+    assert row["delivery_count"] == 1
+
+    # Reconnection/restart of the same terminal resumes the same lease.
+    monkeypatch.setattr(commands, "_position_management_terminal", original_gate)
+    resumed = commands.poll_demo_execution_commands(
+        "profile-a", terminal_id=terminal_id,
+    )
+    assert resumed["count"] == 1
+    assert resumed["commands"][0]["command_id"] == command_id
+
+    # A different terminal cannot take over a command with uncertain outcome.
+    replacement = commands.poll_demo_execution_commands(
+        "profile-a", terminal_id="different-terminal-installation",
+    )
+    assert replacement["count"] == 0
+    with command_db() as db:
+        row = db.execute(
+            "SELECT state,terminal_id,delivery_count FROM mt5_execution_commands WHERE command_id=?",
+            (command_id,),
+        ).fetchone()
+    assert row["state"] == "DELIVERED"
+    assert row["terminal_id"] == terminal_id
+    assert row["delivery_count"] == 2
+
+
+def test_live_modify_remains_deliverable_after_all_entry_permissions_are_off(
+    command_db, monkeypatch,
+):
+    _configure_live_terminal(monkeypatch)
+    position = {
+        "ticket": "99002", "position_id": "99002", "symbol": "EURUSD",
+        "direction": "BUY", "volume": 0.10, "price_open": 1.1000,
+        "price_current": 1.1010, "profit": 10.0, "swap": 0.0,
+        "stop_loss": 1.0990, "take_profit": 1.1030,
+        "magic": 987654321, "comment": "KQABCDEF1234",
+    }
+    original = commands.get_bridge_status
+    monkeypatch.setattr(commands, "get_bridge_status", lambda profile_id: {
+        **original(profile_id), "positions": [position],
+    })
+
+    # No Live Quick arming and no Long runtime/arming are needed for protection.
+    queued = commands.queue_demo_position_management(
+        "profile-a", action="MODIFY", position_ticket="99002",
+        stop_loss=1.1005, take_profit=1.1030,
+        owner_magic=987654321, owner_comment="KQABCDEF1234",
+    )
+    delivered = commands.poll_demo_execution_commands(
+        "profile-a", terminal_id="terminal-live", limit=5,
+    )
+    assert delivered["count"] == 1
+    command = delivered["commands"][0]
+    assert command["command_id"] == queued["command_id"]
+    assert command["command_type"] == "MODIFY"
+    assert command["stop_loss"] == pytest.approx(1.1005)
+    assert delivered["live_order_submission_enabled"] is False
