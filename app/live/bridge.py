@@ -197,6 +197,7 @@ def record_bridge_heartbeat(profile_id: str, payload: Any) -> dict[str, Any]:
              payload.account_trade_mode, payload.server, payload.platform, seen_at,
              json.dumps({"instruments": instruments, "errors": payload.instrument_errors,
                          "positions": positions,
+                         "positions_truncated": payload.positions_truncated,
                          "deal_history_truncated": payload.deal_history_truncated,
                          "account_trade_mode": payload.account_trade_mode},
                         separators=(",", ":"), allow_nan=False)))
@@ -233,6 +234,7 @@ def get_bridge_status(profile_id: str) -> dict[str, Any]:
     result["instruments"] = market_snapshot.get("instruments", [])
     result["instrument_errors"] = market_snapshot.get("errors", {})
     result["positions"] = market_snapshot.get("positions", [])
+    result["positions_truncated"] = bool(market_snapshot.get("positions_truncated", False))
     result["deal_history_truncated"] = bool(market_snapshot.get("deal_history_truncated", False))
     result["account_trade_mode"] = market_snapshot.get("account_trade_mode", "CONTEST")
     binding = get_profile_broker(profile_id)
