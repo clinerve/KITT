@@ -521,7 +521,8 @@
             : "No broker account paired";
         const runtimeLabel = activation.enabled ? "ACTIVE — " + escapeHTML(accountMode)
             : activation.configured_enabled ? "PAUSED — account or permission check failed" : "OFF";
-        const runtimeAction = activation.enabled ? "Disable broker Long Trading" : "Enable broker Long Trading";
+        const runtimeConfigured = activation.configured_enabled === true;
+        const runtimeAction = runtimeConfigured ? "Disable broker Long Trading" : "Enable broker Long Trading";
         const ownershipLabel = ownership
             ? "Bound · Magic " + escapeHTML(ownership.magic_number) + " · " + escapeHTML(ownership.comment_tag)
             : "Not yet bound to this MT5 account";
@@ -1092,7 +1093,7 @@ async function historyView() {
                 longActivation.disabled = true;
                 try {
                     const current = await api("/live-api/profiles/default/long-execution/activation", { noCache: true });
-                    const enabled = current.activation?.enabled === true;
+                    const enabled = current.activation?.configured_enabled === true;
                     if (!enabled) {
                         const ownership = await api("/live-api/profiles/default/long-execution/ownership", { noCache: true });
                         if (!ownership.ownership) {
