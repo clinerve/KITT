@@ -981,6 +981,36 @@ def test_broker_replacement_quarantines_old_commands_even_if_profile_switches_ba
     from app.live import accounts
 
     monkeypatch.setattr(accounts, "get_connection", command_db)
+
+    with command_db() as db:
+        db.execute("""
+            CREATE TABLE live_quick_execution_permissions (
+                profile_id TEXT PRIMARY KEY, armed INTEGER NOT NULL, updated_at TEXT NOT NULL
+            )
+        """)
+        db.execute("""
+            CREATE TABLE live_long_execution_permissions (
+                profile_id TEXT PRIMARY KEY, armed INTEGER NOT NULL, updated_at TEXT NOT NULL
+            )
+        """)
+        db.execute("""
+            CREATE TABLE long_trading_runtime_state (
+                profile_id TEXT PRIMARY KEY, enabled INTEGER NOT NULL, updated_at TEXT NOT NULL
+            )
+        """)
+        db.execute("""
+            CREATE TABLE quick_trading_sessions (
+                id TEXT PRIMARY KEY, account_id TEXT NOT NULL, execution_mode TEXT NOT NULL,
+                status TEXT NOT NULL, close_reason TEXT, close_requested_at TEXT, updated_at TEXT NOT NULL
+            )
+        """)
+        db.execute("INSERT INTO live_quick_execution_permissions VALUES ('profile-a',1,'old')")
+        db.execute("INSERT INTO live_long_execution_permissions VALUES ('profile-a',1,'old')")
+        db.execute("INSERT INTO long_trading_runtime_state VALUES ('profile-a',1,'old')")
+        db.execute(
+            "INSERT INTO quick_trading_sessions VALUES (?,?,?,?,?,?,?)",
+            ("quick-a","broker:profile-a:12345","BROKER_MONITOR_ONLY","RUNNING",None,None,"old"),
+        )
     accounts.bind_profile_broker(
         "profile-a", "HEADWAY", "12345", server_name="Headway-Demo",
     )
@@ -1019,8 +1049,23 @@ def test_broker_replacement_quarantines_old_commands_even_if_profile_switches_ba
     assert states[delivered_id][0] == "UNKNOWN"
     assert states[delivered_id][2] == "terminal-a"
     assert json.loads(states[delivered_id][1])["reconciliation_required"] is True
+    with command_db() as db:
+        assert db.execute(
+            "SELECT armed FROM live_quick_execution_permissions WHERE profile_id='profile-a'"
+        ).fetchone()["armed"] == 0
+        assert db.execute(
+            "SELECT armed FROM live_long_execution_permissions WHERE profile_id='profile-a'"
+        ).fetchone()["armed"] == 0
+        assert db.execute(
+            "SELECT enabled FROM long_trading_runtime_state WHERE profile_id='profile-a'"
+        ).fetchone()["enabled"] == 0
+        quick = db.execute(
+            "SELECT status,close_reason FROM quick_trading_sessions WHERE id='quick-a'"
+        ).fetchone()
+        assert quick["status"] == "CLOSING"
+        assert quick["close_reason"] == "BROKER_ACCOUNT_CHANGED"
 
-    # Switching back must not resurrect either command.
+    # Switching back must not resurrect either command or any prior arming.
     accounts.bind_profile_broker(
         "profile-a", "HEADWAY", "12345",
         replace_existing=True, server_name="Headway-Demo",

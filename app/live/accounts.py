@@ -113,6 +113,40 @@ def _quarantine_profile_execution_commands(db, profile_id: str, now: str) -> Non
             result_json='{"reason":"Broker account binding changed after command delivery","source":"BROKER_ACCOUNT_SWITCH","reconciliation_required":true}'
         WHERE profile_id=? AND state='DELIVERED'
     """, (now, profile_id))
+    optional_updates = (
+        (
+            "live_quick_execution_permissions",
+            "UPDATE live_quick_execution_permissions SET armed=0,updated_at=? WHERE profile_id=?",
+        ),
+        (
+            "live_long_execution_permissions",
+            "UPDATE live_long_execution_permissions SET armed=0,updated_at=? WHERE profile_id=?",
+        ),
+        (
+            "long_trading_runtime_state",
+            "UPDATE long_trading_runtime_state SET enabled=0,updated_at=? WHERE profile_id=?",
+        ),
+    )
+    for table_name, statement in optional_updates:
+        exists = db.execute(
+            "SELECT 1 FROM sqlite_master WHERE type='table' AND name=?",
+            (table_name,),
+        ).fetchone()
+        if exists is not None:
+            db.execute(statement, (now, profile_id))
+
+    quick_table = db.execute(
+        "SELECT 1 FROM sqlite_master WHERE type='table' AND name='quick_trading_sessions'"
+    ).fetchone()
+    if quick_table is not None:
+        prefix = f"broker:{profile_id}:"
+        db.execute("""
+            UPDATE quick_trading_sessions
+            SET status='CLOSING', close_reason='BROKER_ACCOUNT_CHANGED',
+                close_requested_at=COALESCE(close_requested_at,?), updated_at=?
+            WHERE substr(account_id,1,?)=? AND execution_mode='BROKER_MONITOR_ONLY'
+              AND status='RUNNING'
+        """, (now, now, len(prefix), prefix))
 
 def bind_profile_broker(
     profile_id: str,
