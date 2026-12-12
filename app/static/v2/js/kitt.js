@@ -155,6 +155,16 @@
           </div>
           <div class="notice" style="margin-top:14px">KITT does not invent prices, candles, setup levels or account figures. A configured provider is not considered healthy until ingestion succeeds. Real broker execution is not implemented.</div>
         </div>
+      </div>
+      <div class="grid grid-2" style="margin-top:16px">
+        <div class="card">
+          <div class="card-header"><h3>EURUSD trading session</h3><span class="pill" id="overviewEurSessionState">Checking</span></div>
+          <div class="metric-note" id="overviewEurSessionDetail">Reading broker session schedule and recovery gates.</div>
+        </div>
+        <div class="card">
+          <div class="card-header"><h3>XAUUSD trading session</h3><span class="pill" id="overviewXauSessionState">Checking</span></div>
+          <div class="metric-note" id="overviewXauSessionDetail">Reading broker session schedule and recovery gates.</div>
+        </div>
       </div>`;
     loadOverviewStatus();
   }
@@ -180,7 +190,9 @@
       getJson("/demo-api/accounts/current"),
       getJson("/control-api/mode"),
       getJson("/scheduler-api/worker"),
-      getJson("/live-api/profiles/default/market")
+      getJson("/live-api/profiles/default/market"),
+      getJson("/feed-api/market-session/EURUSD"),
+      getJson("/feed-api/market-session/XAUUSD")
     ]);
     const value = (index) => results[index].status === "fulfilled"
       ? results[index].value : null;
@@ -193,6 +205,25 @@
     const worker = value(5);
     const bridge = value(6)?.market || {};
     const bridgeConnected = bridge.connected === true;
+    const renderSession = (prefix, response) => {
+      const session = response?.session;
+      const policy = response?.policy || {};
+      if (!session) {
+        setText(prefix + "State", "Unavailable");
+        setText(prefix + "Detail", "Session status endpoint could not be reached.");
+        return;
+      }
+      const state = session.state || "UNKNOWN";
+      const gate = policy.allow_new_positions === true ? "Entry gate ready" : "New entries held";
+      const blockers = (policy.resume_blockers || []).join(", ");
+      setText(prefix + "State", state + " · " + gate);
+      setText(prefix + "Detail",
+        (session.reason || "Session reason unavailable") + " · " +
+        (session.schedule_source || "Unknown schedule") +
+        (blockers ? " · " + blockers : ""));
+    };
+    renderSession("overviewEurSession", value(7));
+    renderSession("overviewXauSession", value(8));
 
     if (providers) {
       const configured = (providers.items || []).some(item => item.configured === true);
