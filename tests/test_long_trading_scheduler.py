@@ -124,6 +124,7 @@ def test_selected_market_source_uses_mql5_ea_provider_after_legacy_agent_retirem
         lambda profile_id: {
             "connected": True, "authenticated": True,
             "broker": "HEADWAY", "account_id": "demo-1",
+            "server": "Headway-Demo",
         },
     )
 
