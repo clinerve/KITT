@@ -8,7 +8,7 @@ bool KITT_ExecutionAllowed()
    bool demo_ok = EnableDemoOrderExecution &&
       mode == ACCOUNT_TRADE_MODE_DEMO &&
       (StringFind(server, "demo") >= 0 || StringFind(server, "trial") >= 0);
-   bool live_ok = EnableLiveOrderExecution &&
+   bool live_ok = (EnableLiveOrderExecution || EnableLiveLongExecution) &&
       mode == ACCOUNT_TRADE_MODE_REAL &&
       StringFind(server, "demo") < 0 && StringFind(server, "trial") < 0;
    return (demo_ok || live_ok) &&
@@ -286,7 +286,7 @@ bool KITT_ExecuteDemoCommand(const string json)
    string command_type="";
    if(JsonReadString(json,"command_type",command_type)&&command_type!="OPEN")
       return KITT_ManageDemoPosition(json,command_type);
-   string id="", broker="", account="", server="", symbol="", side="", expiry="", position_comment="", owner_strategy="";
+   string id="", broker="", account="", server="", symbol="", side="", expiry="", position_comment="", owner_strategy="", long_account_id="";
    double volume=0, entry=0, max_deviation=0, sl=0, tp=0, risk_cash=0, position_magic=0;
    if(!JsonReadString(json,"command_id",id) ||
       !JsonReadString(json,"owner_strategy",owner_strategy) ||
@@ -309,10 +309,34 @@ bool KITT_ExecuteDemoCommand(const string json)
       position_comment="KITT:"+StringSubstr(id,0,16);
    else if(StringFind(position_comment,"KQ")==0 || StringFind(position_comment,"KL")==0)
       position_comment=position_comment+":"+StringSubstr(id,0,12);
+   if(owner_strategy=="LONG")
+   {
+      if(!JsonReadString(json,"long_account_id",long_account_id) ||
+         StringFind(long_account_id,"KL")!=0 ||
+         StringFind(position_comment,long_account_id+":")!=0)
+      {
+         KITT_SendExecutionAck(id,"REJECTED","",0,0,0,"Long command ownership tag is invalid.");
+         return false;
+      }
+   }
+   else if(StringFind(position_comment,"KL")==0)
+   {
+      KITT_SendExecutionAck(id,"REJECTED","",0,0,0,"Quick command cannot use Long ownership tags.");
+      return false;
+   }
    if(!KITT_ExecutionAllowed())
    {
       KITT_SendExecutionAck(id,"REJECTED","",0,0,0,"EA entry switch or account-mode permission is disabled.");
       return false;
+   }
+   if(AccountInfoInteger(ACCOUNT_TRADE_MODE)==ACCOUNT_TRADE_MODE_REAL)
+   {
+      if((owner_strategy=="QUICK" && !EnableLiveOrderExecution) ||
+         (owner_strategy=="LONG" && !EnableLiveLongExecution))
+      {
+         KITT_SendExecutionAck(id,"REJECTED","",0,0,0,"The EA's separate Live strategy switch is disabled.");
+         return false;
+      }
    }
    if((owner_strategy!="QUICK" && owner_strategy!="LONG") ||
       broker != BrokerCode || account != ExpectedAccountLogin || server != ExpectedServerName ||
