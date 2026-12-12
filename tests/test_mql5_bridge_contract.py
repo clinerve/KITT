@@ -439,6 +439,18 @@ def test_mql5_audit_lane_pages_bounded_windows_and_revisits_rolling_horizon():
     assert "time_msc == page_time_msc && (long)ticket <= page_ticket" in audit
 
 
+def test_mql5_forward_lane_sorts_history_before_advancing_cursor():
+    source = SOURCE.read_text(encoding="utf-8")
+    start = source.index("string BuildDealHistorySnapshot")
+    end = source.index("\\nstring CanonicalSymbolForBroker", start)
+    history = source[start:end]
+    assert "SortKITTDealHistoryRefs(history_refs, 0, history_ref_count - 1)" in history
+    assert "ulong ticket = history_refs[i].ticket;" in history
+    assert "long time_msc = history_refs[i].time_msc;" in history
+    assert "if(truncated)" in history
+    assert "Do not process a partial index snapshot" in history
+
+
 def test_mql5_audit_lane_sorts_history_by_time_and_ticket_before_paging():
     source = SOURCE.read_text(encoding="utf-8")
     start = source.index("string BuildAuditDealHistorySnapshot")
