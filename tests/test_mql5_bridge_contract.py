@@ -377,3 +377,24 @@ def test_mql5_deal_history_cursor_isolated_by_server_identity():
     assert "int max_server_length = 60 - StringLen(prefix);" in function
     assert "server_key = StringSubstr(server_key, 0, max_server_length);" in function
     assert "return prefix + server_key;" in function
+
+
+
+def test_mql5_deal_history_cursor_uses_collision_resistant_server_identity():
+    source = SOURCE.read_text(encoding="utf-8")
+    assert "string DealHistoryServerKey()" in source
+    assert "CryptEncode(CRYPT_HASH_SHA256, server_bytes, empty_key, digest)" in source
+    assert 'StringSubstr(HexEncode(digest), 0, 16)' in source
+    assert 'if(login <= 0 || server_key == "")' in source
+    assert 'if(prefix == "")' in source
+
+
+def test_mql5_deal_history_read_failures_hold_cursor_before_advancing():
+    source = SOURCE.read_text(encoding="utf-8")
+    history = source[source.index("string BuildDealHistorySnapshot"):
+                     source.index("string CanonicalSymbolForBroker")]
+    assert history.count("truncated = true;") >= 4
+    assert "if(ticket == 0)" in history
+    assert "if(time_msc <= 0)" in history
+    assert "supported-symbol trade deal with an unknown entry classification" in history
+    assert "break;" in history

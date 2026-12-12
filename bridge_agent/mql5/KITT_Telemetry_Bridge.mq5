@@ -278,24 +278,27 @@ string DealEntryName(const long entry_type)
    return "";
 }
 
+string DealHistoryServerKey()
+{
+   string raw_server = AccountInfoString(ACCOUNT_SERVER);
+   uchar server_bytes[];
+   uchar empty_key[];
+   uchar digest[];
+   ArrayResize(empty_key, 0);
+   if(raw_server == "" || !StringToUtf8Bytes(raw_server, server_bytes) ||
+      CryptEncode(CRYPT_HASH_SHA256, server_bytes, empty_key, digest) <= 0)
+      return "";
+   // A fixed digest avoids collisions caused by truncating long server names
+   // that share the same leading characters.
+   return StringSubstr(HexEncode(digest), 0, 16);
+}
+
 string DealHistoryCursorPrefix()
 {
    long login = AccountInfoInteger(ACCOUNT_LOGIN);
-   string raw_server = AccountInfoString(ACCOUNT_SERVER);
-   string server_key = "";
-   for(int i = 0; i < StringLen(raw_server); i++)
-   {
-      ushort code = StringGetCharacter(raw_server, i);
-      if((code >= 65 && code <= 90) || (code >= 97 && code <= 122) ||
-         (code >= 48 && code <= 57))
-         server_key += ShortToString(code);
-      else
-         server_key += "_";
-      if(StringLen(server_key) >= 32)
-         break;
-   }
-   if(server_key == "")
-      server_key = "UNKNOWN";
+   string server_key = DealHistoryServerKey();
+   if(login <= 0 || server_key == "")
+      return "";
    // MT5 terminal global-variable names are limited to 63 characters.
    // Cursor suffixes add two characters, so reserve those bytes as well.
    string prefix = "KITT_DH_" + BrokerCode + "_" + IntegerToString(login) + "_";
@@ -304,18 +307,19 @@ string DealHistoryCursorPrefix()
       return "";
    if(StringLen(server_key) > max_server_length)
       server_key = StringSubstr(server_key, 0, max_server_length);
-   // Include the server so a same-login account on another server starts
-   // its own durable deal-history cursor rather than skipping broker evidence.
    return prefix + server_key;
 }
 
 void LoadDealHistoryCursor(long &cursor_time_msc, long &cursor_ticket)
 {
    string prefix = DealHistoryCursorPrefix();
+   cursor_time_msc = 0;
+   cursor_ticket = 0;
+   if(prefix == "")
+      return;
    string valid_key = prefix + "_V";
    string time_key = prefix + "_T";
    string ticket_key = prefix + "_D";
-   cursor_time_msc = 0;
    cursor_ticket = 0;
    // The validity marker makes the two-value checkpoint crash-safe. An
    // interrupted write is discarded and safely replayed from the bootstrap window.
@@ -339,6 +343,11 @@ void PersistDealHistoryCursor()
       return;
 
    string prefix = DealHistoryCursorPrefix();
+   if(prefix == "")
+   {
+      Print("KITT bridge: account/server cursor identity unavailable; checkpoint was not changed.");
+      return;
+   }
    string valid_key = prefix + "_V";
    string time_key = prefix + "_T";
    string ticket_key = prefix + "_D";
@@ -398,13 +407,22 @@ string BuildDealHistorySnapshot(bool &truncated)
    {
       ulong ticket = HistoryDealGetTicket(i);
       if(ticket == 0)
-         continue;
+      {
+         // A failed history read can hide a relevant deal. Stop before the
+         // cursor advances so the next heartbeat retries this exact window.
+         truncated = true;
+         break;
+      }
 
       long time_msc = HistoryDealGetInteger(ticket, DEAL_TIME_MSC);
-      if(time_msc <= 0 ||
-         (cursor_time_msc > 0 &&
-          (time_msc < cursor_time_msc ||
-           (time_msc == cursor_time_msc && (long)ticket <= cursor_ticket))))
+      if(time_msc <= 0)
+      {
+         truncated = true;
+         break;
+      }
+      if(cursor_time_msc > 0 &&
+         (time_msc < cursor_time_msc ||
+          (time_msc == cursor_time_msc && (long)ticket <= cursor_ticket)))
          continue;
 
       string broker_symbol = HistoryDealGetString(ticket, DEAL_SYMBOL);
@@ -418,7 +436,12 @@ string BuildDealHistorySnapshot(bool &truncated)
       string direction = (deal_type == DEAL_TYPE_BUY ? "BUY" : "SELL");
       string entry = DealEntryName(HistoryDealGetInteger(ticket, DEAL_ENTRY));
       if(entry == "")
-         continue;
+      {
+         // A supported-symbol trade deal with an unknown entry classification
+         // cannot be safely omitted from the position lifecycle.
+         truncated = true;
+         break;
+      }
 
       double volume = HistoryDealGetDouble(ticket, DEAL_VOLUME);
       double price = HistoryDealGetDouble(ticket, DEAL_PRICE);
