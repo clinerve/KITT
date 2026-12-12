@@ -611,3 +611,14 @@ def test_bridge_deal_history_replay_after_client_retry_is_idempotent():
             db.execute("DELETE FROM live_bridge_deals WHERE profile_id = ?", (profile_id,))
             db.execute("DELETE FROM live_bridge_heartbeats WHERE profile_id = ?", (profile_id,))
             db.execute("DELETE FROM live_broker_profiles WHERE profile_id = ?", (profile_id,))
+
+
+
+def test_bridge_deal_history_supports_large_recovered_account_window():
+    from app.live.bridge import get_bridge_deal_history
+
+    # A 90-day bootstrap can exceed the old 1,000-row reconciliation ceiling.
+    # The caller still fails closed if the actual retained history exceeds this cap.
+    result = get_bridge_deal_history("unpaired-profile", limit=10000)
+    assert result["deal_count"] == 0
+    assert result["deals"] == []

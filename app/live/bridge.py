@@ -296,8 +296,8 @@ def get_bridge_status(profile_id: str) -> dict[str, Any]:
 def get_bridge_deal_history(
     profile_id: str, limit: int = 500, *, since_time_msc: int | None = None
 ) -> dict[str, Any]:
-    if isinstance(limit, bool) or not isinstance(limit, int) or not 1 <= limit <= 1000:
-        raise ValueError("Deal history limit must be between 1 and 1000.")
+    if isinstance(limit, bool) or not isinstance(limit, int) or not 1 <= limit <= 10000:
+        raise ValueError("Deal history limit must be between 1 and 10000.")
     if since_time_msc is not None and (
         isinstance(since_time_msc, bool)
         or not isinstance(since_time_msc, int)

@@ -56,8 +56,8 @@ bool StringToUtf8Bytes(const string value, uchar &bytes[])
 string JsonEscape(const string value)
 {
    string escaped = value;
-   StringReplace(escaped, "\\", "\\\\");
-   StringReplace(escaped, "\"", "\\\"");
+   StringReplace(escaped, "\", "\\\");
+   StringReplace(escaped, "\"", "\\"");
    StringReplace(escaped, "\r", "\\r");
    StringReplace(escaped, "\n", "\\n");
    StringReplace(escaped, "\t", "\\t");
@@ -406,8 +406,9 @@ string BuildDealHistorySnapshot(bool &truncated)
          position_id <= 0)
       {
          // Do not advance past a relevant but malformed broker deal.
+         // Stop this batch so the next retry cannot skip its history.
          truncated = true;
-         continue;
+         break;
       }
 
       eligible_count++;
@@ -419,20 +420,20 @@ string BuildDealHistorySnapshot(bool &truncated)
 
       long utc_time_msc = time_msc - (g_server_utc_offset_seconds * 1000);
       string item = "{" +
-         "\\"ticket\\":\\"" + IntegerToString((long)ticket) + "\\"," +
-         "\\"position_id\\":\\"" + IntegerToString(position_id) + "\\"," +
-         "\\"symbol\\":\\"" + canonical_symbol + "\\"," +
-         "\\"direction\\":\\"" + direction + "\\"," +
-         "\\"entry\\":\\"" + entry + "\\"," +
-         "\\"volume\\":" + DoubleToString(volume, 8) + "," +
-         "\\"price\\":" + DoubleToString(price, 10) + "," +
-         "\\"profit\\":" + DoubleToString(profit, 2) + "," +
-         "\\"commission\\":" + DoubleToString(commission, 2) + "," +
-         "\\"swap\\":" + DoubleToString(swap, 2) + "," +
-         "\\"fee\\":" + DoubleToString(fee, 2) + "," +
-         "\\"magic\\":" + IntegerToString(magic) + "," +
-         "\\"comment\\":\\"" + JsonEscape(comment) + "\\"," +
-         "\\"time_msc\\":" + IntegerToString(utc_time_msc) +
+         "\"ticket\":\"" + IntegerToString((long)ticket) + "\"," +
+         "\"position_id\":\"" + IntegerToString(position_id) + "\"," +
+         "\"symbol\":\"" + canonical_symbol + "\"," +
+         "\"direction\":\"" + direction + "\"," +
+         "\"entry\":\"" + entry + "\"," +
+         "\"volume\":" + DoubleToString(volume, 8) + "," +
+         "\"price\":" + DoubleToString(price, 10) + "," +
+         "\"profit\":" + DoubleToString(profit, 2) + "," +
+         "\"commission\":" + DoubleToString(commission, 2) + "," +
+         "\"swap\":" + DoubleToString(swap, 2) + "," +
+         "\"fee\":" + DoubleToString(fee, 2) + "," +
+         "\"magic\":" + IntegerToString(magic) + "," +
+         "\"comment\":\"" + JsonEscape(comment) + "\"," +
+         "\"time_msc\":" + IntegerToString(utc_time_msc) +
          "}";
       AppendJsonItem(deals, item, deal_count);
       g_pending_deal_cursor_time_msc = time_msc;

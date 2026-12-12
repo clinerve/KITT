@@ -475,9 +475,9 @@ async def bridge_heartbeat(profile_id: str, payload: BridgeHeartbeatRequest, req
     )
     long_reconciliation = None
     try:
-        history = get_bridge_deal_history(profile_id, limit=1000)
+        history = get_bridge_deal_history(profile_id, limit=10000)
         if (not payload.deal_history_truncated and not history.get("deal_history_truncated")
-                and int(history.get("deal_count") or 0) <= 1000
+                and int(history.get("deal_count") or 0) <= 10000
                 and len(history.get("deals") or []) == int(history.get("deal_count") or 0)):
             long_reconciliation = reconcile_long_position_ledger(
                 profile_id, get_bridge_status(profile_id), history["deals"],
