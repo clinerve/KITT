@@ -13,7 +13,7 @@ from app.live.bridge import (BridgeAuthenticationError, consume_bridge_nonce, ge
 from app.live.accounts import (DEFAULT_PROFILE_ID, bind_profile_broker, get_profile_broker,
                                list_broker_options, unbind_profile_broker)
 from app.services.mt5_candle_sync import sync_mt5_candle_batches
-from app.services.long_trading_ownership import arm_live_long_execution, read_live_long_execution_permission, reconcile_long_position_ledger
+from app.services.long_trading_ownership import (arm_live_long_execution, read_live_long_execution_permission, reconcile_long_position_ledger, bind_long_trading_account, get_long_trading_ownership, read_long_trading_risk_limits, set_long_trading_risk_limits)
 from app.live.signal_delivery import acknowledge_signal, poll_signals
 from app.live.execution_commands import (
     acknowledge_demo_execution_command, poll_demo_execution_commands,
@@ -209,6 +209,13 @@ class LiveLongExecutionArmRequest(BaseModel):
     risk_percent: float = Field(default=0.25, ge=0.01, le=0.25, allow_inf_nan=False)
 
 
+class LongRiskLimitsRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    risk_percent: float = Field(ge=0.01, le=0.50, allow_inf_nan=False)
+    max_positions: int = Field(ge=1, le=10)
+    max_total_risk_percent: float = Field(default=1.0, ge=0.01, le=2.0, allow_inf_nan=False)
+
+
 class ExecutionCommandPollRequest(BaseModel):
     model_config = ConfigDict(extra="forbid")
     terminal_id: str = Field(min_length=1, max_length=128)
@@ -324,6 +331,38 @@ def set_quick_execution_permission(profile_id: str, payload: LiveQuickExecutionA
         raise HTTPException(status_code=409, detail=str(error)) from error
     return {"status": "success", "permission": permission}
 
+
+@router.get("/profiles/{profile_id}/long-execution/ownership")
+def read_long_execution_ownership(profile_id: str):
+    return {"status": "success", "ownership": get_long_trading_ownership(profile_id)}
+
+@router.post("/profiles/{profile_id}/long-execution/ownership/bind")
+def bind_long_execution_ownership(profile_id: str):
+    try:
+        ownership = bind_long_trading_account(profile_id)
+    except ValueError as error:
+        raise HTTPException(status_code=409, detail=str(error)) from error
+    return {"status": "success", "ownership": ownership}
+
+@router.get("/profiles/{profile_id}/long-execution/risk-limits")
+def read_long_execution_risk_limits(profile_id: str):
+    try:
+        limits = read_long_trading_risk_limits(profile_id)
+    except ValueError as error:
+        raise HTTPException(status_code=409, detail=str(error)) from error
+    return {"status": "success", "risk_limits": limits}
+
+@router.put("/profiles/{profile_id}/long-execution/risk-limits")
+def update_long_execution_risk_limits(profile_id: str, payload: LongRiskLimitsRequest):
+    try:
+        limits = set_long_trading_risk_limits(
+            profile_id, risk_percent=payload.risk_percent,
+            max_positions=payload.max_positions,
+            max_total_risk_percent=payload.max_total_risk_percent,
+        )
+    except ValueError as error:
+        raise HTTPException(status_code=409, detail=str(error)) from error
+    return {"status": "success", "risk_limits": limits}
 
 @router.post("/profiles/{profile_id}/long-execution/permission")
 def arm_long_execution_permission(profile_id: str, payload: LiveLongExecutionArmRequest):
