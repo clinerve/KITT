@@ -209,6 +209,13 @@ def reconcile_quick_session_pnl(session_id: str) -> dict[str, Any]:
         raise ValueError("Quick Trading session has no persisted broker ownership identity.")
 
     bridge = get_bridge_status(ownership["profile_id"])
+    if (
+        bridge.get("connected") is not True
+        or bridge.get("authenticated") is not True
+        or bridge.get("account_snapshot_usable") is not True
+        or bridge.get("positions_truncated") is not False
+    ):
+        raise ValueError("A complete authenticated broker position snapshot is required for Quick reconciliation.")
     positions_result = identify_session_positions(session_id, bridge)
     if str(bridge.get("account_currency") or "").upper() != "USD":
         raise ValueError("Quick Trading P/L reconciliation requires a USD broker account.")
