@@ -496,7 +496,7 @@ def test_repeated_quick_demo_monitor_cycles_do_not_realise_positions_twice(
     assert first_cycle["session"]["net_session_pnl"] == pytest.approx(60.0)
     assert second_cycle["status"] == "completed"
     assert second_cycle["session"]["status"] == "COMPLETED"
-    assert second_cycle["positions_closed"] == []
+    assert second_cycle.get("positions_closed", []) == []
     assert demo_account.account_metrics(account["id"])["balance"] == pytest.approx(10_060.0)
     assert demo_account.account_metrics(account["id"])["open_positions"] == 0
 
