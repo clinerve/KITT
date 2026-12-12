@@ -852,9 +852,19 @@ def reconcile_demo_execution_commands(
                 continue
         except (TypeError, ValueError, OverflowError):
             continue
+        position_id = str(deal.get("position_id") or deal.get("position_ticket") or "")
+        if not position_id:
+            continue
         existing_deal = management_deals.get(command_suffix)
         if existing_deal is not None:
             if existing_deal.get("magic") != deal.get("magic"):
+                continue
+            if existing_deal.get("position_id") != position_id:
+                # A reused/copied command suffix across different positions is
+                # ambiguous evidence; never aggregate it into one close result.
+                existing_deal["position_id"] = None
+                continue
+            if existing_deal.get("position_id") is None:
                 continue
             prior_volume = float(existing_deal["volume"])
             total_volume = prior_volume + deal_volume
@@ -866,6 +876,7 @@ def reconcile_demo_execution_commands(
         else:
             management_deals[command_suffix] = {
                 "ticket": str(deal.get("ticket") or ""),
+                "position_id": position_id,
                 "price": deal_price,
                 "volume": deal_volume,
                 "magic": deal.get("magic"),
@@ -988,7 +999,10 @@ def reconcile_demo_execution_commands(
             if item is None:
                 continue
             if row["command_type"] == "CLOSE":
-                if item.get("magic") != row["position_magic"]:
+                if (
+                    item.get("magic") != row["position_magic"]
+                    or str(item.get("position_id") or "") != str(row["position_ticket"] or "")
+                ):
                     continue
                 # Session-owned Quick/Long closes must retain their immutable
                 # strategy tag. Legacy KITT positions use the EA's KITT-MGMT tag.

@@ -612,8 +612,8 @@ def test_close_reconciliation_aggregates_partial_broker_deals_to_requested_volum
             (close_id,"profile-a","position:90002:"+close_id,"HEADWAY","12345","Headway-Demo","CLOSE","90002",0.10,123456,"KQABCDEF1234","EURUSD","BUY",0.10,1.1010,0,1.0990,1.1030,0,0,0,"UNKNOWN",(datetime.now(timezone.utc)+timedelta(minutes=1)).isoformat(),datetime.now(timezone.utc).isoformat(),datetime.now(timezone.utc).isoformat()),
         )
     deals=[
-        {"ticket":"deal-close-a","comment":"KQABCDEF1234:"+close_id[:12],"entry":"OUT","price":1.1010,"volume":0.05,"magic":123456},
-        {"ticket":"deal-close-b","comment":"KQABCDEF1234:"+close_id[:12],"entry":"OUT","price":1.1012,"volume":0.05,"magic":123456},
+        {"ticket":"deal-close-a","position_id":"90002","comment":"KQABCDEF1234:"+close_id[:12],"entry":"OUT","price":1.1010,"volume":0.05,"magic":123456},
+        {"ticket":"deal-close-b","position_id":"90002","comment":"KQABCDEF1234:"+close_id[:12],"entry":"OUT","price":1.1012,"volume":0.05,"magic":123456},
     ]
     result=commands.reconcile_demo_execution_commands(
         "profile-a",broker="HEADWAY",account_id="12345",
@@ -637,7 +637,7 @@ def test_close_reconciliation_does_not_accept_insufficient_partial_fill(command_
     result=commands.reconcile_demo_execution_commands(
         "profile-a",broker="HEADWAY",account_id="12345",
         server_name="Headway-Demo",positions=[],deals=[{
-            "ticket":"deal-close-partial","comment":"KQABCDEF1234:"+close_id[:12],
+            "ticket":"deal-close-partial","position_id":"90003","comment":"KQABCDEF1234:"+close_id[:12],
             "entry":"OUT","price":1.1010,"volume":0.05,"magic":123456,
         }],
     )
@@ -1315,3 +1315,45 @@ def test_expired_unknown_management_command_blocks_duplicate_retry(
             (action,),
         ).fetchone()
     assert rows["count"] == 1
+
+
+def test_close_reconciliation_rejects_matching_command_tag_on_different_position(command_db, demo_account):
+    close_id = "33445566778899001122aabbccddeeff"
+    with command_db() as db:
+        db.execute(
+            "INSERT INTO mt5_execution_commands (command_id,profile_id,signal_id,broker,account_id,server_name,command_type,position_ticket,close_volume,position_magic,position_comment,symbol,direction,volume,entry_price,max_entry_deviation,stop_loss,take_profit,risk_percent,risk_cash,estimated_margin,state,expires_at,created_at,updated_at) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
+            (close_id,"profile-a","position:90004:"+close_id,"HEADWAY","12345","Headway-Demo","CLOSE","90004",0.10,123456,"KQABCDEF1234","EURUSD","BUY",0.10,1.1010,0,1.0990,1.1030,0,0,0,"UNKNOWN",(datetime.now(timezone.utc)+timedelta(minutes=1)).isoformat(),datetime.now(timezone.utc).isoformat(),datetime.now(timezone.utc).isoformat()),
+        )
+    result=commands.reconcile_demo_execution_commands(
+        "profile-a",broker="HEADWAY",account_id="12345",
+        server_name="Headway-Demo",positions=[],deals=[{
+            "ticket":"deal-close-wrong-position","position_id":"90005",
+            "comment":"KQABCDEF1234:"+close_id[:12],
+            "entry":"OUT","price":1.1010,"volume":0.10,"magic":123456,
+        }],
+    )
+    assert result == {"matched":0,"updated":0}
+    with command_db() as db:
+        row=db.execute("SELECT state FROM mt5_execution_commands WHERE command_id=?",(close_id,)).fetchone()
+    assert row["state"] == "UNKNOWN"
+
+
+def test_close_reconciliation_rejects_mixed_position_ids_for_same_command_suffix(command_db, demo_account):
+    close_id = "44556677889900112233aabbccddeeff"
+    with command_db() as db:
+        db.execute(
+            "INSERT INTO mt5_execution_commands (command_id,profile_id,signal_id,broker,account_id,server_name,command_type,position_ticket,close_volume,position_magic,position_comment,symbol,direction,volume,entry_price,max_entry_deviation,stop_loss,take_profit,risk_percent,risk_cash,estimated_margin,state,expires_at,created_at,updated_at) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
+            (close_id,"profile-a","position:90006:"+close_id,"HEADWAY","12345","Headway-Demo","CLOSE","90006",0.10,123456,"KQABCDEF1234","EURUSD","BUY",0.10,1.1010,0,1.0990,1.1030,0,0,0,"UNKNOWN",(datetime.now(timezone.utc)+timedelta(minutes=1)).isoformat(),datetime.now(timezone.utc).isoformat(),datetime.now(timezone.utc).isoformat()),
+        )
+    deals = [
+        {"ticket":"deal-close-right","position_id":"90006","comment":"KQABCDEF1234:"+close_id[:12],"entry":"OUT","price":1.1010,"volume":0.05,"magic":123456},
+        {"ticket":"deal-close-wrong","position_id":"90007","comment":"KQABCDEF1234:"+close_id[:12],"entry":"OUT","price":1.1012,"volume":0.05,"magic":123456},
+    ]
+    result=commands.reconcile_demo_execution_commands(
+        "profile-a",broker="HEADWAY",account_id="12345",
+        server_name="Headway-Demo",positions=[],deals=deals,
+    )
+    assert result == {"matched":0,"updated":0}
+    with command_db() as db:
+        row=db.execute("SELECT state FROM mt5_execution_commands WHERE command_id=?",(close_id,)).fetchone()
+    assert row["state"] == "UNKNOWN"
