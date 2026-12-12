@@ -1,7 +1,8 @@
 """Broker-aware market session classification and safe close/reopen policy.
 
-The weekly FX schedule is a fallback estimate, not a substitute for broker
-symbol-session data. A broker-reported session state always takes precedence.
+The weekly FX schedule is a fallback estimate. MT5 symbol-session metadata
+provides the broker's recurring weekly schedule, not unscheduled holiday or
+halt overrides. Fresh quote evidence remains a separate recovery requirement.
 """
 from __future__ import annotations
 
@@ -29,8 +30,10 @@ def get_market_session(
 ) -> dict:
     """Classify weekly FX session in New York time; accept broker override.
 
-    MT5 symbol-session metadata should be passed as broker_session_open when
-    available. Without it, the returned schedule is explicitly marked estimated.
+    MT5 recurring weekly symbol-session metadata should be passed as
+    broker_session_open when available. It does not establish that a holiday or
+    unscheduled halt has not overridden the schedule. Without it, the returned
+    schedule is explicitly marked estimated.
     """
     canonical = str(symbol or "").strip().upper()
     if canonical not in SUPPORTED_SYMBOLS:
@@ -47,8 +50,9 @@ def get_market_session(
     if broker_session_open is False:
         return {
             "symbol": canonical, "state": "CLOSED",
-            "reason": "BROKER_REPORTED_CLOSED",
-            "schedule_source": "BROKER",
+            "reason": "BROKER_SCHEDULED_CLOSED",
+            "schedule_source": "BROKER_SCHEDULE",
+            "schedule_warning": "Recurring MT5 weekly schedule only; holidays and unscheduled halts require fresh quote and terminal evidence.",
             "checked_at": current.isoformat(),
             "timezone": "America/New_York",
             "new_positions_allowed": False,
@@ -58,8 +62,9 @@ def get_market_session(
     if broker_session_open is True:
         return {
             "symbol": canonical, "state": "OPEN",
-            "reason": "BROKER_REPORTED_OPEN",
-            "schedule_source": "BROKER",
+            "reason": "BROKER_SCHEDULED_OPEN",
+            "schedule_source": "BROKER_SCHEDULE",
+            "schedule_warning": "Recurring MT5 weekly schedule only; holidays and unscheduled halts require fresh quote and terminal evidence.",
             "checked_at": current.isoformat(),
             "timezone": "America/New_York",
             "new_positions_allowed": True,
