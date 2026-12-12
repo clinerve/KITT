@@ -361,11 +361,14 @@ string CanonicalSymbolForBroker(const string broker_symbol)
    return "";
 }
 
-string BuildPositionSnapshot()
+string BuildPositionSnapshot(bool &truncated)
 {
+   truncated = false;
    string positions = "[";
    int position_count = 0;
-   for(int i = 0; i < PositionsTotal() && position_count < 500; i++)
+   // Scan the full terminal position list so the truncation flag reflects
+   // eligible KITT instruments, not unrelated symbols on the same account.
+   for(int i = 0; i < PositionsTotal(); i++)
    {
       ulong ticket = PositionGetTicket(i);
       if(ticket == 0 || !PositionSelectByTicket(ticket))
@@ -379,6 +382,11 @@ string BuildPositionSnapshot()
       long position_type = PositionGetInteger(POSITION_TYPE);
       if(position_type != POSITION_TYPE_BUY && position_type != POSITION_TYPE_SELL)
          continue;
+      if(position_count >= 500)
+      {
+         truncated = true;
+         continue;
+      }
 
       double volume = PositionGetDouble(POSITION_VOLUME);
       double price_open = PositionGetDouble(POSITION_PRICE_OPEN);
@@ -495,7 +503,8 @@ string BuildHeartbeatPayload(const bool include_candles)
    string free_margin = identity_matches ? DoubleToString(AccountInfoDouble(ACCOUNT_MARGIN_FREE), 2) : "null";
 
    bool deal_history_truncated = false;
-   string positions_json = (identity_matches ? BuildPositionSnapshot() : "[]");
+   bool positions_truncated = false;
+   string positions_json = (identity_matches ? BuildPositionSnapshot(positions_truncated) : "[]");
    string deals_json = (identity_matches ? BuildDealHistorySnapshot(deal_history_truncated) : "[]");
 
    return "{" +
@@ -517,6 +526,7 @@ string BuildHeartbeatPayload(const bool include_candles)
       "\"instrument_errors\":{}," +
       "\"candle_batches\":" + candle_batches + "," +
       "\"positions\":" + positions_json + "," +
+      "\"positions_truncated\":" + (positions_truncated ? "true" : "false") + "," +
       "\"deals\":" + deals_json + "," +
       "\"deal_history_truncated\":" + (deal_history_truncated ? "true" : "false") +
       "}";
