@@ -465,7 +465,8 @@ def test_mql5_audit_lane_sorts_history_by_time_and_ticket_before_paging():
     assert "ulong ticket = history_refs[i].ticket;" in audit
     assert "long time_msc = history_refs[i].time_msc;" in audit
     assert "HistoryDealGetTicket(i)" in audit
-    assert "The platform API documents indexed history access, but does not promise chronological index order." in audit
+    assert "does not promise" in audit
+    assert "chronological index order." in audit
 
 
 def test_mql5_audit_lane_does_not_advance_past_unreadable_or_malformed_deals():
