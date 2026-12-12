@@ -541,3 +541,14 @@ def test_bridge_deal_history_rejects_invalid_session_start_timestamp():
 
     with pytest.raises(ValueError, match="positive millisecond timestamp"):
         get_bridge_deal_history("default", since_time_msc=0)
+
+
+def test_legacy_heartbeat_defaults_both_broker_snapshots_to_incomplete():
+    from app.api.live_routes import BridgeHeartbeatRequest
+
+    payload = BridgeHeartbeatRequest(
+        broker="HEADWAY", account_id="legacy-demo",
+        terminal_connected=True, authenticated=True,
+    )
+    assert payload.positions_truncated is True
+    assert payload.deal_history_truncated is True
