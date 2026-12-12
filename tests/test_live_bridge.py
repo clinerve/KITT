@@ -751,5 +751,40 @@ def test_bridge_refuses_cross_server_deal_ticket_collision(tmp_path, monkeypatch
             "magic": 1, "comment": "test", "time_msc": 1000,
         }],
     )
-    with pytest.raises(ValueError, match="collides with a record from another MT5 server"):
+    with pytest.raises(ValueError, match="collides with a record from another broker account or MT5 server"):
+        bridge_module.record_bridge_heartbeat("default", payload)
+
+
+
+def test_bridge_refuses_same_server_deal_ticket_collision_across_accounts(tmp_path, monkeypatch):
+    import json
+    from app.db import database
+    from app.live import bridge as bridge_module
+    from app.api.live_routes import BridgeHeartbeatRequest
+
+    monkeypatch.setattr(database, "DATABASE_PATH", tmp_path / "account-ticket-collision.db")
+    bridge_module.initialise_live_bridge_schema()
+    monkeypatch.setattr(bridge_module, "get_profile_broker", lambda profile_id: {
+        "broker": "HEADWAY", "account_id": "account-2", "server_name": "Headway-Demo",
+    })
+    with database.get_connection() as db:
+        db.execute("""INSERT INTO live_bridge_deals (
+            profile_id, broker, account_id, server_name, ticket, position_id, symbol,
+            time_msc, payload_json, first_seen_at, last_seen_at
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""", (
+            "default", "HEADWAY", "account-1", "Headway-Demo", "same-ticket",
+            "position-1", "XAUUSD", 1000, json.dumps({"ticket": "same-ticket"}),
+            "now", "now",
+        ))
+    payload = BridgeHeartbeatRequest(
+        broker="HEADWAY", account_id="account-2", server="Headway-Demo",
+        terminal_connected=True, authenticated=True,
+        deals=[{
+            "ticket": "same-ticket", "position_id": "position-1", "symbol": "XAUUSD",
+            "direction": "BUY", "entry": "OUT", "volume": 0.01, "price": 2300.0,
+            "profit": 0.0, "commission": 0.0, "swap": 0.0, "fee": 0.0,
+            "magic": 1, "comment": "test", "time_msc": 1000,
+        }],
+    )
+    with pytest.raises(ValueError, match="another broker account or MT5 server"):
         bridge_module.record_bridge_heartbeat("default", payload)

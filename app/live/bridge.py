@@ -207,13 +207,17 @@ def record_bridge_heartbeat(profile_id: str, payload: Any) -> dict[str, Any]:
                         separators=(",", ":"), allow_nan=False)))
         for deal in deals:
             existing_deal = db.execute(
-                "SELECT server_name FROM live_bridge_deals WHERE profile_id=? AND ticket=?",
+                "SELECT broker, account_id, server_name FROM live_bridge_deals WHERE profile_id=? AND ticket=?",
                 (profile_id, deal["ticket"]),
             ).fetchone()
-            if existing_deal is not None and str(existing_deal["server_name"] or "").casefold() != str(payload.server or "").strip().casefold():
-                # The legacy primary key is (profile, ticket), not server-scoped.
-                # Refuse cross-server ticket collisions rather than overwrite evidence.
-                raise ValueError("Broker deal ticket collides with a record from another MT5 server.")
+            if existing_deal is not None and (
+                str(existing_deal["broker"] or "").upper() != str(payload.broker or "").upper()
+                or str(existing_deal["account_id"] or "") != str(payload.account_id or "")
+                or str(existing_deal["server_name"] or "").casefold() != str(payload.server or "").strip().casefold()
+            ):
+                # The legacy primary key is (profile, ticket), not account-scoped.
+                # Refuse cross-account/server ticket collisions rather than overwrite evidence.
+                raise ValueError("Broker deal ticket collides with a record from another broker account or MT5 server.")
             db.execute("""INSERT INTO live_bridge_deals (
                 profile_id, broker, account_id, server_name, ticket, position_id, symbol,
                 time_msc, payload_json, first_seen_at, last_seen_at
