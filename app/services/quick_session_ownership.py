@@ -440,11 +440,25 @@ def reconcile_active_quick_broker_sessions(profile_id: str) -> dict[str, Any]:
             reconciliation = reconcile_quick_session_pnl(session_id)
             if reconciliation.get("ownership_verified") is not True:
                 raise ValueError("Quick position ownership could not be verified.")
+            owned_count = int(reconciliation.get("owned_position_count", 0) or 0)
+            reconciled_session = reconciliation.get("session") or {}
+            if reconciled_session.get("status") == "CLOSING":
+                if owned_count:
+                    results.append({
+                        "session_id": session_id, "status": "blocked",
+                        "reason": "QUICK_SESSION_CLOSING_POSITIONS_REMAIN",
+                        "owned_position_count": owned_count,
+                    })
+                    continue
+                closure = confirm_quick_session_closure(session_id)
+                if closure.get("all_session_positions_closed") is not True:
+                    raise ValueError("Quick closing session has not been confirmed flat.")
             results.append({
                 "session_id": session_id, "status": "reconciled",
-                "owned_position_count": reconciliation.get("owned_position_count", 0),
+                "owned_position_count": owned_count,
                 "reconciled_deal_count": reconciliation.get("reconciled_deal_count", 0),
                 "net_session_pnl": reconciliation.get("net_session_pnl"),
+                "closure_confirmed": reconciled_session.get("status") == "CLOSING" and owned_count == 0,
             })
         except Exception as error:
             results.append({
