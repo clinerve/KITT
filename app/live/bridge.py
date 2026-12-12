@@ -114,21 +114,7 @@ def record_bridge_heartbeat(profile_id: str, payload: Any) -> dict[str, Any]:
     if not observed_server:
         raise ValueError("Bridge must report its exact MT5 server before it can be paired.")
     expected_server = str(binding.get("server_name") or "").strip()
-    if not expected_server:
-        # Pin the first authenticated broker/account heartbeat to its exact MT5
-        # server. The conditional update makes concurrent first heartbeats race
-        # safely: only one server can establish the profile binding.
-        with get_connection() as db:
-            db.execute(
-                """UPDATE live_broker_profiles SET server_name=?, updated_at=?
-                   WHERE profile_id=? AND broker=? AND account_id=?
-                     AND (server_name IS NULL OR trim(server_name)='')""",
-                (observed_server, datetime.now(timezone.utc).isoformat(),
-                 profile_id, payload.broker, payload.account_id),
-            )
-        binding = get_profile_broker(profile_id)
-        expected_server = str(binding.get("server_name") or "").strip()
-    if not expected_server or observed_server.casefold() != expected_server.casefold():
+    if expected_server and observed_server.casefold() != expected_server.casefold():
         raise ValueError("Bridge MT5 server does not match this profile's selected server.")
     if payload.broker not in {"EXNESS", "HEADWAY"}:
         raise ValueError("Bridge broker must be EXNESS or HEADWAY.")
@@ -198,6 +184,24 @@ def record_bridge_heartbeat(profile_id: str, payload: Any) -> dict[str, Any]:
         raise ValueError("Disconnected or unauthenticated bridge heartbeats cannot report deal history.")
     seen_at = datetime.now(timezone.utc).isoformat()
     with get_connection() as db:
+        if not expected_server:
+            # Pin the first authenticated broker/account heartbeat only after
+            # validating its full payload. Keep the binding update in the same
+            # transaction as heartbeat/deal persistence so rejected telemetry
+            # cannot reserve a profile's server identity.
+            db.execute(
+                """UPDATE live_broker_profiles SET server_name=?, updated_at=?
+                   WHERE profile_id=? AND broker=? AND account_id=?
+                     AND (server_name IS NULL OR trim(server_name)='')""",
+                (observed_server, seen_at, profile_id, payload.broker, payload.account_id),
+            )
+            pinned = db.execute(
+                "SELECT server_name FROM live_broker_profiles WHERE profile_id=? AND broker=? AND account_id=?",
+                (profile_id, payload.broker, payload.account_id),
+            ).fetchone()
+            pinned_server = str(pinned["server_name"] or "").strip() if pinned else ""
+            if not pinned_server or pinned_server.casefold() != observed_server.casefold():
+                raise ValueError("Bridge MT5 server does not match this profile's selected server.")
         db.execute("""INSERT INTO live_bridge_heartbeats (
             profile_id, broker, account_id, terminal_connected, authenticated,
             trading_allowed, account_currency, balance, equity, leverage, used_margin,
