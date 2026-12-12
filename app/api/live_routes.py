@@ -524,6 +524,8 @@ async def poll_demo_execution(profile_id: str, payload: ExecutionCommandPollRequ
         "command_delivery_enabled": True,
         "demo_order_submission_enabled": result.get("demo_order_submission_enabled", False),
         "live_order_submission_enabled": result.get("live_order_submission_enabled", False),
+        "live_quick_order_submission_enabled": result.get("live_quick_order_submission_enabled", False),
+        "live_long_order_submission_enabled": result.get("live_long_order_submission_enabled", False),
     }
 
 
