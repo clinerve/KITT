@@ -58,6 +58,8 @@ def test_market_session_route_uses_only_fresh_broker_session_state(
     bridge = {
         "connected": connected,
         "authenticated": connected,
+        "account_snapshot_usable": connected,
+        "positions_truncated": False,
         "instruments": [{
             "symbol": "EURUSD",
             "trade_session_known": True,
@@ -87,6 +89,16 @@ def test_market_session_route_uses_only_fresh_broker_session_state(
 
     monkeypatch.setattr(feed_routes, "get_market_session", fake_session)
     monkeypatch.setattr(feed_routes, "record_market_session_state", lambda session: {"persisted": True})
+    monkeypatch.setattr(feed_routes, "get_market_recovery_evidence", lambda profile_id, symbol: {
+        "items": [{
+            "evidence": {
+                "execution_command_reconciliation": {"unresolved_count": 0},
+                "quick_reconciliation_ready": True,
+                "long_reconciliation_ready": True,
+                "candles_fresh": True,
+            }
+        }]
+    })
     monkeypatch.setattr(
         feed_routes, "build_market_session_policy",
         lambda session, **kwargs: {
