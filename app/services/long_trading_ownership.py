@@ -496,8 +496,9 @@ def reconcile_long_position_ledger(profile_id: str, bridge_snapshot: dict[str, A
                  entry_price,status,gross_pnl,commission,swap,fees,net_pnl,opened_at,last_reconciled_at)
                 VALUES (?,?,?,?,?,?,?,?,?,'OPEN',?,?,?,?,?,?,?)
                 ON CONFLICT(profile_id,broker,broker_account_id,server_name,position_ticket) DO UPDATE SET
-                volume=excluded.volume,gross_pnl=excluded.gross_pnl,commission=excluded.commission,
-                swap=excluded.swap,fees=excluded.fees,net_pnl=excluded.net_pnl,last_reconciled_at=excluded.last_reconciled_at""",
+                direction=excluded.direction,volume=excluded.volume,entry_price=excluded.entry_price,
+                gross_pnl=excluded.gross_pnl,commission=excluded.commission,swap=excluded.swap,
+                fees=excluded.fees,net_pnl=excluded.net_pnl,last_reconciled_at=excluded.last_reconciled_at""",
                 (profile_id,ownership["broker"],ownership["broker_account_id"],ownership["server_name"],
                  ticket,symbol,direction,volume,price,gross,commission,swap,fees,gross+commission+swap+fees,
                  str(p.get("time") or now),now))
