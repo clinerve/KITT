@@ -33,6 +33,10 @@ long g_server_utc_offset_seconds = 0;
 long g_pending_deal_cursor_time_msc = 0;
 long g_pending_deal_cursor_ticket = 0;
 bool g_pending_deal_cursor_valid = false;
+long g_pending_audit_window_start = 0;
+long g_pending_audit_page_time_msc = 0;
+long g_pending_audit_page_ticket = 0;
+bool g_pending_audit_cursor_valid = false;
 datetime g_last_candle_sync = 0;
 datetime g_last_signal_poll = 0;
 datetime g_last_execution_poll = 0;
@@ -374,6 +378,232 @@ void PersistDealHistoryCursor()
    GlobalVariablesFlush();
 }
 
+// Independent rotating historical audit. Each heartbeat processes one bounded
+// 24-hour window page; dense windows resume by (time_msc,ticket). Once the
+// configured horizon is fully traversed, the next cycle starts at the rolling
+// horizon again so late-arriving old-time deals can be discovered.
+void LoadDealHistoryAuditCursor(long &window_start,
+                                long &page_time_msc,
+                                long &page_ticket)
+{
+   string prefix = DealHistoryCursorPrefix();
+   window_start = 0;
+   page_time_msc = 0;
+   page_ticket = 0;
+   if(prefix == "")
+      return;
+
+   string valid_key = prefix + "_AV";
+   string start_key = prefix + "_AS";
+   string time_key = prefix + "_AT";
+   string ticket_key = prefix + "_AD";
+   if(!GlobalVariableCheck(valid_key) || GlobalVariableGet(valid_key) != 1.0 ||
+      !GlobalVariableCheck(start_key) || !GlobalVariableCheck(time_key) ||
+      !GlobalVariableCheck(ticket_key))
+      return;
+
+   window_start = (long)GlobalVariableGet(start_key);
+   page_time_msc = (long)GlobalVariableGet(time_key);
+   page_ticket = (long)GlobalVariableGet(ticket_key);
+   if(window_start <= 0 || page_time_msc < 0 || page_ticket < 0 ||
+      ((page_time_msc == 0) != (page_ticket == 0)))
+   {
+      window_start = 0;
+      page_time_msc = 0;
+      page_ticket = 0;
+   }
+}
+
+void PersistDealHistoryAuditCursor()
+{
+   if(!g_pending_audit_cursor_valid || g_pending_audit_window_start <= 0)
+      return;
+
+   string prefix = DealHistoryCursorPrefix();
+   if(prefix == "")
+   {
+      Print("KITT bridge: audit account/server identity unavailable; audit checkpoint was not changed.");
+      return;
+   }
+
+   string valid_key = prefix + "_AV";
+   string start_key = prefix + "_AS";
+   string time_key = prefix + "_AT";
+   string ticket_key = prefix + "_AD";
+   if(GlobalVariableSet(valid_key, 0.0) == 0)
+   {
+      Print("KITT bridge: unable to invalidate audit checkpoint; audit page will be replayed.");
+      return;
+   }
+   GlobalVariablesFlush();
+
+   datetime start_written = GlobalVariableSet(start_key, (double)g_pending_audit_window_start);
+   datetime time_written = GlobalVariableSet(time_key, (double)g_pending_audit_page_time_msc);
+   datetime ticket_written = GlobalVariableSet(ticket_key, (double)g_pending_audit_page_ticket);
+   if(start_written == 0 || time_written == 0 || ticket_written == 0)
+   {
+      GlobalVariableSet(valid_key, 0.0);
+      GlobalVariablesFlush();
+      Print("KITT bridge: audit checkpoint persistence failed; page will be replayed.");
+      return;
+   }
+   GlobalVariableSet(valid_key, 1.0);
+   GlobalVariablesFlush();
+}
+
+string BuildAuditDealHistorySnapshot(bool &truncated)
+{
+   truncated = true;
+   g_pending_audit_cursor_valid = false;
+   g_pending_audit_window_start = 0;
+   g_pending_audit_page_time_msc = 0;
+   g_pending_audit_page_ticket = 0;
+
+   string deals = "[";
+   int deal_count = 0;
+   long window_start = 0;
+   long page_time_msc = 0;
+   long page_ticket = 0;
+   LoadDealHistoryAuditCursor(window_start, page_time_msc, page_ticket);
+
+   datetime now_time = TimeCurrent();
+   int lookback_hours = MathMax(1, DealHistoryLookbackHours);
+   long horizon_start = (long)now_time - ((long)lookback_hours * 3600);
+   if(horizon_start < 0)
+      horizon_start = 0;
+   if(window_start <= 0 || window_start > (long)now_time)
+   {
+      window_start = horizon_start;
+      page_time_msc = 0;
+      page_ticket = 0;
+   }
+
+   const long window_seconds = 24 * 60 * 60;
+   long window_end = window_start + window_seconds - 1;
+   if(window_end > (long)now_time)
+      window_end = (long)now_time;
+
+   g_pending_audit_window_start = window_start;
+   g_pending_audit_page_time_msc = page_time_msc;
+   g_pending_audit_page_ticket = page_ticket;
+   g_pending_audit_cursor_valid = true;
+
+   if(now_time <= 0 || window_end < window_start ||
+      !HistorySelect((datetime)window_start, (datetime)window_end))
+   {
+      deals += "]";
+      return deals;
+   }
+
+   int total = HistoryDealsTotal();
+   bool page_incomplete = false;
+   for(int i = 0; i < total; i++)
+   {
+      ulong ticket = HistoryDealGetTicket(i);
+      if(ticket == 0)
+      {
+         page_incomplete = true;
+         break;
+      }
+
+      long time_msc = HistoryDealGetInteger(ticket, DEAL_TIME_MSC);
+      if(time_msc <= 0)
+      {
+         page_incomplete = true;
+         break;
+      }
+      if(time_msc < window_start * 1000 ||
+         time_msc > window_end * 1000 + 999)
+         continue;
+      if(page_time_msc > 0 &&
+         (time_msc < page_time_msc ||
+          (time_msc == page_time_msc && (long)ticket <= page_ticket)))
+         continue;
+
+      string broker_symbol = HistoryDealGetString(ticket, DEAL_SYMBOL);
+      string canonical_symbol = CanonicalSymbolForBroker(broker_symbol);
+      if(canonical_symbol == "")
+         continue;
+
+      long deal_type = HistoryDealGetInteger(ticket, DEAL_TYPE);
+      if(deal_type != DEAL_TYPE_BUY && deal_type != DEAL_TYPE_SELL)
+         continue;
+
+      string direction = (deal_type == DEAL_TYPE_BUY ? "BUY" : "SELL");
+      string entry = DealEntryName(HistoryDealGetInteger(ticket, DEAL_ENTRY));
+      double volume = HistoryDealGetDouble(ticket, DEAL_VOLUME);
+      double price = HistoryDealGetDouble(ticket, DEAL_PRICE);
+      double profit = HistoryDealGetDouble(ticket, DEAL_PROFIT);
+      double commission = HistoryDealGetDouble(ticket, DEAL_COMMISSION);
+      double swap = HistoryDealGetDouble(ticket, DEAL_SWAP);
+      double fee = HistoryDealGetDouble(ticket, DEAL_FEE);
+      long position_id = HistoryDealGetInteger(ticket, DEAL_POSITION_ID);
+      long magic = HistoryDealGetInteger(ticket, DEAL_MAGIC);
+      string comment = HistoryDealGetString(ticket, DEAL_COMMENT);
+
+      if(entry == "" || !IsFinitePositive(volume) || !IsFinitePositive(price) ||
+         !MathIsValidNumber(profit) || !MathIsValidNumber(commission) ||
+         !MathIsValidNumber(swap) || !MathIsValidNumber(fee) || position_id <= 0)
+      {
+         page_incomplete = true;
+         break;
+      }
+
+      // The 501st relevant deal proves another page is required. Do not
+      // checkpoint it; the next heartbeat resumes after the 500th accepted item.
+      if(deal_count >= 500)
+      {
+         page_incomplete = true;
+         break;
+      }
+
+      long utc_time_msc = time_msc - (g_server_utc_offset_seconds * 1000);
+      string item = "{" +
+         "\"ticket\":\"" + IntegerToString((long)ticket) + "\"," +
+         "\"position_id\":\"" + IntegerToString(position_id) + "\"," +
+         "\"symbol\":\"" + canonical_symbol + "\"," +
+         "\"direction\":\"" + direction + "\"," +
+         "\"entry\":\"" + entry + "\"," +
+         "\"volume\":" + DoubleToString(volume, 8) + "," +
+         "\"price\":" + DoubleToString(price, 10) + "," +
+         "\"profit\":" + DoubleToString(profit, 2) + "," +
+         "\"commission\":" + DoubleToString(commission, 2) + "," +
+         "\"swap\":" + DoubleToString(swap, 2) + "," +
+         "\"fee\":" + DoubleToString(fee, 2) + "," +
+         "\"magic\":" + IntegerToString(magic) + "," +
+         "\"comment\":\"" + JsonEscape(comment) + "\"," +
+         "\"time_msc\":" + IntegerToString(utc_time_msc) +
+         "}";
+      AppendJsonItem(deals, item, deal_count);
+      g_pending_audit_page_time_msc = time_msc;
+      g_pending_audit_page_ticket = (long)ticket;
+   }
+
+   if(!page_incomplete)
+   {
+      // This window is fully traversed. Move to the next disjoint second;
+      // if this was the newest window, the configured rolling audit cycle is done.
+      long next_start = window_end + 1;
+      if(next_start > (long)now_time)
+      {
+         truncated = false;
+         next_start = horizon_start;
+         g_pending_audit_page_time_msc = 0;
+         g_pending_audit_page_ticket = 0;
+      }
+      else
+      {
+         g_pending_audit_page_time_msc = 0;
+         g_pending_audit_page_ticket = 0;
+      }
+      g_pending_audit_window_start = next_start;
+   }
+
+   deals += "]";
+   return deals;
+}
+
+
 string BuildDealHistorySnapshot(bool &truncated)
 {
    truncated = false;
@@ -668,9 +898,11 @@ string BuildHeartbeatPayload(const bool include_candles)
    string free_margin = identity_matches ? DoubleToString(AccountInfoDouble(ACCOUNT_MARGIN_FREE), 2) : "null";
 
    bool deal_history_truncated = false;
+   bool deal_history_audit_truncated = true;
    bool positions_truncated = false;
    string positions_json = (identity_matches ? BuildPositionSnapshot(positions_truncated) : "[]");
    string deals_json = (identity_matches ? BuildDealHistorySnapshot(deal_history_truncated) : "[]");
+   string audit_deals_json = (identity_matches ? BuildAuditDealHistorySnapshot(deal_history_audit_truncated) : "[]");
 
    return "{" +
       "\"broker\":\"" + JsonEscape(BrokerCode) + "\"," +
@@ -693,7 +925,9 @@ string BuildHeartbeatPayload(const bool include_candles)
       "\"positions\":" + positions_json + "," +
       "\"positions_truncated\":" + (positions_truncated ? "true" : "false") + "," +
       "\"deals\":" + deals_json + "," +
-      "\"deal_history_truncated\":" + (deal_history_truncated ? "true" : "false") +
+      "\"deal_history_truncated\":" + (deal_history_truncated ? "true" : "false") + "," +
+      "\"audit_deals\":" + audit_deals_json + "," +
+      "\"deal_history_audit_truncated\":" + (deal_history_audit_truncated ? "true" : "false") +
       "}";
 }
 
@@ -768,6 +1002,8 @@ bool SendHeartbeat()
    // Advance only after the server accepted and persisted this exact batch.
    // A crash before this point causes an idempotent replay on the next heartbeat.
    PersistDealHistoryCursor();
+   // Audit progress is independent and advances only after this same accepted heartbeat.
+   PersistDealHistoryAuditCursor();
 
    PrintFormat("KITT bridge: telemetry accepted; HTTP=%d; candles=%s",
                status, include_candles ? "included" : "not due");
