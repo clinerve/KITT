@@ -787,3 +787,35 @@ def test_long_queue_rejects_non_finite_approved_atr(command_db, demo_account, mo
 
     with pytest.raises(ValueError, match="finite positive approved ATR"):
         commands.queue_long_trading_entry("profile-a", "signal-a")
+
+def test_delivered_long_open_can_be_acknowledged_after_runtime_is_disabled(command_db, demo_account, monkeypatch):
+    from app.services import long_trading_ownership as long_owner
+
+    command = commands.poll_demo_execution_commands(
+        "profile-a", terminal_id="terminal-long"
+    )["commands"][0]
+    with command_db() as db:
+        db.execute(
+            "UPDATE mt5_execution_commands SET owner_strategy='LONG', long_account_id=? WHERE command_id=?",
+            ("KL0123456789", command["command_id"]),
+        )
+    monkeypatch.setattr(
+        long_owner, "read_long_trading_activation",
+        lambda profile_id: {"enabled": False},
+    )
+
+    result = commands.acknowledge_demo_execution_command(
+        "profile-a", command["command_id"], terminal_id="terminal-long",
+        outcome="EXECUTED", terminal_ticket="90099",
+        fill_price=1.1002, filled_volume=0.25,
+    )
+
+    assert result["state"] == "EXECUTED"
+    with command_db() as db:
+        row = db.execute(
+            "SELECT state,terminal_ticket,filled_volume FROM mt5_execution_commands WHERE command_id=?",
+            (command["command_id"],),
+        ).fetchone()
+    assert row["state"] == "EXECUTED"
+    assert row["terminal_ticket"] == "90099"
+    assert row["filled_volume"] == pytest.approx(0.25)
