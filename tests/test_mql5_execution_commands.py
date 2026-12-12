@@ -1357,3 +1357,52 @@ def test_close_reconciliation_rejects_mixed_position_ids_for_same_command_suffix
     with command_db() as db:
         row=db.execute("SELECT state FROM mt5_execution_commands WHERE command_id=?",(close_id,)).fetchone()
     assert row["state"] == "UNKNOWN"
+
+
+def test_late_ack_from_old_account_is_rejected_after_profile_rebind(command_db, demo_account, monkeypatch):
+    original_bridge = commands.get_bridge_status
+    command = commands.poll_demo_execution_commands(
+        "profile-a", terminal_id="terminal-original-account",
+    )["commands"][0]
+    commands.acknowledge_demo_execution_command(
+        "profile-a", command["command_id"],
+        terminal_id="terminal-original-account",
+        outcome="UNKNOWN", reason="terminal response was interrupted",
+    )
+
+    monkeypatch.setattr(
+        commands, "get_profile_broker",
+        lambda profile_id: {
+            "broker": "HEADWAY", "account_id": "account-new",
+            "server_name": "Headway-Demo",
+        },
+    )
+    monkeypatch.setattr(
+        commands, "get_bridge_status",
+        lambda profile_id: {
+            **original_bridge(profile_id),
+            "account_id": "account-new",
+            "server": "Headway-Demo",
+            "authenticated": True,
+            "connected": True,
+            "trading_allowed": True,
+            "account_snapshot_usable": True,
+        },
+    )
+
+    with pytest.raises(ValueError, match="different account"):
+        commands.acknowledge_demo_execution_command(
+            "profile-a", command["command_id"],
+            terminal_id="terminal-original-account",
+            outcome="EXECUTED", terminal_ticket="99100",
+            fill_price=1.1004, filled_volume=0.25,
+        )
+
+    with command_db() as db:
+        row = db.execute(
+            "SELECT state,account_id,terminal_id FROM mt5_execution_commands WHERE command_id=?",
+            (command["command_id"],),
+        ).fetchone()
+    assert row["state"] == "UNKNOWN"
+    assert row["account_id"] == "12345"
+    assert row["terminal_id"] == "terminal-original-account"
