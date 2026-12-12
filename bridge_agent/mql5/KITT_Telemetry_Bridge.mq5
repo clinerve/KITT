@@ -56,8 +56,8 @@ bool StringToUtf8Bytes(const string value, uchar &bytes[])
 string JsonEscape(const string value)
 {
    string escaped = value;
-   StringReplace(escaped, "\", "\\\");
-   StringReplace(escaped, "\"", "\\"");
+   StringReplace(escaped, "\\", "\\\\");
+   StringReplace(escaped, "\"", "\\\"");
    StringReplace(escaped, "\r", "\\r");
    StringReplace(escaped, "\n", "\\n");
    StringReplace(escaped, "\t", "\\t");
