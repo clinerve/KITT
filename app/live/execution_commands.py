@@ -1059,3 +1059,125 @@ def queue_demo_position_management(
             "position_ticket": position_ticket, "state": "QUEUED",
             "expires_at": expires, "position_volume": current_volume,
             "requested_volume": command_volume}
+
+
+
+def queue_long_trading_entry(profile_id: str, signal_id: str) -> dict[str, Any]:
+    """Queue an acknowledged setup under Long-only ownership and aggregate risk controls."""
+    from app.services.long_trading_ownership import (
+        bind_long_trading_account, get_long_trading_ownership,
+        identify_long_positions, read_long_trading_risk_limits,
+        read_live_long_execution_permission,
+    )
+    if not isinstance(signal_id, str) or not signal_id.strip() or len(signal_id) > 64:
+        raise ValueError("A valid approved signal ID is required.")
+    binding = get_profile_broker(profile_id)
+    bridge = get_bridge_status(profile_id)
+    ownership = get_long_trading_ownership(profile_id) or bind_long_trading_account(profile_id)
+    if not _position_management_terminal(profile_id, binding, bridge):
+        raise ValueError("Long Trading requires a fresh authenticated matching MT5 terminal.")
+    if bridge.get("account_trade_mode") == "REAL":
+        permission = read_live_long_execution_permission(profile_id)
+        if permission.get("armed") is not True:
+            raise ValueError("Long Live execution requires its own explicit account-bound permission.")
+        risk_percent = float(permission["risk_percent"])
+    elif _demo_terminal(binding, bridge):
+        risk_percent = None
+    else:
+        raise ValueError("Long entries require a verified Demo or separately authorized Real terminal.")
+    if (bridge.get("broker") != ownership["broker"] or
+        str(bridge.get("account_id") or "") != ownership["broker_account_id"] or
+        str(bridge.get("server") or "").casefold() != ownership["server_name"].casefold()):
+        raise ValueError("Long Trading account identity changed; reconcile before entry.")
+    with get_connection() as db:
+        row = db.execute("SELECT * FROM live_bridge_signals WHERE profile_id=? AND signal_id=?",
+                         (profile_id, signal_id)).fetchone()
+    if row is None:
+        raise ValueError("Approved setup signal was not found.")
+    signal = dict(row)
+    if signal.get("state") != "ACKNOWLEDGED":
+        raise ValueError("The terminal must acknowledge the setup before Long execution.")
+    if signal.get("broker") != ownership["broker"] or str(signal.get("account_id")) != ownership["broker_account_id"]:
+        raise ValueError("Approved setup belongs to a different broker account.")
+    lifecycle = get_setup_lifecycle(signal["setup_id"])
+    if str((lifecycle or {}).get("status") or "").upper() not in {"PENDING", "ACTIVE"}:
+        raise ValueError("Setup lifecycle is no longer eligible for Long execution.")
+    instrument = next((x for x in bridge.get("instruments", []) if x.get("symbol") == signal["symbol"]), None)
+    if not isinstance(instrument, dict) or instrument.get("quote_usable") is not True:
+        raise ValueError("A fresh usable quote is required.")
+    bid, ask = float(instrument["bid"]), float(instrument["ask"])
+    if signal["direction"] == "BUY" and bid <= float(signal["stop_loss"]):
+        raise ValueError("BUY stop-loss has already been crossed.")
+    if signal["direction"] == "SELL" and ask >= float(signal["stop_loss"]):
+        raise ValueError("SELL stop-loss has already been crossed.")
+    atr = float(json.loads(signal["risk_assessment_json"]).get("atr") or 0)
+    if atr <= 0 or abs((bid + ask) / 2 - float(signal["entry_price"])) > atr * 0.5:
+        raise ValueError("Long entry quote moved outside the approved entry-drift limit.")
+    target = signal.get("target_1")
+    if target is None:
+        raise ValueError("Long entry requires an approved first take-profit.")
+    target = float(target)
+    if (signal["direction"] == "BUY" and target <= ask) or (signal["direction"] == "SELL" and target >= bid):
+        raise ValueError("Long first take-profit is no longer valid.")
+    limits = read_long_trading_risk_limits(profile_id)
+    risk_percent = float(risk_percent if risk_percent is not None else limits["risk_percent"])
+    if risk_percent > float(limits["risk_percent"]):
+        raise ValueError("Live Long risk exceeds the configured Long per-position risk limit.")
+    sizing = _size_from_snapshot(signal, bridge, instrument, risk_percent)
+    owned = identify_long_positions(profile_id, bridge)["owned_positions"]
+    open_risk_cash = 0.0
+    for position in owned:
+        spec = next((x for x in bridge.get("instruments", []) if x.get("symbol") == position.get("symbol")), None)
+        vals = (float(position.get("price_open") or 0), float(position.get("stop_loss") or 0),
+                float(position.get("volume") or 0), float((spec or {}).get("trade_tick_size") or 0),
+                float((spec or {}).get("trade_tick_value_loss") or (spec or {}).get("trade_tick_value") or 0))
+        if not all(math.isfinite(v) and v > 0 for v in vals):
+            raise ValueError("Every open Long position needs a verified stop and broker tick-value data.")
+        open_risk_cash += abs(vals[0]-vals[1]) / vals[3] * vals[4] * vals[2]
+    now = _now()
+    expiry = datetime.fromisoformat(str(signal["expires_at"]).replace("Z", "+00:00"))
+    if expiry.tzinfo is None or expiry <= now:
+        raise ValueError("Approved Long setup has expired.")
+    expires = min(expiry, now + timedelta(minutes=2))
+    with get_connection() as db:
+        db.execute("BEGIN IMMEDIATE")
+        existing = db.execute("SELECT * FROM mt5_execution_commands WHERE profile_id=? AND signal_id=?",
+                              (profile_id, signal_id)).fetchone()
+        if existing:
+            if existing["owner_strategy"] != "LONG" or existing["long_account_id"] != ownership["comment_tag"]:
+                raise ValueError("This signal is already assigned to another execution workflow.")
+            return dict(existing)
+        pending = db.execute("""SELECT COUNT(*) AS n,COALESCE(SUM(risk_cash),0) AS risk
+            FROM mt5_execution_commands WHERE profile_id=? AND long_account_id=?
+            AND owner_strategy='LONG' AND command_type='OPEN'
+            AND state IN ('QUEUED','DELIVERED','UNKNOWN') AND expires_at>?""",
+            (profile_id, ownership["comment_tag"], now.isoformat())).fetchone()
+        if len(owned) + int(pending["n"] or 0) >= int(limits["max_positions"]):
+            raise ValueError("Long Trading has reached its independent position limit.")
+        equity = float(bridge.get("equity") or 0)
+        aggregate = open_risk_cash + float(pending["risk"] or 0) + sizing["risk_cash"]
+        if equity <= 0 or aggregate > equity * float(limits["max_total_risk_percent"]) / 100:
+            raise ValueError("Long entry would exceed its independent aggregate risk limit.")
+        duplicate = db.execute("""SELECT 1 FROM mt5_execution_commands
+            WHERE profile_id=? AND long_account_id=? AND owner_strategy='LONG'
+            AND command_type='OPEN' AND symbol=? AND state IN ('QUEUED','DELIVERED','UNKNOWN')
+            AND expires_at>? LIMIT 1""",
+            (profile_id, ownership["comment_tag"], signal["symbol"], now.isoformat())).fetchone()
+        if duplicate:
+            raise ValueError("A Long entry for this instrument is already awaiting broker confirmation.")
+        command_id = uuid.uuid4().hex
+        db.execute("""INSERT INTO mt5_execution_commands
+            (command_id,profile_id,signal_id,broker,account_id,server_name,command_type,
+             quick_session_id,owner_strategy,long_account_id,position_magic,position_comment,
+             symbol,direction,volume,entry_price,max_entry_deviation,stop_loss,take_profit,
+             risk_percent,risk_cash,estimated_margin,state,expires_at,created_at,updated_at)
+            VALUES (?,?,?,?,?,?,'OPEN',NULL,'LONG',?,?,?,?,?,?,?,?,?,?,?,?,?,'QUEUED',?,?,?)""",
+            (command_id,profile_id,signal_id,ownership["broker"],ownership["broker_account_id"],
+             ownership["server_name"],ownership["comment_tag"],ownership["magic_number"],
+             ownership["comment_tag"]+":"+command_id[:12],signal["symbol"],signal["direction"],
+             sizing["volume"],signal["entry_price"],atr*0.5,signal["stop_loss"],target,
+             sizing["risk_percent"],sizing["risk_cash"],sizing["estimated_margin"],
+             expires.isoformat(),now.isoformat(),now.isoformat()))
+        created = db.execute("SELECT * FROM mt5_execution_commands WHERE command_id=?",
+                             (command_id,)).fetchone()
+    return dict(created)
