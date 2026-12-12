@@ -206,25 +206,62 @@
     const bridge = value(6)?.market || {};
     const bridgeConnected = bridge.connected === true;
     const renderSession = (prefix, response) => {
+      const stateElement = document.getElementById(prefix + "State");
       const session = response?.session;
       const policy = response?.policy || {};
       if (!session) {
         setText(prefix + "State", "Unavailable");
         setText(prefix + "Detail", "Session status endpoint could not be reached.");
+        if (stateElement) stateElement.className = "pill amber";
         return;
       }
-      const state = session.state || "UNKNOWN";
-      const gate = policy.allow_new_positions === true ? "Entry gate ready" : "New entries held";
-      const blockers = (policy.resume_blockers || []).join(", ");
-      const quick = policy.quick_reconciliation_ready === true ? "Quick reconciled" : "Quick held";
-      const long = policy.long_reconciliation_ready === true ? "Long reconciled" : "Long held";
-      const candle = response?.candle_freshness?.status || "candle state unavailable";
-      setText(prefix + "State", state + " · " + gate);
+
+      const marketState = String(session.state || "UNKNOWN").toUpperCase();
+      const blockers = Array.isArray(policy.resume_blockers) ? policy.resume_blockers : [];
+      const candleState = response?.candle_freshness?.status || "unavailable";
+      const owner = policy.active_strategy_owner || "UNKNOWN";
+      const ownerReady = policy.active_owner_reconciliation_ready === true;
+      const recoveryAvailable = policy.recovery_evidence_available === true;
+      let phase = "RECOVERY CHECK REQUIRED";
+      let tone = "amber";
+
+      if (marketState === "CLOSED") {
+        phase = "MARKET CLOSED · POSITIONS PRESERVED";
+        tone = "amber";
+      } else if (marketState === "PRE_CLOSE") {
+        phase = "PRE-CLOSE · NEW ENTRIES HELD";
+        tone = "amber";
+      } else if (marketState === "REOPENING") {
+        phase = "REOPENING · WAITING FOR CONFIRMATION";
+        tone = "amber";
+      } else if (!recoveryAvailable) {
+        phase = "WAITING FOR SIGNED MT5 HEARTBEAT";
+        tone = "amber";
+      } else if (candleState !== "fresh") {
+        phase = "WAITING FOR FRESH CLOSED CANDLES";
+        tone = "amber";
+      } else if (policy.allow_new_positions === true) {
+        phase = "READY · RECOVERY CHECKS PASSED";
+        tone = "green";
+      } else if (!ownerReady) {
+        phase = "RECONCILING " + owner + " POSITIONS";
+        tone = "amber";
+      } else {
+        phase = "WAITING FOR FRESH BROKER QUOTES";
+        tone = "amber";
+      }
+
+      if (stateElement) stateElement.className = "pill " + tone;
+      setText(prefix + "State", marketState + " · " + phase);
+
+      const quick = policy.quick_reconciliation_ready === true ? "Quick ledger reconciled" : "Quick ledger pending";
+      const long = policy.long_reconciliation_ready === true ? "Long ledger reconciled" : "Long ledger pending";
+      const blockerText = blockers.length ? blockers.join(", ") : "No recovery blockers reported";
       setText(prefix + "Detail",
         (session.reason || "Session reason unavailable") + " · " +
         (session.schedule_source || "Unknown schedule") + " · " +
-        quick + " · " + long + " · " + candle +
-        (blockers ? " · " + blockers : ""));
+        "Owner: " + owner + (ownerReady ? " reconciled" : " pending") + " · " +
+        quick + " · " + long + " · Candles: " + candleState + " · " + blockerText);
     };
     renderSession("overviewEurSession", value(7));
     renderSession("overviewXauSession", value(8));
