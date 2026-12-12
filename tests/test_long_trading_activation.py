@@ -76,3 +76,42 @@ def test_long_real_activation_requires_its_separate_permission(long_db):
         db.execute("UPDATE long_trading_account_ownership SET broker_account_id='live-100',server_name='Headway-Live'")
     with pytest.raises(ValueError, match="separate account-bound Live permission"):
         ownership.set_long_trading_activation("profile-a", enabled=True)
+
+
+def test_long_demo_runtime_pauses_during_disconnect_and_resumes_after_same_account_reconnect(
+    long_db, monkeypatch,
+):
+    _, bridge = long_db
+    monkeypatch.setattr("app.services.research_scheduler.get_schedules", lambda: [])
+    monkeypatch.setattr(
+        "app.services.research_scheduler.configure_schedule",
+        lambda *args, **kwargs: None,
+    )
+
+    started = ownership.set_long_trading_activation("profile-a", enabled=True)
+    assert started["enabled"] is True
+
+    # A transient terminal disconnect pauses runtime without deleting its
+    # persisted activation or immutable broker ownership.
+    bridge.update({
+        "connected": False,
+        "authenticated": False,
+        "trading_allowed": False,
+        "account_snapshot_usable": False,
+    })
+    paused = ownership.read_long_trading_activation("profile-a")
+    assert paused["enabled"] is False
+    assert paused["configured_enabled"] is True
+    assert "paused" in paused["reason"].lower()
+
+    # The same authenticated broker/account/server heartbeat restores runtime.
+    bridge.update({
+        "connected": True,
+        "authenticated": True,
+        "trading_allowed": True,
+        "account_snapshot_usable": True,
+    })
+    resumed = ownership.read_long_trading_activation("profile-a")
+    assert resumed["enabled"] is True
+    assert resumed["configured_enabled"] is True
+    assert resumed["broker_account_id"] == "demo-100"
