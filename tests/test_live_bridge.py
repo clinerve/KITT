@@ -1084,3 +1084,44 @@ def test_bridge_deal_history_orders_equal_timestamps_by_ticket(tmp_path, monkeyp
     assert [deal["ticket"] for deal in result["deals"]] == [
         "deal-1", "deal-2", "deal-3",
     ]
+
+
+
+def test_recovery_requirements_follow_quick_owner_when_long_is_not_required():
+    from app.api.live_routes import recovery_owner_requirements
+
+    result = recovery_owner_requirements(
+        long_required=False, quick_ready=False, long_ready=True,
+    )
+    assert result == {
+        "active_strategy_owner": "QUICK",
+        "active_owner_reconciliation_ready": False,
+        "quick_reconciliation_required": True,
+        "long_reconciliation_required": False,
+    }
+
+
+def test_recovery_requirements_follow_long_owner_when_long_positions_remain():
+    from app.api.live_routes import recovery_owner_requirements
+
+    result = recovery_owner_requirements(
+        long_required=True, quick_ready=False, long_ready=True,
+    )
+    assert result == {
+        "active_strategy_owner": "LONG",
+        "active_owner_reconciliation_ready": True,
+        "quick_reconciliation_required": False,
+        "long_reconciliation_required": True,
+    }
+
+
+def test_recovery_requirements_keep_long_gate_when_strategy_is_disabled_but_owns_positions():
+    from app.api.live_routes import recovery_owner_requirements
+
+    # Ownership, not the activation toggle alone, determines whether the
+    # Long ledger must be reconciled before recovery.
+    result = recovery_owner_requirements(
+        long_required=True, quick_ready=True, long_ready=False,
+    )
+    assert result["active_strategy_owner"] == "LONG"
+    assert result["active_owner_reconciliation_ready"] is False
