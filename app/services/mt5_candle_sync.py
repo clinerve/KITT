@@ -169,7 +169,11 @@ def sync_mt5_candle_batches(
                         )
                         broker_session_open = (
                             symbol_snapshot.get("trade_session_open")
-                            if symbol_snapshot.get("trade_session_known") is True
+                            if (
+                                bridge_snapshot.get("connected") is True
+                                and bridge_snapshot.get("authenticated") is True
+                                and symbol_snapshot.get("trade_session_known") is True
+                            )
                             else None
                         )
                         market_session = get_market_session(
