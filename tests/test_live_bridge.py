@@ -602,6 +602,20 @@ def test_bridge_deal_history_replay_after_client_retry_is_idempotent():
         # the terminal did not durably checkpoint its cursor.
         record_bridge_heartbeat(profile_id, payload)
         record_bridge_heartbeat(profile_id, payload)
+
+        # The same broker deal can legitimately appear in both independent
+        # lanes during overlap. Persist it once rather than rejecting heartbeat.
+        overlap_payload = BridgeHeartbeatRequest(
+            broker="HEADWAY",
+            account_id="headway-audit-account",
+            server="Headway-Demo",
+            terminal_connected=True,
+            authenticated=True,
+            deals=[audit_deal],
+            audit_deals=[audit_deal],
+            deal_history_audit_truncated=True,
+        )
+        record_bridge_heartbeat(profile_id, overlap_payload)
         history = get_bridge_deal_history(profile_id, limit=10)
         assert history["deal_count"] == 1
         assert len(history["deals"]) == 1
