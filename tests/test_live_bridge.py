@@ -241,6 +241,7 @@ def test_bridge_persists_authenticated_open_positions_without_enabling_orders():
             used_margin=250.0,
             free_margin=14760.0,
             server="Headway-Demo",
+            deal_history_truncated=False,
             instruments=[{
                 "symbol": "XAUUSD",
                 "broker_symbol": "XAUUSD",
