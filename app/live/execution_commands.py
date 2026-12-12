@@ -613,6 +613,7 @@ def poll_demo_execution_commands(profile_id: str, *, terminal_id: str, limit: in
                     (?=1 AND owner_strategy='QUICK')
                     OR (?=1 AND owner_strategy='LONG')
                     OR (?=1 AND command_type IN ('MODIFY','CLOSE'))
+                    OR (?=1 AND command_type IN ('MODIFY','CLOSE'))
                     OR (?=1 AND command_type='OPEN' AND owner_strategy='QUICK' AND quick_session_id IS NOT NULL)
                     OR (?=1 AND command_type='OPEN' AND owner_strategy='LONG' AND long_account_id IS NOT NULL)
                   )
