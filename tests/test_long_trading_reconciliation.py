@@ -563,3 +563,82 @@ def test_long_ledger_reconciliation_is_order_independent_and_replay_safe(ledger_
     assert replayed["gross_pnl"] == pytest.approx(0.60)
     assert replayed["commission"] == pytest.approx(-0.14)
     assert replayed["net_pnl"] == pytest.approx(0.46)
+
+
+
+def test_netting_reversal_position_snapshot_tracks_opposite_residual(ledger_env):
+    owner, bridge, connect = ledger_env
+    _insert_open_ledger(connect, owner, "7025")
+    residual_position = {
+        "ticket": "7025", "position_id": "7025", "symbol": "EURUSD",
+        "type": "SELL", "volume": 0.05, "price_open": 1.1010,
+        "profit": 0.25, "swap": -0.01, "magic": owner["magic_number"],
+        "comment": owner["comment_tag"] + ":abcdef012345",
+    }
+    deals = [
+        _owned_deal(owner, "7025", "IN", volume=0.10, direction="BUY"),
+        _owned_deal(owner, "7025", "INOUT", volume=0.15, direction="SELL"),
+    ]
+    result = ownership.reconcile_long_position_ledger(
+        "profile-ledger", {**bridge, "positions": [residual_position]},
+        deals, positions_complete=True,
+    )
+    with connect() as db:
+        row = db.execute(
+            "SELECT status,direction,volume,gross_pnl,swap FROM long_trading_position_ledger "
+            "WHERE position_ticket='7025'"
+        ).fetchone()
+    assert row["status"] == "OPEN"
+    assert row["direction"] == "SELL"
+    assert row["volume"] == pytest.approx(0.05)
+    assert row["gross_pnl"] == pytest.approx(0.25)
+    assert row["swap"] == pytest.approx(-0.01)
+    assert result["open_position_count"] == 1
+
+
+def test_hedging_close_by_reconciles_both_position_legs_independently(ledger_env):
+    owner, bridge, connect = ledger_env
+    _insert_open_ledger(connect, owner, "7026-buy")
+    with connect() as db:
+        db.execute(
+            """INSERT INTO long_trading_position_ledger
+            (profile_id,broker,broker_account_id,server_name,position_ticket,symbol,
+             direction,volume,entry_price,status,opened_at,last_reconciled_at)
+            VALUES (?,?,?,?,?,?,?,?,?,'OPEN','2026-12-12T00:00:00+00:00',
+                    '2026-12-12T00:00:00+00:00')""",
+            ("profile-ledger", owner["broker"], owner["broker_account_id"],
+             owner["server_name"], "7026-sell", "EURUSD", "SELL", 0.10, 1.1010),
+        )
+
+    buy_open = _owned_deal(
+        owner, "7026-buy", "IN", volume=0.10, direction="BUY",
+        commission=-0.10,
+    )
+    sell_open = _owned_deal(
+        owner, "7026-sell", "IN", volume=0.10, direction="SELL",
+        commission=-0.10,
+    )
+    buy_close_by = _owned_deal(
+        owner, "7026-buy", "OUT_BY", volume=0.10, direction="SELL",
+        profit=0.40, commission=-0.05,
+    )
+    sell_close_by = _owned_deal(
+        owner, "7026-sell", "OUT_BY", volume=0.10, direction="BUY",
+        profit=0.20, commission=-0.05,
+    )
+    result = ownership.reconcile_long_position_ledger(
+        "profile-ledger", bridge,
+        [sell_close_by, buy_open, buy_close_by, sell_open],
+        positions_complete=True,
+    )
+    with connect() as db:
+        rows = db.execute(
+            "SELECT position_ticket,status,net_pnl FROM long_trading_position_ledger "
+            "WHERE position_ticket IN ('7026-buy','7026-sell') ORDER BY position_ticket"
+        ).fetchall()
+    assert [(row["position_ticket"], row["status"]) for row in rows] == [
+        ("7026-buy", "CLOSED"), ("7026-sell", "CLOSED")
+    ]
+    assert [row["net_pnl"] for row in rows] == pytest.approx([0.25, 0.05])
+    assert result["held_partial_closure_count"] == 0
+    assert result["closure_accounting_status"] == "complete"
