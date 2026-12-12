@@ -414,7 +414,7 @@ def get_bridge_deal_history(
         rows = db.execute(
             """SELECT payload_json FROM live_bridge_deals
                WHERE profile_id = ? AND broker = ? AND account_id = ? AND server_name = ?""" + time_filter + """
-               ORDER BY time_msc ASC LIMIT ?""",
+               ORDER BY time_msc ASC, ticket ASC LIMIT ?""",
             parameters + (limit,),
         ).fetchall()
     return {
