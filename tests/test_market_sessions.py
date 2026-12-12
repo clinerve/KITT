@@ -1,8 +1,11 @@
 from datetime import datetime, timezone
+import json
+import sqlite3
 
 import pytest
 
-from app.services.market_sessions import get_market_session, build_market_session_policy
+from app.services import market_sessions
+from app.services.market_sessions import get_market_session, build_market_session_policy, record_market_recovery_evidence, get_market_recovery_evidence
 
 
 def _utc(value):
@@ -80,6 +83,40 @@ def test_open_market_remains_blocked_until_fresh_candles_arrive():
     assert policy["allow_new_positions"] is False
     assert policy["resume_ready"] is False
     assert "FRESH_CANDLES_REQUIRED" in policy["resume_blockers"]
+
+
+
+def test_market_recovery_evidence_is_persisted_per_profile_and_symbol(tmp_path, monkeypatch):
+    database = tmp_path / "market-recovery.sqlite3"
+
+    def connection():
+        db = sqlite3.connect(database)
+        db.row_factory = sqlite3.Row
+        return db
+
+    monkeypatch.setattr(market_sessions, "get_connection", connection)
+    evidence = {
+        "checked_at": "2026-12-14T15:00:00+00:00",
+        "resume_ready": False,
+        "quick_reconciliation_ready": True,
+        "long_reconciliation_ready": False,
+        "resume_blockers": ["LONG_POSITION_LEDGER_RECONCILIATION_REQUIRED"],
+    }
+    saved = record_market_recovery_evidence("profile-a", "EURUSD", evidence)
+    assert saved["persisted"] is True
+
+    result = get_market_recovery_evidence("profile-a", "EURUSD")
+    assert result["count"] == 1
+    assert result["items"][0]["evidence"] == evidence
+
+    record_market_recovery_evidence(
+        "profile-a", "EURUSD", {**evidence, "resume_ready": True, "resume_blockers": []},
+    )
+    record_market_recovery_evidence("profile-b", "XAUUSD", evidence)
+    own = get_market_recovery_evidence("profile-a")
+    assert own["count"] == 1
+    assert own["items"][0]["evidence"]["resume_ready"] is True
+    assert own["items"][0]["symbol"] == "EURUSD"
 
 
 def test_naive_clock_and_unsupported_symbol_are_rejected():
