@@ -563,16 +563,22 @@ async def bridge_heartbeat(profile_id: str, payload: BridgeHeartbeatRequest, req
         server_name=payload.server or "",
     )
     try:
-        long_active = read_long_trading_activation(profile_id).get("enabled") is True
+        long_activation = read_long_trading_activation(profile_id)
+        long_activation_known = isinstance(long_activation, dict) and isinstance(long_activation.get("enabled"), bool)
+        long_active = long_activation.get("enabled") is True if long_activation_known else None
     except Exception:
-        long_active = False
+        long_activation_known = False
+        long_active = None
     long_ready = (
-        not long_active
-        or (
-            isinstance(long_reconciliation, dict)
-            and long_reconciliation.get("ownership_verified") is True
-            and long_reconciliation.get("positions_complete") is True
-            and long_reconciliation.get("closure_accounting_status") == "complete"
+        long_activation_known
+        and (
+            long_active is False
+            or (
+                isinstance(long_reconciliation, dict)
+                and long_reconciliation.get("ownership_verified") is True
+                and long_reconciliation.get("positions_complete") is True
+                and long_reconciliation.get("closure_accounting_status") == "complete"
+            )
         )
     )
     recovery_states = []
@@ -600,7 +606,9 @@ async def bridge_heartbeat(profile_id: str, payload: BridgeHeartbeatRequest, req
                 blockers.append("FRESH_CLOSED_CANDLES_REQUIRED")
             if execution_status.get("unresolved_count", 0):
                 blockers.append("QUICK_LONG_EXECUTION_COMMANDS_UNRESOLVED")
-            if not long_ready:
+            if not long_activation_known:
+                blockers.append("LONG_ACTIVATION_STATE_UNAVAILABLE")
+            elif not long_ready:
                 blockers.append("LONG_POSITION_LEDGER_RECONCILIATION_REQUIRED")
             session = next((item for item in market_sessions if item.get("symbol") == symbol), {})
             market_open = session.get("state") == "OPEN"
