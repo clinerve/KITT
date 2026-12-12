@@ -415,8 +415,14 @@ def reconcile_active_quick_broker_sessions(profile_id: str) -> dict[str, Any]:
     if not isinstance(profile_id, str) or not profile_id.strip():
         raise ValueError("A broker profile is required for Quick reconciliation.")
     results: list[dict[str, Any]] = []
+    profile_prefix = f"broker:{profile_id}:"
     for session in list_active_quick_sessions("BROKER_MONITOR_ONLY"):
         session_id = str(session.get("id") or "")
+        account_key = str(session.get("account_id") or "")
+        # Broker Quick session account keys are profile-scoped. Do not let
+        # another profile's sessions block this profile's recovery.
+        if not account_key.startswith(profile_prefix):
+            continue
         try:
             ownership = get_quick_session_ownership(session_id)
             if ownership is None:
@@ -426,6 +432,10 @@ def reconcile_active_quick_broker_sessions(profile_id: str) -> dict[str, Any]:
                 })
                 continue
             if ownership.get("profile_id") != profile_id:
+                results.append({
+                    "session_id": session_id, "status": "blocked",
+                    "reason": "QUICK_SESSION_PROFILE_IDENTITY_MISMATCH",
+                })
                 continue
             reconciliation = reconcile_quick_session_pnl(session_id)
             if reconciliation.get("ownership_verified") is not True:
