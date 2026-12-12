@@ -320,7 +320,12 @@ void PersistDealHistoryCursor()
 
    // Invalidate and flush first. If MT5 exits during the update, the next
    // startup replays rather than trusting a half-written cursor.
-   GlobalVariableSet(valid_key, 0.0);
+   datetime invalidated = GlobalVariableSet(valid_key, 0.0);
+   if(invalidated == 0)
+   {
+      Print("KITT bridge: unable to invalidate deal-history cursor; checkpoint was not changed.");
+      return;
+   }
    GlobalVariablesFlush();
    datetime ticket_written = GlobalVariableSet(ticket_key, (double)g_pending_deal_cursor_ticket);
    datetime time_written = GlobalVariableSet(time_key, (double)g_pending_deal_cursor_time_msc);
