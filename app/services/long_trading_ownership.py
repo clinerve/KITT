@@ -440,8 +440,13 @@ def reconcile_long_position_ledger(profile_id: str, bridge_snapshot: dict[str, A
             raise ValueError("Owned broker deal has an invalid volume.") from error
         if not math.isfinite(deal_volume) or deal_volume <= 0:
             raise ValueError("Owned broker deal volume must be finite and positive.")
-        bucket = totals.setdefault(ticket, {"gross": 0.0, "commission": 0.0, "swap": 0.0, "fees": 0.0, "exit_volume": 0.0})
-        if entry in {"OUT", "OUT_BY", "INOUT"}:
+        bucket = totals.setdefault(ticket, {
+            "gross": 0.0, "commission": 0.0, "swap": 0.0, "fees": 0.0,
+            "entry_volume": 0.0, "exit_volume": 0.0,
+        })
+        if entry == "IN":
+            bucket["entry_volume"] += deal_volume
+        elif entry in {"OUT", "OUT_BY", "INOUT"}:
             bucket["exit_volume"] += deal_volume
         for key, field in (("gross","profit"),("commission","commission"),("swap","swap"),("fees","fee")):
             try:
@@ -492,20 +497,21 @@ def reconcile_long_position_ledger(profile_id: str, bridge_snapshot: dict[str, A
                                 and values.get("exit_volume", 0) > 0)
         held_partial_closures = 0
         for ticket in closed_tickets:
-            # The ledger stores the last broker-confirmed remaining volume.
-            # A smaller cumulative OUT volume proves only a partial exit, not
-            # that the position is flat. Never close the ledger on that evidence.
-            prior = db.execute("""SELECT volume FROM long_trading_position_ledger
+            # Compare cumulative exits with the original cumulative entry volume,
+            # not the ledger's latest remaining volume. Comparing against remaining
+            # volume misclassifies a second partial exit as a full close because the
+            # history contains every earlier OUT deal as well.
+            prior = db.execute("""SELECT 1 FROM long_trading_position_ledger
                 WHERE profile_id=? AND broker=? AND broker_account_id=?
                 AND lower(server_name)=lower(?) AND position_ticket=? AND status='OPEN'""",
                 (profile_id, ownership["broker"], ownership["broker_account_id"],
                  ownership["server_name"], ticket)).fetchone()
             if prior is None:
                 continue
+            entry_volume = float(totals[ticket].get("entry_volume", 0.0))
             exit_volume = float(totals[ticket].get("exit_volume", 0.0))
-            prior_volume = float(prior["volume"])
-            tolerance = max(1e-8, prior_volume * 1e-6)
-            if exit_volume + tolerance < prior_volume:
+            tolerance = max(1e-8, entry_volume * 1e-6)
+            if entry_volume <= 0 or exit_volume + tolerance < entry_volume:
                 held_partial_closures += 1
                 continue
             values = totals[ticket]

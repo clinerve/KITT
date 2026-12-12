@@ -266,3 +266,38 @@ def test_cumulative_partial_exits_can_confirm_full_close_against_remaining_volum
         ).fetchone()
     assert row["status"] == "CLOSED"
     assert result["held_partial_closure_count"] == 0
+
+
+def test_cumulative_partial_exits_do_not_close_against_remaining_volume(ledger_env):
+    """Earlier partial exits must not be counted twice against the reduced open volume."""
+    owner, bridge, connect = ledger_env
+    _insert_open_ledger(connect, owner, "7012")
+    first_position = {
+        "ticket": "7012", "position_id": "7012", "symbol": "EURUSD",
+        "type": "BUY", "volume": 0.06, "price_open": 1.1000,
+        "profit": 0.0, "swap": 0.0, "magic": owner["magic_number"],
+        "comment": owner["comment_tag"] + ":abcdef012345",
+    }
+    first_history = [
+        _owned_deal(owner, "7012", "IN", volume=0.10),
+        _owned_deal(owner, "7012", "OUT", volume=0.04, profit=0.5),
+    ]
+    ownership.reconcile_long_position_ledger(
+        "profile-ledger", {**bridge, "positions": [first_position]},
+        first_history, positions_complete=True,
+    )
+
+    second_exit = _owned_deal(owner, "7012", "OUT", volume=0.02, profit=0.2)
+    second_exit["ticket"] = "deal-7012-OUT-second"
+    result = ownership.reconcile_long_position_ledger(
+        "profile-ledger", bridge, first_history + [second_exit],
+        positions_complete=True,
+    )
+    with connect() as db:
+        row = db.execute(
+            "SELECT status,volume FROM long_trading_position_ledger WHERE position_ticket='7012'"
+        ).fetchone()
+    assert row["status"] == "OPEN"
+    assert row["volume"] == pytest.approx(0.06)
+    assert result["held_partial_closure_count"] == 1
+    assert result["closure_accounting_status"] == "held_open_insufficient_exit_volume"
