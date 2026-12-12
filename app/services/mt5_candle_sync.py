@@ -196,9 +196,16 @@ def sync_mt5_candle_batches(
                             positions_reconciled=positions_reconciled,
                         )
                         research_scan["market_session"] = market_session
-                        research_scan["session_policy"] = session_policy
                         candle_freshness = market_data_freshness(latest_timestamp, timeframe)
                         research_scan["candle_freshness"] = candle_freshness
+                        if candle_freshness.get("status") != "fresh":
+                            session_policy["allow_new_positions"] = False
+                            session_policy["allow_live_scanning"] = False
+                            session_policy["resume_ready"] = False
+                            session_policy["resume_blockers"] = list(session_policy.get("resume_blockers") or [])
+                            if "FRESH_CANDLES_REQUIRED" not in session_policy["resume_blockers"]:
+                                session_policy["resume_blockers"].append("FRESH_CANDLES_REQUIRED")
+                        research_scan["session_policy"] = session_policy
                         if market_session["state"] == "OPEN" and candle_freshness.get("status") == "fresh":
                             research_scan["demo_dispatch"] = dispatch_research_setup_to_demo_if_enabled(
                                 research_scan.get("setup"), source=source,
@@ -208,7 +215,11 @@ def sync_mt5_candle_batches(
                                 "status": "held_session_or_candle_gate",
                                 "reason": market_session["reason"] if market_session["state"] != "OPEN" else candle_freshness.get("status", "CANDLE_NOT_FRESH"),
                             }
-                        if profile_id and session_policy["allow_new_positions"]:
+                        if (
+                            profile_id
+                            and session_policy["allow_new_positions"]
+                            and candle_freshness.get("status") == "fresh"
+                        ):
                             try:
                                 from app.live.signal_delivery import publish_research_scan_if_eligible
                                 from app.services.long_trading_ownership import read_long_trading_activation
@@ -226,7 +237,11 @@ def sync_mt5_candle_batches(
                         elif profile_id:
                             research_scan["mql5_signal_delivery"] = {
                                 "status": "held_session_or_recovery_gate",
-                                "reason": market_session["reason"],
+                                "reason": (
+                                    market_session["reason"]
+                                    if market_session["state"] != "OPEN"
+                                    else candle_freshness.get("status", "CANDLE_NOT_FRESH")
+                                ),
                                 "new_positions_allowed": False,
                                 "existing_positions_policy": session_policy["existing_positions_policy"],
                                 "resume_blockers": session_policy["resume_blockers"],
