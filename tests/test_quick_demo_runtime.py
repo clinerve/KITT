@@ -360,3 +360,33 @@ def test_quick_demo_end_to_end_dispatch_monitor_and_confirmed_close(runtime_db, 
     assert closed[0]["close_price"] == pytest.approx(1.12000)
     assert managed["session"]["net_session_pnl"] >= 10
 
+def test_active_quick_demo_session_recovers_after_runtime_restart(runtime_db, monkeypatch):
+    account = demo_account.create_demo_account(
+        name="Quick Demo Restart Recovery", starting_balance=10_000,
+        leverage_ceiling=10,
+    )
+    session = quick_trading.start_quick_session(account["id"], 10)
+    position = _create_runtime_position(account, session)
+    quick_trading.evaluate_quick_session(
+        session["id"], realised_pnl=10, floating_pnl=0,
+    )
+    trading_control.set_control("AUTONOMOUS_DEMO")
+    _fresh_feed(monkeypatch, close_price=1.10500)
+
+    # A new worker has no in-memory session state; it must rediscover the
+    # persisted CLOSING session and its session-owned virtual position.
+    recovered = quick_demo_runtime.process_active_quick_demo_sessions(
+        source="mt5_bridge:headway:6475712",
+    )
+
+    assert recovered["sessions_considered"] == 1
+    assert recovered["sessions_completed"] == 1
+    assert recovered["results"][0]["status"] == "completed"
+    assert recovered["results"][0]["session"]["status"] == "COMPLETED"
+    assert recovered["results"][0]["open_session_position_count"] == 0
+    assert demo_account.list_demo_positions(account["id"], "OPEN") == []
+    closed = demo_account.list_demo_positions(account["id"], "CLOSED")
+    assert [item["id"] for item in closed] == [position["position_id"]]
+    assert recovered["broker_orders_enabled"] is False
+    assert recovered["broker_position_closure_enabled"] is False
+
