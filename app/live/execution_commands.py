@@ -1193,3 +1193,23 @@ def queue_long_trading_entry(profile_id: str, signal_id: str) -> dict[str, Any]:
         created = db.execute("SELECT * FROM mt5_execution_commands WHERE command_id=?",
                              (command_id,)).fetchone()
     return dict(created)
+
+
+
+def queue_long_position_management(profile_id: str, *, action: str, position_ticket: str,
+                                   stop_loss: float | None = None, take_profit: float | None = None,
+                                   close_volume: float | None = None) -> dict[str, Any]:
+    """Manage only a broker position that matches both persistent Long ownership tags."""
+    from app.services.long_trading_ownership import identify_long_positions
+    bridge = get_bridge_status(profile_id)
+    owned = identify_long_positions(profile_id, bridge)["owned_positions"]
+    position = next((p for p in owned if str(p.get("ticket")) == str(position_ticket)), None)
+    if position is None:
+        raise ValueError("Position is not owned by Long Trading; Quick and manual positions are isolated.")
+    ownership = identify_long_positions(profile_id, bridge)["ownership"]
+    return queue_demo_position_management(
+        profile_id, action=action, position_ticket=position_ticket,
+        stop_loss=stop_loss, take_profit=take_profit, close_volume=close_volume,
+        owner_magic=int(ownership["magic_number"]),
+        owner_comment=str(position.get("comment") or ""),
+    )
