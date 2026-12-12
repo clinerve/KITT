@@ -168,7 +168,7 @@ def _queue_acknowledged_long_signals() -> dict:
             SELECT s.signal_id FROM live_bridge_signals s
             LEFT JOIN mt5_execution_commands c
               ON c.profile_id=s.profile_id AND c.signal_id=s.signal_id
-            WHERE s.profile_id=? AND s.state='ACKNOWLEDGED'
+            WHERE s.profile_id=? AND s.state='ACKNOWLEDGED' AND s.owner_strategy='LONG'
               AND c.command_id IS NULL
             ORDER BY s.created_at ASC LIMIT 20
         """, ("default",)).fetchall()
