@@ -610,7 +610,18 @@ async def acknowledge_demo_execution(
         "demo_order_submission_enabled": get_bridge_status(profile_id).get("account_trade_mode") == "DEMO",
         "live_order_submission_enabled": (
             get_bridge_status(profile_id).get("account_trade_mode") == "REAL"
+            and (
+                read_live_quick_execution_permission(profile_id).get("armed") is True
+                or read_live_long_execution_permission(profile_id).get("armed") is True
+            )
+        ),
+        "live_quick_order_submission_enabled": (
+            get_bridge_status(profile_id).get("account_trade_mode") == "REAL"
             and read_live_quick_execution_permission(profile_id).get("armed") is True
+        ),
+        "live_long_order_submission_enabled": (
+            get_bridge_status(profile_id).get("account_trade_mode") == "REAL"
+            and read_live_long_execution_permission(profile_id).get("armed") is True
         ),
     }
 
