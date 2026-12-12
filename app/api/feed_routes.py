@@ -167,30 +167,45 @@ def market_session(symbol: str):
             and bridge.get("account_snapshot_usable") is True
             and bridge.get("positions_truncated") is False
         )
-        command_clear = (
-            recovery.get("execution_command_reconciliation", {}).get("unresolved_count") == 0
+        recovery_current = (
+            bool(recovery)
+            and recovery.get("bridge_last_seen_at") == bridge.get("last_seen_at")
+            and recovery.get("broker") == bridge.get("broker")
+            and str(recovery.get("account_id") or "") == str(bridge.get("account_id") or "")
+            and str(recovery.get("server") or "").casefold() == str(bridge.get("server") or "").casefold()
         )
-        quick_reconciled = recovery.get("quick_reconciliation_ready") is True and command_clear
-        long_reconciled = recovery.get("long_reconciliation_ready") is True
+        command_clear = (
+            recovery_current
+            and recovery.get("execution_command_reconciliation", {}).get("unresolved_count") == 0
+        )
+        quick_reconciled = (
+            recovery_current
+            and recovery.get("quick_reconciliation_ready") is True
+            and command_clear
+        )
+        long_reconciled = (
+            recovery_current and recovery.get("long_reconciliation_ready") is True
+        )
         policy = build_market_session_policy(
             session,
             quotes_fresh=instrument.get("quote_fresh") is True and instrument.get("quote_usable") is True,
             positions_reconciled=snapshot_complete and quick_reconciled and long_reconciled,
             candles_fresh=(
                 candle_freshness.get("status") == "fresh"
+                and recovery_current
                 and recovery.get("candles_fresh") is True
             ),
         )
         policy["quick_reconciliation_ready"] = quick_reconciled
         policy["long_reconciliation_ready"] = long_reconciled
-        policy["recovery_evidence_available"] = bool(recovery)
+        policy["recovery_evidence_available"] = recovery_current
         policy.setdefault("resume_blockers", [])
         if not quick_reconciled:
             policy["resume_blockers"].append("QUICK_POSITION_RECONCILIATION_REQUIRED")
         if not long_reconciled:
             policy["resume_blockers"].append("LONG_POSITION_LEDGER_RECONCILIATION_REQUIRED")
-        if not recovery:
-            policy["resume_blockers"].append("SIGNED_HEARTBEAT_RECOVERY_EVIDENCE_REQUIRED")
+        if not recovery_current:
+            policy["resume_blockers"].append("CURRENT_SIGNED_HEARTBEAT_RECOVERY_EVIDENCE_REQUIRED")
         return {
             "session": session, "policy": policy,
             "candle_freshness": candle_freshness,
