@@ -224,6 +224,7 @@ def test_authenticated_profile_scan_flows_into_mql5_signal_gate(monkeypatch):
     monkeypatch.setattr(mt5_candle_sync, "import_market_csv", lambda **kwargs: {"inserted": 100})
     monkeypatch.setattr(mt5_candle_sync, "record_feed_result", lambda **kwargs: None)
     monkeypatch.setattr(mt5_candle_sync, "get_market_data", lambda **kwargs: [{}] * 100)
+    monkeypatch.setattr(mt5_candle_sync, "market_data_freshness", lambda *args, **kwargs: {"status": "fresh"})
     monkeypatch.setattr(mt5_candle_sync, "process_active_quick_demo_sessions", lambda **kwargs: {"status": "completed"})
     monkeypatch.setattr(
         mt5_candle_sync, "scan_live_market",
@@ -276,6 +277,7 @@ def test_authenticated_profile_scan_routes_signal_to_long_when_long_mode_is_acti
     monkeypatch.setattr(mt5_candle_sync, "import_market_csv", lambda **kwargs: {"inserted": 100})
     monkeypatch.setattr(mt5_candle_sync, "record_feed_result", lambda **kwargs: None)
     monkeypatch.setattr(mt5_candle_sync, "get_market_data", lambda **kwargs: [{}] * 100)
+    monkeypatch.setattr(mt5_candle_sync, "market_data_freshness", lambda *args, **kwargs: {"status": "fresh"})
     monkeypatch.setattr(mt5_candle_sync, "process_active_quick_demo_sessions", lambda **kwargs: {"status": "completed"})
     monkeypatch.setattr(
         mt5_candle_sync, "scan_live_market",
@@ -328,6 +330,7 @@ def test_authenticated_profile_scan_preserves_quick_owner_when_long_is_inactive(
     monkeypatch.setattr(mt5_candle_sync, "import_market_csv", lambda **kwargs: {"inserted": 100})
     monkeypatch.setattr(mt5_candle_sync, "record_feed_result", lambda **kwargs: None)
     monkeypatch.setattr(mt5_candle_sync, "get_market_data", lambda **kwargs: [{}] * 100)
+    monkeypatch.setattr(mt5_candle_sync, "market_data_freshness", lambda *args, **kwargs: {"status": "fresh"})
     monkeypatch.setattr(mt5_candle_sync, "process_active_quick_demo_sessions", lambda **kwargs: {"status": "completed"})
     monkeypatch.setattr(
         mt5_candle_sync, "scan_live_market",
