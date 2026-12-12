@@ -472,7 +472,12 @@ string BuildPositionSnapshot(bool &truncated)
    {
       ulong ticket = PositionGetTicket(i);
       if(ticket == 0 || !PositionSelectByTicket(ticket))
+      {
+         // A failed read means this snapshot cannot prove that every open
+         // position was observed. Never advertise it as complete.
+         truncated = true;
          continue;
+      }
 
       string broker_symbol = PositionGetString(POSITION_SYMBOL);
       string canonical_symbol = CanonicalSymbolForBroker(broker_symbol);
@@ -481,7 +486,12 @@ string BuildPositionSnapshot(bool &truncated)
 
       long position_type = PositionGetInteger(POSITION_TYPE);
       if(position_type != POSITION_TYPE_BUY && position_type != POSITION_TYPE_SELL)
+      {
+         // A supported-instrument position with an unknown type is omitted
+         // from the payload, so closure reconciliation must remain blocked.
+         truncated = true;
          continue;
+      }
       if(position_count >= 500)
       {
          truncated = true;
@@ -499,13 +509,20 @@ string BuildPositionSnapshot(bool &truncated)
       long position_id = PositionGetInteger(POSITION_IDENTIFIER);
       long magic = PositionGetInteger(POSITION_MAGIC);
       string comment = PositionGetString(POSITION_COMMENT);
-      long digits = 5;
-      SymbolInfoInteger(broker_symbol, SYMBOL_DIGITS, digits);
+      long digits = 0;
+      bool digits_valid = SymbolInfoInteger(broker_symbol, SYMBOL_DIGITS, digits);
 
       if(!IsFinitePositive(volume) || !IsFinitePositive(price_open) ||
          !IsFinitePositive(price_current) || !MathIsValidNumber(profit) ||
-         !MathIsValidNumber(swap) || opened_at <= 0 || position_id <= 0)
+         !MathIsValidNumber(swap) || !MathIsValidNumber(stop_loss) ||
+         !MathIsValidNumber(take_profit) || stop_loss < 0.0 || take_profit < 0.0 ||
+         opened_at <= 0 || position_id <= 0 || !digits_valid || digits < 0 || digits > 10)
+      {
+         // Do not silently drop malformed supported positions: a partial
+         // exit in deal history must not be mistaken for a final closure.
+         truncated = true;
          continue;
+      }
 
       long utc_opened_at = opened_at - (g_server_utc_offset_seconds * 1000);
       string direction = (position_type == POSITION_TYPE_BUY ? "BUY" : "SELL");
