@@ -34,7 +34,7 @@ def command_db(tmp_path, monkeypatch):
                 state,expires_at,created_at
             ) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)
         """, (
-            "signal-a", "profile-a", "LONG", "HEADWAY", "12345", "setup-a",
+            "signal-a", "profile-a", "QUICK", "HEADWAY", "12345", "setup-a",
             json.dumps({"atr": 0.001}), "EURUSD", "BUY", 1.1000, 1.0990,
             1.1020, "ACKNOWLEDGED",
             (datetime.now(timezone.utc) + timedelta(minutes=10)).isoformat(),
@@ -95,6 +95,8 @@ def test_long_queue_uses_independent_owner_and_is_idempotent(command_db, demo_ac
         "ownership": ownership, "owned_positions": [], "owned_position_count": 0,
         "ownership_verified": True,
     })
+    with command_db() as db:
+        db.execute("UPDATE live_bridge_signals SET owner_strategy='LONG' WHERE signal_id='signal-a'")
     command = commands.queue_long_trading_entry("profile-a", "signal-a")
     assert command["owner_strategy"] == "LONG"
     assert command["long_account_id"] == ownership["comment_tag"]
