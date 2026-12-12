@@ -211,11 +211,13 @@ def test_execution_module_separately_gates_demo_and_live_account_modes():
     source = (SOURCE.parent / "KITT_DemoExecution.mqh").read_text(encoding="utf-8")
     assert "EnableDemoOrderExecution" in source
     assert "EnableLiveOrderExecution" in source
+    assert "EnableLiveLongExecution" in source
     assert "input bool EnableDemoOrderExecution = true;" in SOURCE.read_text(encoding="utf-8")
     assert "input bool EnableLiveOrderExecution = false;" in SOURCE.read_text(encoding="utf-8")
+    assert "input bool EnableLiveLongExecution = false;" in SOURCE.read_text(encoding="utf-8")
     assert "ACCOUNT_TRADE_MODE_DEMO" in source
     assert "ACCOUNT_TRADE_MODE_REAL" in source
-    assert "bool live_ok = EnableLiveOrderExecution" in source
+    assert "bool live_ok = (EnableLiveOrderExecution || EnableLiveLongExecution)" in source
     assert "mode == ACCOUNT_TRADE_MODE_REAL" in source
     assert "KITT_ExecutionAllowed()" in source
     assert "bool KITT_PositionManagementAllowed()" in source
