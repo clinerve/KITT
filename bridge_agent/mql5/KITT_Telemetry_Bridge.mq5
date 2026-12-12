@@ -451,6 +451,44 @@ void PersistDealHistoryAuditCursor()
    GlobalVariablesFlush();
 }
 
+struct KITTDealHistoryRef
+{
+   long time_msc;
+   ulong ticket;
+};
+
+void SortKITTDealHistoryRefs(KITTDealHistoryRef &items[], int left, int right)
+{
+   int i = left;
+   int j = right;
+   long pivot_time = items[(left + right) / 2].time_msc;
+   ulong pivot_ticket = items[(left + right) / 2].ticket;
+
+   while(i <= j)
+   {
+      while(items[i].time_msc < pivot_time ||
+            (items[i].time_msc == pivot_time && items[i].ticket < pivot_ticket))
+         i++;
+      while(items[j].time_msc > pivot_time ||
+            (items[j].time_msc == pivot_time && items[j].ticket > pivot_ticket))
+         j--;
+      if(i <= j)
+      {
+         KITTDealHistoryRef temporary = items[i];
+         items[i] = items[j];
+         items[j] = temporary;
+         i++;
+         j--;
+      }
+   }
+
+   if(left < j)
+      SortKITTDealHistoryRefs(items, left, j);
+   if(i < right)
+      SortKITTDealHistoryRefs(items, i, right);
+}
+
+
 string BuildAuditDealHistorySnapshot(bool &truncated)
 {
    truncated = true;
@@ -497,6 +535,16 @@ string BuildAuditDealHistorySnapshot(bool &truncated)
 
    int total = HistoryDealsTotal();
    bool page_incomplete = false;
+   KITTDealHistoryRef history_refs[];
+   if(ArrayResize(history_refs, total) < 0)
+   {
+      deals += "]";
+      return deals;
+   }
+
+   int history_ref_count = 0;
+   // The platform API documents indexed history access, but does not promise
+   // chronological index order. Build and sort an explicit (time, ticket) page.
    for(int i = 0; i < total; i++)
    {
       ulong ticket = HistoryDealGetTicket(i);
@@ -515,6 +563,19 @@ string BuildAuditDealHistorySnapshot(bool &truncated)
       if(time_msc < window_start * 1000 ||
          time_msc > window_end * 1000 + 999)
          continue;
+
+      history_refs[history_ref_count].time_msc = time_msc;
+      history_refs[history_ref_count].ticket = ticket;
+      history_ref_count++;
+   }
+
+   if(!page_incomplete && history_ref_count > 1)
+      SortKITTDealHistoryRefs(history_refs, 0, history_ref_count - 1);
+
+   for(int i = 0; i < history_ref_count && !page_incomplete; i++)
+   {
+      ulong ticket = history_refs[i].ticket;
+      long time_msc = history_refs[i].time_msc;
       if(page_time_msc > 0 &&
          (time_msc < page_time_msc ||
           (time_msc == page_time_msc && (long)ticket <= page_ticket)))
