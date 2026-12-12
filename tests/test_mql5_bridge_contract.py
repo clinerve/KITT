@@ -293,3 +293,8 @@ def test_mql5_bridge_unknown_account_mode_fails_closed():
     source = SOURCE.read_text(encoding="utf-8")
     assert 'trade_mode==ACCOUNT_TRADE_MODE_CONTEST ? "CONTEST" : "UNKNOWN"' in source
     assert 'trade_mode==ACCOUNT_TRADE_MODE_CONTEST ? "CONTEST" : "CONTEST"' not in source
+
+def test_mql5_json_escape_handles_backslashes_and_quotes():
+    source = SOURCE.read_text(encoding="utf-8")
+    assert 'StringReplace(escaped, "\\\\", "\\\\\\\\");' in source
+    assert 'StringReplace(escaped, "\\\"", "\\\\\\\"");' in source
