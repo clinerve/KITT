@@ -258,7 +258,8 @@ class BridgeHeartbeatRequest(BaseModel):
     instrument_errors: dict[str, str] = Field(default_factory=dict)
     candle_batches: list[MT5CandleBatch] = Field(default_factory=list, max_length=16)
     positions: list[MT5PositionSnapshot] = Field(default_factory=list, max_length=500)
-    positions_truncated: bool = False
+    # Default closed for legacy EAs that do not report snapshot completeness.
+    positions_truncated: bool = True
     deals: list[MT5DealSnapshot] = Field(default_factory=list, max_length=500)
     deal_history_truncated: bool = False
 
@@ -479,7 +480,8 @@ async def bridge_heartbeat(profile_id: str, payload: BridgeHeartbeatRequest, req
                 and len(history.get("deals") or []) == int(history.get("deal_count") or 0)):
             long_reconciliation = reconcile_long_position_ledger(
                 profile_id, get_bridge_status(profile_id), history["deals"],
-                positions_complete=not payload.positions_truncated,
+                positions_complete=(payload.authenticated and payload.terminal_connected
+                                   and not payload.positions_truncated),
             )
         else:
             long_reconciliation = {"status": "blocked", "reason": "Broker deal history is incomplete; Long closure accounting is held open."}
