@@ -161,14 +161,21 @@ def sync_mt5_candle_batches(
                         source=source,
                     )
                     if research_scan.get("status") in {"completed", "completed_with_warnings"}:
-                        market_session = get_market_session(symbol)
-                        record_market_session_state(market_session)
                         bridge_snapshot = get_bridge_status(profile_id) if profile_id else {}
                         symbol_snapshot = next(
                             (item for item in bridge_snapshot.get("instruments", [])
                              if item.get("symbol") == symbol),
                             {},
                         )
+                        broker_session_open = (
+                            symbol_snapshot.get("trade_session_open")
+                            if symbol_snapshot.get("trade_session_known") is True
+                            else None
+                        )
+                        market_session = get_market_session(
+                            symbol, broker_session_open=broker_session_open,
+                        )
+                        record_market_session_state(market_session)
                         quotes_fresh = (
                             symbol_snapshot.get("quote_fresh") is True
                             and symbol_snapshot.get("quote_usable") is True
