@@ -723,12 +723,15 @@ def test_bridge_deal_history_isolated_by_exact_mt5_server(tmp_path, monkeypatch)
 
 def test_bridge_refuses_cross_server_deal_ticket_collision(tmp_path, monkeypatch):
     import json
-    import sqlite3
     from app.db import database
     from app.live import bridge as bridge_module
+    from app.api.live_routes import BridgeHeartbeatRequest
 
     monkeypatch.setattr(database, "DATABASE_PATH", tmp_path / "server-ticket-collision.db")
     bridge_module.initialise_live_bridge_schema()
+    monkeypatch.setattr(bridge_module, "get_profile_broker", lambda profile_id: {
+        "broker": "HEADWAY", "account_id": "account-1", "server_name": "Headway-Real",
+    })
     with database.get_connection() as db:
         db.execute("""INSERT INTO live_bridge_deals (
             profile_id, broker, account_id, server_name, ticket, position_id, symbol,
@@ -738,17 +741,15 @@ def test_bridge_refuses_cross_server_deal_ticket_collision(tmp_path, monkeypatch
             "position-1", "XAUUSD", 1000, json.dumps({"ticket": "same-ticket"}),
             "now", "now",
         ))
+    payload = BridgeHeartbeatRequest(
+        broker="HEADWAY", account_id="account-1", server="Headway-Real",
+        terminal_connected=True, authenticated=True,
+        deals=[{
+            "ticket": "same-ticket", "position_id": "position-1", "symbol": "XAUUSD",
+            "direction": "BUY", "entry": "OUT", "volume": 0.01, "price": 2300.0,
+            "profit": 0.0, "commission": 0.0, "swap": 0.0, "fee": 0.0,
+            "magic": 1, "comment": "test", "time_msc": 1000,
+        }],
+    )
     with pytest.raises(ValueError, match="collides with a record from another MT5 server"):
-        bridge_module.record_bridge_heartbeat("default", type("Payload", (), {
-            "broker": "HEADWAY", "account_id": "account-1", "server": "Headway-Real",
-            "terminal_connected": True, "authenticated": True, "trading_allowed": True,
-            "balance": None, "equity": None, "used_margin": None, "free_margin": None,
-            "instruments": [], "instrument_errors": {}, "positions": [], "positions_truncated": False,
-            "deals": [{
-                "ticket": "same-ticket", "position_id": "position-1", "symbol": "XAUUSD",
-                "volume": 0.01, "price": 2300.0, "profit": 0.0, "commission": 0.0,
-                "swap": 0.0, "fee": 0.0, "time_msc": 1000,
-            }],
-            "deal_history_truncated": False, "account_trade_mode": "DEMO",
-            "account_currency": "USD", "leverage": 100, "platform": "MT5",
-        })())
+        bridge_module.record_bridge_heartbeat("default", payload)
