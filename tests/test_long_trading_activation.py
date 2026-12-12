@@ -82,7 +82,7 @@ def test_long_demo_runtime_pauses_during_disconnect_and_resumes_after_same_accou
     long_db, monkeypatch,
 ):
     _, bridge = long_db
-    monkeypatch.setattr("app.services.research_scheduler.get_schedules", lambda: [])
+    monkeypatch.setattr("app.services.research_scheduler.get_schedules", lambda: [{"symbol": "XAUUSD", "timeframe": "M15", "enabled": True}])
     monkeypatch.setattr(
         "app.services.research_scheduler.configure_schedule",
         lambda *args, **kwargs: None,
