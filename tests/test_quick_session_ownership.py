@@ -703,6 +703,66 @@ def test_active_quick_reconciliation_updates_only_matching_profile_without_order
     assert result["position_management_enabled"] is False
 
 
+
+
+def test_closing_quick_session_with_positions_blocks_recovery(monkeypatch):
+    monkeypatch.setattr(
+        "app.services.quick_trading.list_active_quick_sessions",
+        lambda mode: [{
+            "id": "quick-closing", "account_id": "broker:default:6475712",
+            "status": "CLOSING", "execution_mode": "BROKER_MONITOR_ONLY",
+        }],
+    )
+    monkeypatch.setattr(
+        ownership, "get_quick_session_ownership",
+        lambda session_id: {"profile_id": "default"},
+    )
+    monkeypatch.setattr(
+        ownership, "reconcile_quick_session_pnl",
+        lambda session_id: {
+            "ownership_verified": True, "owned_position_count": 1,
+            "session": {"status": "CLOSING"}, "net_session_pnl": 10.0,
+        },
+    )
+    result = ownership.reconcile_active_quick_broker_sessions("default")
+    assert result["status"] == "blocked"
+    assert result["blocked_sessions"][0]["reason"] == "QUICK_SESSION_CLOSING_POSITIONS_REMAIN"
+    assert result["order_submission_enabled"] is False
+
+
+def test_flat_closing_quick_session_is_confirmed_without_order_submission(monkeypatch):
+    monkeypatch.setattr(
+        "app.services.quick_trading.list_active_quick_sessions",
+        lambda mode: [{
+            "id": "quick-flat", "account_id": "broker:default:6475712",
+            "status": "CLOSING", "execution_mode": "BROKER_MONITOR_ONLY",
+        }],
+    )
+    monkeypatch.setattr(
+        ownership, "get_quick_session_ownership",
+        lambda session_id: {"profile_id": "default"},
+    )
+    monkeypatch.setattr(
+        ownership, "reconcile_quick_session_pnl",
+        lambda session_id: {
+            "ownership_verified": True, "owned_position_count": 0,
+            "session": {"status": "CLOSING"}, "net_session_pnl": 10.0,
+        },
+    )
+    confirmed = []
+    monkeypatch.setattr(
+        ownership, "confirm_quick_session_closure",
+        lambda session_id: (
+            confirmed.append(session_id)
+            or {"all_session_positions_closed": True}
+        ),
+    )
+    result = ownership.reconcile_active_quick_broker_sessions("default")
+    assert result["status"] == "complete"
+    assert result["sessions_reconciled"] == 1
+    assert confirmed == ["quick-flat"]
+    assert result["order_submission_enabled"] is False
+
 def test_active_quick_reconciliation_fails_closed_for_missing_ownership(monkeypatch):
     monkeypatch.setattr(
         "app.services.quick_trading.list_active_quick_sessions",
