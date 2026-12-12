@@ -1010,6 +1010,7 @@ def test_bridge_persists_rotating_audit_deals_idempotently():
         assert history["deal_count"] == 1
         assert [deal["ticket"] for deal in history["deals"]] == ["998877665"]
         assert history["deals"][0]["commission"] == -0.9
+        assert history["deal_history_audit_truncated"] is True
 
         with get_connection() as db:
             snapshot = db.execute(
