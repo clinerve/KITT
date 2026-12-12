@@ -378,18 +378,27 @@ def identify_long_positions(profile_id: str, bridge_snapshot: dict[str, Any]) ->
     if not isinstance(positions, list):
         raise ValueError("Broker position snapshot is malformed.")
     owned, ambiguous = [], 0
-    seen = set()
+    seen_tickets: set[str] = set()
+    seen_owned_position_ids: set[str] = set()
     for p in positions:
         if not isinstance(p, dict):
             raise ValueError("Broker position snapshot contains malformed data.")
         ticket = str(p.get("ticket") or "")
-        if not ticket or ticket in seen:
+        if not ticket or ticket in seen_tickets:
             raise ValueError("Broker position snapshot contains missing or duplicate tickets.")
-        seen.add(ticket)
+        seen_tickets.add(ticket)
         magic_match = p.get("magic") == ownership["magic_number"]
         comment = str(p.get("comment") or "")
         comment_match = comment == ownership["comment_tag"] or comment.startswith(ownership["comment_tag"] + ":")
         if magic_match and comment_match:
+            # MT5's position ticket can change while POSITION_IDENTIFIER remains
+            # stable. Two simultaneously open broker rows must never collapse
+            # onto the same canonical ledger identity.
+            position_id = str(p.get("position_id") or "")
+            if position_id and position_id in seen_owned_position_ids:
+                raise ValueError("Broker position snapshot contains duplicate stable position identifiers.")
+            if position_id:
+                seen_owned_position_ids.add(position_id)
             owned.append(p)
         elif magic_match or comment_match:
             ambiguous += 1

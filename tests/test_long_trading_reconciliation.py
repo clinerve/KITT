@@ -643,3 +643,20 @@ def test_hedging_close_by_reconciles_both_position_legs_independently(ledger_env
     assert [row["net_pnl"] for row in rows] == pytest.approx([0.25, 0.05])
     assert result["held_partial_closure_count"] == 0
     assert result["closure_accounting_status"] == "complete"
+
+def test_owned_position_snapshot_rejects_duplicate_stable_position_identifiers(ledger_env):
+    owner, bridge, _ = ledger_env
+    first = {
+        "ticket": "99031", "position_id": "7031", "symbol": "EURUSD",
+        "type": "BUY", "volume": 0.10, "price_open": 1.1000,
+        "profit": 0.0, "swap": 0.0, "magic": owner["magic_number"],
+        "comment": owner["comment_tag"] + ":first",
+    }
+    second = {
+        **first, "ticket": "99032", "comment": owner["comment_tag"] + ":second",
+    }
+    with pytest.raises(ValueError, match="duplicate stable position identifiers"):
+        ownership.identify_long_positions(
+            "profile-ledger", {**bridge, "positions": [first, second]},
+        )
+
