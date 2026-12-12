@@ -252,13 +252,12 @@ def test_cumulative_partial_exits_can_confirm_full_close_against_remaining_volum
         db.execute(
             "UPDATE long_trading_position_ledger SET volume=0.06 WHERE position_ticket='7011'"
         )
+    opening = _owned_deal(owner, "7011", "IN", volume=0.10)
+    partial = _owned_deal(owner, "7011", "OUT", volume=0.04, profit=0.5)
+    final_exit = _owned_deal(owner, "7011", "OUT", volume=0.06, profit=0.8)
+    final_exit["ticket"] = "deal-7011-OUT-final"
     result = ownership.reconcile_long_position_ledger(
-        "profile-ledger", bridge,
-        [
-            _owned_deal(owner, "7011", "IN", volume=0.10),
-            _owned_deal(owner, "7011", "OUT", volume=0.04, profit=0.5),
-            _owned_deal(owner, "7011", "OUT", volume=0.06, profit=0.8),
-        ],
+        "profile-ledger", bridge, [opening, partial, final_exit],
         positions_complete=True,
     )
     with connect() as db:
