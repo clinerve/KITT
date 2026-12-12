@@ -20,6 +20,7 @@ input int CandleSyncSeconds = 60;
 input int SignalPollSeconds = 1;
 input bool EnableDemoOrderExecution = true;
 input bool EnableLiveOrderExecution = false;
+input bool EnableLiveLongExecution = false;
 input int ExecutionPollSeconds = 1;
 input int MaxExecutionSlippagePoints = 20;
 input long KittMagicNumber = 6121101;
