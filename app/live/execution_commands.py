@@ -634,7 +634,7 @@ def poll_demo_execution_commands(profile_id: str, *, terminal_id: str, limit: in
         """
         rows = db.execute(
             query, (profile_id, now, terminal_id, int(not is_live),
-                    int(not is_live and long_runtime_enabled), int(is_live),
+                    int(not is_live and long_runtime_enabled), int(not is_live), int(is_live),
                     int(is_live and live_armed), int(live_long_armed), limit)
         ).fetchall()
         commands = []
@@ -713,9 +713,12 @@ def acknowledge_demo_execution_command(
         ).fetchone()
         if row is None:
             raise ValueError("Execution command does not exist for this profile.")
-        if row["owner_strategy"] == "LONG" and row["command_type"] == "OPEN" and bridge.get("account_trade_mode") == "REAL":
-            from app.services.long_trading_ownership import read_live_long_execution_permission
-            allowed_terminal = read_live_long_execution_permission(profile_id).get("armed") is True
+        if row["owner_strategy"] == "LONG" and row["command_type"] == "OPEN":
+            from app.services.long_trading_ownership import read_long_trading_activation, read_live_long_execution_permission
+            activation = read_long_trading_activation(profile_id)
+            allowed_terminal = activation.get("enabled") is True
+            if allowed_terminal and bridge.get("account_trade_mode") == "REAL":
+                allowed_terminal = read_live_long_execution_permission(profile_id).get("armed") is True
         elif row["owner_strategy"] == "LONG":
             allowed_terminal = _position_management_terminal(profile_id, binding, bridge)
         else:
@@ -1093,6 +1096,9 @@ def queue_long_trading_entry(profile_id: str, signal_id: str) -> dict[str, Any]:
     binding = get_profile_broker(profile_id)
     bridge = get_bridge_status(profile_id)
     ownership = get_long_trading_ownership(profile_id) or bind_long_trading_account(profile_id)
+    from app.services.long_trading_ownership import read_long_trading_activation
+    if read_long_trading_activation(profile_id).get("enabled") is not True:
+        raise ValueError("Long Trading runtime must be explicitly activated for this broker account.")
     if not _position_management_terminal(profile_id, binding, bridge):
         raise ValueError("Long Trading requires a fresh authenticated matching MT5 terminal.")
     if bridge.get("account_trade_mode") == "REAL":
