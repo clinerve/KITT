@@ -186,6 +186,68 @@ def initialise_market_session_schema() -> None:
         """)
 
 
+def record_market_recovery_evidence(
+    profile_id: str, symbol: str, evidence: dict,
+) -> dict:
+    """Persist per-profile, per-symbol recovery evidence from one signed heartbeat."""
+    profile = str(profile_id or "").strip()
+    canonical = str(symbol or "").strip().upper()
+    if not profile or len(profile) > 120 or canonical not in SUPPORTED_SYMBOLS:
+        raise ValueError("A valid profile and supported instrument are required.")
+    if not isinstance(evidence, dict):
+        raise ValueError("Market recovery evidence must be an object.")
+    checked_at = str(evidence.get("checked_at") or datetime.now(timezone.utc).isoformat())
+    initialise_market_session_schema()
+    payload = json.dumps(evidence, sort_keys=True, default=str)
+    with get_connection() as db:
+        db.execute("""
+            CREATE TABLE IF NOT EXISTS market_recovery_evidence (
+                profile_id TEXT NOT NULL, symbol TEXT NOT NULL,
+                checked_at TEXT NOT NULL, payload_json TEXT NOT NULL,
+                PRIMARY KEY(profile_id, symbol)
+            )
+        """)
+        db.execute("""
+            INSERT INTO market_recovery_evidence(profile_id,symbol,checked_at,payload_json)
+            VALUES(?,?,?,?)
+            ON CONFLICT(profile_id,symbol) DO UPDATE SET
+                checked_at=excluded.checked_at,payload_json=excluded.payload_json
+        """, (profile, canonical, checked_at, payload))
+    return {"profile_id": profile, "symbol": canonical, "checked_at": checked_at, "persisted": True}
+
+
+def get_market_recovery_evidence(profile_id: str, symbol: str | None = None) -> dict:
+    """Read the last persisted recovery evidence without treating absence as ready."""
+    profile = str(profile_id or "").strip()
+    if not profile:
+        raise ValueError("A profile is required.")
+    initialise_market_session_schema()
+    with get_connection() as db:
+        db.execute("""
+            CREATE TABLE IF NOT EXISTS market_recovery_evidence (
+                profile_id TEXT NOT NULL, symbol TEXT NOT NULL,
+                checked_at TEXT NOT NULL, payload_json TEXT NOT NULL,
+                PRIMARY KEY(profile_id, symbol)
+            )
+        """)
+        rows = db.execute(
+            "SELECT * FROM market_recovery_evidence WHERE profile_id=? AND symbol=?"
+            if symbol else "SELECT * FROM market_recovery_evidence WHERE profile_id=? ORDER BY symbol",
+            (profile, str(symbol).strip().upper()) if symbol else (profile,),
+        ).fetchall()
+    items = []
+    for row in rows:
+        try:
+            payload = json.loads(row["payload_json"])
+        except (TypeError, json.JSONDecodeError):
+            payload = {}
+        items.append({
+            "profile_id": row["profile_id"], "symbol": row["symbol"],
+            "checked_at": row["checked_at"], "evidence": payload,
+        })
+    return {"items": items, "count": len(items)}
+
+
 def record_market_session_state(session: dict) -> dict:
     """Persist current state and record transitions without poll-noise duplicates."""
     symbol = str(session.get("symbol") or "").upper()
