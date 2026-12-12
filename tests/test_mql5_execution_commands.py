@@ -107,6 +107,25 @@ def test_long_queue_uses_independent_owner_and_is_idempotent(command_db, demo_ac
     assert retry["command_id"] == command["command_id"]
     assert retry["owner_strategy"] == "LONG"
 
+    delivered = commands.poll_demo_execution_commands(
+        "profile-a", terminal_id="terminal-long"
+    )
+    assert delivered["count"] == 1
+    wire_command = delivered["commands"][0]
+    assert wire_command["command_id"] == command["command_id"]
+    assert wire_command["owner_strategy"] == "LONG"
+    assert wire_command["long_account_id"] == ownership["comment_tag"]
+
+    acknowledged = commands.acknowledge_demo_execution_command(
+        "profile-a", command["command_id"], terminal_id="terminal-long",
+        outcome="EXECUTED", terminal_ticket="deal-91001",
+        fill_price=1.1001, filled_volume=command["volume"], retcode=10009,
+    )
+    assert acknowledged["state"] == "EXECUTED"
+    assert commands.poll_demo_execution_commands(
+        "profile-a", terminal_id="terminal-long"
+    )["count"] == 0
+
 
 def test_execution_schema_persists_distinct_strategy_ownership_columns(command_db):
     with command_db() as db:
