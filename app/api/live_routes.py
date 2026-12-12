@@ -13,7 +13,7 @@ from app.live.bridge import (BridgeAuthenticationError, consume_bridge_nonce, ge
 from app.live.accounts import (DEFAULT_PROFILE_ID, bind_profile_broker, get_profile_broker,
                                list_broker_options, unbind_profile_broker)
 from app.services.mt5_candle_sync import sync_mt5_candle_batches
-from app.services.long_trading_ownership import (arm_live_long_execution, read_live_long_execution_permission, reconcile_long_position_ledger, bind_long_trading_account, get_long_trading_ownership, read_long_trading_risk_limits, set_long_trading_risk_limits)
+from app.services.long_trading_ownership import (arm_live_long_execution, read_live_long_execution_permission, reconcile_long_position_ledger, bind_long_trading_account, get_long_trading_ownership, read_long_trading_risk_limits, set_long_trading_risk_limits, read_long_trading_activation, set_long_trading_activation)
 from app.live.signal_delivery import acknowledge_signal, poll_signals
 from app.live.execution_commands import (
     acknowledge_demo_execution_command, poll_demo_execution_commands,
@@ -209,6 +209,11 @@ class LiveLongExecutionArmRequest(BaseModel):
     risk_percent: float = Field(default=0.25, ge=0.01, le=0.25, allow_inf_nan=False)
 
 
+class LongActivationRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    enabled: bool
+
+
 class LongRiskLimitsRequest(BaseModel):
     model_config = ConfigDict(extra="forbid")
     risk_percent: float = Field(ge=0.01, le=0.50, allow_inf_nan=False)
@@ -330,6 +335,22 @@ def set_quick_execution_permission(profile_id: str, payload: LiveQuickExecutionA
     except ValueError as error:
         raise HTTPException(status_code=409, detail=str(error)) from error
     return {"status": "success", "permission": permission}
+
+
+@router.get("/profiles/{profile_id}/long-execution/activation")
+def read_long_execution_activation(profile_id: str):
+    try:
+        return {"status": "success", "activation": read_long_trading_activation(profile_id)}
+    except ValueError as error:
+        raise HTTPException(status_code=409, detail=str(error)) from error
+
+@router.put("/profiles/{profile_id}/long-execution/activation")
+def update_long_execution_activation(profile_id: str, payload: LongActivationRequest):
+    try:
+        activation = set_long_trading_activation(profile_id, enabled=payload.enabled)
+    except ValueError as error:
+        raise HTTPException(status_code=409, detail=str(error)) from error
+    return {"status": "success", "activation": activation}
 
 
 @router.get("/profiles/{profile_id}/long-execution/ownership")
