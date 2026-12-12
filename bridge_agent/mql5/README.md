@@ -1,6 +1,6 @@
 # KITT MQL5 Connector
 
-This Expert Advisor is KITT's sole MT5 terminal connector. It sends authenticated telemetry and approved signals directly from MetaTrader 5 to KITT, and supports Demo execution plus Live execution behind explicit server-side account-bound authorization. Live execution requires both the EA input and an explicit account-bound KITT permission; it is restricted to active Quick sessions.
+This Expert Advisor is KITT's sole MT5 terminal connector. It sends authenticated telemetry and approved signals directly from MetaTrader 5 to KITT, and supports Demo execution plus Live execution behind explicit server-side account-bound authorization. Live execution requires both the EA input and a separate explicit account-bound KITT permission for the selected strategy: Quick or Long.
 
 ## What it sends
 
@@ -132,7 +132,7 @@ submit a broker order.
 
 The EA polls one approved signal after a successful heartbeat, validates its account identity, instrument, direction, risk approval, stop geometry and expiry, then sends a signed `RECEIVED` or `REJECTED` acknowledgement. Demo and Live terminals use this same signal contract. After the signal is acknowledged, a separate command queue delivers risk-sized commands. Ordinary Demo execution and session-bound Quick execution use the same signed queue; Live commands are delivered only to an explicitly armed Real account and only when attached to an active broker-bound Quick session.
 
-## MT5 execution channel (Demo and Live Quick)
+## MT5 execution channel (Demo, Live Quick and Live Long)
 
 The EA includes `KITT_DemoExecution.mqh`, which polls the authenticated
 `/bridge/execution/poll` endpoint separately from signal delivery and telemetry.
@@ -142,7 +142,7 @@ claim or acknowledge that command.
 The server creates commands only after the approved signal has been received,
 rechecks the setup and quote, sizes volume from a 0.25% equity risk budget using
 broker tick-value-loss, tick size, volume step and margin metadata, and sends
-commands only to a matching fresh Demo/Trial account or an explicitly armed Real account. Live Quick risk is capped at 0.25% per position; the Demo risk budget is capped
+commands only to a matching fresh Demo/Trial account or an explicitly armed Real account. Live Quick and Live Long risk are each capped at 0.25% per position; the Demo risk budget is capped
 at 0.50%; if broker minimum volume would exceed the budget, no command is sent.
 
 Before `OrderSend`, the EA independently checks the expected account mode, terminal and
@@ -165,7 +165,7 @@ The same MQL5 execution transport supports both BUY and SELL market orders and p
 
 Both prefixes are extended with a command-specific suffix before submission, then preserved on broker-side close requests so MT5 history can be reconciled to the correct strategy owner. The generic command poll and position manager do not impose a Quick-only strategy rule.
 
-The backend Long Trading signal producer, account-bound ownership registry, separate Live permission, and lifecycle/reconciliation workflow are still being integrated. Enabling the EA alone does not activate broker Long Trading.
+Long Trading is integrated into the same MQL5 signal and execution transport. When the profile's Long runtime is active, the candle-sync publisher assigns newly approved signals to the LONG owner; otherwise it preserves the QUICK owner. The Long scheduler queues only acknowledged LONG signals, using a persistent account-bound magic number/comment identity, independent position and aggregate-risk limits, and a separate Live permission. Heartbeats reconcile Long-owned positions and deal history into the Long position ledger. The `/long-execution/positions/manage` route can queue protective stop changes or partial/full closes for positions matching both Long ownership tags. Enabling the EA alone does not activate broker Long Trading.
 
 ## Validation boundary
 
