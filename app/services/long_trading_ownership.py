@@ -400,10 +400,13 @@ def identify_long_positions(profile_id: str, bridge_snapshot: dict[str, Any]) ->
 
 
 def reconcile_long_position_ledger(profile_id: str, bridge_snapshot: dict[str, Any],
-                                   deals: list[dict[str, Any]]) -> dict[str, Any]:
-    """Persist broker-confirmed open/closed positions and deal costs; reject incomplete snapshots."""
+                                   deals: list[dict[str, Any]], *,
+                                   positions_complete: bool = True) -> dict[str, Any]:
+    """Persist broker-confirmed positions; never infer closure from a truncated position snapshot."""
     if not isinstance(deals, list):
         raise ValueError("A complete broker deal-history list is required.")
+    if not isinstance(positions_complete, bool):
+        raise ValueError("Position snapshot completeness must be a boolean.")
     matched = identify_long_positions(profile_id, bridge_snapshot)
     ownership = matched["ownership"]
     now = _now()
@@ -455,8 +458,11 @@ def reconcile_long_position_ledger(profile_id: str, bridge_snapshot: dict[str, A
                 (profile_id,ownership["broker"],ownership["broker_account_id"],ownership["server_name"],
                  ticket,symbol,direction,volume,price,gross,commission,swap,fees,gross+commission+swap+fees,
                  str(p.get("time") or now),now))
+        # An absent ticket is evidence of closure only when MT5 confirms the
+        # position snapshot was not truncated. Otherwise it may simply be omitted.
         closed_tickets = sorted(ticket for ticket, values in totals.items()
-                                if ticket not in open_tickets and values.get("exit_volume", 0) > 0)
+                                if positions_complete and ticket not in open_tickets
+                                and values.get("exit_volume", 0) > 0)
         for ticket in closed_tickets:
             values = totals[ticket]
             gross = float(values["gross"])
@@ -473,4 +479,6 @@ def reconcile_long_position_ledger(profile_id: str, bridge_snapshot: dict[str, A
             FROM long_trading_position_ledger WHERE profile_id=? AND broker=? AND broker_account_id=?
             GROUP BY status""",(profile_id,ownership["broker"],ownership["broker_account_id"])).fetchall()
     return {"ownership_verified": True, "open_position_count": len(open_tickets),
+            "positions_complete": positions_complete,
+            "closure_accounting_status": "complete" if positions_complete else "held_open_incomplete_position_snapshot",
             "position_ledger": [dict(r) for r in rows]}
