@@ -38,7 +38,8 @@ if ([string]::IsNullOrWhiteSpace($MetaEditorPath)) {
     if (-not $candidates) {
         throw "MetaEditor was not found. Supply -MetaEditorPath with the full path to metaeditor64.exe."
     }
-    $MetaEditorPath = $candidates[0]
+    # Force array semantics: a single candidate must remain a full path, not its first character.
+    $MetaEditorPath = [string](@($candidates)[0])
 }
 
 if (-not (Test-Path -LiteralPath $MetaEditorPath -PathType Leaf)) {

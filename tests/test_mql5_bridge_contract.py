@@ -170,6 +170,7 @@ def test_mql5_compile_helper_requires_zero_errors_and_ignores_binary_artifacts()
     assert "Do not attach this EA" in script
     assert "Remove-Item -LiteralPath $compiledPath -Force" in script
     assert "if ($process.ExitCode -ne 0)" in script
+    assert "$MetaEditorPath = [string](@($candidates)[0])" in script
     ignore = (SOURCE.parents[2] / ".gitignore").read_text(encoding="utf-8")
     assert "*.ex5" in ignore
 
