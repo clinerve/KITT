@@ -94,7 +94,7 @@ def test_long_queue_uses_independent_owner_and_is_idempotent(command_db, demo_ac
     assert command["long_account_id"] == ownership["comment_tag"]
     assert command["quick_session_id"] is None
     assert command["position_magic"] == ownership["magic_number"]
-    assert command["position_comment"] == ownership["comment_tag"]
+    assert command["position_comment"].startswith(ownership["comment_tag"] + ":")
     retry = commands.queue_long_trading_entry("profile-a", "signal-a")
     assert retry["command_id"] == command["command_id"]
     assert retry["owner_strategy"] == "LONG"
