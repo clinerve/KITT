@@ -471,6 +471,20 @@ def read_bridge_deal_history(profile_id: str, limit: int = 500):
         raise HTTPException(status_code=422, detail=str(error)) from error
 
 
+def recovery_owner_requirements(
+    long_required: bool, quick_ready: bool, long_ready: bool,
+) -> dict[str, Any]:
+    """Return the strategy whose ledger must pass before market recovery."""
+    owner = "LONG" if long_required else "QUICK"
+    owner_ready = long_ready if long_required else quick_ready
+    return {
+        "active_strategy_owner": owner,
+        "active_owner_reconciliation_ready": owner_ready,
+        "quick_reconciliation_required": not long_required,
+        "long_reconciliation_required": long_required,
+    }
+
+
 def broker_deal_history_is_complete(payload: BridgeHeartbeatRequest, history: dict[str, Any]) -> bool:
     """Require complete forward history and a full 90-day independent audit horizon."""
     deal_count = int(history.get("deal_count") or 0)
@@ -634,11 +648,14 @@ async def bridge_heartbeat(profile_id: str, payload: BridgeHeartbeatRequest, req
                 blockers.append("FRESH_CLOSED_CANDLES_REQUIRED")
             if execution_status.get("unresolved_count", 0):
                 blockers.append("QUICK_LONG_EXECUTION_COMMANDS_UNRESOLVED")
-            if not quick_position_ready:
-                blockers.append("QUICK_POSITION_RECONCILIATION_REQUIRED")
+            owner_requirements = recovery_owner_requirements(
+                long_required, quick_position_ready, long_ready,
+            )
             if not long_activation_known:
                 blockers.append("LONG_ACTIVATION_STATE_UNAVAILABLE")
-            elif not long_ready:
+            elif owner_requirements["active_strategy_owner"] == "QUICK" and not quick_position_ready:
+                blockers.append("QUICK_POSITION_RECONCILIATION_REQUIRED")
+            elif owner_requirements["active_strategy_owner"] == "LONG" and not long_ready:
                 blockers.append("LONG_POSITION_LEDGER_RECONCILIATION_REQUIRED")
             session = next((item for item in market_sessions if item.get("symbol") == symbol), {})
             market_open = session.get("state") == "OPEN"
@@ -659,7 +676,8 @@ async def bridge_heartbeat(profile_id: str, payload: BridgeHeartbeatRequest, req
                 "execution_command_reconciliation": execution_status,
                 "quick_position_reconciliation": quick_position_reconciliation,
                 "long_trading_required": long_required,
-                "long_position_reconciliation": long_reconciliation if long_active else {"status": "not_required"},
+                **owner_requirements,
+                "long_position_reconciliation": long_reconciliation if long_required else {"status": "not_required"},
                 "quick_reconciliation_ready": (
                     account_snapshot_complete
                     and quick_position_ready
