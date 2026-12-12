@@ -460,3 +460,54 @@ def test_demo_account_metrics_recover_after_partial_position_close(runtime_db, m
     assert float(ledger[-1]["amount"]) == pytest.approx(15.00)
     assert float(ledger[-1]["balance_after"]) == pytest.approx(10_015.00)
     assert demo_account.list_demo_positions(account["id"], "OPEN")[0]["id"] == second["position_id"]
+
+
+def test_repeated_quick_demo_monitor_cycles_do_not_realise_positions_twice(
+    runtime_db, monkeypatch
+):
+    monkeypatch.setattr(
+        "app.services.learning.record_demo_learning_observation",
+        lambda position_id: {"status": "recorded"},
+    )
+    account = demo_account.create_demo_account(
+        name="Quick Demo Idempotent Monitor",
+        starting_balance=10_000,
+        leverage_ceiling=10,
+    )
+    session = quick_trading.start_quick_session(account["id"], 10)
+    first = _create_runtime_position(account, session, quantity=1000)
+    second = _create_runtime_position(account, session, quantity=2000)
+    trading_control.set_control("AUTONOMOUS_DEMO")
+    _fresh_feed(monkeypatch, close_price=1.12000)
+
+    first_cycle = quick_demo_runtime.process_quick_demo_session(
+        session["id"], source="mt5_bridge:headway:6475712",
+    )
+    second_cycle = quick_demo_runtime.process_quick_demo_session(
+        session["id"], source="mt5_bridge:headway:6475712",
+    )
+
+    assert first_cycle["status"] == "completed"
+    assert first_cycle["session"]["net_session_pnl"] == pytest.approx(60.0)
+    assert second_cycle["status"] == "completed"
+    assert second_cycle["session"]["status"] == "COMPLETED"
+    assert second_cycle["positions_closed"] == []
+    assert demo_account.account_metrics(account["id"])["balance"] == pytest.approx(10_060.0)
+    assert demo_account.account_metrics(account["id"])["open_positions"] == 0
+
+    closed = demo_account.list_demo_positions(account["id"], "CLOSED")
+    assert {item["id"] for item in closed} == {
+        first["position_id"], second["position_id"],
+    }
+    with demo_account.connect() as db:
+        close_events = db.execute(
+            """SELECT reference_id, COUNT(*) AS total
+               FROM kitt_demo_ledger
+               WHERE account_id = ? AND event_type = 'POSITION_CLOSED'
+               GROUP BY reference_id""",
+            (account["id"],),
+        ).fetchall()
+    assert {row["reference_id"]: row["total"] for row in close_events} == {
+        first["position_id"]: 1,
+        second["position_id"]: 1,
+    }
