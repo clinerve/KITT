@@ -373,4 +373,7 @@ def test_mql5_deal_history_cursor_isolated_by_server_identity():
     function = source[start:end]
     assert "AccountInfoString(ACCOUNT_SERVER)" in function
     assert "server_key" in function
-    assert 'return "KITT_DH_" + BrokerCode + "_" + IntegerToString(login) + "_" + server_key;' in function
+    assert 'string prefix = "KITT_DH_" + BrokerCode + "_" + IntegerToString(login) + "_";' in function
+    assert "int max_server_length = 60 - StringLen(prefix);" in function
+    assert "server_key = StringSubstr(server_key, 0, max_server_length);" in function
+    assert "return prefix + server_key;" in function

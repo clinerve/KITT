@@ -297,9 +297,16 @@ string DealHistoryCursorPrefix()
    if(server_key == "")
       server_key = "UNKNOWN";
    // MT5 terminal global-variable names are limited to 63 characters.
+   // Cursor suffixes add two characters, so reserve those bytes as well.
+   string prefix = "KITT_DH_" + BrokerCode + "_" + IntegerToString(login) + "_";
+   int max_server_length = 60 - StringLen(prefix);
+   if(max_server_length < 1)
+      return "";
+   if(StringLen(server_key) > max_server_length)
+      server_key = StringSubstr(server_key, 0, max_server_length);
    // Include the server so a same-login account on another server starts
    // its own durable deal-history cursor rather than skipping broker evidence.
-   return "KITT_DH_" + BrokerCode + "_" + IntegerToString(login) + "_" + server_key;
+   return prefix + server_key;
 }
 
 void LoadDealHistoryCursor(long &cursor_time_msc, long &cursor_ticket)
