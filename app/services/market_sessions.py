@@ -135,10 +135,11 @@ def build_market_session_policy(
     *,
     quotes_fresh: bool,
     positions_reconciled: bool,
+    candles_fresh: bool = True,
 ) -> dict:
-    """Keep market closure distinct from feed failure and gate reopen scanning."""
+    """Keep session, quote, candle and reconciliation evidence as separate gates."""
     state = str(session.get("state") or "UNKNOWN").upper()
-    allow_new = state == "OPEN" and quotes_fresh and positions_reconciled
+    allow_new = state == "OPEN" and quotes_fresh and positions_reconciled and candles_fresh
     return {
         "market_state": state,
         "allow_new_positions": allow_new,
@@ -148,9 +149,11 @@ def build_market_session_policy(
         ),
         "treat_stale_quotes_as_market_closed": state in {"CLOSED", "PRE_CLOSE", "REOPENING"},
         "resume_ready": allow_new,
+        "candles_fresh": candles_fresh,
         "resume_blockers": [
             reason for condition, reason in (
                 (not quotes_fresh, "FRESH_QUOTES_REQUIRED"),
+                (not candles_fresh, "FRESH_CANDLES_REQUIRED"),
                 (not positions_reconciled, "POSITION_RECONCILIATION_REQUIRED"),
                 (state != "OPEN", "MARKET_NOT_OPEN"),
             ) if condition
