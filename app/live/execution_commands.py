@@ -726,14 +726,18 @@ def acknowledge_demo_execution_command(
         ).fetchone()
         if row is None:
             raise ValueError("Execution command does not exist for this profile.")
-        if row["owner_strategy"] == "LONG" and row["command_type"] == "OPEN":
-            from app.services.long_trading_ownership import read_long_trading_activation, read_live_long_execution_permission
-            activation = read_long_trading_activation(profile_id)
-            allowed_terminal = activation.get("enabled") is True
-            if allowed_terminal and bridge.get("account_trade_mode") == "REAL":
-                allowed_terminal = read_live_long_execution_permission(profile_id).get("armed") is True
-        elif row["owner_strategy"] == "LONG":
+        if row["owner_strategy"] == "LONG":
+            # Permission switches govern creation/delivery of new entries, not
+            # receipt of an acknowledgement for an order already delivered.
+            # The broker may have executed it just before deactivation/disarm;
+            # rejecting its result would strand a real position in DELIVERED.
             allowed_terminal = _position_management_terminal(profile_id, binding, bridge)
+            if row["command_type"] == "OPEN":
+                allowed_terminal = bool(
+                    allowed_terminal
+                    and row["state"] == "DELIVERED"
+                    and row["terminal_id"] == terminal_id
+                )
         else:
             allowed_terminal = (
                 _position_management_terminal(profile_id, binding, bridge)
