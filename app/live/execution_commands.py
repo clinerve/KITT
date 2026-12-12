@@ -586,9 +586,17 @@ def poll_demo_execution_commands(profile_id: str, *, terminal_id: str, limit: in
     active_quick_session = _has_active_broker_quick_session(profile_id)
     now = _now().isoformat()
     with get_connection() as db:
+        # Queued commands never reached MT5 and may safely expire. A delivered
+        # command may already have executed; quarantine it for broker evidence.
         db.execute("""
-            UPDATE mt5_execution_commands SET state='EXPIRED', updated_at=?
-            WHERE profile_id=? AND state IN ('QUEUED','DELIVERED') AND expires_at<=?
+            UPDATE mt5_execution_commands SET state='EXPIRED', updated_at=?,
+                result_json='{"reason":"Command expired before broker delivery"}'
+            WHERE profile_id=? AND state='QUEUED' AND expires_at<=?
+        """, (now, profile_id, now))
+        db.execute("""
+            UPDATE mt5_execution_commands SET state='UNKNOWN', updated_at=?,
+                result_json='{"reason":"Broker acknowledgement timed out after delivery","reconciliation_required":true}'
+            WHERE profile_id=? AND state='DELIVERED' AND expires_at<=?
         """, (now, profile_id, now))
         signal_table = db.execute(
             "SELECT 1 FROM sqlite_master WHERE type='table' AND name='live_bridge_signals'"
@@ -857,8 +865,9 @@ def reconcile_demo_execution_commands(
         rows = db.execute("""
             SELECT * FROM mt5_execution_commands
             WHERE profile_id=? AND broker=? AND account_id=?
+              AND lower(server_name)=lower(?)
               AND state IN ('QUEUED','DELIVERED','UNKNOWN')
-        """, (profile_id, broker, str(account_id))).fetchall()
+        """, (profile_id, broker, str(account_id), str(server_name))).fetchall()
         for row in rows:
             if row["command_type"] == "MODIFY":
                 position = positions_by_ticket.get(str(row["position_ticket"] or ""))
