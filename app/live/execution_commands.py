@@ -251,6 +251,10 @@ def initialise_execution_command_schema() -> None:
             db.execute("ALTER TABLE mt5_execution_commands ADD COLUMN position_comment TEXT")
         if "quick_session_id" not in columns:
             db.execute("ALTER TABLE mt5_execution_commands ADD COLUMN quick_session_id TEXT")
+        if "owner_strategy" not in columns:
+            db.execute("ALTER TABLE mt5_execution_commands ADD COLUMN owner_strategy TEXT NOT NULL DEFAULT 'QUICK'")
+        if "long_account_id" not in columns:
+            db.execute("ALTER TABLE mt5_execution_commands ADD COLUMN long_account_id TEXT")
         db.execute("""
             UPDATE mt5_execution_commands
             SET state='EXPIRED', updated_at=?
