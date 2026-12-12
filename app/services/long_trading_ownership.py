@@ -63,6 +63,15 @@ def initialise_long_trading_schema() -> None:
             armed_at TEXT,
             updated_at TEXT NOT NULL
         );
+        CREATE TABLE IF NOT EXISTS long_trading_runtime_state (
+            profile_id TEXT PRIMARY KEY,
+            broker TEXT NOT NULL,
+            broker_account_id TEXT NOT NULL,
+            server_name TEXT NOT NULL,
+            enabled INTEGER NOT NULL DEFAULT 0 CHECK(enabled IN (0,1)),
+            enabled_at TEXT,
+            updated_at TEXT NOT NULL
+        );
         CREATE TABLE IF NOT EXISTS long_trading_position_ledger (
             profile_id TEXT NOT NULL,
             broker TEXT NOT NULL,
@@ -186,6 +195,77 @@ def set_long_trading_risk_limits(profile_id: str, *, risk_percent: float,
             (float(risk_percent), max_positions, float(max_total_risk_percent), now,
              profile_id, ownership["broker"], ownership["broker_account_id"], ownership["server_name"]))
     return read_long_trading_risk_limits(profile_id)
+
+
+def set_long_trading_activation(profile_id: str, *, enabled: bool) -> dict[str, Any]:
+    """Persist Long runtime activation against the exact currently selected broker account."""
+    initialise_long_trading_schema()
+    if not isinstance(enabled, bool):
+        raise ValueError("Long activation must be a boolean.")
+    if not enabled:
+        with get_connection() as db:
+            db.execute("UPDATE long_trading_runtime_state SET enabled=0,updated_at=? WHERE profile_id=?",
+                       (_now(), profile_id))
+        return read_long_trading_activation(profile_id)
+    binding = get_profile_broker(profile_id)
+    bridge = get_bridge_status(profile_id)
+    identity = _identity(profile_id, binding, bridge)
+    if bridge.get("account_snapshot_usable") is not True or bridge.get("trading_allowed") is not True:
+        raise ValueError("Long activation requires a usable broker account snapshot and trading permission.")
+    mode = str(bridge.get("account_trade_mode") or "").upper()
+    if mode == "REAL":
+        permission = read_live_long_execution_permission(profile_id)
+        if permission.get("armed") is not True:
+            raise ValueError("Long Live activation requires its separate account-bound Live permission.")
+    elif mode != "DEMO":
+        raise ValueError("Long activation supports verified Demo accounts or separately authorized Real accounts only.")
+    now = _now()
+    with get_connection() as db:
+        db.execute("""INSERT INTO long_trading_runtime_state
+            (profile_id,broker,broker_account_id,server_name,enabled,enabled_at,updated_at)
+            VALUES (?,?,?,?,1,?,?) ON CONFLICT(profile_id) DO UPDATE SET
+            broker=excluded.broker,broker_account_id=excluded.broker_account_id,
+            server_name=excluded.server_name,enabled=1,enabled_at=excluded.enabled_at,
+            updated_at=excluded.updated_at""",
+            (profile_id, identity["broker"], identity["broker_account_id"],
+             identity["server_name"], now, now))
+    return read_long_trading_activation(profile_id)
+
+
+def read_long_trading_activation(profile_id: str) -> dict[str, Any]:
+    initialise_long_trading_schema()
+    with get_connection() as db:
+        row = db.execute("SELECT * FROM long_trading_runtime_state WHERE profile_id=?",
+                         (profile_id,)).fetchone()
+    if row is None:
+        return {"profile_id": profile_id, "enabled": False, "reason": "Long Trading has not been activated."}
+    binding = get_profile_broker(profile_id)
+    bridge = get_bridge_status(profile_id)
+    identity_matches = bool(binding and row["broker"] == binding.get("broker")
+        and str(row["broker_account_id"]) == str(binding.get("account_id") or "")
+        and str(row["server_name"]).casefold() == str(binding.get("server_name") or "").casefold())
+    if identity_matches:
+        try:
+            _identity(profile_id, binding, bridge)
+        except ValueError:
+            identity_matches = False
+    active = bool(row["enabled"] and identity_matches
+        and bridge.get("account_snapshot_usable") is True
+        and bridge.get("trading_allowed") is True)
+    mode = str(bridge.get("account_trade_mode") or "").upper()
+    reason = None
+    if row["enabled"] and not identity_matches:
+        reason = "Broker account or authenticated MT5 terminal changed; Long runtime is paused."
+    elif row["enabled"] and mode == "REAL":
+        permission = read_live_long_execution_permission(profile_id)
+        active = active and permission.get("armed") is True
+        if not active:
+            reason = "Long Live permission is not armed for this exact Real account."
+    elif row["enabled"] and mode != "DEMO":
+        active = False
+        reason = "Long runtime requires a verified Demo account or separately authorized Real account."
+    return {**dict(row), "enabled": active, "configured_enabled": bool(row["enabled"]),
+            "account_mode": mode or None, "reason": reason}
 
 
 def read_live_long_execution_permission(profile_id: str) -> dict[str, Any]:
