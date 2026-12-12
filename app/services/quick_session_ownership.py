@@ -164,6 +164,7 @@ def identify_session_positions(session_id: str, bridge_snapshot: dict[str, Any])
     owned: list[dict[str, Any]] = []
     ambiguous = 0
     seen: set[str] = set()
+    seen_owned_position_ids: set[str] = set()
     for position in positions:
         if not isinstance(position, dict):
             raise ValueError("Bridge position snapshot contains a malformed position.")
@@ -178,6 +179,13 @@ def identify_session_positions(session_id: str, bridge_snapshot: dict[str, Any])
             or position_comment.startswith(ownership["comment_tag"] + ":")
         )
         if magic_match and comment_match:
+            # MT5 position tickets may change while POSITION_IDENTIFIER stays
+            # stable. Duplicate stable IDs in one snapshot are ambiguous.
+            position_id = str(position.get("position_id") or "")
+            if position_id and position_id in seen_owned_position_ids:
+                raise ValueError("Bridge position snapshot contains duplicate stable position identifiers.")
+            if position_id:
+                seen_owned_position_ids.add(position_id)
             owned.append(position)
         elif magic_match or comment_match:
             ambiguous += 1
