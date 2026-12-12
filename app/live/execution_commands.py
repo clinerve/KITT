@@ -1119,7 +1119,10 @@ def queue_demo_position_management(
             WHERE profile_id=? AND broker=? AND account_id=? AND lower(server_name)=lower(?)
               AND command_type=? AND position_ticket=? AND owner_strategy=?
               AND long_account_id IS ? AND position_magic=? AND position_comment=?
-              AND state IN ('QUEUED','DELIVERED','UNKNOWN') AND expires_at>?
+              AND (
+                    state IN ('DELIVERED','UNKNOWN')
+                    OR (state='QUEUED' AND expires_at>?)
+              )
             ORDER BY created_at DESC LIMIT 1
         """, (
             profile_id, binding["broker"], str(binding["account_id"]), str(bridge["server"]),
