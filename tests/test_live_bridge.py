@@ -187,9 +187,9 @@ def test_bridge_marks_future_dated_ticks_unusable():
     initialise_broker_profile_schema()
     initialise_live_bridge_schema()
     try:
-        bind_profile_broker(profile_id, "HEADWAY", "future-tick-account")
+        bind_profile_broker(profile_id, "HEADWAY", "future-tick-account", server_name="Headway-Demo")
         payload = BridgeHeartbeatRequest(
-            broker="HEADWAY", account_id="future-tick-account",
+            broker="HEADWAY", account_id="future-tick-account", server="Headway-Demo",
             terminal_connected=True, authenticated=True, trading_allowed=True,
             instruments=[{
                 "symbol": "EURUSD", "broker_symbol": "EURUSD",
@@ -572,10 +572,11 @@ def test_bridge_deal_history_replay_after_client_retry_is_idempotent():
     initialise_broker_profile_schema()
     initialise_live_bridge_schema()
     try:
-        bind_profile_broker(profile_id, "HEADWAY", "headway-replay-account")
+        bind_profile_broker(profile_id, "HEADWAY", "headway-replay-account", server_name="Headway-Demo")
         payload = BridgeHeartbeatRequest(
             broker="HEADWAY",
             account_id="headway-replay-account",
+            server="Headway-Demo",
             terminal_connected=True,
             authenticated=True,
             deal_history_truncated=False,
