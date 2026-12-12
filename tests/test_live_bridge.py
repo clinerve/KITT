@@ -942,3 +942,70 @@ def test_legacy_deal_table_migrates_to_account_server_scoped_identity(tmp_path, 
     assert row["server_name"] == ""
     assert row["ticket"] == "legacy-ticket"
     assert row["payload_json"] == '{"ticket":"legacy-ticket"}'
+
+
+def test_bridge_persists_rotating_audit_deals_idempotently():
+    import time
+    import uuid
+    from app.api.live_routes import BridgeHeartbeatRequest
+    from app.db.database import get_connection
+    from app.live.accounts import bind_profile_broker, initialise_broker_profile_schema
+    from app.live.bridge import (
+        get_bridge_deal_history,
+        initialise_live_bridge_schema,
+        record_bridge_heartbeat,
+    )
+
+    profile_id = "deal-audit-" + uuid.uuid4().hex
+    initialise_broker_profile_schema()
+    initialise_live_bridge_schema()
+    try:
+        bind_profile_broker(profile_id, "HEADWAY", "headway-audit-account", server_name="Headway-Demo")
+        audit_deal = {
+            "ticket": "998877665",
+            "position_id": "887766554",
+            "symbol": "XAUUSD",
+            "direction": "BUY",
+            "entry": "IN",
+            "volume": 0.03,
+            "price": 2325.5,
+            "profit": 0.0,
+            "commission": -0.9,
+            "swap": 0.0,
+            "fee": 0.0,
+            "magic": 6121101,
+            "comment": "KLAUDIT:backfill",
+            "time_msc": int(time.time() * 1000) - 60_000,
+        }
+        payload = BridgeHeartbeatRequest(
+            broker="HEADWAY",
+            account_id="headway-audit-account",
+            server="Headway-Demo",
+            terminal_connected=True,
+            authenticated=True,
+            audit_deals=[audit_deal],
+            deal_history_audit_truncated=True,
+        )
+
+        # A lost terminal checkpoint causes a replay; the account-scoped
+        # ticket key must still represent one broker deal, not two.
+        record_bridge_heartbeat(profile_id, payload)
+        record_bridge_heartbeat(profile_id, payload)
+        history = get_bridge_deal_history(profile_id, limit=10)
+        assert history["deal_count"] == 1
+        assert [deal["ticket"] for deal in history["deals"]] == ["998877665"]
+        assert history["deals"][0]["commission"] == -0.9
+
+        with get_connection() as db:
+            snapshot = db.execute(
+                "SELECT instruments_json FROM live_bridge_heartbeats WHERE profile_id=?",
+                (profile_id,),
+            ).fetchone()
+        import json
+        stored = json.loads(snapshot["instruments_json"])
+        assert stored["deal_history_audit_truncated"] is True
+    finally:
+        with get_connection() as db:
+            db.execute("DELETE FROM live_bridge_deals WHERE profile_id=?", (profile_id,))
+            db.execute("DELETE FROM live_bridge_heartbeats WHERE profile_id=?", (profile_id,))
+            db.execute("DELETE FROM live_broker_profiles WHERE profile_id=?", (profile_id,))
