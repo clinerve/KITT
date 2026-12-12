@@ -14,6 +14,7 @@ from app.services.market_snapshot import build_market_snapshot
 from app.services.live_market_monitor import scan_live_market
 from app.services.scan_deduplication import list_research_scans
 from app.services.market_sessions import (get_market_session, build_market_session_policy, record_market_session_state, get_market_session_state)
+from app.live.bridge import get_bridge_status
 
 
 router = APIRouter(prefix="/feed-api", tags=["Market Data Feed"])
@@ -135,14 +136,22 @@ def market_session(symbol: str):
     try:
         session = get_market_session(symbol)
         record_market_session_state(session)
-        return {
-            "session": session,
-            "policy": build_market_session_policy(
-                session,
-                quotes_fresh=False,
-                positions_reconciled=False,
+        bridge = get_bridge_status("default")
+        instrument = next(
+            (item for item in bridge.get("instruments", []) if item.get("symbol") == session["symbol"]),
+            {},
+        )
+        policy = build_market_session_policy(
+            session,
+            quotes_fresh=instrument.get("quote_fresh") is True and instrument.get("quote_usable") is True,
+            positions_reconciled=(
+                bridge.get("connected") is True
+                and bridge.get("authenticated") is True
+                and bridge.get("account_snapshot_usable") is True
+                and bridge.get("positions_truncated") is False
             ),
-        }
+        )
+        return {"session": session, "policy": policy}
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc))
 

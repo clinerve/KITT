@@ -199,16 +199,6 @@ def test_authenticated_profile_scan_flows_into_mql5_signal_gate(monkeypatch):
     from app.live import signal_delivery
 
     captured = {}
-    monkeypatch.setattr(mt5_candle_sync, "get_market_session", lambda symbol: {
-        "symbol": symbol, "state": "OPEN", "reason": "TEST_SESSION_OPEN",
-        "existing_positions_policy": "NORMAL_RISK_MANAGEMENT",
-    })
-    monkeypatch.setattr(mt5_candle_sync, "record_market_session_state", lambda session: {"persisted": True})
-    monkeypatch.setattr(mt5_candle_sync, "get_bridge_status", lambda profile_id: {
-        "connected": True, "authenticated": True, "account_snapshot_usable": True,
-        "positions_truncated": False,
-        "instruments": [{"symbol": "EURUSD", "quote_fresh": True, "quote_usable": True}],
-    })
     monkeypatch.setattr(mt5_candle_sync, "import_market_csv", lambda **kwargs: {"inserted": 100})
     monkeypatch.setattr(mt5_candle_sync, "record_feed_result", lambda **kwargs: None)
     monkeypatch.setattr(mt5_candle_sync, "get_market_data", lambda **kwargs: [{}] * 100)
@@ -251,16 +241,6 @@ def test_authenticated_profile_scan_routes_signal_to_long_when_long_mode_is_acti
     from app.live import signal_delivery
 
     captured = {}
-    monkeypatch.setattr(mt5_candle_sync, "get_market_session", lambda symbol: {
-        "symbol": symbol, "state": "OPEN", "reason": "TEST_SESSION_OPEN",
-        "existing_positions_policy": "NORMAL_RISK_MANAGEMENT",
-    })
-    monkeypatch.setattr(mt5_candle_sync, "record_market_session_state", lambda session: {"persisted": True})
-    monkeypatch.setattr(mt5_candle_sync, "get_bridge_status", lambda profile_id: {
-        "connected": True, "authenticated": True, "account_snapshot_usable": True,
-        "positions_truncated": False,
-        "instruments": [{"symbol": "EURUSD", "quote_fresh": True, "quote_usable": True}],
-    })
     monkeypatch.setattr(mt5_candle_sync, "import_market_csv", lambda **kwargs: {"inserted": 100})
     monkeypatch.setattr(mt5_candle_sync, "record_feed_result", lambda **kwargs: None)
     monkeypatch.setattr(mt5_candle_sync, "get_market_data", lambda **kwargs: [{}] * 100)
@@ -303,16 +283,6 @@ def test_authenticated_profile_scan_preserves_quick_owner_when_long_is_inactive(
     from app.live import signal_delivery
 
     captured = {}
-    monkeypatch.setattr(mt5_candle_sync, "get_market_session", lambda symbol: {
-        "symbol": symbol, "state": "OPEN", "reason": "TEST_SESSION_OPEN",
-        "existing_positions_policy": "NORMAL_RISK_MANAGEMENT",
-    })
-    monkeypatch.setattr(mt5_candle_sync, "record_market_session_state", lambda session: {"persisted": True})
-    monkeypatch.setattr(mt5_candle_sync, "get_bridge_status", lambda profile_id: {
-        "connected": True, "authenticated": True, "account_snapshot_usable": True,
-        "positions_truncated": False,
-        "instruments": [{"symbol": "EURUSD", "quote_fresh": True, "quote_usable": True}],
-    })
     monkeypatch.setattr(mt5_candle_sync, "import_market_csv", lambda **kwargs: {"inserted": 100})
     monkeypatch.setattr(mt5_candle_sync, "record_feed_result", lambda **kwargs: None)
     monkeypatch.setattr(mt5_candle_sync, "get_market_data", lambda **kwargs: [{}] * 100)
