@@ -136,6 +136,28 @@ def test_bridge_rejects_invalid_instrument_quote_and_volume():
         )
 
 
+
+def test_bridge_requires_explicit_state_when_broker_session_is_marked_known():
+    from app.api.live_routes import InstrumentSnapshot
+    from pydantic import ValidationError
+
+    values = {
+        "symbol": "EURUSD", "broker_symbol": "EURUSD",
+        "bid": 1.1, "ask": 1.1001, "tick_time_msc": 1765380000000,
+        "digits": 5, "point": 0.00001, "trade_tick_size": 0.00001,
+        "trade_tick_value": 1.0, "volume_min": 0.01,
+        "volume_max": 100.0, "volume_step": 0.01,
+        "trade_mode": 4, "visible": True, "trade_session_known": True,
+    }
+    with pytest.raises(ValidationError, match="known broker trade session"):
+        InstrumentSnapshot(**values)
+
+    snapshot = InstrumentSnapshot(**values, trade_session_open=False)
+    assert snapshot.trade_session_known is True
+    assert snapshot.trade_session_open is False
+
+
+
 def test_bridge_stores_canonical_market_snapshot_and_volume_rules():
     import uuid
     from app.api.live_routes import BridgeHeartbeatRequest
