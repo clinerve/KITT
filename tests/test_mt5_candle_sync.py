@@ -125,6 +125,7 @@ def test_mt5_candle_sync_triggers_source_pinned_research_after_history_threshold
     monkeypatch.setattr(mt5_candle_sync, "import_market_csv", lambda **kwargs: {"inserted": 100, "duplicates": 0, "revised": 0})
     monkeypatch.setattr(mt5_candle_sync, "record_feed_result", lambda **kwargs: None)
     monkeypatch.setattr(mt5_candle_sync, "get_market_data", lambda **kwargs: [{}] * 100)
+    monkeypatch.setattr(mt5_candle_sync, "market_data_freshness", lambda *args, **kwargs: {"status": "fresh"})
 
     def fake_scan(**kwargs):
         captured.update(kwargs)
@@ -164,6 +165,7 @@ def test_quick_session_management_runs_before_same_cycle_setup_dispatch(monkeypa
     monkeypatch.setattr(mt5_candle_sync, "import_market_csv", lambda **kwargs: {"inserted": 100})
     monkeypatch.setattr(mt5_candle_sync, "record_feed_result", lambda **kwargs: None)
     monkeypatch.setattr(mt5_candle_sync, "get_market_data", lambda **kwargs: [{}] * 100)
+    monkeypatch.setattr(mt5_candle_sync, "market_data_freshness", lambda *args, **kwargs: {"status": "fresh"})
     monkeypatch.setattr(
         mt5_candle_sync, "monitor_current_demo_account_positions",
         lambda **kwargs: events.append("monitor") or {"status": "monitored"},
