@@ -245,7 +245,7 @@ class BridgeHeartbeatRequest(BaseModel):
     terminal_connected: bool
     authenticated: bool
     trading_allowed: bool = False
-    account_trade_mode: Literal["DEMO", "CONTEST", "REAL"] = "CONTEST"
+    account_trade_mode: Literal["DEMO", "CONTEST", "REAL", "UNKNOWN"] = "UNKNOWN"
     account_currency: str | None = Field(default=None, max_length=12)
     balance: float | None = Field(default=None, ge=0, allow_inf_nan=False)
     equity: float | None = Field(default=None, ge=0, allow_inf_nan=False)
