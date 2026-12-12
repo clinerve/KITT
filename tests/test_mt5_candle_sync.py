@@ -120,6 +120,11 @@ def test_mt5_candle_sync_rejects_bad_batch_without_stopping_other_batches(monkey
 
 
 def test_mt5_candle_sync_triggers_source_pinned_research_after_history_threshold(monkeypatch):
+    monkeypatch.setattr(mt5_candle_sync, "get_market_session", lambda symbol: {
+        "symbol": symbol, "state": "OPEN", "reason": "TEST_SESSION_OPEN",
+        "existing_positions_policy": "NORMAL_RISK_MANAGEMENT",
+    })
+    monkeypatch.setattr(mt5_candle_sync, "record_market_session_state", lambda session: {"persisted": True})
     captured = {}
     monkeypatch.setattr(mt5_candle_sync, "process_active_quick_demo_sessions", lambda **kwargs: {"status": "completed", "sessions_considered": 0})
     monkeypatch.setattr(mt5_candle_sync, "import_market_csv", lambda **kwargs: {"inserted": 100, "duplicates": 0, "revised": 0})
@@ -161,6 +166,11 @@ def test_mt5_candle_sync_triggers_source_pinned_research_after_history_threshold
 
 
 def test_quick_session_management_runs_before_same_cycle_setup_dispatch(monkeypatch):
+    monkeypatch.setattr(mt5_candle_sync, "get_market_session", lambda symbol: {
+        "symbol": symbol, "state": "OPEN", "reason": "TEST_SESSION_OPEN",
+        "existing_positions_policy": "NORMAL_RISK_MANAGEMENT",
+    })
+    monkeypatch.setattr(mt5_candle_sync, "record_market_session_state", lambda session: {"persisted": True})
     events = []
     monkeypatch.setattr(mt5_candle_sync, "import_market_csv", lambda **kwargs: {"inserted": 100})
     monkeypatch.setattr(mt5_candle_sync, "record_feed_result", lambda **kwargs: None)
