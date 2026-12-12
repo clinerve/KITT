@@ -1187,7 +1187,7 @@ def queue_long_trading_entry(profile_id: str, signal_id: str) -> dict[str, Any]:
             VALUES (?,?,?,?,?,?,'OPEN',NULL,'LONG',?,?,?,?,?,?,?,?,?,?,?,?,?,'QUEUED',?,?,?)""",
             (command_id,profile_id,signal_id,ownership["broker"],ownership["broker_account_id"],
              ownership["server_name"],ownership["comment_tag"],ownership["magic_number"],
-             ownership["comment_tag"],signal["symbol"],signal["direction"],
+             ownership["comment_tag"]+":"+command_id[:12],signal["symbol"],signal["direction"],
              sizing["volume"],signal["entry_price"],atr*0.5,signal["stop_loss"],target,
              sizing["risk_percent"],sizing["risk_cash"],sizing["estimated_margin"],
              expires.isoformat(),now.isoformat(),now.isoformat()))
