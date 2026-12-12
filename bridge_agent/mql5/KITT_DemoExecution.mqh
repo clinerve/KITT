@@ -154,10 +154,13 @@ bool KITT_ManageDemoPosition(const string json,const string action)
       KITT_SendExecutionAck(id,"REJECTED","",0,0,0,"Position-management command expired.");
       return false;
    }
-   if(id==""||ticket==0||!KITT_PositionManagementAllowed()||
+   if(id==""||ticket==0||IntegerToString((long)ticket)!=ticket_text||
+      !KITT_PositionManagementAllowed()||
       broker!=BrokerCode||account!=ExpectedAccountLogin||server!=ExpectedServerName||
       (symbol!="EURUSD"&&symbol!="XAUUSD")||
       (direction!="BUY"&&direction!="SELL")||
+      !IsFinitePositive(position_magic)||position_magic>2147483647.0||
+      MathFloor(position_magic)!=position_magic||
       !IsFinitePositive(sl)||!IsFinitePositive(tp)||!IsFinitePositive(volume))
    {
       KITT_SendExecutionAck(id,"REJECTED","",0,0,0,"Position-management identity or fields are invalid.");
@@ -191,9 +194,11 @@ bool KITT_ManageDemoPosition(const string json,const string action)
    }
    MqlTick tick;
    if(!SymbolInfoTick(broker_symbol,tick)||tick.time<=0||
+      !IsFinitePositive(tick.bid)||!IsFinitePositive(tick.ask)||tick.ask<tick.bid||
+      (long)TimeTradeServer()-(long)tick.time < -5||
       (long)TimeTradeServer()-(long)tick.time>15)
    {
-      KITT_SendExecutionAck(id,"REJECTED","",0,0,0,"Fresh broker tick required for position management.");
+      KITT_SendExecutionAck(id,"REJECTED","",0,0,0,"Fresh valid broker tick required for position management.");
       return false;
    }
    MqlTradeRequest request;
@@ -211,12 +216,19 @@ bool KITT_ManageDemoPosition(const string json,const string action)
    if(action=="MODIFY")
    {
       double point=SymbolInfoDouble(broker_symbol,SYMBOL_POINT);
+      double tick_size=SymbolInfoDouble(broker_symbol,SYMBOL_TRADE_TICK_SIZE);
       long stops=0,digits=0;
-      SymbolInfoInteger(broker_symbol,SYMBOL_TRADE_STOPS_LEVEL,stops);
-      SymbolInfoInteger(broker_symbol,SYMBOL_DIGITS,digits);
+      bool stops_ok=SymbolInfoInteger(broker_symbol,SYMBOL_TRADE_STOPS_LEVEL,stops);
+      bool digits_ok=SymbolInfoInteger(broker_symbol,SYMBOL_DIGITS,digits);
+      if(!IsFinitePositive(point)||!IsFinitePositive(tick_size)||
+         !stops_ok||!digits_ok||stops<0||digits<0||digits>10)
+      {
+         KITT_SendExecutionAck(id,"REJECTED","",0,0,0,"Broker stop or price specifications are invalid.");
+         return false;
+      }
       double distance=stops*point;
-      double new_sl=NormalizeDouble(sl,(int)digits);
-      double new_tp=NormalizeDouble(tp,(int)digits);
+      double new_sl=NormalizeDouble(MathRound(sl/tick_size)*tick_size,(int)digits);
+      double new_tp=NormalizeDouble(MathRound(tp/tick_size)*tick_size,(int)digits);
       if((direction=="BUY"&&(new_sl>=tick.bid||tick.bid-new_sl<distance||
             (old_sl>0&&new_sl<=old_sl)||new_tp<=tick.ask))||
          (direction=="SELL"&&(new_sl<=tick.ask||new_sl-tick.ask<distance||
