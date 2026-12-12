@@ -307,7 +307,8 @@ bool KITT_ExecuteDemoCommand(const string json)
    if(!JsonReadNumber(json,"position_magic",position_magic)) position_magic=(double)KittMagicNumber;
    if(!JsonReadString(json,"position_comment",position_comment))
       position_comment="KITT:"+StringSubstr(id,0,16);
-   else if(StringFind(position_comment,"KQ")==0 || StringFind(position_comment,"KL")==0)
+   else if((StringFind(position_comment,"KQ")==0 || StringFind(position_comment,"KL")==0) &&
+           StringFind(position_comment,":")<0)
       position_comment=position_comment+":"+StringSubstr(id,0,12);
    if(owner_strategy=="LONG")
    {
