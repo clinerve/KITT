@@ -8,7 +8,7 @@ This Expert Advisor is KITT's sole MT5 terminal connector. It sends authenticate
 - Account currency, balance, equity, used margin, free margin and leverage, only when the configured account identity matches.
 - Bid/ask snapshots, account leverage, and broker-provided symbol specifications for EURUSD and XAUUSD, including contract size, profit/loss tick values, volume bounds/step and profit/margin currencies. Directional margin per lot is calculated by MT5's non-executing `OrderCalcMargin` function for both BUY and SELL.
 - Read-only open-position snapshots for those two instruments, including ticket/position identity, direction, volume, open/current price, floating profit, swap, stop/target, magic number and comment.
-- Recent trade-deal history for those two instruments, including position identity, entry/exit classification, profit, commission, swap, fee, magic number and comment. The default lookback is two broker-server hours, capped at the latest 500 deals.
+- Recent trade-deal history for those two instruments, including position identity, entry/exit classification, profit, commission, swap, fee, magic number and comment. The default lookback is 2160 broker-server hours (90 days), capped at the latest 500 deals.
 - Closed candles for M1, M5, M15, M30, H1, H4, D1 and W1.
 - HMAC-SHA256 signed heartbeats, with timestamp and one-use nonce, compatible
   with KITT's existing `/live-api/profiles/{profile_id}/bridge/heartbeat` route.
@@ -120,7 +120,7 @@ acknowledgement unless the profile has a fresh authenticated MT5 connection
 whose broker, account and configured server identity match its selected
 binding. The same approved signal pipeline serves Demo and Live accounts.
 This does not grant either terminal permission to trade: order commands have
-a separate environment-specific execution gate. Live Quick entries require a matching Real account, explicit server-side arming and the EA's Live input switch.
+a separate environment-specific execution gate. Live Quick and Live Long entries require a matching Real account, their own explicit server-side arming and the EA's Live input switch.
 
 Signal publication is an internal operation, not a public HTTP endpoint. The
 publisher requires an explicit upstream risk-approval flag and approval
@@ -155,7 +155,7 @@ marker before `OrderSend`; uncertain outcomes are reported as `UNKNOWN` and are
 not automatically retried. This prevents duplicate submission after a lost
 response, but uncertain cases require broker reconciliation.
 
-`EnableDemoOrderExecution` and `EnableLiveOrderExecution` are **true by default**. The Live input is not authorization: real-money entries remain blocked unless KITT explicitly arms the exact Real account. Demo entries require the actual MT5 Demo account mode, a Demo/Trial server and exact broker/login/server/terminal checks. Live Quick entries require the actual Real account mode, the exact broker/login/server, an explicitly armed KITT permission capped at 0.25% risk per position, and the EA Live input. The server delivers Live OPEN commands only when the command is bound to an active Quick session. Turning off Live entry permission blocks new OPEN commands but does not disable protective MODIFY/CLOSE commands for existing session-owned positions.
+`EnableDemoOrderExecution` and `EnableLiveOrderExecution` are **true by default**. The Live input is not authorization: real-money entries remain blocked unless KITT explicitly arms the exact Real account. Demo entries require the actual MT5 Demo account mode, a Demo/Trial server and exact broker/login/server/terminal checks. Live Quick entries require the actual Real account mode, the exact broker/login/server, an explicitly armed Quick permission capped at 0.25% risk per position, and the EA Live input; they must also be bound to an active Quick session. Live Long entries require the actual Real account mode, the exact broker/login/server, the separate explicitly armed Long permission capped at 0.25% risk per position, an active Long runtime and the EA Live input. Disarming either strategy blocks its new OPEN commands without disabling protective MODIFY/CLOSE commands for already-owned positions.
 
 ## Quick and Long Trading command compatibility
 
@@ -182,7 +182,7 @@ broker-terminal integration has passed.
 
 ## Demo position management
 
-The authenticated `/bridge/positions/manage` endpoint queues `MODIFY` or `CLOSE` commands against an open KITT-managed position on the selected Demo account or explicitly armed Live Quick account. `MODIFY` requires a tighter stop-loss and preserves the existing take-profit unless a valid replacement is supplied. `CLOSE` supports partial or full volume subject to the broker minimum and volume step. The EA rechecks the position ticket, KITT magic number/comment, direction, fresh quote, stop geometry, close volume and broker `OrderCheck` before sending the request. Commands are write-ahead marked to prevent blind retries. Uncertain stop modifications are reconciled against the next position snapshot; uncertain closes are reconciled against MT5 deal history. Live accounts can poll and acknowledge protective management commands while the exact Real terminal remains connected and trade-enabled, even after new-entry permission is disarmed. New Live OPEN commands still require the account-bound permission.
+The authenticated `/bridge/positions/manage` endpoint queues `MODIFY` or `CLOSE` commands against an open KITT-managed position on a verified Demo account or a Real account with the relevant strategy's account-bound permission. `MODIFY` requires a tighter stop-loss and preserves the existing take-profit unless a valid replacement is supplied. `CLOSE` supports partial or full volume subject to the broker minimum and volume step. The EA rechecks the position ticket, KITT magic number/comment, direction, fresh quote, stop geometry, close volume and broker `OrderCheck` before sending the request. Commands are write-ahead marked to prevent blind retries. Uncertain stop modifications are reconciled against the next position snapshot; uncertain closes are reconciled against MT5 deal history. Live accounts can poll and acknowledge protective management commands while the exact Real terminal remains connected and trade-enabled, even after new-entry permission is disarmed. New Live OPEN commands still require the account-bound permission.
 
 
 ## Quick broker-session lifecycle
