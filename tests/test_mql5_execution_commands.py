@@ -20,16 +20,21 @@ def command_db(tmp_path, monkeypatch):
     with connection() as db:
         db.execute("""
             CREATE TABLE live_bridge_signals (
-                signal_id TEXT PRIMARY KEY, profile_id TEXT, broker TEXT, account_id TEXT,
-                setup_id TEXT, risk_assessment_json TEXT, symbol TEXT, direction TEXT,
+                signal_id TEXT PRIMARY KEY, profile_id TEXT, owner_strategy TEXT DEFAULT 'QUICK',
+                broker TEXT, account_id TEXT, setup_id TEXT, risk_assessment_json TEXT,
+                symbol TEXT, direction TEXT,
                 entry_price REAL, stop_loss REAL, target_1 REAL, state TEXT, expires_at TEXT,
                 created_at TEXT
             )
         """)
         db.execute("""
-            INSERT INTO live_bridge_signals VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?)
+            INSERT INTO live_bridge_signals (
+                signal_id,profile_id,owner_strategy,broker,account_id,setup_id,
+                risk_assessment_json,symbol,direction,entry_price,stop_loss,target_1,
+                state,expires_at,created_at
+            ) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)
         """, (
-            "signal-a", "profile-a", "HEADWAY", "12345", "setup-a",
+            "signal-a", "profile-a", "LONG", "HEADWAY", "12345", "setup-a",
             json.dumps({"atr": 0.001}), "EURUSD", "BUY", 1.1000, 1.0990,
             1.1020, "ACKNOWLEDGED",
             (datetime.now(timezone.utc) + timedelta(minutes=10)).isoformat(),
