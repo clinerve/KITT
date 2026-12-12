@@ -10,6 +10,7 @@ import argparse
 import json
 import math
 import os
+from numbers import Integral
 import secrets
 import time
 import urllib.error
@@ -275,12 +276,9 @@ def _deal_history_snapshot(
 def _account_trade_mode(account: Any) -> str:
     """Map MT5 ACCOUNT_TRADE_MODE_* to a verified KITT account mode."""
     raw_mode = getattr(account, "trade_mode", None)
-    if isinstance(raw_mode, bool):
+    if isinstance(raw_mode, bool) or not isinstance(raw_mode, Integral):
         return "UNKNOWN"
-    try:
-        mode = int(raw_mode)
-    except (TypeError, ValueError, OverflowError):
-        return "UNKNOWN"
+    mode = int(raw_mode)
     mode_map = {
         int(getattr(mt5, "ACCOUNT_TRADE_MODE_DEMO", 0)): "DEMO",
         int(getattr(mt5, "ACCOUNT_TRADE_MODE_CONTEST", 1)): "CONTEST",
