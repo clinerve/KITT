@@ -726,35 +726,36 @@ def acknowledge_demo_execution_command(
         ).fetchone()
         if row is None:
             raise ValueError("Execution command does not exist for this profile.")
-        if row["owner_strategy"] == "LONG":
-            # Permission switches govern creation/delivery of new entries, not
-            # receipt of an acknowledgement for an order already delivered.
-            # The broker may have executed it just before deactivation/disarm;
-            # rejecting its result would strand a real position in DELIVERED.
+        # New-entry permissions control command creation and delivery. They
+        # must not prevent the exact terminal from reporting the outcome of a
+        # command already delivered before a runtime/Live disarm.
+        late_result = (
+            row["state"] in {"DELIVERED", "UNKNOWN"}
+            and bool(row["terminal_id"])
+            and row["terminal_id"] == terminal_id
+        )
+        if late_result:
             allowed_terminal = _position_management_terminal(profile_id, binding, bridge)
-            if row["command_type"] == "OPEN":
-                allowed_terminal = bool(
-                    allowed_terminal
-                    and row["state"] == "DELIVERED"
-                    and row["terminal_id"] == terminal_id
-                )
+        elif row["owner_strategy"] == "LONG" or row["command_type"] in {"MODIFY", "CLOSE"}:
+            allowed_terminal = _position_management_terminal(profile_id, binding, bridge)
         else:
-            allowed_terminal = (
-                _position_management_terminal(profile_id, binding, bridge)
-                if row["command_type"] in {"MODIFY", "CLOSE"}
-                else _execution_terminal(profile_id, binding, bridge)
-            )
+            allowed_terminal = _execution_terminal(profile_id, binding, bridge)
         if not allowed_terminal:
             raise ValueError("The matching terminal is not authorized for this command type.")
         if row["broker"] != binding["broker"] or str(row["account_id"]) != str(binding["account_id"]):
             raise ValueError("Execution command belongs to a different account.")
         if row["terminal_id"] != terminal_id:
             raise ValueError("Execution command is leased to a different MT5 terminal instance.")
-        if row["state"] in {"EXECUTED", "REJECTED", "UNKNOWN", "EXPIRED"}:
+        if row["state"] in {"EXECUTED", "REJECTED", "EXPIRED"}:
             if row["state"] == outcome:
                 return {"command_id": command_id, "state": row["state"], "idempotent": True}
             raise ValueError("Execution command is already in a terminal state.")
-        if row["state"] != "DELIVERED":
+        if row["state"] == "UNKNOWN":
+            if outcome == "UNKNOWN":
+                return {"command_id": command_id, "state": "UNKNOWN", "idempotent": True}
+            if not late_result:
+                raise ValueError("Unknown command can only be resolved by its originally leased terminal.")
+        elif row["state"] != "DELIVERED":
             raise ValueError("Execution command must be delivered before acknowledgement.")
         if outcome == "EXECUTED" and (not terminal_ticket or fill_price is None or filled_volume is None):
             raise ValueError("Executed acknowledgement requires broker ticket, fill price and filled volume.")
@@ -762,7 +763,7 @@ def acknowledge_demo_execution_command(
             UPDATE mt5_execution_commands
             SET state=?, terminal_ticket=?, fill_price=?, filled_volume=?,
                 retcode=?, result_json=?, updated_at=?
-            WHERE command_id=? AND profile_id=? AND state='DELIVERED'
+            WHERE command_id=? AND profile_id=? AND state IN ('DELIVERED','UNKNOWN')
         """, (
             outcome, terminal_ticket or None, fill_price, filled_volume, retcode,
             json.dumps({"reason": reason, "outcome": outcome}, sort_keys=True),
