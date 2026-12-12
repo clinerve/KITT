@@ -411,14 +411,19 @@ async def bridge_heartbeat(profile_id: str, payload: BridgeHeartbeatRequest, req
         deals=[item.model_dump() for item in payload.deals],
     )
     long_reconciliation = None
-    if not payload.deal_history_truncated:
-        try:
+    try:
+        history = get_bridge_deal_history(profile_id, limit=1000)
+        if (not payload.deal_history_truncated and not history.get("deal_history_truncated")
+                and int(history.get("deal_count") or 0) <= 1000
+                and len(history.get("deals") or []) == int(history.get("deal_count") or 0)):
             long_reconciliation = reconcile_long_position_ledger(
-                profile_id, get_bridge_status(profile_id), [item.model_dump() for item in payload.deals]
+                profile_id, get_bridge_status(profile_id), history["deals"]
             )
-        except ValueError:
-            # Missing ownership or ambiguous/incomplete broker evidence must not break telemetry ingestion.
-            long_reconciliation = {"status": "blocked", "reason": "Long ownership or broker evidence is not yet reconcilable."}
+        else:
+            long_reconciliation = {"status": "blocked", "reason": "Broker deal history is incomplete; Long closure accounting is held open."}
+    except ValueError:
+        # Missing ownership or ambiguous/incomplete broker evidence must not break telemetry ingestion.
+        long_reconciliation = {"status": "blocked", "reason": "Long ownership or broker evidence is not yet reconcilable."}
     candle_sync = sync_mt5_candle_batches(payload.broker, payload.account_id, payload.candle_batches, profile_id=profile_id) if payload.candle_batches else {
         "provider": "mt5_ea", "batch_count": 0, "accepted_batches": 0,
         "rejected_batches": 0, "results": [],
