@@ -1,11 +1,11 @@
 //+------------------------------------------------------------------+
 //| KITT_Telemetry_Bridge.mq5                                        |
 //| MT5 -> KITT authenticated telemetry and guarded Quick execution    |
-//| Demo enabled by default; Live Quick requires two explicit gates.   |
+//| Demo enabled; Live execution stays available behind server arming. |
 //+------------------------------------------------------------------+
 #property strict
 #property version   "1.00"
-#property description "KITT telemetry with guarded Demo and explicitly armed Live Quick execution."
+#property description "KITT telemetry with Demo execution and server-authorized Live execution."
 
 input string ApiBaseUrl = "http://127.0.0.1:8000";
 input string ProfileId = "default";
@@ -19,8 +19,8 @@ input int HeartbeatSeconds = 15;
 input int CandleSyncSeconds = 60;
 input int SignalPollSeconds = 1;
 input bool EnableDemoOrderExecution = true;
-input bool EnableLiveOrderExecution = false;
-input bool EnableLiveLongExecution = false;
+input bool EnableLiveOrderExecution = true;
+input bool EnableLiveLongExecution = true;
 input int ExecutionPollSeconds = 1;
 input int MaxExecutionSlippagePoints = 20;
 input long KittMagicNumber = 6121101;
