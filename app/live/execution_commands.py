@@ -646,6 +646,8 @@ def poll_demo_execution_commands(profile_id: str, *, terminal_id: str, limit: in
                     "position_magic": item["position_magic"],
                     "position_comment": item["position_comment"],
                     "quick_session_id": item["quick_session_id"],
+                    "owner_strategy": item.get("owner_strategy") or "QUICK",
+                    "long_account_id": item.get("long_account_id"),
                     "signal_id": item["signal_id"],
                     "broker": item["broker"],
                     "account_id": item["account_id"],
