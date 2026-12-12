@@ -788,3 +788,35 @@ def test_bridge_refuses_same_server_deal_ticket_collision_across_accounts(tmp_pa
     )
     with pytest.raises(ValueError, match="another broker account or MT5 server"):
         bridge_module.record_bridge_heartbeat("default", payload)
+
+
+
+def test_first_authenticated_heartbeat_pins_exact_mt5_server(tmp_path):
+    import uuid
+    from app.api.live_routes import BridgeHeartbeatRequest
+    from app.db.database import get_connection
+    from app.live.accounts import bind_profile_broker, get_profile_broker, initialise_broker_profile_schema
+    from app.live.bridge import initialise_live_bridge_schema, record_bridge_heartbeat
+
+    profile_id = "server-pin-" + uuid.uuid4().hex
+    initialise_broker_profile_schema()
+    initialise_live_bridge_schema()
+    try:
+        bind_profile_broker(profile_id, "HEADWAY", "server-pin-account")
+        payload = BridgeHeartbeatRequest(
+            broker="HEADWAY", account_id="server-pin-account", server="Headway-Demo",
+            terminal_connected=True, authenticated=True, trading_allowed=True,
+            account_trade_mode="DEMO",
+        )
+        result = record_bridge_heartbeat(profile_id, payload)
+        assert result["connected"] is True
+        assert get_profile_broker(profile_id)["server_name"] == "Headway-Demo"
+
+        wrong_server = payload.model_copy(update={"server": "Headway-Real"})
+        with pytest.raises(ValueError, match="does not match this profile's selected server"):
+            record_bridge_heartbeat(profile_id, wrong_server)
+        assert get_profile_broker(profile_id)["server_name"] == "Headway-Demo"
+    finally:
+        with get_connection() as db:
+            db.execute("DELETE FROM live_bridge_heartbeats WHERE profile_id=?", (profile_id,))
+            db.execute("DELETE FROM live_broker_profiles WHERE profile_id=?", (profile_id,))

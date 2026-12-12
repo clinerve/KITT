@@ -110,8 +110,25 @@ def record_bridge_heartbeat(profile_id: str, payload: Any) -> dict[str, Any]:
         raise ValueError("Select one broker account for this profile before pairing a bridge.")
     if payload.broker != binding["broker"] or payload.account_id != binding["account_id"]:
         raise ValueError("Bridge broker/account identity does not match this profile's selected account.")
-    expected_server = (binding.get("server_name") or "").strip()
-    if expected_server and (payload.server or "").strip().casefold() != expected_server.casefold():
+    observed_server = str(payload.server or "").strip()
+    if not observed_server:
+        raise ValueError("Bridge must report its exact MT5 server before it can be paired.")
+    expected_server = str(binding.get("server_name") or "").strip()
+    if not expected_server:
+        # Pin the first authenticated broker/account heartbeat to its exact MT5
+        # server. The conditional update makes concurrent first heartbeats race
+        # safely: only one server can establish the profile binding.
+        with get_connection() as db:
+            db.execute(
+                """UPDATE live_broker_profiles SET server_name=?, updated_at=?
+                   WHERE profile_id=? AND broker=? AND account_id=?
+                     AND (server_name IS NULL OR trim(server_name)='')""",
+                (observed_server, datetime.now(timezone.utc).isoformat(),
+                 profile_id, payload.broker, payload.account_id),
+            )
+        binding = get_profile_broker(profile_id)
+        expected_server = str(binding.get("server_name") or "").strip()
+    if not expected_server or observed_server.casefold() != expected_server.casefold():
         raise ValueError("Bridge MT5 server does not match this profile's selected server.")
     if payload.broker not in {"EXNESS", "HEADWAY"}:
         raise ValueError("Bridge broker must be EXNESS or HEADWAY.")
