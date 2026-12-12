@@ -649,6 +649,56 @@ def test_session_pnl_includes_close_deals_with_management_suffix(monkeypatch):
     assert result["net_session_pnl"]==pytest.approx(11.5)
 
 
+
+
+def test_active_quick_reconciliation_updates_only_matching_profile_without_orders(monkeypatch):
+    sessions = [
+        {"id": "quick-a", "status": "RUNNING", "execution_mode": "BROKER_MONITOR_ONLY"},
+        {"id": "quick-b", "status": "CLOSING", "execution_mode": "BROKER_MONITOR_ONLY"},
+    ]
+    owners = {
+        "quick-a": {"profile_id": "default"},
+        "quick-b": {"profile_id": "other"},
+    }
+    reconciled = []
+    monkeypatch.setattr(
+        "app.services.quick_trading.list_active_quick_sessions",
+        lambda mode: sessions,
+    )
+    monkeypatch.setattr(
+        ownership, "get_quick_session_ownership",
+        lambda session_id: owners[session_id],
+    )
+    monkeypatch.setattr(
+        ownership, "reconcile_quick_session_pnl",
+        lambda session_id: (
+            reconciled.append(session_id)
+            or {"ownership_verified": True, "owned_position_count": 2,
+                "reconciled_deal_count": 4, "net_session_pnl": 12.5}
+        ),
+    )
+
+    result = ownership.reconcile_active_quick_broker_sessions("default")
+    assert result["status"] == "complete"
+    assert result["sessions_considered"] == 1
+    assert result["sessions_reconciled"] == 1
+    assert reconciled == ["quick-a"]
+    assert result["order_submission_enabled"] is False
+    assert result["position_management_enabled"] is False
+
+
+def test_active_quick_reconciliation_fails_closed_for_missing_ownership(monkeypatch):
+    monkeypatch.setattr(
+        "app.services.quick_trading.list_active_quick_sessions",
+        lambda mode: [{"id": "quick-unbound", "status": "RUNNING"}],
+    )
+    monkeypatch.setattr(ownership, "get_quick_session_ownership", lambda session_id: None)
+    result = ownership.reconcile_active_quick_broker_sessions("default")
+    assert result["status"] == "blocked"
+    assert result["blocked_sessions"][0]["reason"] == "ACTIVE_QUICK_SESSION_OWNERSHIP_MISSING"
+    assert result["order_submission_enabled"] is False
+
+
 def test_live_quick_session_binding_requires_explicit_execution_permission(isolated_db, monkeypatch):
     snapshot={
         "profile_id":"default","broker":"HEADWAY","account_id":"6475712",
