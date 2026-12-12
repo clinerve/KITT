@@ -35,10 +35,12 @@ def providers():
 def feed_status(
     symbol: str | None = None,
     timeframe: str | None = None,
+    source: str | None = Query(default=None, max_length=200),
 ):
     return {
         "summary": get_feed_summary(),
-        "feeds": get_latest_feed_status(symbol, timeframe),
+        "source_filter": source,
+        "feeds": get_latest_feed_status(symbol, timeframe, source=source),
     }
 
 
