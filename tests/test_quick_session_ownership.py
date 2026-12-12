@@ -616,6 +616,19 @@ def test_process_quick_broker_session_completes_only_after_broker_reports_flat(m
     assert result["order_submission_enabled"] is False
 
 
+
+
+def test_quick_pnl_reconciliation_refuses_incomplete_position_snapshot(monkeypatch):
+    _pnl_dependencies(monkeypatch)
+    monkeypatch.setattr(ownership, "get_bridge_status", lambda profile_id: {
+        "profile_id": "default", "broker": "HEADWAY", "account_id": "6475712",
+        "server": "Headway-Demo", "connected": True, "authenticated": True,
+        "account_snapshot_usable": False, "positions_truncated": True,
+        "account_currency": "USD", "positions": [],
+    })
+    with pytest.raises(ValueError, match="complete authenticated broker position snapshot"):
+        ownership.reconcile_quick_session_pnl("session-1")
+
 def test_session_pnl_includes_close_deals_with_management_suffix(monkeypatch):
     _pnl_dependencies(monkeypatch)
     session={"id":"session-1","status":"CLOSING","execution_mode":"BROKER_MONITOR_ONLY",
