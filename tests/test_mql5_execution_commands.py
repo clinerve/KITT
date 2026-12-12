@@ -84,6 +84,7 @@ def test_long_queue_uses_independent_owner_and_is_idempotent(command_db, demo_ac
         "max_total_risk_percent": 1.0,
     }
     monkeypatch.setattr(long_owner, "get_long_trading_ownership", lambda profile_id: ownership)
+    monkeypatch.setattr(long_owner, "read_long_trading_activation", lambda profile_id: {"enabled": True, "account_mode": "DEMO"})
     monkeypatch.setattr(long_owner, "read_long_trading_risk_limits", lambda profile_id: limits)
     monkeypatch.setattr(long_owner, "identify_long_positions", lambda profile_id, snapshot: {
         "ownership": ownership, "owned_positions": [], "owned_position_count": 0,
