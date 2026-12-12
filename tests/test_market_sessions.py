@@ -54,6 +54,18 @@ def test_broker_session_override_takes_precedence_for_holiday():
     assert opened["new_positions_allowed"] is True
 
 
+
+def test_broker_open_does_not_bypass_friday_preclose_buffer():
+    session = get_market_session(
+        "EURUSD",
+        now=_utc("2026-12-11T21:45:00Z"),
+        broker_session_open=True,
+    )
+    assert session["state"] == "PRE_CLOSE"
+    assert session["new_positions_allowed"] is False
+    assert session["schedule_source"] == "BROKER_SCHEDULE_WITH_ESTIMATED_TRANSITION"
+
+
 def test_reopening_requires_fresh_quotes_and_position_reconciliation():
     session = get_market_session("EURUSD", now=_utc("2026-12-14T15:00:00Z"))
     policy = build_market_session_policy(
