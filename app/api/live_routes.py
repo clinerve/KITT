@@ -7,10 +7,12 @@ from app.live.broker import (
     BrokerOrderRequest, get_live_integration_status,
     validate_live_order_against_market,
 )
-from app.live.bridge import (BridgeAuthenticationError, consume_bridge_nonce, get_bridge_deal_history,
+from app.live.bridge import (
+    BridgeAuthenticationError, consume_bridge_nonce, get_bridge_deal_history,
+    get_bridge_market_status, get_bridge_status, record_bridge_heartbeat,
+    verify_bridge_signature,
+)
 from app.services.market_sessions import get_market_session, record_market_session_state
-                             get_bridge_market_status, get_bridge_status, record_bridge_heartbeat,
-                             verify_bridge_signature)
 from app.live.accounts import (DEFAULT_PROFILE_ID, bind_profile_broker, get_profile_broker,
                                list_broker_options, unbind_profile_broker)
 from app.services.mt5_candle_sync import sync_mt5_candle_batches
