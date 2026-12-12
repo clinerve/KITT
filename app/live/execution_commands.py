@@ -1176,7 +1176,9 @@ def queue_long_trading_entry(profile_id: str, signal_id: str) -> dict[str, Any]:
     if signal["direction"] == "SELL" and ask >= float(signal["stop_loss"]):
         raise ValueError("SELL stop-loss has already been crossed.")
     atr = float(json.loads(signal["risk_assessment_json"]).get("atr") or 0)
-    if atr <= 0 or abs((bid + ask) / 2 - float(signal["entry_price"])) > atr * 0.5:
+    if not math.isfinite(atr) or atr <= 0:
+        raise ValueError("Long entry requires a finite positive approved ATR.")
+    if abs((bid + ask) / 2 - float(signal["entry_price"])) > atr * 0.5:
         raise ValueError("Long entry quote moved outside the approved entry-drift limit.")
     target = signal.get("target_1")
     if target is None:
