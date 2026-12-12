@@ -65,6 +65,8 @@ class InstrumentSnapshot(BaseModel):
     volume_step: float = Field(gt=0)
     trade_mode: int
     visible: bool
+    trade_session_known: bool = False
+    trade_session_open: bool | None = None
 
     @model_validator(mode="after")
     def validate_quote_and_volume(self):
@@ -82,6 +84,8 @@ class InstrumentSnapshot(BaseModel):
             raise ValueError("Instrument bid/ask quote is invalid.")
         if self.volume_min > self.volume_max or self.volume_step > self.volume_max:
             raise ValueError("Instrument volume constraints are inconsistent.")
+        if self.trade_session_known and self.trade_session_open is None:
+            raise ValueError("A known broker trade session must include its open/closed state.")
         return self
 
 
@@ -498,7 +502,13 @@ async def bridge_heartbeat(profile_id: str, payload: BridgeHeartbeatRequest, req
     market_sessions = []
     for symbol in ("EURUSD", "XAUUSD"):
         try:
-            session = get_market_session(symbol)
+            instrument = next((item for item in payload.instruments if item.symbol == symbol), None)
+            broker_session_open = (
+                instrument.trade_session_open
+                if instrument is not None and instrument.trade_session_known
+                else None
+            )
+            session = get_market_session(symbol, broker_session_open=broker_session_open)
             market_sessions.append(record_market_session_state(session))
         except (ValueError, RuntimeError) as session_error:
             # Session bookkeeping must never reject otherwise valid signed telemetry.
