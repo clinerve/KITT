@@ -44,7 +44,16 @@ def long_db(tmp_path, monkeypatch):
     return binding, bridge
 
 
-def test_long_demo_activation_is_persistent_and_account_bound(long_db):
+def test_long_demo_activation_is_persistent_and_account_bound(long_db, monkeypatch):
+    schedules = []
+    monkeypatch.setattr("app.services.research_scheduler.get_schedules", lambda: list(schedules))
+    monkeypatch.setattr(
+        "app.services.research_scheduler.configure_schedule",
+        lambda symbol, timeframe, enabled, interval_minutes: schedules.append({
+            "symbol": symbol, "timeframe": timeframe, "enabled": enabled,
+            "interval_minutes": interval_minutes,
+        }),
+    )
     activation = ownership.set_long_trading_activation("profile-a", enabled=True)
     assert activation["enabled"] is True
     assert activation["account_mode"] == "DEMO"
