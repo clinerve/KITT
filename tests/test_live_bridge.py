@@ -1029,3 +1029,33 @@ def test_bridge_persists_rotating_audit_deals_idempotently():
             db.execute("DELETE FROM live_bridge_deals WHERE profile_id=?", (profile_id,))
             db.execute("DELETE FROM live_bridge_heartbeats WHERE profile_id=?", (profile_id,))
             db.execute("DELETE FROM live_broker_profiles WHERE profile_id=?", (profile_id,))
+
+
+def test_bridge_deal_history_orders_equal_timestamps_by_ticket(tmp_path, monkeypatch):
+    import json
+    from app.db import database
+    from app.live import bridge as bridge_module
+
+    monkeypatch.setattr(database, "DATABASE_PATH", tmp_path / "deal-order.db")
+    bridge_module.initialise_live_bridge_schema()
+    monkeypatch.setattr(bridge_module, "get_bridge_status", lambda profile_id: {
+        "status": "CONNECTED", "connected": True, "broker": "HEADWAY",
+        "account_id": "account-1", "server": "Headway-Demo", "deal_count": 3,
+        "deal_history_truncated": False, "deal_history_audit_truncated": False,
+        "deal_history_audit_lookback_hours": 2160,
+    })
+    with database.get_connection() as db:
+        for ticket in ("deal-3", "deal-1", "deal-2"):
+            deal = {"ticket": ticket, "time_msc": 5000}
+            db.execute("""INSERT INTO live_bridge_deals (
+                profile_id, broker, account_id, server_name, ticket, position_id, symbol,
+                time_msc, payload_json, first_seen_at, last_seen_at
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""", (
+                "default", "HEADWAY", "account-1", "Headway-Demo", ticket,
+                "position-1", "XAUUSD", 5000, json.dumps(deal), "now", "now",
+            ))
+
+    result = bridge_module.get_bridge_deal_history("default", limit=10)
+    assert [deal["ticket"] for deal in result["deals"]] == [
+        "deal-1", "deal-2", "deal-3",
+    ]
