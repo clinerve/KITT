@@ -201,7 +201,7 @@ def record_bridge_heartbeat(profile_id: str, payload: Any) -> dict[str, Any]:
         raise ValueError("Bridge payload contains duplicate position tickets.")
     if positions and not (payload.authenticated and payload.terminal_connected):
         raise ValueError("Disconnected or unauthenticated bridge heartbeats cannot report positions.")
-    deals = []
+    deals_by_ticket = {}
     for item in [*payload.deals, *payload.audit_deals]:
         if item.symbol not in SUPPORTED_MARKET_SYMBOLS:
             raise ValueError("Bridge deal history may contain only EURUSD and XAUUSD.")
@@ -211,9 +211,14 @@ def record_bridge_heartbeat(profile_id: str, payload: Any) -> dict[str, Any]:
             item.volume, item.price, item.profit, item.commission, item.swap, item.fee
         )):
             raise ValueError("Bridge deal values must be finite.")
-        deals.append(item.model_dump())
-    if len({item["ticket"] for item in deals}) != len(deals):
-        raise ValueError("Bridge payload contains duplicate deal tickets.")
+        deal = item.model_dump()
+        existing = deals_by_ticket.get(item.ticket)
+        if existing is not None:
+            if existing != deal:
+                raise ValueError("Forward and audit lanes disagree about the same broker deal.")
+            continue
+        deals_by_ticket[item.ticket] = deal
+    deals = list(deals_by_ticket.values())
     if deals and not (payload.authenticated and payload.terminal_connected):
         raise ValueError("Disconnected or unauthenticated bridge heartbeats cannot report deal history.")
     seen_at = datetime.now(timezone.utc).isoformat()
