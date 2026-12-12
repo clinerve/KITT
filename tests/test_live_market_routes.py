@@ -67,6 +67,14 @@ def test_market_session_route_uses_only_fresh_broker_session_state(
         }],
     }
     monkeypatch.setattr(feed_routes, "get_bridge_status", lambda profile_id: bridge)
+    monkeypatch.setattr(
+        feed_routes, "get_market_data",
+        lambda **kwargs: [{"timestamp": "2026-12-14T15:00:00+00:00"}],
+    )
+    monkeypatch.setattr(
+        feed_routes, "market_data_freshness",
+        lambda *args, **kwargs: {"status": "fresh"},
+    )
 
     def fake_session(symbol, broker_session_open=None):
         captured["broker_session_open"] = broker_session_open
@@ -81,10 +89,16 @@ def test_market_session_route_uses_only_fresh_broker_session_state(
     monkeypatch.setattr(feed_routes, "record_market_session_state", lambda session: {"persisted": True})
     monkeypatch.setattr(
         feed_routes, "build_market_session_policy",
-        lambda session, **kwargs: {"allow_new_positions": False, "quotes_fresh": kwargs["quotes_fresh"]},
+        lambda session, **kwargs: {
+            "allow_new_positions": False,
+            "quotes_fresh": kwargs["quotes_fresh"],
+            "candles_fresh": kwargs["candles_fresh"],
+        },
     )
 
     result = feed_routes.market_session("EURUSD")
 
     assert captured["broker_session_open"] is expected_override
     assert result["policy"]["quotes_fresh"] is False
+    assert result["policy"]["candles_fresh"] is True
+    assert result["candle_freshness"]["status"] == "fresh"
