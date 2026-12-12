@@ -13,6 +13,9 @@ BRIDGE_PATH = (
 
 def _load_bridge(monkeypatch, margin_calculator=None):
     fake_mt5 = types.SimpleNamespace(
+        ACCOUNT_TRADE_MODE_DEMO=0,
+        ACCOUNT_TRADE_MODE_CONTEST=1,
+        ACCOUNT_TRADE_MODE_REAL=2,
         ORDER_TYPE_BUY=0,
         ORDER_TYPE_SELL=1,
         POSITION_TYPE_BUY=0,
@@ -106,6 +109,7 @@ def test_python_bridge_reports_account_margin_and_leverage(monkeypatch):
         margin=250.0,
         margin_free=14760.0,
         leverage=1000,
+        trade_mode=mt5.ACCOUNT_TRADE_MODE_DEMO,
     )
     mt5.symbol_select = lambda symbol, visible: True
     mt5.symbol_info = lambda symbol: types.SimpleNamespace(
@@ -133,6 +137,7 @@ def test_python_bridge_reports_account_margin_and_leverage(monkeypatch):
     assert payload["used_margin"] == 250.0
     assert payload["free_margin"] == 14760.0
     assert payload["leverage"] == 1000
+    assert payload["account_trade_mode"] == "DEMO"
     assert payload["authenticated"] is True
     assert len(payload["instruments"]) == 2
 
@@ -240,3 +245,37 @@ def test_python_bridge_account_payload_contains_position_and_deal_telemetry(monk
     assert payload["positions"] == []
     assert payload["deals"] == []
     assert payload["deal_history_truncated"] is False
+
+
+def test_python_bridge_unknown_account_trade_mode_fails_closed(monkeypatch):
+    bridge, mt5 = _load_bridge(monkeypatch)
+    mt5.terminal_info = lambda: types.SimpleNamespace(connected=True)
+    mt5.account_info = lambda: types.SimpleNamespace(
+        login=123456, server="Headway-Demo", trade_allowed=True, trade_expert=True,
+        currency="USD", balance=15000.0, equity=15010.0, margin=250.0,
+        margin_free=14760.0, leverage=1000, trade_mode=99,
+    )
+    mt5.positions_get = lambda: ()
+    mt5.history_deals_get = lambda start, end: ()
+    mt5.symbol_select = lambda symbol, visible: False
+
+    payload = bridge._account_payload("HEADWAY", "123456", "Headway-Demo")
+
+    assert payload["account_trade_mode"] == "UNKNOWN"
+
+
+def test_python_bridge_missing_account_trade_mode_fails_closed(monkeypatch):
+    bridge, mt5 = _load_bridge(monkeypatch)
+    mt5.terminal_info = lambda: types.SimpleNamespace(connected=True)
+    mt5.account_info = lambda: types.SimpleNamespace(
+        login=123456, server="Headway-Demo", trade_allowed=True, trade_expert=True,
+        currency="USD", balance=15000.0, equity=15010.0, margin=250.0,
+        margin_free=14760.0, leverage=1000,
+    )
+    mt5.positions_get = lambda: ()
+    mt5.history_deals_get = lambda start, end: ()
+    mt5.symbol_select = lambda symbol, visible: False
+
+    payload = bridge._account_payload("HEADWAY", "123456", "Headway-Demo")
+
+    assert payload["account_trade_mode"] == "UNKNOWN"
