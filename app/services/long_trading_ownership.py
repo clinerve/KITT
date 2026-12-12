@@ -327,7 +327,7 @@ def reconcile_long_position_ledger(profile_id: str, bridge_snapshot: dict[str, A
             if symbol not in {"EURUSD","XAUUSD"} or direction not in {"BUY","SELL"} or volume <= 0 or price <= 0:
                 raise ValueError("Owned open position is missing valid instrument, direction, volume or entry price.")
             costs = totals.get(ticket, {})
-            gross = float(p.get("profit") if p.get("profit") is not None else costs.get("gross", 0))
+            gross = float(costs.get("gross", 0)) + float(p.get("profit") or 0)
             commission = float(costs.get("commission", 0))
             swap = float(p.get("swap") if p.get("swap") is not None else costs.get("swap", 0))
             fees = float(costs.get("fees", 0))
