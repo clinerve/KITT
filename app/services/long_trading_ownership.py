@@ -490,7 +490,24 @@ def reconcile_long_position_ledger(profile_id: str, bridge_snapshot: dict[str, A
         closed_tickets = sorted(ticket for ticket, values in totals.items()
                                 if positions_complete and ticket not in open_tickets
                                 and values.get("exit_volume", 0) > 0)
+        held_partial_closures = 0
         for ticket in closed_tickets:
+            # The ledger stores the last broker-confirmed remaining volume.
+            # A smaller cumulative OUT volume proves only a partial exit, not
+            # that the position is flat. Never close the ledger on that evidence.
+            prior = db.execute("""SELECT volume FROM long_trading_position_ledger
+                WHERE profile_id=? AND broker=? AND broker_account_id=?
+                AND lower(server_name)=lower(?) AND position_ticket=? AND status='OPEN'""",
+                (profile_id, ownership["broker"], ownership["broker_account_id"],
+                 ownership["server_name"], ticket)).fetchone()
+            if prior is None:
+                continue
+            exit_volume = float(totals[ticket].get("exit_volume", 0.0))
+            prior_volume = float(prior["volume"])
+            tolerance = max(1e-8, prior_volume * 1e-6)
+            if exit_volume + tolerance < prior_volume:
+                held_partial_closures += 1
+                continue
             values = totals[ticket]
             gross = float(values["gross"])
             commission = float(values["commission"])
@@ -504,8 +521,14 @@ def reconcile_long_position_ledger(profile_id: str, bridge_snapshot: dict[str, A
                  profile_id,ownership["broker"],ownership["broker_account_id"],ownership["server_name"],ticket))
         rows = db.execute("""SELECT status,COUNT(*) AS count,COALESCE(SUM(net_pnl),0) AS net_pnl
             FROM long_trading_position_ledger WHERE profile_id=? AND broker=? AND broker_account_id=?
-            GROUP BY status""",(profile_id,ownership["broker"],ownership["broker_account_id"])).fetchall()
+            AND lower(server_name)=lower(?) GROUP BY status""",
+            (profile_id,ownership["broker"],ownership["broker_account_id"],ownership["server_name"])).fetchall()
+    closure_status = (
+        "held_open_incomplete_position_snapshot" if not positions_complete else
+        "held_open_insufficient_exit_volume" if held_partial_closures else "complete"
+    )
     return {"ownership_verified": True, "open_position_count": len(open_tickets),
             "positions_complete": positions_complete,
-            "closure_accounting_status": "complete" if positions_complete else "held_open_incomplete_position_snapshot",
+            "held_partial_closure_count": held_partial_closures,
+            "closure_accounting_status": closure_status,
             "position_ledger": [dict(r) for r in rows]}

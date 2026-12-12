@@ -221,3 +221,49 @@ def test_owned_long_open_position_rejects_non_finite_floating_pnl(ledger_env):
         ownership.reconcile_long_position_ledger(
             "profile-ledger", bridge, [], positions_complete=True,
         )
+
+
+
+def test_partial_exit_volume_cannot_mark_long_ledger_closed(ledger_env):
+    owner, bridge, connect = ledger_env
+    _insert_open_ledger(connect, owner, "7010")
+    result = ownership.reconcile_long_position_ledger(
+        "profile-ledger", bridge,
+        [
+            _owned_deal(owner, "7010", "IN", volume=0.10),
+            _owned_deal(owner, "7010", "OUT", volume=0.04, profit=1.0),
+        ],
+        positions_complete=True,
+    )
+    with connect() as db:
+        row = db.execute(
+            "SELECT status,volume FROM long_trading_position_ledger WHERE position_ticket='7010'"
+        ).fetchone()
+    assert row["status"] == "OPEN"
+    assert row["volume"] == pytest.approx(0.10)
+    assert result["held_partial_closure_count"] == 1
+    assert result["closure_accounting_status"] == "held_open_insufficient_exit_volume"
+
+
+def test_cumulative_partial_exits_can_confirm_full_close_against_remaining_volume(ledger_env):
+    owner, bridge, connect = ledger_env
+    _insert_open_ledger(connect, owner, "7011")
+    with connect() as db:
+        db.execute(
+            "UPDATE long_trading_position_ledger SET volume=0.06 WHERE position_ticket='7011'"
+        )
+    result = ownership.reconcile_long_position_ledger(
+        "profile-ledger", bridge,
+        [
+            _owned_deal(owner, "7011", "IN", volume=0.10),
+            _owned_deal(owner, "7011", "OUT", volume=0.04, profit=0.5),
+            _owned_deal(owner, "7011", "OUT", volume=0.06, profit=0.8),
+        ],
+        positions_complete=True,
+    )
+    with connect() as db:
+        row = db.execute(
+            "SELECT status FROM long_trading_position_ledger WHERE position_ticket='7011'"
+        ).fetchone()
+    assert row["status"] == "CLOSED"
+    assert result["held_partial_closure_count"] == 0
