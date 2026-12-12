@@ -362,4 +362,4 @@ def test_mql5_position_snapshot_marks_unreadable_positions_incomplete():
     assert "!MathIsValidNumber(stop_loss)" in snapshot
     assert "!MathIsValidNumber(take_profit)" in snapshot
     assert "|| !digits_valid || digits < 0 || digits > 10" in snapshot
-    assert "A partial" in snapshot
+    assert "a partial" in snapshot
