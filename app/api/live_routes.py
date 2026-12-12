@@ -8,6 +8,7 @@ from app.live.broker import (
     validate_live_order_against_market,
 )
 from app.live.bridge import (BridgeAuthenticationError, consume_bridge_nonce, get_bridge_deal_history,
+from app.services.market_sessions import get_market_session, record_market_session_state
                              get_bridge_market_status, get_bridge_status, record_bridge_heartbeat,
                              verify_bridge_signature)
 from app.live.accounts import (DEFAULT_PROFILE_ID, bind_profile_broker, get_profile_broker,
@@ -492,6 +493,18 @@ async def bridge_heartbeat(profile_id: str, payload: BridgeHeartbeatRequest, req
         bridge = record_bridge_heartbeat(profile_id, payload)
     except ValueError as error:
         raise HTTPException(status_code=409, detail=str(error))
+    market_sessions = []
+    for symbol in ("EURUSD", "XAUUSD"):
+        try:
+            session = get_market_session(symbol)
+            market_sessions.append(record_market_session_state(session))
+        except (ValueError, RuntimeError) as session_error:
+            # Session bookkeeping must never reject otherwise valid signed telemetry.
+            market_sessions.append({
+                "symbol": symbol,
+                "status": "SESSION_STATE_UNAVAILABLE",
+                "error": str(session_error)[:200],
+            })
     execution_reconciliation = reconcile_demo_execution_commands(
         profile_id, broker=payload.broker, account_id=payload.account_id,
         server_name=payload.server or "",
@@ -517,6 +530,7 @@ async def bridge_heartbeat(profile_id: str, payload: BridgeHeartbeatRequest, req
         "rejected_batches": 0, "results": [],
     }
     return {"status": "accepted", "bridge": bridge, "market_sync": candle_sync,
+            "market_sessions": market_sessions,
             "execution_reconciliation": execution_reconciliation,
             "long_position_reconciliation": long_reconciliation,
             "order_submission_enabled": False,
