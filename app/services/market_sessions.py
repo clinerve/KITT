@@ -59,19 +59,6 @@ def get_market_session(
             "existing_positions_policy": "PRESERVE_AND_RECONCILE",
             "resume_requires": ["fresh_quotes", "position_reconciliation", "valid_candles"],
         }
-    if broker_session_open is True:
-        return {
-            "symbol": canonical, "state": "OPEN",
-            "reason": "BROKER_SCHEDULED_OPEN",
-            "schedule_source": "BROKER_SCHEDULE",
-            "schedule_warning": "Recurring MT5 weekly schedule only; holidays and unscheduled halts require fresh quote and terminal evidence.",
-            "checked_at": current.isoformat(),
-            "timezone": "America/New_York",
-            "new_positions_allowed": True,
-            "existing_positions_policy": "NORMAL_RISK_MANAGEMENT",
-            "resume_requires": [],
-        }
-
     weekday = local.weekday()  # Monday=0, Sunday=6
     local_clock = local.timetz().replace(tzinfo=None)
     state, reason = "OPEN", "SCHEDULED_SESSION_OPEN"
@@ -104,15 +91,39 @@ def get_market_session(
         close_date = local.date() + timedelta(days=days_until_friday)
         next_transition = datetime.combine(close_date, WEEKLY_CLOSE, tzinfo=NEW_YORK)
 
+    if broker_session_open is True:
+        # Trust the broker's current open/closed decision, but retain the
+        # conservative FX pre-close and reopening warm-up windows.
+        if state == "CLOSED":
+            state, reason, next_transition = "OPEN", "BROKER_SCHEDULED_OPEN", None
+        elif state == "OPEN":
+            reason = "BROKER_SCHEDULED_OPEN"
+        schedule_source = (
+            "BROKER_SCHEDULE_WITH_ESTIMATED_TRANSITION"
+            if state in {"PRE_CLOSE", "REOPENING"}
+            else "BROKER_SCHEDULE"
+        )
+        schedule_warning = (
+            "MT5 confirms the recurring session is open. PRE_CLOSE/REOPENING buffers use the New York FX baseline; fresh quotes and candles remain mandatory."
+            if state in {"PRE_CLOSE", "REOPENING"}
+            else "Recurring MT5 weekly schedule only; holidays and unscheduled halts still require fresh quote evidence."
+        )
+    else:
+        schedule_source = "WEEKLY_FX_BASELINE_ESTIMATE"
+        schedule_warning = (
+            "Fallback weekly schedule only; broker-specific daily breaks and holidays "
+            "require authoritative MT5 symbol-session data."
+        )
+
     new_positions_allowed = state == "OPEN"
     return {
         "symbol": canonical,
         "state": state,
         "reason": reason,
-        "schedule_source": "WEEKLY_FX_BASELINE_ESTIMATE",
+        "schedule_source": schedule_source,
         "checked_at": current.isoformat(),
         "timezone": "America/New_York",
-        "broker_override_available": False,
+        "broker_override_available": broker_session_open is not None,
         "new_positions_allowed": new_positions_allowed,
         "existing_positions_policy": (
             "NORMAL_RISK_MANAGEMENT" if state == "OPEN"
@@ -123,10 +134,7 @@ def get_market_session(
             ["fresh_quotes", "position_reconciliation", "valid_candles"]
             if state in {"CLOSED", "REOPENING"} else []
         ),
-        "schedule_warning": (
-            "Fallback weekly schedule only; broker-specific daily breaks and holidays "
-            "require authoritative MT5 symbol-session data."
-        ),
+        "schedule_warning": schedule_warning,
     }
 
 
