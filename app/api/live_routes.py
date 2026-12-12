@@ -578,6 +578,7 @@ async def bridge_heartbeat(profile_id: str, payload: BridgeHeartbeatRequest, req
         long_activation_known = isinstance(long_activation, dict) and isinstance(long_activation.get("enabled"), bool)
         long_active = long_activation.get("enabled") is True if long_activation_known else None
         long_ownership = get_long_trading_ownership(profile_id)
+        # A disabled strategy can still own open positions that require management.
         long_required = bool(long_active) or long_ownership is not None
     except Exception:
         long_activation_known = False
