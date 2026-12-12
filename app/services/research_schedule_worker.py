@@ -17,16 +17,19 @@ def _quick_demo_market_source() -> str | None:
     binding = get_profile_broker("default")
     broker = str(binding.get("broker") or "").upper()
     account_id = str(binding.get("account_id") or "")
-    if broker not in {"EXNESS", "HEADWAY"} or not account_id:
+    server_name = str(binding.get("server_name") or "").strip()
+    if broker not in {"EXNESS", "HEADWAY"} or not account_id or not server_name:
         return None
 
     bridge = get_bridge_status("default")
+    bridge_server = str(bridge.get("server") or "").strip()
     if (
         bridge.get("connected") is not True
         or bridge.get("authenticated") is not True
         or bridge.get("broker") != broker
         or str(bridge.get("account_id") or "") != account_id
-        or str(bridge.get("server") or "").casefold() != str(binding.get("server_name") or "").casefold()
+        or not bridge_server
+        or bridge_server.casefold() != server_name.casefold()
     ):
         return None
     return f"mt5_ea:{broker.lower()}:{account_id}"
