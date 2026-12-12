@@ -669,8 +669,8 @@ def test_session_pnl_includes_close_deals_with_management_suffix(monkeypatch):
 
 def test_active_quick_reconciliation_updates_only_matching_profile_without_orders(monkeypatch):
     sessions = [
-        {"id": "quick-a", "status": "RUNNING", "execution_mode": "BROKER_MONITOR_ONLY"},
-        {"id": "quick-b", "status": "CLOSING", "execution_mode": "BROKER_MONITOR_ONLY"},
+        {"id": "quick-a", "account_id": "broker:default:6475712", "status": "RUNNING", "execution_mode": "BROKER_MONITOR_ONLY"},
+        {"id": "quick-b", "account_id": "broker:other:998877", "status": "CLOSING", "execution_mode": "BROKER_MONITOR_ONLY"},
     ]
     owners = {
         "quick-a": {"profile_id": "default"},
@@ -706,7 +706,7 @@ def test_active_quick_reconciliation_updates_only_matching_profile_without_order
 def test_active_quick_reconciliation_fails_closed_for_missing_ownership(monkeypatch):
     monkeypatch.setattr(
         "app.services.quick_trading.list_active_quick_sessions",
-        lambda mode: [{"id": "quick-unbound", "status": "RUNNING"}],
+        lambda mode: [{"id": "quick-unbound", "account_id": "broker:default:6475712", "status": "RUNNING"}],
     )
     monkeypatch.setattr(ownership, "get_quick_session_ownership", lambda session_id: None)
     result = ownership.reconcile_active_quick_broker_sessions("default")
