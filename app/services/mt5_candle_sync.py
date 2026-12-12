@@ -16,6 +16,7 @@ from app.services.demo_pending_queue import dispatch_research_setup_to_demo_if_e
 from app.services.quick_demo_runtime import process_active_quick_demo_sessions
 from app.services.demo_position_monitor import monitor_current_demo_account_positions
 from app.services.learning import record_unobserved_demo_positions
+from app.services.market_sessions import get_market_session, build_market_session_policy
 
 SUPPORTED_TIMEFRAMES = {
     "M1", "M5", "M15", "M30", "H1", "H4", "D1", "W1"
@@ -161,7 +162,15 @@ def sync_mt5_candle_batches(
                         research_scan["demo_dispatch"] = dispatch_research_setup_to_demo_if_enabled(
                             research_scan.get("setup"), source=source,
                         )
-                        if profile_id:
+                        market_session = get_market_session(symbol)
+                        session_policy = build_market_session_policy(
+                            market_session,
+                            quotes_fresh=False,
+                            positions_reconciled=False,
+                        )
+                        research_scan["market_session"] = market_session
+                        research_scan["session_policy"] = session_policy
+                        if profile_id and session_policy["allow_new_positions"]:
                             try:
                                 from app.live.signal_delivery import publish_research_scan_if_eligible
                                 from app.services.long_trading_ownership import read_long_trading_activation
@@ -179,6 +188,13 @@ def sync_mt5_candle_batches(
                                     "status": "not_published",
                                     "error": str(delivery_error)[:300],
                                 }
+                        elif profile_id:
+                            research_scan["mql5_signal_delivery"] = {
+                                "status": "held_market_closed",
+                                "reason": market_session["reason"],
+                                "new_positions_allowed": False,
+                                "existing_positions_policy": session_policy["existing_positions_policy"],
+                            }
                     if research_scan.get("status") == "already_processed":
                         previous = research_scan.pop("original_result", None) or {}
                         research_scan = {
