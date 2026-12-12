@@ -725,3 +725,36 @@ def test_uncertain_long_close_reconciliation_rejects_other_strategy_comment(comm
             "SELECT state FROM mt5_execution_commands WHERE command_id=?", (close_id,)
         ).fetchone()
     assert row["state"] == "UNKNOWN"
+
+
+def test_repeated_position_close_request_is_atomic_and_returns_original_volume(command_db, demo_account, monkeypatch):
+    original = commands.get_bridge_status
+    position = {
+        "ticket": "90011", "symbol": "EURUSD", "direction": "BUY",
+        "volume": 0.25, "price_open": 1.1000, "price_current": 1.1010,
+        "stop_loss": 1.0990, "take_profit": 1.1030,
+        "magic": 123456, "comment": "KITT:abcdef0123456789",
+    }
+    monkeypatch.setattr(commands, "get_bridge_status", lambda profile_id: {
+        **original(profile_id), "positions": [position],
+    })
+
+    first = commands.queue_demo_position_management(
+        "profile-a", action="CLOSE", position_ticket="90011", close_volume=0.10,
+    )
+    retry = commands.queue_demo_position_management(
+        "profile-a", action="CLOSE", position_ticket="90011", close_volume=0.15,
+    )
+
+    assert retry["command_id"] == first["command_id"]
+    assert retry["already_queued"] is True
+    assert retry["requested_volume"] == pytest.approx(0.10)
+    with command_db() as db:
+        rows = db.execute(
+            """SELECT COUNT(*) AS count, MAX(close_volume) AS close_volume
+               FROM mt5_execution_commands
+               WHERE profile_id=? AND position_ticket=? AND command_type='CLOSE'""",
+            ("profile-a", "90011"),
+        ).fetchone()
+    assert rows["count"] == 1
+    assert rows["close_volume"] == pytest.approx(0.10)
