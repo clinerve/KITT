@@ -909,11 +909,15 @@ def test_execution_acknowledgement_requires_exact_broker_server(command_db, demo
 def test_pending_command_from_previous_account_is_not_delivered_after_profile_switch(
     command_db, demo_account, monkeypatch,
 ):
-    original_binding = commands.get_profile_broker
     original_bridge = commands.get_bridge_status
     command = commands.poll_demo_execution_commands(
         "profile-a", terminal_id="stable-terminal",
     )["commands"][0]
+    with command_db() as db:
+        db.execute(
+            "UPDATE mt5_execution_commands SET state='QUEUED',terminal_id=NULL WHERE command_id=?",
+            (command["command_id"],),
+        )
 
     monkeypatch.setattr(
         commands, "get_profile_broker",
@@ -938,5 +942,5 @@ def test_pending_command_from_previous_account_is_not_delivered_after_profile_sw
             "SELECT state,account_id FROM mt5_execution_commands WHERE command_id=?",
             (command["command_id"],),
         ).fetchone()
-    assert row["state"] == "DELIVERED"
+    assert row["state"] == "QUEUED"
     assert row["account_id"] == "12345"

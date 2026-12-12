@@ -668,9 +668,12 @@ def poll_demo_execution_commands(profile_id: str, *, terminal_id: str, limit: in
                 UPDATE mt5_execution_commands
                 SET state='DELIVERED', terminal_id=COALESCE(terminal_id, ?),
                     delivery_count=delivery_count+1, updated_at=?
-                WHERE command_id=? AND state IN ('QUEUED','DELIVERED') AND expires_at>?
+                WHERE command_id=? AND profile_id=? AND broker=? AND account_id=?
+                  AND lower(server_name)=lower(?)
+                  AND state IN ('QUEUED','DELIVERED') AND expires_at>?
                   AND (terminal_id IS NULL OR terminal_id=?)
-            """, (terminal_id, now, item["command_id"], now, terminal_id)).rowcount
+            """, (terminal_id, now, item["command_id"], profile_id, binding["broker"],
+                  str(binding["account_id"]), str(bridge["server"]), now, terminal_id)).rowcount
             if updated:
                 item["state"] = "DELIVERED"
                 item["delivery_count"] += 1
