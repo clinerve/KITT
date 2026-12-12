@@ -210,6 +210,10 @@ def test_authenticated_profile_scan_flows_into_mql5_signal_gate(monkeypatch):
         mt5_candle_sync, "dispatch_research_setup_to_demo_if_enabled",
         lambda *args, **kwargs: {"status": "permission_disabled"},
     )
+    monkeypatch.setattr(
+        "app.services.long_trading_ownership.read_long_trading_activation",
+        lambda profile_id: {"enabled": False},
+    )
 
     def fake_publish(profile_id, scan, **kwargs):
         captured["profile_id"] = profile_id
