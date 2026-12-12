@@ -210,6 +210,9 @@ def set_long_trading_activation(profile_id: str, *, enabled: bool) -> dict[str, 
     binding = get_profile_broker(profile_id)
     bridge = get_bridge_status(profile_id)
     identity = _identity(profile_id, binding, bridge)
+    ownership = get_long_trading_ownership(profile_id)
+    if ownership is None or any(str(ownership.get(key)) != str(identity.get(key)) for key in identity):
+        raise ValueError("Bind persistent Long Trading account ownership before activation.")
     if bridge.get("account_snapshot_usable") is not True or bridge.get("trading_allowed") is not True:
         raise ValueError("Long activation requires a usable broker account snapshot and trading permission.")
     mode = str(bridge.get("account_trade_mode") or "").upper()
