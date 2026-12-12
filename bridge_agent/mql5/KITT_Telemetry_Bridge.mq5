@@ -114,6 +114,64 @@ bool IsFinitePositive(const double value)
    return MathIsValidNumber(value) && value > 0.0;
 }
 
+bool GetBrokerTradeSessionState(const string symbol, bool &known, bool &is_open)
+{
+   known = false;
+   is_open = false;
+   datetime server_now = TimeTradeServer();
+   if(server_now <= 0)
+      return false;
+
+   MqlDateTime now_parts;
+   if(!TimeToStruct(server_now, now_parts))
+      return false;
+   int now_seconds = now_parts.hour * 3600 + now_parts.min * 60 + now_parts.sec;
+
+   for(int day = 0; day < 7; day++)
+   {
+      for(uint session_index = 0; session_index < 16; session_index++)
+      {
+         datetime session_from = 0;
+         datetime session_to = 0;
+         if(!SymbolInfoSessionTrade(symbol, (ENUM_DAY_OF_WEEK)day,
+                                    session_index, session_from, session_to))
+            break;
+
+         known = true;
+         MqlDateTime from_parts;
+         MqlDateTime to_parts;
+         if(!TimeToStruct(session_from, from_parts) ||
+            !TimeToStruct(session_to, to_parts))
+            continue;
+
+         int from_seconds = from_parts.hour * 3600 + from_parts.min * 60 + from_parts.sec;
+         int to_seconds = to_parts.hour * 3600 + to_parts.min * 60 + to_parts.sec;
+
+         if(from_seconds == to_seconds)
+         {
+            if(now_parts.day_of_week == day)
+               is_open = true;
+         }
+         else if(from_seconds < to_seconds)
+         {
+            if(now_parts.day_of_week == day &&
+               now_seconds >= from_seconds && now_seconds < to_seconds)
+               is_open = true;
+         }
+         else
+         {
+            int next_day = (day + 1) % 7;
+            if((now_parts.day_of_week == day && now_seconds >= from_seconds) ||
+               (now_parts.day_of_week == next_day && now_seconds < to_seconds))
+               is_open = true;
+         }
+         if(is_open)
+            return true;
+      }
+   }
+   return known;
+}
+
 string BuildInstrumentSnapshot(const string canonical_symbol, const string broker_symbol)
 {
    if(broker_symbol == "" || !SymbolSelect(broker_symbol, true))
@@ -163,6 +221,12 @@ string BuildInstrumentSnapshot(const string canonical_symbol, const string broke
    SymbolInfoInteger(broker_symbol, SYMBOL_VISIBLE, visible);
 
    long utc_tick_time_msc = tick.time_msc - (g_server_utc_offset_seconds * 1000);
+   bool trade_session_known = false;
+   bool trade_session_open = false;
+   GetBrokerTradeSessionState(broker_symbol, trade_session_known, trade_session_open);
+   string trade_session_open_json = trade_session_known
+      ? (trade_session_open ? "true" : "false")
+      : "null";
 
    return "{" +
       "\"symbol\":\"" + JsonEscape(canonical_symbol) + "\"," +
@@ -185,7 +249,9 @@ string BuildInstrumentSnapshot(const string canonical_symbol, const string broke
       "\"volume_max\":" + DoubleToString(volume_max, 8) + "," +
       "\"volume_step\":" + DoubleToString(volume_step, 8) + "," +
       "\"trade_mode\":" + IntegerToString(trade_mode) + "," +
-      "\"visible\":" + (visible != 0 ? "true" : "false") +
+      "\"visible\":" + (visible != 0 ? "true" : "false") + "," +
+      "\"trade_session_known\":" + (trade_session_known ? "true" : "false") + "," +
+      "\"trade_session_open\":" + trade_session_open_json +
       "}";
 }
 
