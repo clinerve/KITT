@@ -261,7 +261,8 @@ class BridgeHeartbeatRequest(BaseModel):
     # Default closed for legacy EAs that do not report snapshot completeness.
     positions_truncated: bool = True
     deals: list[MT5DealSnapshot] = Field(default_factory=list, max_length=500)
-    deal_history_truncated: bool = False
+    # Legacy EAs do not prove that their broker deal-history window is complete.
+    deal_history_truncated: bool = True
 
     @model_validator(mode="after")
     def validate_candle_batch_keys(self):
