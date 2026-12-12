@@ -570,9 +570,13 @@ def poll_demo_execution_commands(profile_id: str, *, terminal_id: str, limit: in
     )
     is_live = bridge.get("account_trade_mode") == "REAL"
     try:
-        from app.services.long_trading_ownership import read_live_long_execution_permission
-        live_long_armed = is_live and read_live_long_execution_permission(profile_id).get("armed") is True
+        from app.services.long_trading_ownership import (
+            read_live_long_execution_permission, read_long_trading_activation,
+        )
+        long_runtime_enabled = read_long_trading_activation(profile_id).get("enabled") is True
+        live_long_armed = is_live and long_runtime_enabled and read_live_long_execution_permission(profile_id).get("armed") is True
     except (ImportError, ValueError):
+        long_runtime_enabled = False
         live_long_armed = False
     active_quick_session = _has_active_broker_quick_session(profile_id)
     now = _now().isoformat()
@@ -585,7 +589,7 @@ def poll_demo_execution_commands(profile_id: str, *, terminal_id: str, limit: in
             SELECT s.* FROM live_bridge_signals s
             LEFT JOIN mt5_execution_commands c
               ON c.profile_id=s.profile_id AND c.signal_id=s.signal_id
-            WHERE s.profile_id=? AND s.state='ACKNOWLEDGED' AND s.expires_at>?
+            WHERE s.profile_id=? AND s.state='ACKNOWLEDGED' AND s.owner_strategy='QUICK' AND s.expires_at>?
               AND c.command_id IS NULL
             ORDER BY s.created_at ASC LIMIT ?
         """, (profile_id, now, limit)).fetchall()
@@ -606,7 +610,8 @@ def poll_demo_execution_commands(profile_id: str, *, terminal_id: str, limit: in
             WHERE profile_id=? AND state IN ('QUEUED','DELIVERED') AND expires_at>?
               AND (terminal_id IS NULL OR terminal_id=?)
               AND (
-                    ?=1
+                    (?=1 AND owner_strategy='QUICK')
+                    OR (?=1 AND owner_strategy='LONG')
                     OR (?=1 AND command_type IN ('MODIFY','CLOSE'))
                     OR (?=1 AND command_type='OPEN' AND owner_strategy='QUICK' AND quick_session_id IS NOT NULL)
                     OR (?=1 AND command_type='OPEN' AND owner_strategy='LONG' AND long_account_id IS NOT NULL)
@@ -629,7 +634,8 @@ def poll_demo_execution_commands(profile_id: str, *, terminal_id: str, limit: in
         """
         rows = db.execute(
             query, (profile_id, now, terminal_id, int(not is_live),
-                    int(is_live), int(live_armed), int(live_long_armed), limit)
+                    int(not is_live and long_runtime_enabled), int(is_live),
+                    int(is_live and live_armed), int(live_long_armed), limit)
         ).fetchall()
         commands = []
         for row in rows:
