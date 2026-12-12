@@ -120,7 +120,7 @@ def test_mt5_candle_sync_rejects_bad_batch_without_stopping_other_batches(monkey
 
 
 def test_mt5_candle_sync_triggers_source_pinned_research_after_history_threshold(monkeypatch):
-    monkeypatch.setattr(mt5_candle_sync, "get_market_session", lambda symbol: {
+    monkeypatch.setattr(mt5_candle_sync, "get_market_session", lambda symbol, broker_session_open=None: {
         "symbol": symbol, "state": "OPEN", "reason": "TEST_SESSION_OPEN",
         "existing_positions_policy": "NORMAL_RISK_MANAGEMENT",
     })
@@ -166,7 +166,7 @@ def test_mt5_candle_sync_triggers_source_pinned_research_after_history_threshold
 
 
 def test_quick_session_management_runs_before_same_cycle_setup_dispatch(monkeypatch):
-    monkeypatch.setattr(mt5_candle_sync, "get_market_session", lambda symbol: {
+    monkeypatch.setattr(mt5_candle_sync, "get_market_session", lambda symbol, broker_session_open=None: {
         "symbol": symbol, "state": "OPEN", "reason": "TEST_SESSION_OPEN",
         "existing_positions_policy": "NORMAL_RISK_MANAGEMENT",
     })
@@ -211,7 +211,7 @@ def test_authenticated_profile_scan_flows_into_mql5_signal_gate(monkeypatch):
     from app.live import signal_delivery
 
     captured = {}
-    monkeypatch.setattr(mt5_candle_sync, "get_market_session", lambda symbol: {
+    monkeypatch.setattr(mt5_candle_sync, "get_market_session", lambda symbol, broker_session_open=None: {
         "symbol": symbol, "state": "OPEN", "reason": "TEST_SESSION_OPEN",
         "existing_positions_policy": "NORMAL_RISK_MANAGEMENT",
     })
@@ -264,7 +264,7 @@ def test_authenticated_profile_scan_routes_signal_to_long_when_long_mode_is_acti
     from app.live import signal_delivery
 
     captured = {}
-    monkeypatch.setattr(mt5_candle_sync, "get_market_session", lambda symbol: {
+    monkeypatch.setattr(mt5_candle_sync, "get_market_session", lambda symbol, broker_session_open=None: {
         "symbol": symbol, "state": "OPEN", "reason": "TEST_SESSION_OPEN",
         "existing_positions_policy": "NORMAL_RISK_MANAGEMENT",
     })
@@ -317,7 +317,7 @@ def test_authenticated_profile_scan_preserves_quick_owner_when_long_is_inactive(
     from app.live import signal_delivery
 
     captured = {}
-    monkeypatch.setattr(mt5_candle_sync, "get_market_session", lambda symbol: {
+    monkeypatch.setattr(mt5_candle_sync, "get_market_session", lambda symbol, broker_session_open=None: {
         "symbol": symbol, "state": "OPEN", "reason": "TEST_SESSION_OPEN",
         "existing_positions_policy": "NORMAL_RISK_MANAGEMENT",
     })
@@ -366,7 +366,7 @@ def test_authenticated_profile_scan_does_not_publish_with_stale_candles(monkeypa
     from app.live import signal_delivery
 
     published = []
-    monkeypatch.setattr(mt5_candle_sync, "get_market_session", lambda symbol: {
+    monkeypatch.setattr(mt5_candle_sync, "get_market_session", lambda symbol, broker_session_open=None: {
         "symbol": symbol, "state": "OPEN", "reason": "TEST_SESSION_OPEN",
         "existing_positions_policy": "NORMAL_RISK_MANAGEMENT",
     })
