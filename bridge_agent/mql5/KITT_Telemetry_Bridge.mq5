@@ -25,11 +25,14 @@ input int ExecutionPollSeconds = 1;
 input int MaxExecutionSlippagePoints = 20;
 input long KittMagicNumber = 6121101;
 input int CandleHistoryBars = 300;
-input int DealHistoryLookbackHours = 2;
+input int DealHistoryLookbackHours = 2160; // 90-day bootstrap; subsequent recovery uses a durable account cursor.
 input int HttpTimeoutMilliseconds = 10000;
 
 long g_nonce_counter = 0;
 long g_server_utc_offset_seconds = 0;
+long g_pending_deal_cursor_time_msc = 0;
+long g_pending_deal_cursor_ticket = 0;
+bool g_pending_deal_cursor_valid = false;
 datetime g_last_candle_sync = 0;
 datetime g_last_signal_poll = 0;
 datetime g_last_execution_poll = 0;
@@ -275,13 +278,84 @@ string DealEntryName(const long entry_type)
    return "";
 }
 
+string DealHistoryCursorPrefix()
+{
+   long login = AccountInfoInteger(ACCOUNT_LOGIN);
+   return "KITT_DH_" + BrokerCode + "_" + IntegerToString(login);
+}
+
+void LoadDealHistoryCursor(long &cursor_time_msc, long &cursor_ticket)
+{
+   string prefix = DealHistoryCursorPrefix();
+   string valid_key = prefix + "_V";
+   string time_key = prefix + "_T";
+   string ticket_key = prefix + "_D";
+   cursor_time_msc = 0;
+   cursor_ticket = 0;
+   // The validity marker makes the two-value checkpoint crash-safe. An
+   // interrupted write is discarded and safely replayed from the bootstrap window.
+   if(!GlobalVariableCheck(valid_key) || GlobalVariableGet(valid_key) != 1.0 ||
+      !GlobalVariableCheck(time_key) || !GlobalVariableCheck(ticket_key))
+      return;
+   cursor_time_msc = (long)GlobalVariableGet(time_key);
+   cursor_ticket = (long)GlobalVariableGet(ticket_key);
+   if(cursor_time_msc <= 0 || cursor_ticket <= 0)
+   {
+      cursor_time_msc = 0;
+      cursor_ticket = 0;
+   }
+}
+
+void PersistDealHistoryCursor()
+{
+   if(!g_pending_deal_cursor_valid ||
+      g_pending_deal_cursor_time_msc <= 0 ||
+      g_pending_deal_cursor_ticket <= 0)
+      return;
+
+   string prefix = DealHistoryCursorPrefix();
+   string valid_key = prefix + "_V";
+   string time_key = prefix + "_T";
+   string ticket_key = prefix + "_D";
+
+   // Invalidate and flush first. If MT5 exits during the update, the next
+   // startup replays rather than trusting a half-written cursor.
+   GlobalVariableSet(valid_key, 0.0);
+   GlobalVariablesFlush();
+   datetime ticket_written = GlobalVariableSet(ticket_key, (double)g_pending_deal_cursor_ticket);
+   datetime time_written = GlobalVariableSet(time_key, (double)g_pending_deal_cursor_time_msc);
+   if(ticket_written == 0 || time_written == 0)
+   {
+      GlobalVariableSet(valid_key, 0.0);
+      GlobalVariablesFlush();
+      Print("KITT bridge: deal-history cursor persistence failed; history will be replayed.");
+      return;
+   }
+   GlobalVariableSet(valid_key, 1.0);
+   GlobalVariablesFlush();
+}
+
 string BuildDealHistorySnapshot(bool &truncated)
 {
    truncated = false;
+   g_pending_deal_cursor_valid = false;
+   g_pending_deal_cursor_time_msc = 0;
+   g_pending_deal_cursor_ticket = 0;
+
    string deals = "[";
    int deal_count = 0;
+   int eligible_count = 0;
+   long cursor_time_msc = 0;
+   long cursor_ticket = 0;
+   LoadDealHistoryCursor(cursor_time_msc, cursor_ticket);
+
    datetime to_time = TimeCurrent();
-   datetime from_time = to_time - DealHistoryLookbackHours * 3600;
+   int lookback_hours = MathMax(1, DealHistoryLookbackHours);
+   datetime from_time = (cursor_time_msc > 0
+      ? (datetime)(cursor_time_msc / 1000) - 1
+      : to_time - lookback_hours * 3600);
+   if(from_time < 0)
+      from_time = 0;
    if(to_time <= 0 || !HistorySelect(from_time, to_time))
    {
       truncated = true;
@@ -290,12 +364,17 @@ string BuildDealHistorySnapshot(bool &truncated)
    }
 
    int total = HistoryDealsTotal();
-   truncated = (total > 500);
-   int start_index = (total > 500 ? total - 500 : 0);
-   for(int i = start_index; i < total && deal_count < 500; i++)
+   for(int i = 0; i < total; i++)
    {
       ulong ticket = HistoryDealGetTicket(i);
       if(ticket == 0)
+         continue;
+
+      long time_msc = HistoryDealGetInteger(ticket, DEAL_TIME_MSC);
+      if(time_msc <= 0 ||
+         (cursor_time_msc > 0 &&
+          (time_msc < cursor_time_msc ||
+           (time_msc == cursor_time_msc && (long)ticket <= cursor_ticket))))
          continue;
 
       string broker_symbol = HistoryDealGetString(ticket, DEAL_SYMBOL);
@@ -319,35 +398,50 @@ string BuildDealHistorySnapshot(bool &truncated)
       double fee = HistoryDealGetDouble(ticket, DEAL_FEE);
       long position_id = HistoryDealGetInteger(ticket, DEAL_POSITION_ID);
       long magic = HistoryDealGetInteger(ticket, DEAL_MAGIC);
-      long time_msc = HistoryDealGetInteger(ticket, DEAL_TIME_MSC);
       string comment = HistoryDealGetString(ticket, DEAL_COMMENT);
 
       if(!IsFinitePositive(volume) || !IsFinitePositive(price) ||
          !MathIsValidNumber(profit) || !MathIsValidNumber(commission) ||
          !MathIsValidNumber(swap) || !MathIsValidNumber(fee) ||
-         position_id <= 0 || time_msc <= 0)
+         position_id <= 0)
+      {
+         // Do not advance past a relevant but malformed broker deal.
+         truncated = true;
          continue;
+      }
+
+      eligible_count++;
+      if(deal_count >= 500)
+      {
+         truncated = true;
+         continue;
+      }
 
       long utc_time_msc = time_msc - (g_server_utc_offset_seconds * 1000);
       string item = "{" +
-         "\"ticket\":\"" + IntegerToString((long)ticket) + "\"," +
-         "\"position_id\":\"" + IntegerToString(position_id) + "\"," +
-         "\"symbol\":\"" + canonical_symbol + "\"," +
-         "\"direction\":\"" + direction + "\"," +
-         "\"entry\":\"" + entry + "\"," +
-         "\"volume\":" + DoubleToString(volume, 8) + "," +
-         "\"price\":" + DoubleToString(price, 10) + "," +
-         "\"profit\":" + DoubleToString(profit, 2) + "," +
-         "\"commission\":" + DoubleToString(commission, 2) + "," +
-         "\"swap\":" + DoubleToString(swap, 2) + "," +
-         "\"fee\":" + DoubleToString(fee, 2) + "," +
-         "\"magic\":" + IntegerToString(magic) + "," +
-         "\"comment\":\"" + JsonEscape(comment) + "\"," +
-         "\"time_msc\":" + IntegerToString(utc_time_msc) +
+         "\\"ticket\\":\\"" + IntegerToString((long)ticket) + "\\"," +
+         "\\"position_id\\":\\"" + IntegerToString(position_id) + "\\"," +
+         "\\"symbol\\":\\"" + canonical_symbol + "\\"," +
+         "\\"direction\\":\\"" + direction + "\\"," +
+         "\\"entry\\":\\"" + entry + "\\"," +
+         "\\"volume\\":" + DoubleToString(volume, 8) + "," +
+         "\\"price\\":" + DoubleToString(price, 10) + "," +
+         "\\"profit\\":" + DoubleToString(profit, 2) + "," +
+         "\\"commission\\":" + DoubleToString(commission, 2) + "," +
+         "\\"swap\\":" + DoubleToString(swap, 2) + "," +
+         "\\"fee\\":" + DoubleToString(fee, 2) + "," +
+         "\\"magic\\":" + IntegerToString(magic) + "," +
+         "\\"comment\\":\\"" + JsonEscape(comment) + "\\"," +
+         "\\"time_msc\\":" + IntegerToString(utc_time_msc) +
          "}";
       AppendJsonItem(deals, item, deal_count);
+      g_pending_deal_cursor_time_msc = time_msc;
+      g_pending_deal_cursor_ticket = (long)ticket;
+      g_pending_deal_cursor_valid = true;
    }
 
+   if(eligible_count > 500)
+      truncated = true;
    deals += "]";
    return deals;
 }
@@ -599,6 +693,10 @@ bool SendHeartbeat()
 
    if(include_candles)
       g_last_candle_sync = TimeLocal();
+
+   // Advance only after the server accepted and persisted this exact batch.
+   // A crash before this point causes an idempotent replay on the next heartbeat.
+   PersistDealHistoryCursor();
 
    PrintFormat("KITT bridge: telemetry accepted; HTTP=%d; candles=%s",
                status, include_candles ? "included" : "not due");

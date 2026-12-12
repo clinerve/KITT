@@ -553,3 +553,61 @@ def test_legacy_heartbeat_defaults_both_broker_snapshots_to_incomplete():
     )
     assert payload.positions_truncated is True
     assert payload.deal_history_truncated is True
+
+
+
+def test_bridge_deal_history_replay_after_client_retry_is_idempotent():
+    import time
+    import uuid
+    from app.api.live_routes import BridgeHeartbeatRequest
+    from app.db.database import get_connection
+    from app.live.accounts import bind_profile_broker, initialise_broker_profile_schema
+    from app.live.bridge import (
+        get_bridge_deal_history,
+        initialise_live_bridge_schema,
+        record_bridge_heartbeat,
+    )
+
+    profile_id = "deal-replay-" + uuid.uuid4().hex
+    initialise_broker_profile_schema()
+    initialise_live_bridge_schema()
+    try:
+        bind_profile_broker(profile_id, "HEADWAY", "headway-replay-account")
+        payload = BridgeHeartbeatRequest(
+            broker="HEADWAY",
+            account_id="headway-replay-account",
+            terminal_connected=True,
+            authenticated=True,
+            deal_history_truncated=False,
+            deals=[{
+                "ticket": "778899001",
+                "position_id": "667788990",
+                "symbol": "XAUUSD",
+                "direction": "SELL",
+                "entry": "OUT",
+                "volume": 0.02,
+                "price": 2310.5,
+                "profit": 21.0,
+                "commission": -0.7,
+                "swap": -0.1,
+                "fee": 0.0,
+                "magic": 6121101,
+                "comment": "KQREPLAY:close",
+                "time_msc": int(time.time() * 1000),
+            }],
+        )
+
+        # Simulates the EA retrying after the server accepted the batch but
+        # the terminal did not durably checkpoint its cursor.
+        record_bridge_heartbeat(profile_id, payload)
+        record_bridge_heartbeat(profile_id, payload)
+        history = get_bridge_deal_history(profile_id, limit=10)
+        assert history["deal_count"] == 1
+        assert len(history["deals"]) == 1
+        assert history["deals"][0]["ticket"] == "778899001"
+        assert history["deals"][0]["profit"] == 21.0
+    finally:
+        with get_connection() as db:
+            db.execute("DELETE FROM live_bridge_deals WHERE profile_id = ?", (profile_id,))
+            db.execute("DELETE FROM live_bridge_heartbeats WHERE profile_id = ?", (profile_id,))
+            db.execute("DELETE FROM live_broker_profiles WHERE profile_id = ?", (profile_id,))
