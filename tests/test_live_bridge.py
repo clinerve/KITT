@@ -723,6 +723,8 @@ def test_bridge_deal_history_isolated_by_exact_mt5_server(tmp_path, monkeypatch)
 
 def test_bridge_refuses_cross_server_deal_ticket_collision(tmp_path, monkeypatch):
     import json
+    import time
+    now_msc = int(time.time() * now_msc)
     from app.db import database
     from app.live import bridge as bridge_module
     from app.api.live_routes import BridgeHeartbeatRequest
@@ -738,7 +740,7 @@ def test_bridge_refuses_cross_server_deal_ticket_collision(tmp_path, monkeypatch
             time_msc, payload_json, first_seen_at, last_seen_at
         ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""", (
             "default", "HEADWAY", "account-1", "Headway-Demo", "same-ticket",
-            "position-1", "XAUUSD", 1000, json.dumps({"ticket": "same-ticket"}),
+            "position-1", "XAUUSD", now_msc, json.dumps({"ticket": "same-ticket"}),
             "now", "now",
         ))
     payload = BridgeHeartbeatRequest(
@@ -748,7 +750,7 @@ def test_bridge_refuses_cross_server_deal_ticket_collision(tmp_path, monkeypatch
             "ticket": "same-ticket", "position_id": "position-1", "symbol": "XAUUSD",
             "direction": "BUY", "entry": "OUT", "volume": 0.01, "price": 2300.0,
             "profit": 0.0, "commission": 0.0, "swap": 0.0, "fee": 0.0,
-            "magic": 1, "comment": "test", "time_msc": 1000,
+            "magic": 1, "comment": "test", "time_msc": now_msc,
         }],
     )
     result = bridge_module.record_bridge_heartbeat("default", payload)
@@ -764,6 +766,8 @@ def test_bridge_refuses_cross_server_deal_ticket_collision(tmp_path, monkeypatch
 
 def test_bridge_refuses_same_server_deal_ticket_collision_across_accounts(tmp_path, monkeypatch):
     import json
+    import time
+    now_msc = int(time.time() * now_msc)
     from app.db import database
     from app.live import bridge as bridge_module
     from app.api.live_routes import BridgeHeartbeatRequest
@@ -779,7 +783,7 @@ def test_bridge_refuses_same_server_deal_ticket_collision_across_accounts(tmp_pa
             time_msc, payload_json, first_seen_at, last_seen_at
         ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""", (
             "default", "HEADWAY", "account-1", "Headway-Demo", "same-ticket",
-            "position-1", "XAUUSD", 1000, json.dumps({"ticket": "same-ticket"}),
+            "position-1", "XAUUSD", now_msc, json.dumps({"ticket": "same-ticket"}),
             "now", "now",
         ))
     payload = BridgeHeartbeatRequest(
@@ -789,7 +793,7 @@ def test_bridge_refuses_same_server_deal_ticket_collision_across_accounts(tmp_pa
             "ticket": "same-ticket", "position_id": "position-1", "symbol": "XAUUSD",
             "direction": "BUY", "entry": "OUT", "volume": 0.01, "price": 2300.0,
             "profit": 0.0, "commission": 0.0, "swap": 0.0, "fee": 0.0,
-            "magic": 1, "comment": "test", "time_msc": 1000,
+            "magic": 1, "comment": "test", "time_msc": now_msc,
         }],
     )
     result = bridge_module.record_bridge_heartbeat("default", payload)
@@ -837,6 +841,8 @@ def test_first_authenticated_heartbeat_pins_exact_mt5_server(tmp_path):
 
 def test_rejected_heartbeat_rolls_back_first_server_pin(tmp_path, monkeypatch):
     import json
+    import time
+    now_msc = int(time.time() * now_msc)
     from app.db import database
     from app.api.live_routes import BridgeHeartbeatRequest
     from app.db.database import get_connection
@@ -854,7 +860,7 @@ def test_rejected_heartbeat_rolls_back_first_server_pin(tmp_path, monkeypatch):
             time_msc, payload_json, first_seen_at, last_seen_at
         ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""", (
             profile_id, "HEADWAY", "another-account", "Headway-Other", "collision-ticket",
-            "position-1", "XAUUSD", 1000, json.dumps({"ticket": "collision-ticket"}),
+            "position-1", "XAUUSD", now_msc, json.dumps({"ticket": "collision-ticket"}),
             "now", "now",
         ))
     payload = BridgeHeartbeatRequest(
@@ -864,7 +870,7 @@ def test_rejected_heartbeat_rolls_back_first_server_pin(tmp_path, monkeypatch):
             "ticket": "collision-ticket", "position_id": "position-1", "symbol": "XAUUSD",
             "direction": "BUY", "entry": "OUT", "volume": 0.01, "price": 2300.0,
             "profit": 0.0, "commission": 0.0, "swap": 0.0, "fee": 0.0,
-            "magic": 1, "comment": "test", "time_msc": 1000,
+            "magic": 1, "comment": "test", "time_msc": now_msc,
         }],
     )
     result = record_bridge_heartbeat(profile_id, payload)
