@@ -1,6 +1,6 @@
 # KITT MQL5 Connector
 
-This Expert Advisor is KITT's sole MT5 terminal connector. It sends authenticated telemetry and approved signals directly from MetaTrader 5 to KITT. Broker order execution is disabled by default; Demo or Live execution requires deliberate EA opt-in plus the matching server-side account-bound authorization. Live Quick and Live Long permissions are separate.
+This Expert Advisor is KITT's MT5 terminal connector. It reads broker/account identity from the connected terminal and obtains HMAC signatures from the local Windows signer; the backend HMAC secret is not stored in EA inputs. Broker order execution remains disabled by default. The local signer currently refuses execution signing on REAL accounts; keep execution switches disabled during initial telemetry validation.
 
 ## What it sends
 
@@ -10,16 +10,14 @@ This Expert Advisor is KITT's sole MT5 terminal connector. It sends authenticate
 - Read-only open-position snapshots for those two instruments, including ticket/position identity, direction, volume, open/current price, floating profit, swap, stop/target, magic number and comment.
 - Recent trade-deal history for those two instruments, including position identity, entry/exit classification, profit, commission, swap, fee, magic number and comment. The default lookback is 2160 broker-server hours (90 days), capped at the latest 500 deals.
 - Closed candles for M1, M5, M15, M30, H1, H4, D1 and W1.
-- HMAC-SHA256 signed heartbeats, with timestamp and one-use nonce, compatible
-  with KITT's existing `/live-api/profiles/{profile_id}/bridge/heartbeat` route.
+- HMAC-SHA256 signed heartbeats, with timestamp and one-use nonce, signed by the local Windows agent and sent to KITT's existing `/live-api/profiles/{profile_id}/bridge/heartbeat` route.
 
 It deliberately does not send broker passwords or investor passwords. Log in
 inside MT5 first; the EA reads the authenticated terminal session. The order
 Demo execution requires `EnableDemoOrderExecution=true` and an MT5 Demo account
 whose server name contains `demo` or `trial`; Live execution requires
 `EnableLiveOrderExecution=true`, a REAL MT5 account, and explicit KITT arming.
-Both paths verify the exact broker,
-account login and server configured in the EA.
+The EA and local signer discover the broker, account login and server from MT5; KITT still enforces the server-side profile/account binding.
 
 ## Compile and attach
 
@@ -48,8 +46,7 @@ You can also compile manually:
 3. Compile it in MetaEditor. Resolve any compiler diagnostic before attaching.
 4. In MT5, open Tools -> Options -> Expert Advisors.
 5. Enable **Allow WebRequest for listed URL** and add the exact KITT base URL.
-   For the current local setup, add `http://127.0.0.1:8000`. For a remote
-   deployment, add the HTTPS origin only.
+   For the current local setup, add both `http://127.0.0.1:8000` (KITT API) and `http://127.0.0.1:8765` (local signer). For a remote KITT deployment, add the HTTPS API origin as well.
 6. Attach the EA to one chart. It can report both canonical symbols; the chart
    symbol does not change the two-instrument scope.
 
@@ -57,12 +54,8 @@ You can also compile manually:
 
 - `ApiBaseUrl`: `http://127.0.0.1:8000`
 - `ProfileId`: `default`
-- `SharedSecret`: the same high-entropy value as KITT's
-  `LIVE_BRIDGE_SHARED_SECRET` (never commit or share it).
-- `BrokerCode`: `HEADWAY`
-- `ExpectedAccountLogin`: the exact numeric login shown in MT5.
-- `ExpectedServerName`: the exact server label shown in MT5, e.g.
-  `Headway-Demo`.
+- `AgentBaseUrl`: `http://127.0.0.1:8765` (local signing agent).
+- Broker, account login and server: discovered automatically from the active MT5 terminal; no manual EA inputs.
 - `EurUsdSymbol` and `XauUsdSymbol`: exact Market Watch symbols. Defaults
   are `EURUSD` and `XAUUSD`.
 - Broker-server UTC offset is detected dynamically from MT5 server time and UTC. The EA stops sending telemetry if it cannot determine a plausible offset.
@@ -77,8 +70,7 @@ You can also compile manually:
 - `CandleHistoryBars`: 300.
 - `DealHistoryLookbackHours`: 2160 (90-day bootstrap; allowed range 1–2160 hours).
 
-The EA rejects an empty/short secret, unsupported broker code, missing expected
-account/server, unsafe timing values, and non-HTTPS remote URLs.
+The EA rejects disconnected or unsupported broker accounts, unsafe timing values, and non-HTTPS remote API URLs. The local signer validates the active MT5 identity and signs only allowlisted bridge routes.
 
 ## Remote connectivity model
 
@@ -90,8 +82,7 @@ need to accept public internet connections.
   `http://127.0.0.1:8000`. The PC and MT5 terminal must remain on.
 - **Later cloud stage:** deploy KITT's persistent Python API/worker on a
   secured host, configure a dedicated HTTPS URL, and point the EA at that URL.
-  The EA can then relay telemetry while the terminal is running on a Windows
-  VPS or another always-on Windows machine.
+  The local signer must remain running on the same Windows machine as MT5. The EA can relay telemetry to a remote HTTPS KITT API while the terminal and signer run on a Windows VPS or another always-on Windows machine.
 - Supabase may later store user identity, configuration, history and dashboard
   state; it does not replace the persistent Python research worker or MT5
   terminal.
@@ -120,7 +111,7 @@ acknowledgement unless the profile has a fresh authenticated MT5 connection
 whose broker, account and configured server identity match its selected
 binding. The same approved signal pipeline serves Demo and Live accounts.
 This does not grant either terminal permission to trade: order commands have
-a separate environment-specific execution gate. Live Quick and Live Long entries require a matching Real account, their own explicit server-side arming and the EA's Live input switch.
+a separate environment-specific execution gate. Backend Live Quick and Live Long permissions remain separate; local EA execution signing is currently Demo-only during this integration phase.
 
 Signal publication is an internal operation, not a public HTTP endpoint. The
 publisher requires an explicit upstream risk-approval flag and approval
@@ -130,15 +121,13 @@ the same profile/setup returns the original signal. This is a delivery
 contract only: receiving or acknowledging a signal does not authorize or
 submit a broker order.
 
-The EA polls one approved signal after a successful heartbeat, validates its account identity, instrument, direction, risk approval, stop geometry and expiry, then sends a signed `RECEIVED` or `REJECTED` acknowledgement. Demo and Live terminals use this same signal contract. After the signal is acknowledged, a separate command queue delivers risk-sized commands. Ordinary Demo execution and session-bound Quick execution use the same signed queue; Live commands are delivered only to an explicitly armed Real account and only when attached to an active broker-bound Quick session.
+The EA polls one approved signal after a successful heartbeat, validates its account identity, instrument, direction, risk approval, stop geometry and expiry, then sends a signed `RECEIVED` or `REJECTED` acknowledgement. Demo and Live terminals use this same signal contract. After the signal is acknowledged, a separate command queue delivers risk-sized commands. Ordinary Demo execution and session-bound Quick execution use the same signed queue; Live command support remains in the backend, but the current local signer deliberately blocks execution signing for REAL accounts until the telemetry and Demo bridge have passed controlled validation.
 
 ## MT5 execution channel (Demo, Live Quick and Live Long)
 
 The EA includes `KITT_DemoExecution.mqh`, which polls the authenticated
 `/bridge/execution/poll` endpoint separately from signal delivery and telemetry.
-Each command is leased to a privacy-preserving terminal-instance ID derived by
-HMAC from the local terminal data path; another MT5 terminal instance cannot
-claim or acknowledge that command.
+Each command is leased to a terminal-instance ID derived by SHA-256 from the local terminal data path; another MT5 terminal instance cannot claim or acknowledge that command.
 The server creates commands only after the approved signal has been received,
 rechecks the setup and quote, sizes volume from a 0.25% equity risk budget using
 broker tick-value-loss, tick size, volume step and margin metadata, and sends
