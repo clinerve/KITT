@@ -386,34 +386,47 @@ bool KITT_ExecuteDemoCommand(const string json)
    SymbolInfoInteger(broker_symbol,SYMBOL_TRADE_MODE,trade_mode);
    SymbolInfoInteger(broker_symbol,SYMBOL_TRADE_STOPS_LEVEL,stops);
    SymbolInfoInteger(broker_symbol,SYMBOL_FILLING_MODE,filling);
-   double price=(side=="BUY" ? tick.ask : tick.bid);
-   double actual_volume=NormalizeDouble(MathFloor((volume+1e-10)/step)*step,8);
-   double rounded_sl=NormalizeDouble(MathRound(sl/tick_size)*tick_size,(int)digits);
-   double rounded_tp=NormalizeDouble(MathRound(tp/tick_size)*tick_size,(int)digits);
-   double min_distance=stops*point;
    string reject="";
    long quote_age_seconds=(long)TimeTradeServer()-(long)tick.time;
+   // Validate every divisor and broker volume bound before any normalization.
+   // A malformed/temporarily unavailable symbol specification must reject cleanly,
+   // never reach volume/price arithmetic with a zero step or tick size.
    if(!IsFinitePositive(tick.bid)||!IsFinitePositive(tick.ask)||tick.ask<tick.bid||
       !IsFinitePositive(tick_size)||!IsFinitePositive(point)||!IsFinitePositive(step)||
-      !IsFinitePositive(tick_value_loss)||tick.time<=0||
+      !IsFinitePositive(tick_value_loss)||!IsFinitePositive(min_volume)||
+      !IsFinitePositive(max_volume)||min_volume>max_volume||step>max_volume||
+      digits<0||digits>10||stops<0||tick.time<=0||
       quote_age_seconds < -5 || quote_age_seconds > 15)
       reject="Broker quote is stale or symbol specifications are invalid.";
-   else if(trade_mode==SYMBOL_TRADE_MODE_DISABLED||trade_mode==SYMBOL_TRADE_MODE_CLOSEONLY||
-      (trade_mode==SYMBOL_TRADE_MODE_LONGONLY&&side=="SELL")||
-      (trade_mode==SYMBOL_TRADE_MODE_SHORTONLY&&side=="BUY"))
-      reject="Broker symbol trading mode blocks this direction.";
-   else if(MathAbs(price-entry)>max_deviation)
-      reject="Price moved beyond the approved entry-deviation bound.";
-   else if(actual_volume<min_volume||actual_volume>max_volume||
-      MathAbs(actual_volume-volume)>step*0.51)
-      reject="Order volume violates broker min/max/step.";
-   else if((MathAbs(price-rounded_sl)/tick_size)*tick_value_loss*actual_volume>risk_cash*1.02)
-      reject="Current broker tick-value risk exceeds the approved cash-risk ceiling.";
-   else if((side=="BUY"&&(rounded_sl>=tick.bid||rounded_tp<=tick.ask||
-      tick.bid-rounded_sl<min_distance||rounded_tp-tick.ask<min_distance))||
-      (side=="SELL"&&(rounded_sl<=tick.ask||rounded_tp>=tick.bid||
-      rounded_sl-tick.ask<min_distance||tick.bid-rounded_tp<min_distance)))
-      reject="Stop-loss or take-profit violates current broker stop geometry.";
+
+   double price=0,actual_volume=0,rounded_sl=0,rounded_tp=0,min_distance=0;
+   if(reject=="")
+   {
+      price=(side=="BUY" ? tick.ask : tick.bid);
+      actual_volume=NormalizeDouble(MathFloor((volume+1e-10)/step)*step,8);
+      rounded_sl=NormalizeDouble(MathRound(sl/tick_size)*tick_size,(int)digits);
+      rounded_tp=NormalizeDouble(MathRound(tp/tick_size)*tick_size,(int)digits);
+      min_distance=stops*point;
+   }
+   if(reject=="")
+   {
+      if(trade_mode==SYMBOL_TRADE_MODE_DISABLED||trade_mode==SYMBOL_TRADE_MODE_CLOSEONLY||
+         (trade_mode==SYMBOL_TRADE_MODE_LONGONLY&&side=="SELL")||
+         (trade_mode==SYMBOL_TRADE_MODE_SHORTONLY&&side=="BUY"))
+         reject="Broker symbol trading mode blocks this direction.";
+      else if(MathAbs(price-entry)>max_deviation)
+         reject="Price moved beyond the approved entry-deviation bound.";
+      else if(actual_volume<min_volume||actual_volume>max_volume||
+         MathAbs(actual_volume-volume)>step*0.51)
+         reject="Order volume violates broker min/max/step.";
+      else if((MathAbs(price-rounded_sl)/tick_size)*tick_value_loss*actual_volume>risk_cash*1.02)
+         reject="Current broker tick-value risk exceeds the approved cash-risk ceiling.";
+      else if((side=="BUY"&&(rounded_sl>=tick.bid||rounded_tp<=tick.ask||
+         tick.bid-rounded_sl<min_distance||rounded_tp-tick.ask<min_distance))||
+         (side=="SELL"&&(rounded_sl<=tick.ask||rounded_tp>=tick.bid||
+         rounded_sl-tick.ask<min_distance||tick.bid-rounded_tp<min_distance)))
+         reject="Stop-loss or take-profit violates current broker stop geometry.";
+   }
 
    if(reject=="")
    {
