@@ -973,3 +973,58 @@ def test_delivered_command_timeout_is_quarantined_until_broker_reconciliation(
         "profile-a", terminal_id="terminal-a",
     )
     assert retry_again["count"] == 0
+
+
+def test_broker_replacement_quarantines_old_commands_even_if_profile_switches_back(
+    command_db, demo_account, monkeypatch,
+):
+    from app.live import accounts
+
+    monkeypatch.setattr(accounts, "get_connection", command_db)
+    accounts.bind_profile_broker(
+        "profile-a", "HEADWAY", "12345", server_name="Headway-Demo",
+    )
+    with command_db() as db:
+        db.execute("""
+            INSERT INTO live_bridge_signals
+            SELECT 'signal-b',profile_id,owner_strategy,broker,account_id,setup_id,
+                   risk_assessment_json,symbol,direction,entry_price,stop_loss,target_1,
+                   state,expires_at,created_at
+            FROM live_bridge_signals WHERE signal_id='signal-a'
+        """)
+
+    delivered = commands.poll_demo_execution_commands(
+        "profile-a", terminal_id="terminal-a", limit=2,
+    )
+    assert delivered["count"] == 2
+    queued_id, delivered_id = [item["command_id"] for item in delivered["commands"]]
+    with command_db() as db:
+        db.execute(
+            "UPDATE mt5_execution_commands SET state='QUEUED',terminal_id=NULL WHERE command_id=?",
+            (queued_id,),
+        )
+
+    accounts.bind_profile_broker(
+        "profile-a", "EXNESS", "other-999",
+        replace_existing=True, server_name="Exness-Demo",
+    )
+    with command_db() as db:
+        states = {
+            row["command_id"]: (row["state"], row["result_json"], row["terminal_id"])
+            for row in db.execute(
+                "SELECT command_id,state,result_json,terminal_id FROM mt5_execution_commands"
+            ).fetchall()
+        }
+    assert states[queued_id][0] == "EXPIRED"
+    assert states[delivered_id][0] == "UNKNOWN"
+    assert states[delivered_id][2] == "terminal-a"
+    assert json.loads(states[delivered_id][1])["reconciliation_required"] is True
+
+    # Switching back must not resurrect either command.
+    accounts.bind_profile_broker(
+        "profile-a", "HEADWAY", "12345",
+        replace_existing=True, server_name="Headway-Demo",
+    )
+    assert commands.poll_demo_execution_commands(
+        "profile-a", terminal_id="terminal-a", limit=5,
+    )["count"] == 0

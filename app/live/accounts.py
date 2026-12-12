@@ -87,6 +87,33 @@ def get_profile_broker(profile_id: str = DEFAULT_PROFILE_ID) -> dict:
     return result
 
 
+
+def _quarantine_profile_execution_commands(db, profile_id: str, now: str) -> None:
+    """Invalidate commands when a broker binding is removed or replaced.
+
+    Queued commands never reached MT5 and can be expired. Delivered commands
+    may already have reached the broker, so retain their terminal lease and
+    require broker reconciliation rather than allowing a later account switch
+    to make them executable again.
+    """
+    table = db.execute(
+        "SELECT 1 FROM sqlite_master WHERE type='table' AND name='mt5_execution_commands'"
+    ).fetchone()
+    if table is None:
+        return
+    db.execute("""
+        UPDATE mt5_execution_commands
+        SET state='EXPIRED', updated_at=?,
+            result_json='{"reason":"Broker account binding changed","source":"BROKER_ACCOUNT_SWITCH"}'
+        WHERE profile_id=? AND state='QUEUED'
+    """, (now, profile_id))
+    db.execute("""
+        UPDATE mt5_execution_commands
+        SET state='UNKNOWN', updated_at=?,
+            result_json='{"reason":"Broker account binding changed after command delivery","source":"BROKER_ACCOUNT_SWITCH","reconciliation_required":true}'
+        WHERE profile_id=? AND state='DELIVERED'
+    """, (now, profile_id))
+
 def bind_profile_broker(
     profile_id: str,
     broker: str,
@@ -136,6 +163,7 @@ def bind_profile_broker(
                        WHERE profile_id = ?""",
                     (broker, account_id, server_name, now, profile_id),
                 )
+                _quarantine_profile_execution_commands(db, profile_id, now)
         else:
             db.execute(
                 """INSERT INTO live_broker_profiles
@@ -148,7 +176,9 @@ def bind_profile_broker(
 
 def unbind_profile_broker(profile_id: str) -> dict:
     initialise_broker_profile_schema()
+    now = _now()
     with get_connection() as db:
+        _quarantine_profile_execution_commands(db, profile_id, now)
         db.execute(
             "DELETE FROM live_broker_profiles WHERE profile_id = ?",
             (profile_id,),
