@@ -198,8 +198,10 @@ def read_live_long_execution_permission(profile_id: str) -> dict[str, Any]:
     identity_ok = bool(binding and row and row["broker"] == binding.get("broker")
         and str(row["account_id"]) == str(binding.get("account_id") or "")
         and str(row["server_name"]).casefold() == str(binding.get("server_name") or "").casefold())
+    server_text = str(bridge.get("server") or "").casefold()
     real_terminal = (identity_ok and bridge.get("connected") is True
         and bridge.get("authenticated") is True and bridge.get("account_trade_mode") == "REAL"
+        and "demo" not in server_text and "trial" not in server_text
         and bridge.get("account_snapshot_usable") is True and bridge.get("trading_allowed") is True
         and bridge.get("broker") == row["broker"]
         and str(bridge.get("account_id") or "") == row["account_id"]
@@ -238,7 +240,10 @@ def arm_live_long_execution(profile_id: str, *, armed: bool, risk_percent: float
     binding = get_profile_broker(profile_id)
     bridge = get_bridge_status(profile_id)
     ownership = get_long_trading_ownership(profile_id)
-    if not ownership or bridge.get("account_trade_mode") != "REAL" or bridge.get("connected") is not True or bridge.get("authenticated") is not True or bridge.get("account_snapshot_usable") is not True or bridge.get("trading_allowed") is not True:
+    server_text = str(bridge.get("server") or "").casefold()
+    if (not ownership or bridge.get("account_trade_mode") != "REAL" or "demo" in server_text or "trial" in server_text
+        or bridge.get("connected") is not True or bridge.get("authenticated") is not True
+        or bridge.get("account_snapshot_usable") is not True or bridge.get("trading_allowed") is not True):
         raise ValueError("A fresh authenticated, trading-enabled REAL MT5 account bound to Long Trading is required.")
     identity = _identity(profile_id, binding, bridge)
     now = _now()
