@@ -6,6 +6,58 @@ import pytest
 from app.services import long_trading_ownership as ownership
 
 
+from app.api.live_routes import BridgeHeartbeatRequest, broker_deal_history_is_complete
+
+
+@pytest.mark.parametrize(
+    "payload_forward,payload_audit,history_forward,history_audit,expected",
+    [
+        (False, False, False, False, True),
+        (False, True, False, False, False),
+        (False, False, False, True, False),
+        (True, False, False, False, False),
+        (False, False, True, False, False),
+    ],
+)
+def test_long_reconciliation_requires_both_complete_mt5_deal_lanes(
+    payload_forward, payload_audit, history_forward, history_audit, expected
+):
+    payload = BridgeHeartbeatRequest(
+        broker="HEADWAY", account_id="demo-200", terminal_connected=True,
+        authenticated=True, deal_history_truncated=payload_forward,
+        deal_history_audit_truncated=payload_audit,
+    )
+    history = {
+        "deal_count": 1, "deals": [{"ticket": "deal-1"}],
+        "deal_history_truncated": history_forward,
+        "deal_history_audit_truncated": history_audit,
+    }
+    assert broker_deal_history_is_complete(payload, history) is expected
+
+
+def test_long_reconciliation_rejects_missing_audit_completeness_evidence():
+    payload = BridgeHeartbeatRequest(
+        broker="HEADWAY", account_id="demo-200", terminal_connected=True,
+        authenticated=True, deal_history_truncated=False,
+        deal_history_audit_truncated=False,
+    )
+    history = {"deal_count": 0, "deals": [], "deal_history_truncated": False}
+    assert broker_deal_history_is_complete(payload, history) is False
+
+
+def test_long_reconciliation_rejects_deal_history_count_mismatch():
+    payload = BridgeHeartbeatRequest(
+        broker="HEADWAY", account_id="demo-200", terminal_connected=True,
+        authenticated=True, deal_history_truncated=False,
+        deal_history_audit_truncated=False,
+    )
+    history = {
+        "deal_count": 2, "deals": [{"ticket": "deal-1"}],
+        "deal_history_truncated": False, "deal_history_audit_truncated": False,
+    }
+    assert broker_deal_history_is_complete(payload, history) is False
+
+
 @pytest.fixture
 def ledger_env(tmp_path, monkeypatch):
     path = tmp_path / "long-ledger.db"
