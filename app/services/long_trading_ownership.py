@@ -225,9 +225,13 @@ def arm_live_long_execution(profile_id: str, *, armed: bool, risk_percent: float
             table = db.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='mt5_execution_commands'").fetchone()
             if table:
                 db.execute("""UPDATE mt5_execution_commands SET state='EXPIRED',updated_at=?,
-                    result_json='{"reason":"Long Live permission disarmed"}'
-                    WHERE profile_id=? AND long_account_id IS NOT NULL AND command_type='OPEN' AND state='QUEUED'""",
-                    (_now(), profile_id))
+                    result_json='{"reason":"Long Live permission disarmed before delivery"}'
+                    WHERE profile_id=? AND long_account_id IS NOT NULL AND owner_strategy='LONG'
+                    AND command_type='OPEN' AND state='QUEUED'""", (_now(), profile_id))
+                db.execute("""UPDATE mt5_execution_commands SET state='UNKNOWN',updated_at=?,
+                    result_json='{"reason":"Long Live permission disarmed after delivery","reconciliation_required":true}'
+                    WHERE profile_id=? AND long_account_id IS NOT NULL AND owner_strategy='LONG'
+                    AND command_type='OPEN' AND state='DELIVERED'""", (_now(), profile_id))
         return read_live_long_execution_permission(profile_id)
     if isinstance(risk_percent, bool) or not math.isfinite(float(risk_percent)) or not 0.01 <= float(risk_percent) <= 0.25:
         raise ValueError("Live Long risk must be between 0.01% and 0.25% per position.")
