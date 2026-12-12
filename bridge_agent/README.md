@@ -1,25 +1,9 @@
-# KITT MT5 Connector
+# KITT MT5 bridge
+## Local signer (Windows)
+1. Keep `LIVE_BRIDGE_SHARED_SECRET` in the KITT root `.env`; never paste it into EA inputs.
+2. Install: `python -m pip install -r bridge_agent/python/requirements.txt`
+3. From the KITT repository root run: `python bridge_agent/python/kitt_local_signer.py`
+4. It binds only to `127.0.0.1:8765`, reads the active account through MetaTrader5, recognizes Headway/Exness, checks heartbeat identity and restricts execution signing to MT5 demo accounts.
+5. The EA should send signed requests to the KITT API (normally `http://127.0.0.1:8000`) after obtaining headers from the local signer.
 
-KITT uses the native MQL5 Expert Advisor as its sole connector to the MetaTrader 5 terminal.
-
-- EA source: [mql5/KITT_Telemetry_Bridge.mq5](mql5/KITT_Telemetry_Bridge.mq5)
-- Execution module: [mql5/KITT_DemoExecution.mqh](mql5/KITT_DemoExecution.mqh)
-- Setup, inputs, security model and validation: [mql5/README.md](mql5/README.md)
-- Compile helper: [mql5/compile.ps1](mql5/compile.ps1)
-
-The former Python terminal-side agent has been retired. Do not run a separate
-Python MT5 polling process. The EA reads the already-authenticated terminal
-session, signs its outbound requests, sends telemetry/candles, polls approved
-signals and execution commands, and performs guarded broker-side actions.
-
-## Architecture boundary
-
-The MQL5 EA is the terminal connector. KITT's Python backend remains responsible
-for bridge authentication, replay protection, profile/broker/account binding,
-signal approval, risk checks, execution-command lifecycle, permissions and
-position/deal reconciliation. Those backend components are required by the EA
-and are not duplicate terminal agents.
-
-Compile and attach the EA using the instructions in
-[mql5/README.md](mql5/README.md). Use a Headway DEMO account for integration
-validation. Do not test real-money entries during this stage.
+The first integration test must remain telemetry-only; keep every EA execution switch disabled. The backend HMAC secret is not embedded in the EA. Loopback is not a strong boundary against other processes running as the same Windows user; do not expose port 8765 to the network.
