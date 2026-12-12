@@ -1,8 +1,8 @@
 """Account-mode gated, risk-sized MT5 execution command queue.
 
-Demo execution is gated by a matching Demo/Trial terminal. Live execution
-requires an explicit, account-bound Quick Trading permission and a Real MT5
-terminal. Signal delivery remains separate from order submission.
+Demo execution is gated by a matching Demo/Trial terminal. Live Quick and Live
+Long entries require their own explicit, account-bound permission on a matching
+Real MT5 terminal. Signal delivery remains separate from order submission.
 """
 from __future__ import annotations
 
