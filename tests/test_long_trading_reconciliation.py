@@ -162,3 +162,62 @@ def test_missing_exit_deal_keeps_ledger_open_even_with_complete_position_snapsho
     assert row["net_pnl"] == pytest.approx(0.0)
     assert result["open_position_count"] == 0
     assert result["closure_accounting_status"] == "complete"
+
+
+def test_open_long_position_includes_realised_and_floating_swap(ledger_env):
+    owner, bridge, _ = ledger_env
+    position = {
+        "ticket": "7005", "position_id": "7005", "symbol": "EURUSD",
+        "type": "BUY", "volume": 0.06, "price_open": 1.1000,
+        "profit": 1.25, "swap": -0.03, "magic": owner["magic_number"],
+        "comment": owner["comment_tag"] + ":abcdef012345",
+    }
+    bridge = {**bridge, "positions": [position]}
+    deals = [
+        _owned_deal(owner, "7005", "IN", volume=0.10, commission=-0.20),
+        _owned_deal(owner, "7005", "OUT", volume=0.04, profit=0.80,
+                    commission=-0.08, swap=-0.02, fee=-0.01),
+    ]
+    ownership.reconcile_long_position_ledger(
+        "profile-ledger", bridge, deals, positions_complete=True,
+    )
+    with ownership.get_connection() as db:
+        row = db.execute(
+            "SELECT swap,net_pnl FROM long_trading_position_ledger WHERE position_ticket='7005'"
+        ).fetchone()
+    assert row["swap"] == pytest.approx(-0.05)
+    assert row["net_pnl"] == pytest.approx(1.71)
+
+
+@pytest.mark.parametrize("bad_volume", [0, -0.1, float("nan"), float("inf")])
+def test_owned_long_deal_rejects_invalid_volume(ledger_env, bad_volume):
+    owner, bridge, _ = ledger_env
+    deal = _owned_deal(owner, "7006", "OUT", volume=bad_volume, profit=1.0)
+    with pytest.raises(ValueError, match="volume must be finite and positive"):
+        ownership.reconcile_long_position_ledger(
+            "profile-ledger", bridge, [deal], positions_complete=True,
+        )
+
+
+def test_owned_long_deal_history_rejects_duplicate_deal_ticket(ledger_env):
+    owner, bridge, _ = ledger_env
+    deal = _owned_deal(owner, "7007", "OUT", profit=1.0)
+    with pytest.raises(ValueError, match="missing or duplicate deal ticket"):
+        ownership.reconcile_long_position_ledger(
+            "profile-ledger", bridge, [deal, dict(deal)], positions_complete=True,
+        )
+
+
+def test_owned_long_open_position_rejects_non_finite_floating_pnl(ledger_env):
+    owner, bridge, _ = ledger_env
+    position = {
+        "ticket": "7008", "position_id": "7008", "symbol": "EURUSD",
+        "type": "BUY", "volume": 0.10, "price_open": 1.1000,
+        "profit": float("nan"), "swap": 0.0, "magic": owner["magic_number"],
+        "comment": owner["comment_tag"] + ":abcdef012345",
+    }
+    bridge = {**bridge, "positions": [position]}
+    with pytest.raises(ValueError, match="finite P/L"):
+        ownership.reconcile_long_position_ledger(
+            "profile-ledger", bridge, [], positions_complete=True,
+        )
