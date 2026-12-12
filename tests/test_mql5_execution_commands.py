@@ -952,7 +952,7 @@ def test_delivered_command_timeout_is_quarantined_until_broker_reconciliation(
     command = commands.poll_demo_execution_commands(
         "profile-a", terminal_id="terminal-a",
     )["commands"][0]
-    future = datetime.now(timezone.utc) + timedelta(minutes=5)
+    future = datetime.now(timezone.utc) + timedelta(minutes=15)
     monkeypatch.setattr(commands, "_now", lambda: future)
 
     retry = commands.poll_demo_execution_commands(
