@@ -45,8 +45,8 @@ def test_broker_session_override_takes_precedence_for_holiday():
     opened = get_market_session(
         "XAUUSD", now=_utc("2026-12-12T12:00:00Z"), broker_session_open=True
     )
-    assert closed["schedule_source"] == "BROKER"
-    assert closed["reason"] == "BROKER_REPORTED_CLOSED"
+    assert closed["schedule_source"] == "BROKER_SCHEDULE"
+    assert closed["reason"] == "BROKER_SCHEDULED_CLOSED"
     assert opened["state"] == "OPEN"
     assert opened["new_positions_allowed"] is True
 
