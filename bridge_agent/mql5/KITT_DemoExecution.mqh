@@ -235,11 +235,20 @@ bool KITT_ManageDemoPosition(const string json,const string action)
    {
       double step=SymbolInfoDouble(broker_symbol,SYMBOL_VOLUME_STEP);
       double minimum=SymbolInfoDouble(broker_symbol,SYMBOL_VOLUME_MIN);
+      double maximum=SymbolInfoDouble(broker_symbol,SYMBOL_VOLUME_MAX);
+      // Validate the broker's volume divisor and bounds before normalizing.
+      if(!IsFinitePositive(step)||!IsFinitePositive(minimum)||
+         !IsFinitePositive(maximum)||minimum>maximum||step>maximum||
+         volume>current_volume+1e-9)
+      {
+         KITT_SendExecutionAck(id,"REJECTED","",0,0,0,"Broker volume specifications or requested close volume are invalid.");
+         return false;
+      }
       double normalized=NormalizeDouble(MathFloor((volume+1e-10)/step)*step,8);
-      if(step<=0||minimum<=0||normalized<minimum||
+      if(normalized<minimum||normalized>maximum||
          MathAbs(normalized-volume)>step*0.01)
       {
-         KITT_SendExecutionAck(id,"REJECTED","",0,0,0,"Close volume violates broker minimum or step.");
+         KITT_SendExecutionAck(id,"REJECTED","",0,0,0,"Close volume violates broker minimum, maximum or step.");
          return false;
       }
       request.action=TRADE_ACTION_DEAL;
