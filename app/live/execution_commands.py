@@ -1066,22 +1066,34 @@ def queue_demo_position_management(
 
     now = _now()
     expires = (now + timedelta(minutes=2)).isoformat()
+    command_id = uuid.uuid4().hex
     with get_connection() as db:
+        # Serialize duplicate detection and insertion. Without this write lock,
+        # simultaneous client retries could queue two closes for the same ticket.
+        db.execute("BEGIN IMMEDIATE")
         existing = db.execute("""
-            SELECT command_id, state, expires_at FROM mt5_execution_commands
-            WHERE profile_id=? AND command_type=? AND position_ticket=? AND owner_strategy=?
+            SELECT command_id, state, expires_at, close_volume, volume
+            FROM mt5_execution_commands
+            WHERE profile_id=? AND broker=? AND account_id=? AND lower(server_name)=lower(?)
+              AND command_type=? AND position_ticket=? AND owner_strategy=?
+              AND long_account_id IS ? AND position_magic=? AND position_comment=?
               AND state IN ('QUEUED','DELIVERED','UNKNOWN') AND expires_at>?
             ORDER BY created_at DESC LIMIT 1
-        """, (profile_id, action, position_ticket, owner_strategy, now.isoformat())).fetchone()
+        """, (
+            profile_id, binding["broker"], str(binding["account_id"]), str(bridge["server"]),
+            action, position_ticket, owner_strategy, long_account_id,
+            actual_magic, actual_comment, now.isoformat(),
+        )).fetchone()
         if existing is not None:
+            existing_volume = (
+                existing["close_volume"] if action == "CLOSE" else existing["volume"]
+            )
             return {
                 "command_id": existing["command_id"], "command_type": action,
                 "position_ticket": position_ticket, "state": existing["state"],
                 "expires_at": existing["expires_at"], "position_volume": current_volume,
-                "requested_volume": command_volume, "already_queued": True,
+                "requested_volume": float(existing_volume), "already_queued": True,
             }
-    command_id = uuid.uuid4().hex
-    with get_connection() as db:
         db.execute("""
             INSERT INTO mt5_execution_commands (
                 command_id, profile_id, signal_id, broker, account_id, server_name,
@@ -1098,9 +1110,6 @@ def queue_demo_position_management(
             symbol, direction, command_volume, current, 0.0, new_sl, new_tp,
             0.0, 0.0, 0.0, "QUEUED", expires, now.isoformat(), now.isoformat(),
         ))
-        row = db.execute(
-            "SELECT * FROM mt5_execution_commands WHERE command_id=?", (command_id,)
-        ).fetchone()
     return {"command_id": command_id, "command_type": action,
             "position_ticket": position_ticket, "state": "QUEUED",
             "expires_at": expires, "position_volume": current_volume,
