@@ -172,3 +172,25 @@ def test_selected_market_source_rejects_server_mismatch(monkeypatch):
     )
 
     assert worker._quick_demo_market_source() is None
+
+
+def test_selected_market_source_rejects_missing_server_identity(monkeypatch):
+    from app.services import research_schedule_worker as worker
+
+    monkeypatch.setattr(
+        "app.live.accounts.get_profile_broker",
+        lambda profile_id: {
+            "broker": "HEADWAY", "account_id": "demo-1",
+            "server_name": "",
+        },
+    )
+    monkeypatch.setattr(
+        "app.live.bridge.get_bridge_status",
+        lambda profile_id: {
+            "connected": True, "authenticated": True,
+            "broker": "HEADWAY", "account_id": "demo-1",
+            "server": "Headway-Demo",
+        },
+    )
+
+    assert worker._quick_demo_market_source() is None
