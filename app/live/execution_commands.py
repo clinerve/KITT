@@ -585,6 +585,13 @@ def poll_demo_execution_commands(profile_id: str, *, terminal_id: str, limit: in
             UPDATE mt5_execution_commands SET state='EXPIRED', updated_at=?
             WHERE profile_id=? AND state IN ('QUEUED','DELIVERED') AND expires_at<=?
         """, (now, profile_id, now))
+        signal_table = db.execute(
+            "SELECT 1 FROM sqlite_master WHERE type='table' AND name='live_bridge_signals'"
+        ).fetchone()
+        if signal_table:
+            signal_columns = {row["name"] for row in db.execute("PRAGMA table_info(live_bridge_signals)").fetchall()}
+            if "owner_strategy" not in signal_columns:
+                db.execute("ALTER TABLE live_bridge_signals ADD COLUMN owner_strategy TEXT NOT NULL DEFAULT 'QUICK'")
         eligible = db.execute("""
             SELECT s.* FROM live_bridge_signals s
             LEFT JOIN mt5_execution_commands c
