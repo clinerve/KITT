@@ -281,7 +281,25 @@ string DealEntryName(const long entry_type)
 string DealHistoryCursorPrefix()
 {
    long login = AccountInfoInteger(ACCOUNT_LOGIN);
-   return "KITT_DH_" + BrokerCode + "_" + IntegerToString(login);
+   string raw_server = AccountInfoString(ACCOUNT_SERVER);
+   string server_key = "";
+   for(int i = 0; i < StringLen(raw_server); i++)
+   {
+      ushort code = StringGetCharacter(raw_server, i);
+      if((code >= 65 && code <= 90) || (code >= 97 && code <= 122) ||
+         (code >= 48 && code <= 57))
+         server_key += ShortToString(code);
+      else
+         server_key += "_";
+      if(StringLen(server_key) >= 32)
+         break;
+   }
+   if(server_key == "")
+      server_key = "UNKNOWN";
+   // MT5 terminal global-variable names are limited to 63 characters.
+   // Include the server so a same-login account on another server starts
+   // its own durable deal-history cursor rather than skipping broker evidence.
+   return "KITT_DH_" + BrokerCode + "_" + IntegerToString(login) + "_" + server_key;
 }
 
 void LoadDealHistoryCursor(long &cursor_time_msc, long &cursor_ticket)

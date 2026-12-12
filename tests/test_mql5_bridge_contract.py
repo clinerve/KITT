@@ -363,3 +363,14 @@ def test_mql5_position_snapshot_marks_unreadable_positions_incomplete():
     assert "!MathIsValidNumber(take_profit)" in snapshot
     assert "|| !digits_valid || digits < 0 || digits > 10" in snapshot
     assert "a partial" in snapshot
+
+
+
+def test_mql5_deal_history_cursor_isolated_by_server_identity():
+    source = SOURCE.read_text(encoding="utf-8")
+    start = source.index("string DealHistoryCursorPrefix()")
+    end = source.index("\nvoid LoadDealHistoryCursor", start)
+    function = source[start:end]
+    assert "AccountInfoString(ACCOUNT_SERVER)" in function
+    assert "server_key" in function
+    assert 'return "KITT_DH_" + BrokerCode + "_" + IntegerToString(login) + "_" + server_key;' in function
