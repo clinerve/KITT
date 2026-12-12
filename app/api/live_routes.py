@@ -261,6 +261,9 @@ class BridgeHeartbeatRequest(BaseModel):
     # Default closed for legacy EAs that do not report snapshot completeness.
     positions_truncated: bool = True
     deals: list[MT5DealSnapshot] = Field(default_factory=list, max_length=500)
+    # Independent rotating backfill lane; shares the same idempotent broker deal identity.
+    audit_deals: list[MT5DealSnapshot] = Field(default_factory=list, max_length=500)
+    deal_history_audit_truncated: bool = True
     # Legacy EAs do not prove that their broker deal-history window is complete.
     deal_history_truncated: bool = True
 
@@ -275,9 +278,12 @@ class BridgeHeartbeatRequest(BaseModel):
         if self.positions and not (self.authenticated and self.terminal_connected):
             raise ValueError("Disconnected or unauthenticated bridge heartbeats cannot report positions.")
         deal_tickets = [item.ticket for item in self.deals]
+        audit_tickets = [item.ticket for item in self.audit_deals]
         if len(deal_tickets) != len(set(deal_tickets)):
             raise ValueError("Heartbeat contains duplicate deal tickets.")
-        if self.deals and not (self.authenticated and self.terminal_connected):
+        if len(audit_tickets) != len(set(audit_tickets)):
+            raise ValueError("Heartbeat contains duplicate audit deal tickets.")
+        if (self.deals or self.audit_deals) and not (self.authenticated and self.terminal_connected):
             raise ValueError("Disconnected or unauthenticated bridge heartbeats cannot report deal history.")
         return self
 
