@@ -975,10 +975,16 @@ def queue_demo_position_management(
     close_volume: float | None = None,
     owner_magic: int | None = None,
     owner_comment: str | None = None,
+    owner_strategy: str = "QUICK",
+    long_account_id: str | None = None,
 ) -> dict[str, Any]:
     """Queue a tightly validated Demo or session-owned Live position modify/close command."""
     if action not in {"MODIFY", "CLOSE"}:
         raise ValueError("Position action must be MODIFY or CLOSE.")
+    if owner_strategy not in {"QUICK", "LONG"}:
+        raise ValueError("Position command owner must be QUICK or LONG.")
+    if owner_strategy == "LONG" and (not isinstance(long_account_id, str) or not long_account_id.startswith("KL")):
+        raise ValueError("Long position commands require a persistent Long account identity.")
     if not isinstance(position_ticket, str) or not position_ticket.isdigit() or len(position_ticket) > 32:
         raise ValueError("A numeric MT5 position ticket is required.")
     binding = get_profile_broker(profile_id)
@@ -1046,10 +1052,10 @@ def queue_demo_position_management(
     with get_connection() as db:
         existing = db.execute("""
             SELECT command_id, state, expires_at FROM mt5_execution_commands
-            WHERE profile_id=? AND command_type=? AND position_ticket=?
+            WHERE profile_id=? AND command_type=? AND position_ticket=? AND owner_strategy=?
               AND state IN ('QUEUED','DELIVERED','UNKNOWN') AND expires_at>?
             ORDER BY created_at DESC LIMIT 1
-        """, (profile_id, action, position_ticket, now.isoformat())).fetchone()
+        """, (profile_id, action, position_ticket, owner_strategy, now.isoformat())).fetchone()
         if existing is not None:
             return {
                 "command_id": existing["command_id"], "command_type": action,
@@ -1062,15 +1068,15 @@ def queue_demo_position_management(
         db.execute("""
             INSERT INTO mt5_execution_commands (
                 command_id, profile_id, signal_id, broker, account_id, server_name,
-                command_type, position_ticket, close_volume, position_magic, position_comment,
+                command_type, owner_strategy, long_account_id, position_ticket, close_volume, position_magic, position_comment,
                 symbol, direction, volume, entry_price, max_entry_deviation, stop_loss, take_profit,
                 risk_percent, risk_cash, estimated_margin, state, expires_at,
                 created_at, updated_at
-            ) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)
+            ) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)
         """, (
             command_id, profile_id, "position:" + position_ticket + ":" + command_id,
             binding["broker"], str(binding["account_id"]), str(bridge["server"]),
-            action, position_ticket, command_volume if action == "CLOSE" else None,
+            action, owner_strategy, long_account_id, position_ticket, command_volume if action == "CLOSE" else None,
             actual_magic, actual_comment,
             symbol, direction, command_volume, current, 0.0, new_sl, new_tp,
             0.0, 0.0, 0.0, "QUEUED", expires, now.isoformat(), now.isoformat(),
@@ -1221,16 +1227,10 @@ def queue_long_position_management(profile_id: str, *, action: str, position_tic
     if position is None:
         raise ValueError("Position is not owned by Long Trading; Quick and manual positions are isolated.")
     ownership = identify_long_positions(profile_id, bridge)["ownership"]
-    command = queue_demo_position_management(
+    return queue_demo_position_management(
         profile_id, action=action, position_ticket=position_ticket,
         stop_loss=stop_loss, take_profit=take_profit, close_volume=close_volume,
         owner_magic=int(ownership["magic_number"]),
         owner_comment=str(position.get("comment") or ""),
+        owner_strategy="LONG", long_account_id=str(ownership["comment_tag"]),
     )
-    with get_connection() as db:
-        db.execute("""UPDATE mt5_execution_commands SET owner_strategy='LONG',long_account_id=?
-            WHERE command_id=? AND profile_id=?""",
-            (ownership["comment_tag"], command["command_id"], profile_id))
-    command["owner_strategy"] = "LONG"
-    command["long_account_id"] = ownership["comment_tag"]
-    return command
