@@ -205,7 +205,7 @@ def read_live_long_execution_permission(profile_id: str) -> dict[str, Any]:
         and str(bridge.get("account_id") or "") == row["account_id"]
         and str(bridge.get("server") or "").casefold() == row["server_name"].casefold())
     armed = bool(row and row["armed"] and real_terminal)
-    if row and row["armed"] and not identity_ok:
+    if row and row["armed"] and (not identity_ok or bridge.get("account_trade_mode") in {"DEMO", "CONTEST"}):
         with get_connection() as db:
             db.execute("UPDATE live_long_execution_permissions SET armed=0,updated_at=? WHERE profile_id=?",
                        (_now(), profile_id))
@@ -323,8 +323,10 @@ def reconcile_long_position_ledger(profile_id: str, bridge_snapshot: dict[str, A
             if symbol not in {"EURUSD","XAUUSD"} or direction not in {"BUY","SELL"} or volume <= 0 or price <= 0:
                 raise ValueError("Owned open position is missing valid instrument, direction, volume or entry price.")
             costs = totals.get(ticket, {})
-            gross = float(costs.get("gross", 0))
-            commission, swap, fees = (float(costs.get(k, 0)) for k in ("commission","swap","fees"))
+            gross = float(p.get("profit") if p.get("profit") is not None else costs.get("gross", 0))
+            commission = float(costs.get("commission", 0))
+            swap = float(p.get("swap") if p.get("swap") is not None else costs.get("swap", 0))
+            fees = float(costs.get("fees", 0))
             db.execute("""INSERT INTO long_trading_position_ledger
                 (profile_id,broker,broker_account_id,server_name,position_ticket,symbol,direction,volume,
                  entry_price,status,gross_pnl,commission,swap,fees,net_pnl,opened_at,last_reconciled_at)
