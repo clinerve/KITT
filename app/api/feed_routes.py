@@ -22,17 +22,21 @@ from app.live.bridge import get_bridge_status
 router = APIRouter(prefix="/feed-api", tags=["Market Data Feed"])
 
 
-def _active_recovery_owner(long_activation: dict, quick_ready: bool, long_ready: bool) -> tuple[str, bool]:
-    """Select the configured strategy's own reconciliation gate.
+def _active_recovery_owner(
+    long_activation: dict, recovery: dict, quick_ready: bool, long_ready: bool,
+) -> tuple[str, bool]:
+    """Select the strategy that still owns positions and needs reconciliation.
 
-    A configured Long runtime remains the owner while temporarily paused by a
-    disconnected bridge; it must not silently fall back to Quick ownership.
+    A configured Long runtime remains the owner while temporarily paused. A
+    disabled Long runtime may also retain broker positions that still require
+    management, so its persisted heartbeat requirement must be respected.
     """
-    long_configured = (
+    long_required = (
         long_activation.get("enabled") is True
         or long_activation.get("configured_enabled") is True
+        or recovery.get("long_trading_required") is True
     )
-    owner = "LONG" if long_configured else "QUICK"
+    owner = "LONG" if long_required else "QUICK"
     return owner, long_ready if owner == "LONG" else quick_ready
 
 
@@ -209,7 +213,7 @@ def market_session(symbol: str, profile_id: str = "default"):
         from app.services.long_trading_ownership import read_long_trading_activation
         long_activation = read_long_trading_activation(profile_id)
         active_owner, owner_reconciled = _active_recovery_owner(
-            long_activation, quick_reconciled, long_reconciled,
+            long_activation, recovery, quick_reconciled, long_reconciled,
         )
         policy = build_market_session_policy(
             session,
