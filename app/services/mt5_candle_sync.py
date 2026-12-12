@@ -146,8 +146,15 @@ def sync_mt5_candle_batches(
                         if profile_id:
                             try:
                                 from app.live.signal_delivery import publish_research_scan_if_eligible
+                                from app.services.long_trading_ownership import read_long_trading_activation
+
+                                # One setup has one immutable execution owner. When Long
+                                # Trading is active, publish it as LONG at first delivery;
+                                # otherwise preserve the existing Quick signal route.
+                                long_activation = read_long_trading_activation(profile_id)
+                                signal_owner = "LONG" if long_activation.get("enabled") is True else "QUICK"
                                 research_scan["mql5_signal_delivery"] = publish_research_scan_if_eligible(
-                                    profile_id, research_scan,
+                                    profile_id, research_scan, owner_strategy=signal_owner,
                                 )
                             except Exception as delivery_error:
                                 research_scan["mql5_signal_delivery"] = {
