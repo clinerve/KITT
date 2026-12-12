@@ -185,6 +185,10 @@ def market_session(symbol: str):
         policy["long_reconciliation_ready"] = long_reconciled
         policy["recovery_evidence_available"] = bool(recovery)
         policy.setdefault("resume_blockers", [])
+        if not quick_reconciled:
+            policy["resume_blockers"].append("QUICK_POSITION_RECONCILIATION_REQUIRED")
+        if not long_reconciled:
+            policy["resume_blockers"].append("LONG_POSITION_LEDGER_RECONCILIATION_REQUIRED")
         if not recovery:
             policy["resume_blockers"].append("SIGNED_HEARTBEAT_RECOVERY_EVIDENCE_REQUIRED")
         return {
