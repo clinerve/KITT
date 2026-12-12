@@ -189,24 +189,35 @@ def market_session(symbol: str, profile_id: str = "default"):
         long_reconciled = (
             recovery_current and recovery.get("long_reconciliation_ready") is True
         )
+        # Only the currently active broker strategy owns the resume gate.
+        # Requiring an inactive strategy's ledger to be ready can deadlock a
+        # profile that has intentionally selected Quick or Long exclusively.
+        from app.services.long_trading_ownership import read_long_trading_activation
+        long_activation = read_long_trading_activation(profile_id)
+        active_owner = "LONG" if long_activation.get("enabled") is True else "QUICK"
+        owner_reconciled = long_reconciled if active_owner == "LONG" else quick_reconciled
         policy = build_market_session_policy(
             session,
             quotes_fresh=instrument.get("quote_fresh") is True and instrument.get("quote_usable") is True,
-            positions_reconciled=snapshot_complete and quick_reconciled and long_reconciled,
+            positions_reconciled=snapshot_complete and owner_reconciled and command_clear,
             candles_fresh=(
                 candle_freshness.get("status") == "fresh"
                 and recovery_current
                 and recovery.get("candles_fresh") is True
             ),
         )
+        policy["active_strategy_owner"] = active_owner
         policy["quick_reconciliation_ready"] = quick_reconciled
         policy["long_reconciliation_ready"] = long_reconciled
+        policy["active_owner_reconciliation_ready"] = owner_reconciled
         policy["recovery_evidence_available"] = recovery_current
         policy.setdefault("resume_blockers", [])
-        if not quick_reconciled:
-            policy["resume_blockers"].append("QUICK_POSITION_RECONCILIATION_REQUIRED")
-        if not long_reconciled:
-            policy["resume_blockers"].append("LONG_POSITION_LEDGER_RECONCILIATION_REQUIRED")
+        if not owner_reconciled:
+            policy["resume_blockers"].append(
+                "LONG_POSITION_LEDGER_RECONCILIATION_REQUIRED"
+                if active_owner == "LONG"
+                else "QUICK_POSITION_RECONCILIATION_REQUIRED"
+            )
         if not recovery_current:
             policy["resume_blockers"].append("CURRENT_SIGNED_HEARTBEAT_RECOVERY_EVIDENCE_REQUIRED")
         return {
