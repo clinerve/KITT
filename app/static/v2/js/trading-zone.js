@@ -61,7 +61,7 @@
                 </div>
 
                 <span class="kitt-demo-tag">
-                    DEMO / LIVE QUICK
+                    DEMO / LIVE QUICK + LONG
                 </span>
             </header>
 
