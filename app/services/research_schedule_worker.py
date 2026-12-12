@@ -113,6 +113,77 @@ def _dispatch_quick_demo_setup(setup: dict | None, *, source: str | None) -> dic
     }
 
 
+
+
+def _publish_long_candidate(setup: dict | None, *, source: str | None,
+                            research_result: dict | None) -> dict:
+    """Publish a setup only after independent trend, structure, feed and quote checks."""
+    if not isinstance(setup, dict) or setup.get("status") != "PENDING":
+        return {"status": "skipped", "reason": "No persisted PENDING setup candidate."}
+    if not source or not isinstance(research_result, dict):
+        return {"status": "blocked", "reason": "Authenticated market source or completed research report is unavailable."}
+    from app.services.long_trading_ownership import read_long_trading_activation
+    activation = read_long_trading_activation("default")
+    if activation.get("enabled") is not True:
+        return {"status": "inactive", "reason": activation.get("reason") or "Long Trading is not activated."}
+    modules = research_result.get("modules") or {}
+    analysis_module = modules.get("market_analysis") or {}
+    analysis = analysis_module.get("result") if analysis_module.get("status") == "available" else None
+    mtf = modules.get("multi_timeframe")
+    if not isinstance(analysis, dict) or analysis.get("status") != "analyzed" or not isinstance(mtf, dict):
+        return {"status": "not_eligible", "reason": "Independent market analysis and multi-timeframe context are incomplete."}
+    from app.services.market_data import get_market_data
+    from app.services.live_price_action import analyse_live_price_action
+    from app.services.setup_context_assessment import assess_setup_context
+    candles = get_market_data(
+        setup["symbol"], setup["timeframe"], 500,
+        closed_only=True, source=source,
+    )
+    if not candles:
+        return {"status": "not_eligible", "reason": "Verified closed candles are unavailable for price-action confirmation."}
+    price_action = analyse_live_price_action(candles, latest_bar_closed_verified=False)
+    trend = analysis.get("trend") or {}
+    research = {
+        "evidence_inputs": {"primary_trend": trend.get("classification", "unknown")},
+        "structure": analysis.get("market_structure") or {},
+        "multi_timeframe": mtf,
+    }
+    context = assess_setup_context(setup, research, price_action)
+    from app.live.signal_delivery import publish_research_scan_if_eligible
+    result = publish_research_scan_if_eligible(
+        "default", {"setup": setup, "setup_context": context},
+    )
+    return {**result, "setup_context": context, "setup_id": setup.get("id")}
+
+
+def _queue_acknowledged_long_signals() -> dict:
+    """Turn only terminal-acknowledged Long signals into broker commands."""
+    from app.db.database import get_connection
+    from app.services.long_trading_ownership import read_long_trading_activation
+    activation = read_long_trading_activation("default")
+    if activation.get("enabled") is not True:
+        return {"status": "inactive", "queued": 0, "reason": activation.get("reason")}
+    with get_connection() as db:
+        rows = db.execute("""
+            SELECT s.signal_id FROM live_bridge_signals s
+            LEFT JOIN mt5_execution_commands c
+              ON c.profile_id=s.profile_id AND c.signal_id=s.signal_id
+            WHERE s.profile_id=? AND s.state='ACKNOWLEDGED'
+              AND c.command_id IS NULL
+            ORDER BY s.created_at ASC LIMIT 20
+        """, ("default",)).fetchall()
+    from app.live.execution_commands import queue_long_trading_entry
+    queued, rejected = [], []
+    for row in rows:
+        try:
+            command = queue_long_trading_entry("default", row["signal_id"])
+            queued.append({"signal_id": row["signal_id"], "command_id": command["command_id"]})
+        except ValueError as error:
+            rejected.append({"signal_id": row["signal_id"], "reason": str(error)[:200]})
+    return {"status": "completed", "queued": len(queued), "items": queued,
+            "rejected": rejected, "order_submission_enabled": bool(queued)}
+
+
 class ResearchScheduleWorker:
     """Persistent poller for research, Quick Demo sessions and virtual positions."""
 
@@ -143,6 +214,10 @@ class ResearchScheduleWorker:
         self._broker_quick_failures = 0
         self._last_broker_quick_at: str | None = None
         self._last_broker_quick_result: dict | None = None
+        self._long_trading_cycles = 0
+        self._long_trading_failures = 0
+        self._last_long_trading_at: str | None = None
+        self._last_long_trading_result: dict | None = None
 
     def start(self) -> dict:
         with self._lock:
@@ -185,6 +260,11 @@ class ResearchScheduleWorker:
             "broker_quick_failures": self._broker_quick_failures,
             "last_broker_quick_at": self._last_broker_quick_at,
             "last_broker_quick_result": self._last_broker_quick_result,
+            "long_trading_cycles": self._long_trading_cycles,
+            "long_trading_failures": self._long_trading_failures,
+            "last_long_trading_at": self._last_long_trading_at,
+            "last_long_trading_result": self._last_long_trading_result,
+            "long_trading_automatic_setup_dispatch_enabled": True,
             "broker_quick_session_management_enabled": True,
             "broker_position_closure_enabled": True,
             "last_quick_demo_at": self._last_quick_demo_at,
@@ -241,6 +321,20 @@ class ResearchScheduleWorker:
             self._last_broker_quick_result = {"status": "error", "error": str(exc)[:250]}
             logger.exception("Scheduled broker Quick session processing failed")
 
+        long_trading_failed = False
+        try:
+            self._last_long_trading_result = _queue_acknowledged_long_signals()
+            self._long_trading_cycles += 1
+            self._last_long_trading_at = datetime.now(timezone.utc).isoformat()
+            if self._last_long_trading_result.get("rejected"):
+                long_trading_failed = True
+                self._long_trading_failures += 1
+        except Exception as exc:
+            long_trading_failed = True
+            self._long_trading_failures += 1
+            self._last_long_trading_result = {"status": "error", "queued": 0, "error": str(exc)[:250]}
+            logger.exception("Scheduled Long Trading acknowledgement dispatch failed")
+
         due_attempts = []
         schedule_blocked = False
         for schedule in schedules:
@@ -277,6 +371,9 @@ class ResearchScheduleWorker:
                     if quick_demo_failed
                     else _dispatch_quick_demo_setup(replacement, source=market_source)
                 )
+                long_dispatch_result = _publish_long_candidate(
+                    replacement, source=market_source, research_result=result,
+                )
                 self._cycles_started += 1
                 due_attempts.append({
                     "symbol": schedule["symbol"],
@@ -284,6 +381,7 @@ class ResearchScheduleWorker:
                     "status": "completed",
                     "result": result,
                     "quick_demo_dispatch": dispatch_result,
+                    "long_trading_dispatch": long_dispatch_result,
                 })
             except ValueError as exc:
                 message = str(exc)
@@ -338,6 +436,7 @@ class ResearchScheduleWorker:
             and not position_monitor_failed
             and not quick_demo_failed
             and not broker_quick_failed
+            and not long_trading_failed
             and not schedule_blocked
         ):
             self._last_successful_poll_at = self._last_poll_at
@@ -347,6 +446,7 @@ class ResearchScheduleWorker:
             "attempts": due_attempts,
             "quick_demo": self._last_quick_demo_result,
             "broker_quick": self._last_broker_quick_result,
+            "long_trading": self._last_long_trading_result,
             "position_monitor": self._last_position_monitor_result,
         }
 
