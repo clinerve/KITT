@@ -1,6 +1,6 @@
 # KITT MQL5 Connector
 
-This Expert Advisor is KITT's sole MT5 terminal connector. It sends authenticated telemetry and approved signals directly from MetaTrader 5 to KITT, and supports Demo execution plus Live execution behind explicit server-side account-bound authorization. Live execution requires both the EA input and a separate explicit account-bound KITT permission for the selected strategy: Quick or Long.
+This Expert Advisor is KITT's sole MT5 terminal connector. It sends authenticated telemetry and approved signals directly from MetaTrader 5 to KITT. Broker order execution is disabled by default; Demo or Live execution requires deliberate EA opt-in plus the matching server-side account-bound authorization. Live Quick and Live Long permissions are separate.
 
 ## What it sends
 
@@ -69,8 +69,8 @@ You can also compile manually:
 - `HeartbeatSeconds`: 15 (telemetry cadence; independent of signal polling).
 - `CandleSyncSeconds`: 60.
 - `SignalPollSeconds`: 2 (allowed range 1–120 seconds). A one-second EA scheduler keeps signal polling independent from the slower telemetry heartbeat.
-- `EnableDemoOrderExecution`: `true` by default. Demo execution still requires an exact matching Demo/Trial account and server.
-- `EnableLiveOrderExecution`: `true` by default. This only makes the EA pathway available; a REAL account still requires explicit KITT account-bound arming and all independent execution/risk checks.
+- `EnableDemoOrderExecution`: `false` by default. Enable only for a deliberate, supervised Demo execution test after telemetry validation.
+- `EnableLiveOrderExecution`: `false` by default. Keep disabled during integration and testing.
 - `ExecutionPollSeconds`: 2 (allowed range 1–120 seconds).
 - `MaxExecutionSlippagePoints`: 20 (allowed range 0–100).
 - `KittMagicNumber`: `6121101` (positive identifier used to tag KITT orders).
@@ -155,7 +155,7 @@ marker before `OrderSend`; uncertain outcomes are reported as `UNKNOWN` and are
 not automatically retried. This prevents duplicate submission after a lost
 response, but uncertain cases require broker reconciliation.
 
-`EnableDemoOrderExecution` and `EnableLiveOrderExecution` are **true by default**. The Live input is not authorization: real-money entries remain blocked unless KITT explicitly arms the exact Real account. Demo entries require the actual MT5 Demo account mode, a Demo/Trial server and exact broker/login/server/terminal checks. Live Quick entries require the actual Real account mode, the exact broker/login/server, an explicitly armed Quick permission capped at 0.25% risk per position, and the EA Live input; they must also be bound to an active Quick session. Live Long entries require the actual Real account mode, the exact broker/login/server, the separate explicitly armed Long permission capped at 0.25% risk per position, an active Long runtime and the EA Live input. Disarming either strategy blocks its new OPEN commands without disabling protective MODIFY/CLOSE commands for already-owned positions.
+`EnableDemoOrderExecution`, `EnableLiveOrderExecution` and `EnableLiveLongExecution` are **false by default**. The Live input is not authorization: real-money entries remain blocked unless KITT explicitly arms the exact Real account. Demo entries require the actual MT5 Demo account mode, a Demo/Trial server and exact broker/login/server/terminal checks. Live Quick entries require the actual Real account mode, the exact broker/login/server, an explicitly armed Quick permission capped at 0.25% risk per position, and the EA Live input; they must also be bound to an active Quick session. Live Long entries require the actual Real account mode, the exact broker/login/server, the separate explicitly armed Long permission capped at 0.25% risk per position, an active Long runtime and the EA Live input. Disarming either strategy blocks its new OPEN commands without disabling protective MODIFY/CLOSE commands for already-owned positions.
 
 ## Quick and Long Trading command compatibility
 

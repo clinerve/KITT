@@ -62,6 +62,13 @@ Write-Host "Compiling KITT telemetry bridge with MetaEditor..."
 Write-Host "Source: $resolvedSource"
 Write-Host "Log:    $resolvedLog"
 
+$compiledPath = [System.IO.Path]::ChangeExtension($resolvedSource, ".ex5")
+
+# A previous build must not make a failed compile look successful.
+if (Test-Path -LiteralPath $compiledPath -PathType Leaf) {
+    Remove-Item -LiteralPath $compiledPath -Force
+}
+
 $process = Start-Process -FilePath $resolvedEditor -ArgumentList $arguments -Wait -PassThru
 
 if ($process.ExitCode -ne 0) {

@@ -168,6 +168,8 @@ def test_mql5_compile_helper_requires_zero_errors_and_ignores_binary_artifacts()
     assert "/log:" in script
     assert "Result:\\s*0 errors" in script
     assert "Do not attach this EA" in script
+    assert "Remove-Item -LiteralPath $compiledPath -Force" in script
+    assert "if ($process.ExitCode -ne 0)" in script
     ignore = (SOURCE.parents[2] / ".gitignore").read_text(encoding="utf-8")
     assert "*.ex5" in ignore
 
@@ -216,9 +218,9 @@ def test_execution_module_separately_gates_demo_and_live_account_modes():
     assert "EnableDemoOrderExecution" in source
     assert "EnableLiveOrderExecution" in source
     assert "EnableLiveLongExecution" in source
-    assert "input bool EnableDemoOrderExecution = true;" in SOURCE.read_text(encoding="utf-8")
-    assert "input bool EnableLiveOrderExecution = true;" in SOURCE.read_text(encoding="utf-8")
-    assert "input bool EnableLiveLongExecution = true;" in SOURCE.read_text(encoding="utf-8")
+    assert "input bool EnableDemoOrderExecution = false;" in SOURCE.read_text(encoding="utf-8")
+    assert "input bool EnableLiveOrderExecution = false;" in SOURCE.read_text(encoding="utf-8")
+    assert "input bool EnableLiveLongExecution = false;" in SOURCE.read_text(encoding="utf-8")
     assert "ACCOUNT_TRADE_MODE_DEMO" in source
     assert "ACCOUNT_TRADE_MODE_REAL" in source
     assert "bool live_ok = (EnableLiveOrderExecution || EnableLiveLongExecution)" in source
