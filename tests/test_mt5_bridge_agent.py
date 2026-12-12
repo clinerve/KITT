@@ -279,3 +279,9 @@ def test_python_bridge_missing_account_trade_mode_fails_closed(monkeypatch):
     payload = bridge._account_payload("HEADWAY", "123456", "Headway-Demo")
 
     assert payload["account_trade_mode"] == "UNKNOWN"
+
+
+def test_python_bridge_rejects_non_integer_account_trade_mode(monkeypatch):
+    bridge, mt5 = _load_bridge(monkeypatch)
+    assert bridge._account_trade_mode(types.SimpleNamespace(trade_mode=0.5)) == "UNKNOWN"
+    assert bridge._account_trade_mode(types.SimpleNamespace(trade_mode="0")) == "UNKNOWN"
