@@ -106,6 +106,10 @@ def test_mql5_bridge_matches_authenticated_heartbeat_contract():
         "candle_batches",
         "instruments",
         "account_currency",
+        "account_trade_mode",
+        "ACCOUNT_TRADE_MODE_DEMO",
+        "ACCOUNT_TRADE_MODE_REAL",
+        "ACCOUNT_TRADE_MODE_CONTEST",
         "trade_tick_value",
         "SYMBOL_TRADE_TICK_VALUE_LOSS",
         "SYMBOL_TRADE_TICK_VALUE_PROFIT",
@@ -283,3 +287,9 @@ def test_execution_poll_is_separate_from_signal_and_heartbeat_polling():
     assert "/bridge/execution/poll" in module
     assert "ExecutionPollSeconds" in module
     assert "SignalPollSeconds" not in module
+
+
+def test_mql5_bridge_unknown_account_mode_fails_closed():
+    source = SOURCE.read_text(encoding="utf-8")
+    assert 'trade_mode==ACCOUNT_TRADE_MODE_CONTEST ? "CONTEST" : "UNKNOWN"' in source
+    assert 'trade_mode==ACCOUNT_TRADE_MODE_CONTEST ? "CONTEST" : "CONTEST"' not in source
