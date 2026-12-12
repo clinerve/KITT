@@ -511,3 +511,46 @@ def test_netting_reversal_with_residual_opposite_exposure_stays_open(ledger_env)
     assert row["status"] == "OPEN"
     assert result["held_partial_closure_count"] == 1
     assert result["closure_accounting_status"] == "held_open_netting_reversal_requires_review"
+
+
+def test_long_ledger_reconciliation_is_order_independent_and_replay_safe(ledger_env):
+    owner, bridge, connect = ledger_env
+    _insert_open_ledger(connect, owner, "7024")
+    deals = [
+        _owned_deal(owner, "7024", "IN", volume=0.10, commission=-0.10),
+        _owned_deal(owner, "7024", "OUT", volume=0.04, profit=0.60, commission=-0.04),
+    ]
+    deals[0]["time_msc"] = 1000
+    deals[1]["time_msc"] = 2000
+
+    # The ledger uses broker deal facts, not the order in which pages arrived.
+    first = ownership.reconcile_long_position_ledger(
+        "profile-ledger", bridge, deals, positions_complete=True,
+    )
+    reordered = ownership.reconcile_long_position_ledger(
+        "profile-ledger", bridge, list(reversed(deals)), positions_complete=True,
+    )
+    with connect() as db:
+        row = db.execute(
+            """SELECT status,volume,gross_pnl,commission,net_pnl
+               FROM long_trading_position_ledger WHERE position_ticket='7024'"""
+        ).fetchone()
+    assert row["status"] == "OPEN"
+    assert row["volume"] == pytest.approx(0.10)
+    assert row["gross_pnl"] == pytest.approx(0.60)
+    assert row["commission"] == pytest.approx(-0.14)
+    assert row["net_pnl"] == pytest.approx(0.46)
+    assert first["position_ledger"] == reordered["position_ledger"]
+
+    # Replaying an identical broker history must not double-count P/L or costs.
+    ownership.reconcile_long_position_ledger(
+        "profile-ledger", bridge, deals, positions_complete=True,
+    )
+    with connect() as db:
+        replayed = db.execute(
+            """SELECT gross_pnl,commission,swap,fees,net_pnl
+               FROM long_trading_position_ledger WHERE position_ticket='7024'"""
+        ).fetchone()
+    assert replayed["gross_pnl"] == pytest.approx(0.60)
+    assert replayed["commission"] == pytest.approx(-0.14)
+    assert replayed["net_pnl"] == pytest.approx(0.46)
