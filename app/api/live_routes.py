@@ -1,6 +1,6 @@
 from fastapi import APIRouter, HTTPException, Request
 from pydantic import BaseModel, Field, ConfigDict, model_validator
-from typing import Literal
+from typing import Any, Literal
 import math
 from app.core.config import settings
 from app.live.broker import (
