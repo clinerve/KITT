@@ -1131,7 +1131,11 @@ bool SendHeartbeat()
                            response_body, response_headers);
    if(status < 200 || status >= 300)
    {
-      PrintFormat("KITT bridge: heartbeat failed; HTTP=%d error=%d", status, GetLastError());
+      string rejection_body = CharArrayToString(response_body, 0, WHOLE_ARRAY, CP_UTF8);
+      if(StringLen(rejection_body) > 700)
+         rejection_body = StringSubstr(rejection_body, 0, 700);
+      PrintFormat("KITT bridge: heartbeat failed; HTTP=%d error=%d; response=%s",
+                  status, GetLastError(), rejection_body);
       return false;
    }
 
