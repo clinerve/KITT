@@ -360,3 +360,51 @@ def test_authenticated_profile_scan_preserves_quick_owner_when_long_is_inactive(
     )
 
     assert captured["owner_strategy"] == "QUICK"
+
+
+def test_authenticated_profile_scan_does_not_publish_with_stale_candles(monkeypatch):
+    from app.live import signal_delivery
+
+    published = []
+    monkeypatch.setattr(mt5_candle_sync, "get_market_session", lambda symbol: {
+        "symbol": symbol, "state": "OPEN", "reason": "TEST_SESSION_OPEN",
+        "existing_positions_policy": "NORMAL_RISK_MANAGEMENT",
+    })
+    monkeypatch.setattr(mt5_candle_sync, "record_market_session_state", lambda session: {"persisted": True})
+    monkeypatch.setattr(mt5_candle_sync, "get_bridge_status", lambda profile_id: {
+        "connected": True, "authenticated": True, "account_snapshot_usable": True,
+        "positions_truncated": False,
+        "instruments": [{"symbol": "EURUSD", "quote_fresh": True, "quote_usable": True}],
+    })
+    monkeypatch.setattr(mt5_candle_sync, "import_market_csv", lambda **kwargs: {"inserted": 100})
+    monkeypatch.setattr(mt5_candle_sync, "record_feed_result", lambda **kwargs: None)
+    monkeypatch.setattr(mt5_candle_sync, "get_market_data", lambda **kwargs: [{}] * 100)
+    monkeypatch.setattr(mt5_candle_sync, "market_data_freshness", lambda *args, **kwargs: {"status": "stale_feed"})
+    monkeypatch.setattr(mt5_candle_sync, "process_active_quick_demo_sessions", lambda **kwargs: {"status": "completed"})
+    monkeypatch.setattr(
+        mt5_candle_sync, "scan_live_market",
+        lambda **kwargs: {"status": "completed", "setup": {"id": "setup-stale", "status": "PENDING"}},
+    )
+    monkeypatch.setattr(
+        mt5_candle_sync, "dispatch_research_setup_to_demo_if_enabled",
+        lambda *args, **kwargs: {"status": "held"},
+    )
+    monkeypatch.setattr(
+        "app.services.long_trading_ownership.read_long_trading_activation",
+        lambda profile_id: {"enabled": False},
+    )
+    monkeypatch.setattr(
+        signal_delivery, "publish_research_scan_if_eligible",
+        lambda *args, **kwargs: published.append(True) or {"status": "published"},
+    )
+
+    batch = MT5CandleBatch(symbol="EURUSD", timeframe="M15", candles=_rows(100, step=900))
+    result = mt5_candle_sync.sync_mt5_candle_batches(
+        "HEADWAY", "123456", [batch], profile_id="profile-stale-candles",
+    )
+
+    assert published == []
+    scan = result["results"][0]["research_scan"]
+    assert scan["mql5_signal_delivery"]["status"] == "held_session_or_recovery_gate"
+    assert "FRESH_CANDLES_REQUIRED" in scan["session_policy"]["resume_blockers"]
+
