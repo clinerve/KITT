@@ -459,8 +459,9 @@ def test_mql5_audit_lane_sorts_history_by_time_and_ticket_before_paging():
     assert "struct KITTDealHistoryRef" in source
     assert "void SortKITTDealHistoryRefs" in source
     assert "SortKITTDealHistoryRefs(history_refs, 0, history_ref_count - 1)" in audit
-    assert "history_refs[i].time_msc = time_msc;" in audit
-    assert "history_refs[i].ticket = ticket;" in audit
+    assert "history_refs[history_ref_count].time_msc = time_msc;" in audit
+    assert "history_refs[history_ref_count].ticket = ticket;" in audit
+    assert "history_ref_count++;" in audit
     assert "ulong ticket = history_refs[i].ticket;" in audit
     assert "long time_msc = history_refs[i].time_msc;" in audit
     assert "HistoryDealGetTicket(i)" in audit
