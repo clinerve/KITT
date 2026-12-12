@@ -109,8 +109,6 @@ def test_bind_quick_session_ownership_is_monitoring_only(monkeypatch):
     assert result["execution_enabled"] is False
     assert result["order_submission_enabled"] is False
     assert result["position_closure_enabled"] is False
-    assert result["order_submission_enabled"] is True
-    assert result["position_closure_enabled"] is True
     assert result["position_closure_enabled"] is False
 
 
