@@ -216,10 +216,14 @@
       const state = session.state || "UNKNOWN";
       const gate = policy.allow_new_positions === true ? "Entry gate ready" : "New entries held";
       const blockers = (policy.resume_blockers || []).join(", ");
+      const quick = policy.quick_reconciliation_ready === true ? "Quick reconciled" : "Quick held";
+      const long = policy.long_reconciliation_ready === true ? "Long reconciled" : "Long held";
+      const candle = response?.candle_freshness?.status || "candle state unavailable";
       setText(prefix + "State", state + " · " + gate);
       setText(prefix + "Detail",
         (session.reason || "Session reason unavailable") + " · " +
-        (session.schedule_source || "Unknown schedule") +
+        (session.schedule_source || "Unknown schedule") + " · " +
+        quick + " · " + long + " · " + candle +
         (blockers ? " · " + blockers : ""));
     };
     renderSession("overviewEurSession", value(7));
