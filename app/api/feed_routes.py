@@ -194,7 +194,7 @@ def market_session(symbol: str, profile_id: str = "default"):
         # profile that has intentionally selected Quick or Long exclusively.
         from app.services.long_trading_ownership import read_long_trading_activation
         long_activation = read_long_trading_activation(profile_id)
-        active_owner = "LONG" if long_activation.get("enabled") is True else "QUICK"
+        active_owner = "LONG" if (long_activation.get("enabled") is True or long_activation.get("configured_enabled") is True) else "QUICK"
         owner_reconciled = long_reconciled if active_owner == "LONG" else quick_reconciled
         policy = build_market_session_policy(
             session,
