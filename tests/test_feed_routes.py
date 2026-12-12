@@ -30,6 +30,7 @@ def test_feed_status_passes_exact_source_filter(monkeypatch):
 def test_recovery_owner_uses_quick_when_long_is_not_configured():
     owner, ready = feed_routes._active_recovery_owner(
         {"enabled": False, "configured_enabled": False},
+        {"long_trading_required": False},
         quick_ready=True,
         long_ready=False,
     )
@@ -40,6 +41,7 @@ def test_recovery_owner_uses_quick_when_long_is_not_configured():
 def test_recovery_owner_uses_long_when_long_is_configured():
     owner, ready = feed_routes._active_recovery_owner(
         {"enabled": True, "configured_enabled": True},
+        {"long_trading_required": True},
         quick_ready=True,
         long_ready=False,
     )
@@ -50,6 +52,19 @@ def test_recovery_owner_uses_long_when_long_is_configured():
 def test_recovery_owner_does_not_fall_back_to_quick_when_long_is_temporarily_paused():
     owner, ready = feed_routes._active_recovery_owner(
         {"enabled": False, "configured_enabled": True},
+        {"long_trading_required": True},
+        quick_ready=True,
+        long_ready=False,
+    )
+    assert owner == "LONG"
+    assert ready is False
+
+
+
+def test_recovery_owner_preserves_long_when_disabled_positions_still_require_management():
+    owner, ready = feed_routes._active_recovery_owner(
+        {"enabled": False, "configured_enabled": False},
+        {"long_trading_required": True},
         quick_ready=True,
         long_ready=False,
     )
