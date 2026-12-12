@@ -22,6 +22,20 @@ from app.live.bridge import get_bridge_status
 router = APIRouter(prefix="/feed-api", tags=["Market Data Feed"])
 
 
+def _active_recovery_owner(long_activation: dict, quick_ready: bool, long_ready: bool) -> tuple[str, bool]:
+    """Select the configured strategy's own reconciliation gate.
+
+    A configured Long runtime remains the owner while temporarily paused by a
+    disconnected bridge; it must not silently fall back to Quick ownership.
+    """
+    long_configured = (
+        long_activation.get("enabled") is True
+        or long_activation.get("configured_enabled") is True
+    )
+    owner = "LONG" if long_configured else "QUICK"
+    return owner, long_ready if owner == "LONG" else quick_ready
+
+
 class FeedIngestionRequest(BaseModel):
     symbol: str = Field(min_length=3, max_length=12)
     timeframe: str = Field(min_length=2, max_length=4)
@@ -194,8 +208,9 @@ def market_session(symbol: str, profile_id: str = "default"):
         # profile that has intentionally selected Quick or Long exclusively.
         from app.services.long_trading_ownership import read_long_trading_activation
         long_activation = read_long_trading_activation(profile_id)
-        active_owner = "LONG" if (long_activation.get("enabled") is True or long_activation.get("configured_enabled") is True) else "QUICK"
-        owner_reconciled = long_reconciled if active_owner == "LONG" else quick_reconciled
+        active_owner, owner_reconciled = _active_recovery_owner(
+            long_activation, quick_reconciled, long_reconciled,
+        )
         policy = build_market_session_policy(
             session,
             quotes_fresh=instrument.get("quote_fresh") is True and instrument.get("quote_usable") is True,
