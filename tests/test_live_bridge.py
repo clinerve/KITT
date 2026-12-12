@@ -820,3 +820,46 @@ def test_first_authenticated_heartbeat_pins_exact_mt5_server(tmp_path):
         with get_connection() as db:
             db.execute("DELETE FROM live_bridge_heartbeats WHERE profile_id=?", (profile_id,))
             db.execute("DELETE FROM live_broker_profiles WHERE profile_id=?", (profile_id,))
+
+
+
+def test_rejected_heartbeat_rolls_back_first_server_pin(tmp_path, monkeypatch):
+    import json
+    from app.db import database
+    from app.api.live_routes import BridgeHeartbeatRequest
+    from app.db.database import get_connection
+    from app.live.accounts import bind_profile_broker, get_profile_broker, initialise_broker_profile_schema
+    from app.live.bridge import initialise_live_bridge_schema, record_bridge_heartbeat
+
+    monkeypatch.setattr(database, "DATABASE_PATH", tmp_path / "server-pin-rollback.db")
+    initialise_broker_profile_schema()
+    initialise_live_bridge_schema()
+    profile_id = "server-pin-rollback"
+    bind_profile_broker(profile_id, "HEADWAY", "server-pin-account")
+    with get_connection() as db:
+        db.execute("""INSERT INTO live_bridge_deals (
+            profile_id, broker, account_id, server_name, ticket, position_id, symbol,
+            time_msc, payload_json, first_seen_at, last_seen_at
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""", (
+            profile_id, "HEADWAY", "another-account", "Headway-Other", "collision-ticket",
+            "position-1", "XAUUSD", 1000, json.dumps({"ticket": "collision-ticket"}),
+            "now", "now",
+        ))
+    payload = BridgeHeartbeatRequest(
+        broker="HEADWAY", account_id="server-pin-account", server="Headway-Demo",
+        terminal_connected=True, authenticated=True, trading_allowed=True,
+        deals=[{
+            "ticket": "collision-ticket", "position_id": "position-1", "symbol": "XAUUSD",
+            "direction": "BUY", "entry": "OUT", "volume": 0.01, "price": 2300.0,
+            "profit": 0.0, "commission": 0.0, "swap": 0.0, "fee": 0.0,
+            "magic": 1, "comment": "test", "time_msc": 1000,
+        }],
+    )
+    with pytest.raises(ValueError, match="another broker account or MT5 server"):
+        record_bridge_heartbeat(profile_id, payload)
+    assert get_profile_broker(profile_id)["server_name"] is None
+    with get_connection() as db:
+        heartbeat = db.execute(
+            "SELECT 1 FROM live_bridge_heartbeats WHERE profile_id=?", (profile_id,)
+        ).fetchone()
+    assert heartbeat is None
