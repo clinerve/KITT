@@ -347,3 +347,19 @@ def test_mql5_default_deal_history_lookback_passes_startup_validation():
     source = SOURCE.read_text(encoding="utf-8")
     assert "input int DealHistoryLookbackHours = 2160;" in source
     assert "DealHistoryLookbackHours < 1 || DealHistoryLookbackHours > 2160" in source
+
+def test_mql5_position_snapshot_marks_unreadable_positions_incomplete():
+    source = SOURCE.read_text(encoding="utf-8")
+    start = source.index("string BuildPositionSnapshot(")
+    end = source.index("string BuildHeartbeatPayload(", start)
+    snapshot = source[start:end]
+    failed_selection = snapshot.index("if(ticket == 0 || !PositionSelectByTicket(ticket))")
+    failed_selection_flag = snapshot.index("truncated = true;", failed_selection)
+    invalid_position = snapshot.index("if(!IsFinitePositive(volume)", failed_selection)
+    invalid_position_flag = snapshot.index("truncated = true;", invalid_position)
+    assert failed_selection_flag < snapshot.index("continue;", failed_selection_flag)
+    assert invalid_position_flag < snapshot.index("continue;", invalid_position_flag)
+    assert "!MathIsValidNumber(stop_loss)" in snapshot
+    assert "!MathIsValidNumber(take_profit)" in snapshot
+    assert "|| !digits_valid || digits < 0 || digits > 10" in snapshot
+    assert "A partial" in snapshot
