@@ -841,6 +841,12 @@ void AppendJsonItem(string &array_json, const string item, int &count)
 
 string BuildHeartbeatPayload(const bool include_candles)
 {
+   // Never reuse a pending checkpoint from a payload that was not actually sent.
+   // In particular, an account/server identity mismatch must not persist a
+   // checkpoint prepared by a previous failed heartbeat.
+   g_pending_deal_cursor_valid = false;
+   g_pending_audit_cursor_valid = false;
+
    bool terminal_connected = (bool)TerminalInfoInteger(TERMINAL_CONNECTED);
    long actual_login = AccountInfoInteger(ACCOUNT_LOGIN);
    string actual_server = AccountInfoString(ACCOUNT_SERVER);
