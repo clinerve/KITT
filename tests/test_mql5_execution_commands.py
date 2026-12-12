@@ -822,3 +822,61 @@ def test_delivered_long_open_can_be_acknowledged_after_runtime_is_disabled(comma
     assert row["state"] == "EXECUTED"
     assert row["terminal_ticket"] == "90099"
     assert row["filled_volume"] == pytest.approx(0.25)
+
+def test_delivered_command_timeout_becomes_unknown_and_accepts_late_terminal_result(command_db, demo_account):
+    command = commands.poll_demo_execution_commands(
+        "profile-a", terminal_id="terminal-timeout"
+    )["commands"][0]
+    with command_db() as db:
+        db.execute(
+            "UPDATE mt5_execution_commands SET expires_at=? WHERE command_id=?",
+            ((datetime.now(timezone.utc) - timedelta(seconds=1)).isoformat(), command["command_id"]),
+        )
+
+    commands.poll_demo_execution_commands("profile-a", terminal_id="terminal-timeout")
+    with command_db() as db:
+        row = db.execute(
+            "SELECT state FROM mt5_execution_commands WHERE command_id=?",
+            (command["command_id"],),
+        ).fetchone()
+    assert row["state"] == "UNKNOWN"
+
+    result = commands.acknowledge_demo_execution_command(
+        "profile-a", command["command_id"], terminal_id="terminal-timeout",
+        outcome="EXECUTED", terminal_ticket="90100",
+        fill_price=1.1003, filled_volume=0.25,
+    )
+    assert result["state"] == "EXECUTED"
+
+
+def test_command_reconciliation_requires_exact_mt5_server_binding(command_db, demo_account):
+    command = commands.poll_demo_execution_commands(
+        "profile-a", terminal_id="terminal-server"
+    )["commands"][0]
+    commands.acknowledge_demo_execution_command(
+        "profile-a", command["command_id"], terminal_id="terminal-server",
+        outcome="UNKNOWN", reason="response interrupted",
+    )
+    with command_db() as db:
+        db.execute(
+            "UPDATE mt5_execution_commands SET server_name='Headway-OtherServer' WHERE command_id=?",
+            (command["command_id"],),
+        )
+
+    result = commands.reconcile_demo_execution_commands(
+        "profile-a", broker="HEADWAY", account_id="12345",
+        server_name="Headway-Demo", positions=[],
+        deals=[{
+            "ticket": "deal-wrong-server",
+            "comment": "KITT:" + command["command_id"][:16],
+            "entry": "IN", "price": 1.1002, "volume": 0.25,
+        }],
+    )
+
+    assert result == {"matched": 0, "updated": 0}
+    with command_db() as db:
+        row = db.execute(
+            "SELECT state FROM mt5_execution_commands WHERE command_id=?",
+            (command["command_id"],),
+        ).fetchone()
+    assert row["state"] == "UNKNOWN"
