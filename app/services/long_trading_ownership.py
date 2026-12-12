@@ -542,6 +542,43 @@ def reconcile_long_position_ledger(profile_id: str, bridge_snapshot: dict[str, A
                 AND position_ticket=? AND status='OPEN'""",
                 (now,gross,commission,swap,fees,gross+commission+swap+fees,now,
                  profile_id,ownership["broker"],ownership["broker_account_id"],ownership["server_name"],ticket))
+        # Broker history can be corrected or enriched after a position was first
+        # closed. Reconcile the P/L of already-closed rows whenever the currently
+        # supplied history still proves zero residual exposure; never silently
+        # overwrite a closed result from incomplete or contradictory evidence.
+        held_closed_late_updates = 0
+        reconciled_closed_late_updates = 0
+        if positions_complete:
+            for ticket, values in totals.items():
+                if ticket in open_tickets:
+                    continue
+                prior_closed = db.execute("""SELECT 1 FROM long_trading_position_ledger
+                    WHERE profile_id=? AND broker=? AND broker_account_id=?
+                    AND lower(server_name)=lower(?) AND position_ticket=? AND status='CLOSED'""",
+                    (profile_id, ownership["broker"], ownership["broker_account_id"],
+                     ownership["server_name"], ticket)).fetchone()
+                if prior_closed is None:
+                    continue
+                entry_volume = float(values.get("entry_volume", 0.0))
+                exit_volume = float(values.get("exit_volume", 0.0))
+                signed_volume = float(values.get("signed_volume", 0.0))
+                tolerance = max(1e-8, entry_volume * 1e-6)
+                if (entry_volume <= 0 or exit_volume + tolerance < entry_volume
+                        or abs(signed_volume) > tolerance):
+                    held_closed_late_updates += 1
+                    continue
+                gross = float(values["gross"])
+                commission = float(values["commission"])
+                swap = float(values["swap"])
+                fees = float(values["fees"])
+                db.execute("""UPDATE long_trading_position_ledger SET
+                    gross_pnl=?,commission=?,swap=?,fees=?,net_pnl=?,last_reconciled_at=?
+                    WHERE profile_id=? AND broker=? AND broker_account_id=?
+                    AND lower(server_name)=lower(?) AND position_ticket=? AND status='CLOSED'""",
+                    (gross, commission, swap, fees, gross+commission+swap+fees, now,
+                     profile_id, ownership["broker"], ownership["broker_account_id"],
+                     ownership["server_name"], ticket))
+                reconciled_closed_late_updates += 1
         rows = db.execute("""SELECT status,COUNT(*) AS count,COALESCE(SUM(net_pnl),0) AS net_pnl
             FROM long_trading_position_ledger WHERE profile_id=? AND broker=? AND broker_account_id=?
             AND lower(server_name)=lower(?) GROUP BY status""",
@@ -550,10 +587,13 @@ def reconcile_long_position_ledger(profile_id: str, bridge_snapshot: dict[str, A
         "held_open_incomplete_position_snapshot" if not positions_complete else
         "held_open_netting_reversal_requires_review"
         if any(values.get("has_inout") for values in totals.values()) and held_partial_closures else
-        "held_open_insufficient_exit_volume" if held_partial_closures else "complete"
+        "held_open_insufficient_exit_volume" if held_partial_closures else
+        "held_closed_late_deal_evidence_requires_review" if held_closed_late_updates else "complete"
     )
     return {"ownership_verified": True, "open_position_count": len(open_tickets),
             "positions_complete": positions_complete,
             "held_partial_closure_count": held_partial_closures,
+            "held_closed_late_update_count": held_closed_late_updates,
+            "reconciled_closed_late_update_count": reconciled_closed_late_updates,
             "closure_accounting_status": closure_status,
             "position_ledger": [dict(r) for r in rows]}

@@ -307,6 +307,65 @@ def test_cumulative_partial_exits_do_not_close_against_remaining_volume(ledger_e
 
 
 
+def test_late_broker_deal_revision_reconciles_already_closed_pnl(ledger_env):
+    owner, bridge, connect = ledger_env
+    _insert_open_ledger(connect, owner, "7022")
+    opening = _owned_deal(owner, "7022", "IN", commission=-0.10)
+    closing = _owned_deal(owner, "7022", "OUT", profit=1.50, commission=-0.15)
+    first = ownership.reconcile_long_position_ledger(
+        "profile-ledger", bridge, [opening, closing], positions_complete=True,
+    )
+    assert first["closure_accounting_status"] == "complete"
+    with connect() as db:
+        before = db.execute(
+            "SELECT status,net_pnl FROM long_trading_position_ledger WHERE position_ticket='7022'"
+        ).fetchone()
+    assert before["status"] == "CLOSED"
+    assert before["net_pnl"] == pytest.approx(1.25)
+
+    # The broker later enriches the same deal ticket with its final commission.
+    corrected_closing = {**closing, "commission": -0.30}
+    second = ownership.reconcile_long_position_ledger(
+        "profile-ledger", bridge, [opening, corrected_closing], positions_complete=True,
+    )
+    with connect() as db:
+        after = db.execute(
+            "SELECT status,commission,net_pnl FROM long_trading_position_ledger WHERE position_ticket='7022'"
+        ).fetchone()
+    assert after["status"] == "CLOSED"
+    assert after["commission"] == pytest.approx(-0.40)
+    assert after["net_pnl"] == pytest.approx(1.10)
+    assert second["reconciled_closed_late_update_count"] == 1
+
+
+def test_closed_ledger_flags_late_history_that_no_longer_proves_flat(ledger_env):
+    owner, bridge, connect = ledger_env
+    _insert_open_ledger(connect, owner, "7023")
+    opening = _owned_deal(owner, "7023", "IN", volume=0.10)
+    closing = _owned_deal(owner, "7023", "OUT", volume=0.10, profit=1.0)
+    ownership.reconcile_long_position_ledger(
+        "profile-ledger", bridge, [opening, closing], positions_complete=True,
+    )
+    late_reversal = _owned_deal(
+        owner, "7023", "INOUT", volume=0.20, direction="SELL",
+    )
+    late_reversal["ticket"] = "deal-7023-late-reversal"
+    result = ownership.reconcile_long_position_ledger(
+        "profile-ledger", bridge, [opening, closing, late_reversal],
+        positions_complete=True,
+    )
+    with connect() as db:
+        row = db.execute(
+            "SELECT status,net_pnl FROM long_trading_position_ledger WHERE position_ticket='7023'"
+        ).fetchone()
+    # Do not rewrite a closed ledger row from contradictory evidence. Surface
+    # the conflict for review rather than silently accepting stale accounting.
+    assert row["status"] == "CLOSED"
+    assert row["net_pnl"] == pytest.approx(1.0)
+    assert result["held_closed_late_update_count"] == 1
+    assert result["closure_accounting_status"] == "held_closed_late_deal_evidence_requires_review"
+
+
 def test_netting_reversal_replays_directional_residual_and_confirms_close(ledger_env):
     owner, bridge, connect = ledger_env
     _insert_open_ledger(connect, owner, "7020")
