@@ -60,6 +60,10 @@ def test_market_session_route_uses_only_fresh_broker_session_state(
         "authenticated": connected,
         "account_snapshot_usable": connected,
         "positions_truncated": False,
+        "broker": "HEADWAY",
+        "account_id": "6475712",
+        "server": "Headway-Demo",
+        "last_seen_at": "2026-12-14T15:00:00+00:00",
         "instruments": [{
             "symbol": "EURUSD",
             "trade_session_known": True,
@@ -92,6 +96,10 @@ def test_market_session_route_uses_only_fresh_broker_session_state(
     monkeypatch.setattr(feed_routes, "get_market_recovery_evidence", lambda profile_id, symbol: {
         "items": [{
             "evidence": {
+                "bridge_last_seen_at": "2026-12-14T15:00:00+00:00",
+                "broker": "HEADWAY",
+                "account_id": "6475712",
+                "server": "Headway-Demo",
                 "execution_command_reconciliation": {"unresolved_count": 0},
                 "quick_reconciliation_ready": True,
                 "long_reconciliation_ready": True,
