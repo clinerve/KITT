@@ -89,6 +89,7 @@ def initialise_live_bridge_schema() -> None:
             profile_id TEXT NOT NULL,
             broker TEXT NOT NULL,
             account_id TEXT NOT NULL,
+            server_name TEXT NOT NULL DEFAULT '',
             ticket TEXT NOT NULL,
             position_id TEXT NOT NULL,
             symbol TEXT NOT NULL,
@@ -96,11 +97,44 @@ def initialise_live_bridge_schema() -> None:
             payload_json TEXT NOT NULL,
             first_seen_at TEXT NOT NULL,
             last_seen_at TEXT NOT NULL,
-            PRIMARY KEY (profile_id, ticket))""")
+            PRIMARY KEY (profile_id, broker, account_id, server_name, ticket))""")
         deal_columns = {row["name"] for row in db.execute("PRAGMA table_info(live_bridge_deals)").fetchall()}
         if "server_name" not in deal_columns:
             # Legacy rows have no trustworthy server attribution and remain unassigned.
             db.execute("ALTER TABLE live_bridge_deals ADD COLUMN server_name TEXT")
+        deal_pk = [
+            row["name"] for row in sorted(
+                (row for row in db.execute("PRAGMA table_info(live_bridge_deals)").fetchall()
+                 if int(row["pk"] or 0) > 0),
+                key=lambda row: int(row["pk"]),
+            )
+        ]
+        expected_deal_pk = ["profile_id", "broker", "account_id", "server_name", "ticket"]
+        if deal_pk != expected_deal_pk:
+            # Migrate the former (profile_id, ticket) key without discarding history.
+            # Legacy rows with unknown server identity are retained under an empty key.
+            db.execute("DROP INDEX IF EXISTS idx_live_bridge_deals_profile_server_time")
+            db.execute("ALTER TABLE live_bridge_deals RENAME TO live_bridge_deals_legacy")
+            db.execute("""CREATE TABLE live_bridge_deals (
+                profile_id TEXT NOT NULL,
+                broker TEXT NOT NULL,
+                account_id TEXT NOT NULL,
+                server_name TEXT NOT NULL DEFAULT '',
+                ticket TEXT NOT NULL,
+                position_id TEXT NOT NULL,
+                symbol TEXT NOT NULL,
+                time_msc INTEGER NOT NULL,
+                payload_json TEXT NOT NULL,
+                first_seen_at TEXT NOT NULL,
+                last_seen_at TEXT NOT NULL,
+                PRIMARY KEY (profile_id, broker, account_id, server_name, ticket))""")
+            db.execute("""INSERT INTO live_bridge_deals (
+                profile_id, broker, account_id, server_name, ticket, position_id, symbol,
+                time_msc, payload_json, first_seen_at, last_seen_at
+            ) SELECT profile_id, broker, account_id, COALESCE(server_name, ''), ticket,
+                     position_id, symbol, time_msc, payload_json, first_seen_at, last_seen_at
+              FROM live_bridge_deals_legacy""")
+            db.execute("DROP TABLE live_bridge_deals_legacy")
         db.execute("""CREATE INDEX IF NOT EXISTS idx_live_bridge_deals_profile_server_time
             ON live_bridge_deals(profile_id, broker, account_id, server_name, time_msc DESC)""")
 
@@ -227,23 +261,11 @@ def record_bridge_heartbeat(profile_id: str, payload: Any) -> dict[str, Any]:
                          "account_trade_mode": payload.account_trade_mode},
                         separators=(",", ":"), allow_nan=False)))
         for deal in deals:
-            existing_deal = db.execute(
-                "SELECT broker, account_id, server_name FROM live_bridge_deals WHERE profile_id=? AND ticket=?",
-                (profile_id, deal["ticket"]),
-            ).fetchone()
-            if existing_deal is not None and (
-                str(existing_deal["broker"] or "").upper() != str(payload.broker or "").upper()
-                or str(existing_deal["account_id"] or "") != str(payload.account_id or "")
-                or str(existing_deal["server_name"] or "").casefold() != str(payload.server or "").strip().casefold()
-            ):
-                # The legacy primary key is (profile, ticket), not account-scoped.
-                # Refuse cross-account/server ticket collisions rather than overwrite evidence.
-                raise ValueError("Broker deal ticket collides with a record from another broker account or MT5 server.")
             db.execute("""INSERT INTO live_bridge_deals (
                 profile_id, broker, account_id, server_name, ticket, position_id, symbol,
                 time_msc, payload_json, first_seen_at, last_seen_at
             ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-            ON CONFLICT(profile_id, ticket) DO UPDATE SET
+            ON CONFLICT(profile_id, broker, account_id, server_name, ticket) DO UPDATE SET
                 broker=excluded.broker,
                 account_id=excluded.account_id,
                 server_name=excluded.server_name,

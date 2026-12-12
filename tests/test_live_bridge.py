@@ -863,3 +863,56 @@ def test_rejected_heartbeat_rolls_back_first_server_pin(tmp_path, monkeypatch):
             "SELECT 1 FROM live_bridge_heartbeats WHERE profile_id=?", (profile_id,)
         ).fetchone()
     assert heartbeat is None
+
+
+
+def test_legacy_deal_table_migrates_to_account_server_scoped_identity(tmp_path, monkeypatch):
+    from app.db import database
+    from app.live.bridge import initialise_live_bridge_schema
+
+    monkeypatch.setattr(database, "DATABASE_PATH", tmp_path / "legacy-deals.db")
+    with database.get_connection() as db:
+        db.execute("""CREATE TABLE live_bridge_deals (
+            profile_id TEXT NOT NULL,
+            broker TEXT NOT NULL,
+            account_id TEXT NOT NULL,
+            ticket TEXT NOT NULL,
+            position_id TEXT NOT NULL,
+            symbol TEXT NOT NULL,
+            time_msc INTEGER NOT NULL,
+            payload_json TEXT NOT NULL,
+            first_seen_at TEXT NOT NULL,
+            last_seen_at TEXT NOT NULL,
+            server_name TEXT,
+            PRIMARY KEY (profile_id, ticket)
+        )""")
+        db.execute("""INSERT INTO live_bridge_deals (
+            profile_id, broker, account_id, ticket, position_id, symbol,
+            time_msc, payload_json, first_seen_at, last_seen_at, server_name
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""", (
+            "legacy-profile", "HEADWAY", "legacy-account", "legacy-ticket",
+            "legacy-position", "EURUSD", 1234, '{"ticket":"legacy-ticket"}',
+            "first", "last", None,
+        ))
+
+    initialise_live_bridge_schema()
+
+    with database.get_connection() as db:
+        columns = db.execute("PRAGMA table_info(live_bridge_deals)").fetchall()
+        primary_key = [
+            row["name"] for row in sorted(
+                (row for row in columns if int(row["pk"] or 0) > 0),
+                key=lambda row: int(row["pk"]),
+            )
+        ]
+        row = db.execute(
+            """SELECT broker,account_id,server_name,ticket,payload_json
+               FROM live_bridge_deals WHERE profile_id=? AND ticket=?""",
+            ("legacy-profile", "legacy-ticket"),
+        ).fetchone()
+    assert primary_key == ["profile_id", "broker", "account_id", "server_name", "ticket"]
+    assert row["broker"] == "HEADWAY"
+    assert row["account_id"] == "legacy-account"
+    assert row["server_name"] == ""
+    assert row["ticket"] == "legacy-ticket"
+    assert row["payload_json"] == '{"ticket":"legacy-ticket"}'
