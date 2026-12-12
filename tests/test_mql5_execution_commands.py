@@ -362,7 +362,7 @@ def test_uncertain_demo_partial_close_reconciles_from_management_deal(command_db
         "profile-a", broker="HEADWAY", account_id="12345",
         server_name="Headway-Demo", positions=[],
         deals=[{
-            "ticket": "deal-close-1", "comment": "KITT-MGMT:" + close_id[:12],
+            "ticket": "deal-close-1", "position_id": "90001", "comment": "KITT-MGMT:" + close_id[:12],
             "entry": "OUT", "price": 1.1012, "volume": 0.10, "magic": 123456,
         }],
     )
