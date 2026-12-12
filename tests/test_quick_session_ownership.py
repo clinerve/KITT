@@ -200,6 +200,8 @@ def _pnl_dependencies(monkeypatch, *, status="RUNNING", bridge=None, history=Non
         "server": "Headway-Demo",
         "connected": True,
         "authenticated": True,
+        "account_snapshot_usable": True,
+        "positions_truncated": False,
         "account_currency": "USD",
     }
     snapshot.update(bridge or {})
@@ -622,7 +624,8 @@ def test_session_pnl_includes_close_deals_with_management_suffix(monkeypatch):
                       "server_name":"Headway-Demo","magic_number":12345,"comment_tag":"KQSESSION01"}
     bridge={
         "profile_id":"default","broker":"HEADWAY","account_id":"6475712","server":"Headway-Demo",
-        "connected":True,"authenticated":True,"account_currency":"USD","positions":[],
+        "connected":True,"authenticated":True,"account_snapshot_usable":True,
+        "positions_truncated":False,"account_currency":"USD","positions":[],
     }
     deal={
         "ticket":"deal-1","position_id":"9001","magic":12345,
