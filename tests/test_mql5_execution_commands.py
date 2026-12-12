@@ -702,3 +702,26 @@ def test_broker_quick_start_blocks_unowned_pending_generic_entries(command_db, d
             ("profile-a",),
         )
     commands.ensure_no_unowned_pending_open_commands("profile-a", "12345")
+
+def test_uncertain_long_close_reconciliation_rejects_other_strategy_comment(command_db, demo_account):
+    close_id = "1234567890abcdef1234567890abcdef"
+    with command_db() as db:
+        db.execute(
+            "INSERT INTO mt5_execution_commands (command_id,profile_id,signal_id,broker,account_id,server_name,command_type,position_ticket,close_volume,position_magic,position_comment,symbol,direction,volume,entry_price,max_entry_deviation,stop_loss,take_profit,risk_percent,risk_cash,estimated_margin,state,expires_at,created_at,updated_at) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
+            (close_id,"profile-a","position:90004:"+close_id,"HEADWAY","12345","Headway-Demo","CLOSE","90004",0.10,123456,"KLACCOUNT123456:abcdef012345","EURUSD","BUY",0.10,1.1010,0,1.0990,1.1030,0,0,0,"UNKNOWN",(datetime.now(timezone.utc)+timedelta(minutes=1)).isoformat(),datetime.now(timezone.utc).isoformat(),datetime.now(timezone.utc).isoformat()),
+        )
+    result = commands.reconcile_demo_execution_commands(
+        "profile-a", broker="HEADWAY", account_id="12345",
+        server_name="Headway-Demo", positions=[],
+        deals=[{
+            "ticket": "deal-foreign-close",
+            "comment": "KQOTHERACCOUNT:" + close_id[:12],
+            "entry": "OUT", "price": 1.1012, "volume": 0.10, "magic": 123456,
+        }],
+    )
+    assert result == {"matched": 0, "updated": 0}
+    with command_db() as db:
+        row = db.execute(
+            "SELECT state FROM mt5_execution_commands WHERE command_id=?", (close_id,)
+        ).fetchone()
+    assert row["state"] == "UNKNOWN"
