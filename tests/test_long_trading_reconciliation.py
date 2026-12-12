@@ -26,11 +26,13 @@ def test_long_reconciliation_requires_both_complete_mt5_deal_lanes(
         broker="HEADWAY", account_id="demo-200", terminal_connected=True,
         authenticated=True, deal_history_truncated=payload_forward,
         deal_history_audit_truncated=payload_audit,
+        deal_history_audit_lookback_hours=2160,
     )
     history = {
         "deal_count": 1, "deals": [{"ticket": "deal-1"}],
         "deal_history_truncated": history_forward,
         "deal_history_audit_truncated": history_audit,
+        "deal_history_audit_lookback_hours": 2160,
     }
     assert broker_deal_history_is_complete(payload, history) is expected
 
@@ -40,8 +42,11 @@ def test_long_reconciliation_rejects_missing_audit_completeness_evidence():
         broker="HEADWAY", account_id="demo-200", terminal_connected=True,
         authenticated=True, deal_history_truncated=False,
         deal_history_audit_truncated=False,
+        deal_history_audit_lookback_hours=2160,
     )
-    history = {"deal_count": 0, "deals": [], "deal_history_truncated": False}
+    history = {"deal_count": 0, "deals": [], "deal_history_truncated": False,
+               "deal_history_audit_truncated": False,
+               "deal_history_audit_lookback_hours": 2160}
     assert broker_deal_history_is_complete(payload, history) is False
 
 
@@ -50,13 +55,48 @@ def test_long_reconciliation_rejects_deal_history_count_mismatch():
         broker="HEADWAY", account_id="demo-200", terminal_connected=True,
         authenticated=True, deal_history_truncated=False,
         deal_history_audit_truncated=False,
+        deal_history_audit_lookback_hours=2160,
     )
     history = {
         "deal_count": 2, "deals": [{"ticket": "deal-1"}],
         "deal_history_truncated": False, "deal_history_audit_truncated": False,
+        "deal_history_audit_lookback_hours": 2160,
     }
     assert broker_deal_history_is_complete(payload, history) is False
 
+
+
+@pytest.mark.parametrize("lookback_hours", [0, 719, 2159])
+def test_long_reconciliation_rejects_incomplete_audit_lookback_scope(lookback_hours):
+    payload = BridgeHeartbeatRequest(
+        broker="HEADWAY", account_id="demo-200", terminal_connected=True,
+        authenticated=True, deal_history_truncated=False,
+        deal_history_audit_truncated=False,
+        deal_history_audit_lookback_hours=lookback_hours,
+    )
+    history = {
+        "deal_count": 0, "deals": [],
+        "deal_history_truncated": False,
+        "deal_history_audit_truncated": False,
+        "deal_history_audit_lookback_hours": lookback_hours,
+    }
+    assert broker_deal_history_is_complete(payload, history) is False
+
+
+def test_long_reconciliation_rejects_history_scope_metadata_mismatch():
+    payload = BridgeHeartbeatRequest(
+        broker="HEADWAY", account_id="demo-200", terminal_connected=True,
+        authenticated=True, deal_history_truncated=False,
+        deal_history_audit_truncated=False,
+        deal_history_audit_lookback_hours=2160,
+    )
+    history = {
+        "deal_count": 0, "deals": [],
+        "deal_history_truncated": False,
+        "deal_history_audit_truncated": False,
+        "deal_history_audit_lookback_hours": 720,
+    }
+    assert broker_deal_history_is_complete(payload, history) is False
 
 @pytest.fixture
 def ledger_env(tmp_path, monkeypatch):
