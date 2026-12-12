@@ -9,10 +9,10 @@
 
 input string ApiBaseUrl = "http://127.0.0.1:8000";
 input string ProfileId = "default";
-input string SharedSecret = "";
-input string BrokerCode = "HEADWAY";
-input string ExpectedAccountLogin = "";
-input string ExpectedServerName = "";
+input string AgentBaseUrl = "http://127.0.0.1:8765";
+string BrokerCode = "";
+string ExpectedAccountLogin = "";
+string ExpectedServerName = "";
 input string EurUsdSymbol = "EURUSD";
 input string XauUsdSymbol = "XAUUSD";
 input int HeartbeatSeconds = 15;
@@ -77,58 +77,36 @@ string HexEncode(const uchar &bytes[])
 }
 
 // HMAC-SHA256 compatible with Python's hmac.new(key, message, sha256).
-bool HmacSha256(const string secret, const string message, string &hex_digest)
+bool HmacSha256(const string unused_secret, const string canonical, string &hex_digest)
 {
-   uchar key[];
-   uchar message_bytes[];
-   if(!StringToUtf8Bytes(secret, key) || !StringToUtf8Bytes(message, message_bytes))
-      return false;
+   int p1=StringFind(canonical,"\n");
+   int p2=(p1>=0 ? StringFind(canonical,"\n",p1+1) : -1);
+   int p3=(p2>=0 ? StringFind(canonical,"\n",p2+1) : -1);
+   int p4=(p3>=0 ? StringFind(canonical,"\n",p3+1) : -1);
+   if(p1<=0 || p2<=p1 || p3<=p2 || p4<=p3) return false;
+   string timestamp=StringSubstr(canonical,0,p1);
+   string nonce=StringSubstr(canonical,p1+1,p2-p1-1);
+   string method=StringSubstr(canonical,p2+1,p3-p2-1);
+   string path=StringSubstr(canonical,p3+1,p4-p3-1);
+   string payload=StringSubstr(canonical,p4+1);
+   string request_json="{\"method\":\""+JsonEscape(method)+"\",\"path\":\""+JsonEscape(path)+"\",\"body\":\""+JsonEscape(payload)+"\",\"timestamp\":\""+timestamp+"\",\"nonce\":\""+nonce+"\"}";
+   char request_body[]; int copied=StringToCharArray(request_json,request_body,0,WHOLE_ARRAY,CP_UTF8);
+   if(copied<=0) return false; ArrayResize(request_body,copied-1);
+   char response_body[]; string response_headers;
+   int status=WebRequest("POST",AgentBaseUrl+"/sign","Content-Type: application/json\r\n",HttpTimeoutMilliseconds,request_body,response_body,response_headers);
+   if(status!=200) { PrintFormat("KITT local signer rejected request: HTTP=%d error=%d",status,GetLastError()); return false; }
+   hex_digest=CharArrayToString(response_body,0,WHOLE_ARRAY,CP_UTF8);
+   StringTrimLeft(hex_digest); StringTrimRight(hex_digest);
+   return StringLen(hex_digest)==64;
+}
 
-   uchar empty_key[];
-   ArrayResize(empty_key, 0);
-
-   if(ArraySize(key) > 64)
-   {
-      uchar reduced_key[];
-      if(CryptEncode(CRYPT_HASH_SHA256, key, empty_key, reduced_key) <= 0)
-         return false;
-      ArrayResize(key, ArraySize(reduced_key));
-      ArrayCopy(key, reduced_key);
-   }
-
-   uchar inner_pad[];
-   uchar outer_pad[];
-   ArrayResize(inner_pad, 64);
-   ArrayResize(outer_pad, 64);
-
-   for(int i = 0; i < 64; i++)
-   {
-      int key_byte = (i < ArraySize(key)) ? (int)key[i] : 0;
-      inner_pad[i] = (uchar)(key_byte ^ 0x36);
-      outer_pad[i] = (uchar)(key_byte ^ 0x5c);
-   }
-
-   uchar inner_data[];
-   ArrayResize(inner_data, 64 + ArraySize(message_bytes));
-   ArrayCopy(inner_data, inner_pad, 0, 0, 64);
-   if(ArraySize(message_bytes) > 0)
-      ArrayCopy(inner_data, message_bytes, 64, 0, ArraySize(message_bytes));
-
-   uchar inner_hash[];
-   if(CryptEncode(CRYPT_HASH_SHA256, inner_data, empty_key, inner_hash) <= 0)
-      return false;
-
-   uchar outer_data[];
-   ArrayResize(outer_data, 64 + ArraySize(inner_hash));
-   ArrayCopy(outer_data, outer_pad, 0, 0, 64);
-   ArrayCopy(outer_data, inner_hash, 64, 0, ArraySize(inner_hash));
-
-   uchar final_hash[];
-   if(CryptEncode(CRYPT_HASH_SHA256, outer_data, empty_key, final_hash) <= 0)
-      return false;
-
-   hex_digest = HexEncode(final_hash);
-   return (StringLen(hex_digest) == 64);
+string DetectBrokerCode()
+{
+   string identity=AccountInfoString(ACCOUNT_SERVER)+" "+AccountInfoString(ACCOUNT_COMPANY);
+   StringToLower(identity);
+   if(StringFind(identity,"headway")>=0 || StringFind(identity,"jarocel")>=0) return "HEADWAY";
+   if(StringFind(identity,"exness")>=0) return "EXNESS";
+   return "";
 }
 
 bool IsFinitePositive(const double value)
@@ -941,8 +919,7 @@ string BuildHeartbeatPayload(const bool include_candles)
    string actual_server = AccountInfoString(ACCOUNT_SERVER);
    bool identity_matches = terminal_connected &&
       actual_login > 0 &&
-      IntegerToString(actual_login) == ExpectedAccountLogin &&
-      StringCompare(actual_server, ExpectedServerName, false) == 0;
+      actual_server != "" && DetectBrokerCode() != "";
 
    string instruments = "[";
    int instrument_count = 0;
@@ -1000,8 +977,8 @@ string BuildHeartbeatPayload(const bool include_candles)
    string audit_deals_json = (identity_matches ? BuildAuditDealHistorySnapshot(deal_history_audit_truncated) : "[]");
 
    return "{" +
-      "\"broker\":\"" + JsonEscape(BrokerCode) + "\"," +
-      "\"account_id\":\"" + JsonEscape(ExpectedAccountLogin) + "\"," +
+      "\"broker\":\"" + JsonEscape(DetectBrokerCode()) + "\"," +
+      "\"account_id\":\"" + JsonEscape(IntegerToString(actual_login)) + "\"," +
       "\"terminal_connected\":" + (terminal_connected ? "true" : "false") + "," +
       "\"authenticated\":" + (identity_matches ? "true" : "false") + "," +
       "\"trading_allowed\":" + (trading_allowed ? "true" : "false") + "," +
@@ -1063,7 +1040,7 @@ bool SendHeartbeat()
    string canonical = IntegerToString(timestamp) + "\n" + nonce + "\nPOST\n" +
                       g_endpoint_path + "\n" + payload;
    string signature = "";
-   if(!HmacSha256(SharedSecret, canonical, signature))
+   if(!HmacSha256("", canonical, signature))
    {
       Print("KITT bridge: HMAC-SHA256 signing failed; heartbeat not sent.");
       return false;
@@ -1279,7 +1256,7 @@ bool SendSignalAcknowledgement(const string signal_id, const string outcome,
    string canonical = IntegerToString(timestamp) + "\n" + nonce + "\nPOST\n" +
                       path + "\n" + payload;
    string signature = "";
-   if(!HmacSha256(SharedSecret, canonical, signature))
+   if(!HmacSha256("", canonical, signature))
       return false;
 
    char request_body[];
@@ -1403,7 +1380,7 @@ bool SendSignalPoll()
    string canonical = IntegerToString(timestamp) + "\n" + nonce + "\nPOST\n" +
                       g_signal_poll_path + "\n" + payload;
    string signature = "";
-   if(!HmacSha256(SharedSecret, canonical, signature))
+   if(!HmacSha256("", canonical, signature))
    {
       Print("KITT bridge: signal poll signing failed.");
       return false;
@@ -1496,14 +1473,9 @@ bool IsSafeProfileId(const string value)
 
 int OnInit()
 {
-   if(StringLen(SharedSecret) < 32)
+   if(!TerminalInfoInteger(TERMINAL_CONNECTED) || AccountInfoInteger(ACCOUNT_LOGIN)<=0 || DetectBrokerCode()=="")
    {
-      Print("KITT bridge: SharedSecret must contain at least 32 characters.");
-      return INIT_PARAMETERS_INCORRECT;
-   }
-   if(BrokerCode != "HEADWAY" && BrokerCode != "EXNESS")
-   {
-      Print("KITT bridge: BrokerCode must be HEADWAY or EXNESS.");
+      Print("KITT bridge: connect a supported Headway or Exness MT5 account first.");
       return INIT_PARAMETERS_INCORRECT;
    }
    if(EurUsdSymbol == "" || XauUsdSymbol == "" || EurUsdSymbol == XauUsdSymbol)
@@ -1511,21 +1483,14 @@ int OnInit()
       Print("KITT bridge: configure two distinct broker symbols for EURUSD and XAUUSD.");
       return INIT_PARAMETERS_INCORRECT;
    }
-   if(ExpectedAccountLogin == "" || ExpectedServerName == "" ||
-      !IsSafeProfileId(ProfileId))
+   if(!IsSafeProfileId(ProfileId))
    {
-      Print("KITT bridge: expected account login/server and a safe profile ID are required.");
+      Print("KITT bridge: a safe profile ID is required.");
       return INIT_PARAMETERS_INCORRECT;
    }
-   for(int login_char = 0; login_char < StringLen(ExpectedAccountLogin); login_char++)
-   {
-      ushort c = StringGetCharacter(ExpectedAccountLogin, login_char);
-      if(c < '0' || c > '9')
-      {
-         Print("KITT bridge: ExpectedAccountLogin must contain digits only.");
-         return INIT_PARAMETERS_INCORRECT;
-      }
-   }
+   ExpectedAccountLogin=IntegerToString(AccountInfoInteger(ACCOUNT_LOGIN));
+   ExpectedServerName=AccountInfoString(ACCOUNT_SERVER);
+   BrokerCode=DetectBrokerCode();
    if(HeartbeatSeconds < 5 || HeartbeatSeconds > 300 ||
       SignalPollSeconds < 1 || SignalPollSeconds > 120 ||
       ExecutionPollSeconds < 1 || ExecutionPollSeconds > 120 ||
@@ -1539,9 +1504,10 @@ int OnInit()
       Print("KITT bridge: one or more timing/history inputs are invalid.");
       return INIT_PARAMETERS_INCORRECT;
    }
-   if(!IsSafeApiBaseUrl(ApiBaseUrl))
+   if(!IsSafeApiBaseUrl(ApiBaseUrl) ||
+      (StringFind(AgentBaseUrl,"http://127.0.0.1")!=0 && StringFind(AgentBaseUrl,"http://localhost")!=0))
    {
-      Print("KITT bridge: use HTTPS remotely; HTTP is allowed only for localhost.");
+      Print("KITT bridge: API must use HTTPS remotely; local signer must use localhost.");
       return INIT_PARAMETERS_INCORRECT;
    }
 

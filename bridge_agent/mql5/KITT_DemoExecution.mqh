@@ -49,10 +49,12 @@ bool KITT_PositionManagementAllowed()
 
 string KITT_TerminalInstanceId()
 {
-   string fingerprint = "";
-   if(!HmacSha256(SharedSecret, TerminalInfoString(TERMINAL_DATA_PATH), fingerprint))
-      return "";
-   return StringSubstr(fingerprint, 0, 32);
+   uchar source[];
+   uchar empty[];
+   uchar digest[];
+   if(!StringToUtf8Bytes(TerminalInfoString(TERMINAL_DATA_PATH),source)) return "";
+   if(CryptEncode(CRYPT_HASH_SHA256,source,empty,digest)<=0) return "";
+   return StringSubstr(HexEncode(digest),0,32);
 }
 
 bool KITT_SendExecutionAck(const string command_id, const string outcome,
@@ -77,7 +79,7 @@ bool KITT_SendExecutionAck(const string command_id, const string outcome,
       IntegerToString((long)GetTickCount64()) + "-" + IntegerToString(g_nonce_counter);
    string canonical = IntegerToString(timestamp) + "\n" + nonce + "\nPOST\n" + path + "\n" + payload;
    string signature = "";
-   if(!HmacSha256(SharedSecret, canonical, signature))
+   if(!HmacSha256("", canonical, signature))
       return false;
    char body[];
    int copied = StringToCharArray(payload, body, 0, WHOLE_ARRAY, CP_UTF8);
@@ -547,7 +549,7 @@ bool KITT_PollDemoExecution()
    string nonce=IntegerToString(timestamp)+"-"+IntegerToString((long)GetTickCount64())+"-"+IntegerToString(g_nonce_counter);
    string canonical=IntegerToString(timestamp)+"\n"+nonce+"\nPOST\n"+path+"\n"+payload;
    string signature="";
-   if(!HmacSha256(SharedSecret,canonical,signature)) return false;
+   if(!HmacSha256("",canonical,signature)) return false;
    char body[];
    int copied=StringToCharArray(payload,body,0,WHOLE_ARRAY,CP_UTF8);
    if(copied<=0) return false;
