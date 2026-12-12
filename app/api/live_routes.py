@@ -461,14 +461,17 @@ def read_bridge_deal_history(profile_id: str, limit: int = 500):
 
 
 def broker_deal_history_is_complete(payload: BridgeHeartbeatRequest, history: dict[str, Any]) -> bool:
-    """Require both independent MT5 history lanes and the persisted account history to be complete."""
+    """Require complete forward history and a full 90-day independent audit horizon."""
     deal_count = int(history.get("deal_count") or 0)
     deals = history.get("deals") or []
+    audit_lookback_hours = int(history.get("deal_history_audit_lookback_hours") or 0)
     return (
         not payload.deal_history_truncated
         and not payload.deal_history_audit_truncated
         and not history.get("deal_history_truncated", True)
         and not history.get("deal_history_audit_truncated", True)
+        and payload.deal_history_audit_lookback_hours >= 2160
+        and audit_lookback_hours >= 2160
         and deal_count <= 10000
         and len(deals) == deal_count
     )
