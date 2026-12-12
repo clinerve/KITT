@@ -26,6 +26,7 @@ def _quick_demo_market_source() -> str | None:
         or bridge.get("authenticated") is not True
         or bridge.get("broker") != broker
         or str(bridge.get("account_id") or "") != account_id
+        or str(bridge.get("server") or "").casefold() != str(binding.get("server_name") or "").casefold()
     ):
         return None
     return f"mt5_ea:{broker.lower()}:{account_id}"
