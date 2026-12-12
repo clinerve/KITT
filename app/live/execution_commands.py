@@ -1042,6 +1042,36 @@ def reconcile_demo_execution_commands(
     return {"matched": matched, "updated": updated}
 
 
+def get_execution_command_reconciliation_status(
+    profile_id: str, *, broker: str, account_id: str, server_name: str,
+) -> dict[str, Any]:
+    """Report unresolved broker commands after heartbeat reconciliation."""
+    initialise_execution_command_schema()
+    with get_connection() as db:
+        rows = db.execute("""
+            SELECT command_type, state, COUNT(*) AS count
+            FROM mt5_execution_commands
+            WHERE profile_id=? AND broker=? AND account_id=?
+              AND lower(server_name)=lower(?)
+              AND state IN ('QUEUED','DELIVERED','UNKNOWN')
+            GROUP BY command_type,state
+        """, (profile_id, broker, str(account_id), str(server_name))).fetchall()
+    by_type: dict[str, int] = {}
+    details = []
+    for row in rows:
+        kind = str(row["command_type"] or "UNKNOWN")
+        count = int(row["count"] or 0)
+        by_type[kind] = by_type.get(kind, 0) + count
+        details.append({"command_type": kind, "state": row["state"], "count": count})
+    unresolved = sum(by_type.values())
+    return {
+        "status": "clear" if unresolved == 0 else "pending",
+        "unresolved_count": unresolved,
+        "by_command_type": by_type,
+        "details": details,
+    }
+
+
 def queue_demo_position_management(
     profile_id: str, *, action: str, position_ticket: str,
     stop_loss: float | None = None, take_profit: float | None = None,
