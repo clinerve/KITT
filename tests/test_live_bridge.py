@@ -622,3 +622,43 @@ def test_bridge_deal_history_supports_large_recovered_account_window():
     result = get_bridge_deal_history("unpaired-profile", limit=10000)
     assert result["deal_count"] == 0
     assert result["deals"] == []
+
+
+def test_legacy_bridge_heartbeat_account_mode_defaults_to_unknown():
+    from app.api.live_routes import BridgeHeartbeatRequest
+
+    payload = BridgeHeartbeatRequest(
+        broker="HEADWAY", account_id="legacy-demo",
+        terminal_connected=True, authenticated=True,
+    )
+
+    assert payload.account_trade_mode == "UNKNOWN"
+
+
+def test_bridge_persists_verified_demo_account_mode():
+    import uuid
+    from app.api.live_routes import BridgeHeartbeatRequest
+    from app.db.database import get_connection
+    from app.live.accounts import bind_profile_broker, initialise_broker_profile_schema
+    from app.live.bridge import (
+        get_bridge_status, initialise_live_bridge_schema, record_bridge_heartbeat,
+    )
+
+    profile_id = "account-mode-" + uuid.uuid4().hex
+    initialise_broker_profile_schema()
+    initialise_live_bridge_schema()
+    try:
+        bind_profile_broker(profile_id, "HEADWAY", "headway-demo-mode-account")
+        payload = BridgeHeartbeatRequest(
+            broker="HEADWAY", account_id="headway-demo-mode-account",
+            terminal_connected=True, authenticated=True, trading_allowed=True,
+            account_trade_mode="DEMO", server="Headway-Demo",
+        )
+        result = record_bridge_heartbeat(profile_id, payload)
+        assert result["account_trade_mode"] == "DEMO"
+        assert get_bridge_status(profile_id)["account_trade_mode"] == "DEMO"
+        assert result["order_submission_enabled"] is False
+    finally:
+        with get_connection() as db:
+            db.execute("DELETE FROM live_bridge_heartbeats WHERE profile_id = ?", (profile_id,))
+            db.execute("DELETE FROM live_broker_profiles WHERE profile_id = ?", (profile_id,))
