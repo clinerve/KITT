@@ -26,6 +26,15 @@ def _now() -> datetime:
     return datetime.now(timezone.utc)
 
 
+def _source_matches_account(source: Any, binding: dict[str, Any]) -> bool:
+    broker = str(binding.get("broker") or "").lower()
+    account_id = str(binding.get("account_id") or "")
+    return bool(broker and account_id and source in {
+        f"mt5_bridge:{broker}:{account_id}",
+        f"mt5_ea:{broker}:{account_id}",
+    })
+
+
 def _matching_terminal(binding: dict[str, Any], bridge: dict[str, Any]) -> bool:
     """Require a fresh authenticated terminal; signal delivery is shared by Demo and Live."""
     server = str(bridge.get("server") or "").strip()
@@ -113,8 +122,7 @@ def publish_approved_signal(
     if setup.get("status") not in {"PENDING", "ACTIVE"}:
         raise ValueError("Only pending or active research setups can be considered.")
     source = str(setup.get("source") or "")
-    expected_source = f"mt5_ea:{str(binding['broker']).lower()}:{binding['account_id']}"
-    if source != expected_source:
+    if not _source_matches_account(source, binding):
         raise ValueError("Setup market-data source does not match the selected MQL5 account.")
     expires_at = datetime.fromisoformat(str(setup["expires_at"]).replace("Z", "+00:00"))
     if expires_at.tzinfo is None:
@@ -194,7 +202,7 @@ def publish_research_scan_if_eligible(
 
     binding = get_profile_broker(profile_id)
     bridge = get_bridge_status(profile_id)
-    source = f"mt5_ea:{str(binding.get('broker') or '').lower()}:{binding.get('account_id') or ''}"
+    source_matches = _source_matches_account(setup.get("source"), binding)
     instrument = next(
         (item for item in bridge.get("instruments", []) if item.get("symbol") == setup.get("symbol")),
         None,
@@ -214,7 +222,7 @@ def publish_research_scan_if_eligible(
         "context_aligned": context.get("status") == "context_aligned",
         "quality_threshold": score >= MIN_SETUP_SCORE,
         "approved_instrument": setup.get("symbol") in {"EURUSD", "XAUUSD"},
-        "matching_mql5_market_source": setup.get("source") == source and bool(binding.get("account_id")),
+        "matching_mql5_market_source": source_matches,
         "fresh_authenticated_matching_terminal": _matching_terminal(binding, bridge),
         "fresh_usable_symbol_quote": isinstance(instrument, dict) and instrument.get("quote_usable") is True,
         "fresh_closed_candle": freshness.get("status") == "fresh",
