@@ -236,7 +236,7 @@ def get_bridge_status(profile_id: str) -> dict[str, Any]:
     result["positions"] = market_snapshot.get("positions", [])
     result["positions_truncated"] = bool(market_snapshot.get("positions_truncated", False))
     result["deal_history_truncated"] = bool(market_snapshot.get("deal_history_truncated", False))
-    result["account_trade_mode"] = market_snapshot.get("account_trade_mode", "CONTEST")
+    result["account_trade_mode"] = market_snapshot.get("account_trade_mode", "UNKNOWN")
     binding = get_profile_broker(profile_id)
     with get_connection() as db:
         deal_summary = db.execute(
