@@ -1137,7 +1137,7 @@ int OnInit()
       CandleSyncSeconds < 30 || CandleSyncSeconds > 3600 ||
       HttpTimeoutMilliseconds < 1000 || HttpTimeoutMilliseconds > 60000 ||
       CandleHistoryBars < 30 || CandleHistoryBars > 500 ||
-      DealHistoryLookbackHours < 1 || DealHistoryLookbackHours > 24)
+      DealHistoryLookbackHours < 1 || DealHistoryLookbackHours > 2160)
    {
       Print("KITT bridge: one or more timing/history inputs are invalid.");
       return INIT_PARAMETERS_INCORRECT;
