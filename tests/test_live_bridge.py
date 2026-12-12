@@ -724,7 +724,7 @@ def test_bridge_deal_history_isolated_by_exact_mt5_server(tmp_path, monkeypatch)
 def test_bridge_refuses_cross_server_deal_ticket_collision(tmp_path, monkeypatch):
     import json
     import time
-    now_msc = int(time.time() * now_msc)
+    now_msc = int(time.time() * 1_000)
     from app.db import database
     from app.live import bridge as bridge_module
     from app.api.live_routes import BridgeHeartbeatRequest
@@ -767,7 +767,7 @@ def test_bridge_refuses_cross_server_deal_ticket_collision(tmp_path, monkeypatch
 def test_bridge_refuses_same_server_deal_ticket_collision_across_accounts(tmp_path, monkeypatch):
     import json
     import time
-    now_msc = int(time.time() * now_msc)
+    now_msc = int(time.time() * 1_000)
     from app.db import database
     from app.live import bridge as bridge_module
     from app.api.live_routes import BridgeHeartbeatRequest
@@ -842,7 +842,7 @@ def test_first_authenticated_heartbeat_pins_exact_mt5_server(tmp_path):
 def test_rejected_heartbeat_rolls_back_first_server_pin(tmp_path, monkeypatch):
     import json
     import time
-    now_msc = int(time.time() * now_msc)
+    now_msc = int(time.time() * 1_000)
     from app.db import database
     from app.api.live_routes import BridgeHeartbeatRequest
     from app.db.database import get_connection
