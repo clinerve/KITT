@@ -570,7 +570,8 @@ def test_netting_reversal_position_snapshot_tracks_opposite_residual(ledger_env)
     owner, bridge, connect = ledger_env
     _insert_open_ledger(connect, owner, "7025")
     residual_position = {
-        "ticket": "7025", "position_id": "7025", "symbol": "EURUSD",
+        # MT5's current position ticket may differ from its stable identifier.
+        "ticket": "99025", "position_id": "7025", "symbol": "EURUSD",
         "type": "SELL", "volume": 0.05, "price_open": 1.1010,
         "profit": 0.25, "swap": -0.01, "magic": owner["magic_number"],
         "comment": owner["comment_tag"] + ":abcdef012345",
