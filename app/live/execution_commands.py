@@ -569,6 +569,11 @@ def poll_demo_execution_commands(profile_id: str, *, terminal_id: str, limit: in
         and read_live_quick_execution_permission(profile_id).get("armed") is True
     )
     is_live = bridge.get("account_trade_mode") == "REAL"
+    try:
+        from app.services.long_trading_ownership import read_live_long_execution_permission
+        live_long_armed = is_live and read_live_long_execution_permission(profile_id).get("armed") is True
+    except (ImportError, ValueError):
+        live_long_armed = False
     active_quick_session = _has_active_broker_quick_session(profile_id)
     now = _now().isoformat()
     with get_connection() as db:
@@ -603,7 +608,8 @@ def poll_demo_execution_commands(profile_id: str, *, terminal_id: str, limit: in
               AND (
                     ?=1
                     OR (?=1 AND command_type IN ('MODIFY','CLOSE'))
-                    OR (?=1 AND command_type='OPEN' AND quick_session_id IS NOT NULL)
+                    OR (?=1 AND command_type='OPEN' AND owner_strategy='QUICK' AND quick_session_id IS NOT NULL)
+                    OR (?=1 AND command_type='OPEN' AND owner_strategy='LONG' AND long_account_id IS NOT NULL)
                   )
         """
         if quick_table:
@@ -623,7 +629,7 @@ def poll_demo_execution_commands(profile_id: str, *, terminal_id: str, limit: in
         """
         rows = db.execute(
             query, (profile_id, now, terminal_id, int(not is_live),
-                    int(is_live), int(live_armed), limit)
+                    int(is_live), int(live_armed), int(live_long_armed), limit)
         ).fetchall()
         commands = []
         for row in rows:
@@ -669,8 +675,8 @@ def poll_demo_execution_commands(profile_id: str, *, terminal_id: str, limit: in
         "commands": commands,
         "count": len(commands),
         "demo_order_submission_enabled": bridge.get("account_trade_mode") == "DEMO",
-        "live_order_submission_enabled": bridge.get("account_trade_mode") == "REAL" and
-            read_live_quick_execution_permission(profile_id).get("armed") is True,
+        "live_quick_order_submission_enabled": is_live and live_armed,
+        "live_long_order_submission_enabled": is_live and live_long_armed,
     }
 
 
@@ -700,11 +706,17 @@ def acknowledge_demo_execution_command(
         ).fetchone()
         if row is None:
             raise ValueError("Execution command does not exist for this profile.")
-        allowed_terminal = (
-            _position_management_terminal(profile_id, binding, bridge)
-            if row["command_type"] in {"MODIFY", "CLOSE"}
-            else _execution_terminal(profile_id, binding, bridge)
-        )
+        if row["owner_strategy"] == "LONG" and row["command_type"] == "OPEN" and bridge.get("account_trade_mode") == "REAL":
+            from app.services.long_trading_ownership import read_live_long_execution_permission
+            allowed_terminal = read_live_long_execution_permission(profile_id).get("armed") is True
+        elif row["owner_strategy"] == "LONG":
+            allowed_terminal = _position_management_terminal(profile_id, binding, bridge)
+        else:
+            allowed_terminal = (
+                _position_management_terminal(profile_id, binding, bridge)
+                if row["command_type"] in {"MODIFY", "CLOSE"}
+                else _execution_terminal(profile_id, binding, bridge)
+            )
         if not allowed_terminal:
             raise ValueError("The matching terminal is not authorized for this command type.")
         if row["broker"] != binding["broker"] or str(row["account_id"]) != str(binding["account_id"]):
