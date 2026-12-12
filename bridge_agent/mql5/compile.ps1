@@ -72,12 +72,11 @@ if (Test-Path -LiteralPath $compiledPath -PathType Leaf) {
 
 $process = Start-Process -FilePath $resolvedEditor -ArgumentList $arguments -Wait -PassThru
 
-if ($process.ExitCode -ne 0) {
-    throw "MetaEditor exited with code $($process.ExitCode). Review: $resolvedLog"
-}
-
+# MetaEditor may return a non-zero process code even when its own log reports
+# successful code generation. The compiler result and fresh EX5 artifact are
+# authoritative; do not reject a verified build on process exit code alone.
 if (-not (Test-Path -LiteralPath $resolvedLog -PathType Leaf)) {
-    throw "MetaEditor did not produce a compile log. Check the MetaEditor installation and command-line options."
+    throw "MetaEditor did not produce a compile log (process exit code $($process.ExitCode)). Check the MetaEditor installation and command-line options."
 }
 
 $log = Get-Content -LiteralPath $resolvedLog -Raw
@@ -86,9 +85,12 @@ if ($log -notmatch '(?i)Result:\s*0 errors,\s*\d+ warnings') {
     throw "MQL5 compilation did not report zero errors. Do not attach this EA."
 }
 
-$compiledPath = [System.IO.Path]::ChangeExtension($resolvedSource, ".ex5")
 if (-not (Test-Path -LiteralPath $compiledPath -PathType Leaf)) {
     throw "The compiler reported zero errors but the expected EX5 output was not found: $compiledPath"
+}
+
+if ($process.ExitCode -ne 0) {
+    Write-Warning "MetaEditor returned process exit code $($process.ExitCode), but its compile log reports zero errors and the fresh EX5 artifact exists."
 }
 
 Write-Host "MQL5 compilation succeeded with zero errors."

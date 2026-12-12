@@ -169,8 +169,11 @@ def test_mql5_compile_helper_requires_zero_errors_and_ignores_binary_artifacts()
     assert "Result:\\s*0 errors" in script
     assert "Do not attach this EA" in script
     assert "Remove-Item -LiteralPath $compiledPath -Force" in script
-    assert "if ($process.ExitCode -ne 0)" in script
     assert "$MetaEditorPath = [string](@($candidates)[0])" in script
+    assert "MetaEditor may return a non-zero process code" in script
+    assert "if ($process.ExitCode -ne 0)" in script
+    assert script.index("if ($log -notmatch") < script.index("if ($process.ExitCode -ne 0)")
+    assert script.index("if (-not (Test-Path -LiteralPath $compiledPath -PathType Leaf))") < script.index("if ($process.ExitCode -ne 0)")
     ignore = (SOURCE.parents[2] / ".gitignore").read_text(encoding="utf-8")
     assert "*.ex5" in ignore
 
