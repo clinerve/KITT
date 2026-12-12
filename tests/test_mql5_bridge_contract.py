@@ -474,3 +474,12 @@ def test_mql5_forward_deal_cursor_remains_separate_from_rotating_audit_cursor():
     assert 'string valid_key = prefix + "_AV";' in audit
     assert "PersistDealHistoryCursor();" in source
     assert "PersistDealHistoryAuditCursor();" in source
+
+
+def test_mql5_heartbeat_clears_stale_pending_cursors_before_identity_checks():
+    source = SOURCE.read_text(encoding="utf-8")
+    start = source.index("string BuildHeartbeatPayload")
+    end = source.index("bool RefreshServerUtcOffset", start)
+    payload = source[start:end]
+    assert payload.index("g_pending_deal_cursor_valid = false;") < payload.index("bool identity_matches")
+    assert payload.index("g_pending_audit_cursor_valid = false;") < payload.index("bool identity_matches")
