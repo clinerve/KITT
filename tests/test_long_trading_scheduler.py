@@ -25,7 +25,7 @@ def test_long_candidate_uses_context_gate_and_publishes_only_when_active(monkeyp
     )
     monkeypatch.setattr(
         "app.live.signal_delivery.publish_research_scan_if_eligible",
-        lambda profile_id, scan: captured.update({"scan": scan}) or {
+        lambda profile_id, scan, **kwargs: captured.update({"scan": scan, "owner_strategy": kwargs.get("owner_strategy")}) or {
             "status": "published", "signal_id": "signal-1",
         },
     )
@@ -49,6 +49,7 @@ def test_long_candidate_uses_context_gate_and_publishes_only_when_active(monkeyp
     assert result["status"] == "published"
     assert captured["research"]["evidence_inputs"]["primary_trend"] == "bullish"
     assert captured["scan"]["setup_context"]["status"] == "context_aligned"
+    assert captured["owner_strategy"] == "LONG"
 
 
 def test_long_candidate_does_not_publish_when_long_mode_is_inactive(monkeypatch):
