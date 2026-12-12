@@ -301,16 +301,18 @@ def test_mql5_json_escape_handles_backslashes_and_quotes():
 
 def test_mql5_execution_validates_symbol_divisors_before_normalization():
     module = (SOURCE.parent / "KITT_DemoExecution.mqh").read_text(encoding="utf-8")
-    validation = module.index("!IsFinitePositive(tick_size)")
-    volume_normalization = module.index("actual_volume=NormalizeDouble")
-    price_normalization = module.index("MathRound(sl/tick_size)")
+    start = module.index("bool KITT_ExecuteDemoCommand")
+    execute = module[start:]
+    validation = execute.index("!IsFinitePositive(tick_size)")
+    volume_normalization = execute.index("actual_volume=NormalizeDouble")
+    price_normalization = execute.index("MathRound(sl/tick_size)")
     assert validation < volume_normalization < price_normalization
-    assert "!IsFinitePositive(step)" in module
-    assert "!IsFinitePositive(min_volume)" in module
-    assert "!IsFinitePositive(max_volume)" in module
-    assert "min_volume>max_volume" in module
-    assert "step>max_volume" in module
-    assert "digits<0||digits>10" in module
+    assert "!IsFinitePositive(step)" in execute
+    assert "!IsFinitePositive(min_volume)" in execute
+    assert "!IsFinitePositive(max_volume)" in execute
+    assert "min_volume>max_volume" in execute
+    assert "step>max_volume" in execute
+    assert "digits<0||digits>10" in execute
 
 
 
