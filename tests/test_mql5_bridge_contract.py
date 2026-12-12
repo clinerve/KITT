@@ -440,7 +440,7 @@ def test_mql5_audit_lane_pages_bounded_windows_and_revisits_rolling_horizon():
 
 
 def test_mql5_audit_lane_sorts_history_by_time_and_ticket_before_paging():
-    source = _source()
+    source = SOURCE.read_text(encoding="utf-8")
     start = source.index("string BuildAuditDealHistorySnapshot")
     end = source.index("string BuildDealHistorySnapshot", start)
     audit = source[start:end]
