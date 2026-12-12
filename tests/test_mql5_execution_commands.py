@@ -127,6 +127,32 @@ def test_long_queue_uses_independent_owner_and_is_idempotent(command_db, demo_ac
     )["count"] == 0
 
 
+
+def test_recovery_status_reports_unresolved_commands_until_broker_reconciliation(command_db, demo_account):
+    command = commands.poll_demo_execution_commands(
+        "profile-a", terminal_id="terminal-a",
+    )["commands"][0]
+    pending = commands.get_execution_command_reconciliation_status(
+        "profile-a", broker="HEADWAY", account_id="12345",
+        server_name="Headway-Demo",
+    )
+    assert pending["status"] == "pending"
+    assert pending["unresolved_count"] == 1
+    assert pending["by_command_type"]["OPEN"] == 1
+
+    commands.acknowledge_demo_execution_command(
+        "profile-a", command["command_id"], terminal_id="terminal-a",
+        outcome="EXECUTED", terminal_ticket="91001",
+        fill_price=1.1001, filled_volume=command["volume"],
+    )
+    clear = commands.get_execution_command_reconciliation_status(
+        "profile-a", broker="HEADWAY", account_id="12345",
+        server_name="Headway-Demo",
+    )
+    assert clear["status"] == "clear"
+    assert clear["unresolved_count"] == 0
+
+
 def test_execution_schema_persists_distinct_strategy_ownership_columns(command_db):
     with command_db() as db:
         columns = {row["name"] for row in db.execute("PRAGMA table_info(mt5_execution_commands)")}
