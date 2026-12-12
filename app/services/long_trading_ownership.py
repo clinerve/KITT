@@ -203,9 +203,20 @@ def set_long_trading_activation(profile_id: str, *, enabled: bool) -> dict[str, 
     if not isinstance(enabled, bool):
         raise ValueError("Long activation must be a boolean.")
     if not enabled:
+        now = _now()
         with get_connection() as db:
             db.execute("UPDATE long_trading_runtime_state SET enabled=0,updated_at=? WHERE profile_id=?",
-                       (_now(), profile_id))
+                       (now, profile_id))
+            table = db.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='mt5_execution_commands'").fetchone()
+            if table:
+                db.execute("""UPDATE mt5_execution_commands SET state='EXPIRED',updated_at=?,
+                    result_json='{"reason":"Long runtime disabled before broker delivery"}'
+                    WHERE profile_id=? AND owner_strategy='LONG' AND command_type='OPEN'
+                    AND state='QUEUED'""", (now, profile_id))
+                db.execute("""UPDATE mt5_execution_commands SET state='UNKNOWN',updated_at=?,
+                    result_json='{"reason":"Long runtime disabled after broker delivery","reconciliation_required":true}'
+                    WHERE profile_id=? AND owner_strategy='LONG' AND command_type='OPEN'
+                    AND state='DELIVERED'""", (now, profile_id))
         return read_long_trading_activation(profile_id)
     binding = get_profile_broker(profile_id)
     bridge = get_bridge_status(profile_id)
