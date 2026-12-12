@@ -19,6 +19,7 @@ from app.live.accounts import (DEFAULT_PROFILE_ID, bind_profile_broker, get_prof
 from app.services.mt5_candle_sync import sync_mt5_candle_batches
 from app.services.market_data import get_market_data
 from app.services.setup_engine import market_data_freshness
+from app.services.quick_session_ownership import reconcile_active_quick_broker_sessions
 from app.services.long_trading_ownership import (arm_live_long_execution, read_live_long_execution_permission, reconcile_long_position_ledger, bind_long_trading_account, get_long_trading_ownership, read_long_trading_risk_limits, set_long_trading_risk_limits, read_long_trading_activation, set_long_trading_activation)
 from app.live.signal_delivery import acknowledge_signal, poll_signals
 from app.live.execution_commands import (
@@ -531,6 +532,15 @@ async def bridge_heartbeat(profile_id: str, payload: BridgeHeartbeatRequest, req
         positions=[item.model_dump() for item in payload.positions],
         deals=[item.model_dump() for item in payload.deals],
     )
+    try:
+        quick_position_reconciliation = reconcile_active_quick_broker_sessions(profile_id)
+    except Exception as quick_error:
+        quick_position_reconciliation = {
+            "status": "blocked", "sessions_considered": 0,
+            "sessions_reconciled": 0,
+            "blocked_sessions": [{"reason": str(quick_error)[:240]}],
+            "order_submission_enabled": False,
+        }
     long_reconciliation = None
     try:
         history = get_bridge_deal_history(profile_id, limit=10000)
@@ -567,13 +577,16 @@ async def bridge_heartbeat(profile_id: str, payload: BridgeHeartbeatRequest, req
         long_activation = read_long_trading_activation(profile_id)
         long_activation_known = isinstance(long_activation, dict) and isinstance(long_activation.get("enabled"), bool)
         long_active = long_activation.get("enabled") is True if long_activation_known else None
+        long_ownership = get_long_trading_ownership(profile_id)
+        long_required = bool(long_active) or long_ownership is not None
     except Exception:
         long_activation_known = False
         long_active = None
+        long_required = True
     long_ready = (
         long_activation_known
         and (
-            long_active is False
+            not long_required
             or (
                 isinstance(long_reconciliation, dict)
                 and long_reconciliation.get("ownership_verified") is True
@@ -581,6 +594,11 @@ async def bridge_heartbeat(profile_id: str, payload: BridgeHeartbeatRequest, req
                 and long_reconciliation.get("closure_accounting_status") == "complete"
             )
         )
+    )
+    quick_position_ready = (
+        quick_position_reconciliation.get("status") == "complete"
+        and quick_position_reconciliation.get("sessions_reconciled")
+        == quick_position_reconciliation.get("sessions_considered")
     )
     recovery_states = []
     for symbol in ("EURUSD", "XAUUSD"):
@@ -607,6 +625,8 @@ async def bridge_heartbeat(profile_id: str, payload: BridgeHeartbeatRequest, req
                 blockers.append("FRESH_CLOSED_CANDLES_REQUIRED")
             if execution_status.get("unresolved_count", 0):
                 blockers.append("QUICK_LONG_EXECUTION_COMMANDS_UNRESOLVED")
+            if not quick_position_ready:
+                blockers.append("QUICK_POSITION_RECONCILIATION_REQUIRED")
             if not long_activation_known:
                 blockers.append("LONG_ACTIVATION_STATE_UNAVAILABLE")
             elif not long_ready:
@@ -624,9 +644,14 @@ async def bridge_heartbeat(profile_id: str, payload: BridgeHeartbeatRequest, req
                 "candle_freshness": freshness,
                 "candles_fresh": candles_fresh,
                 "execution_command_reconciliation": execution_status,
-                "long_trading_required": long_active,
+                "quick_position_reconciliation": quick_position_reconciliation,
+                "long_trading_required": long_required,
                 "long_position_reconciliation": long_reconciliation if long_active else {"status": "not_required"},
-                "quick_reconciliation_ready": account_snapshot_complete and execution_status.get("unresolved_count", 0) == 0,
+                "quick_reconciliation_ready": (
+                    account_snapshot_complete
+                    and quick_position_ready
+                    and execution_status.get("unresolved_count", 0) == 0
+                ),
                 "long_reconciliation_ready": long_ready,
                 "resume_ready": not blockers,
                 "new_positions_allowed": not blockers,
@@ -647,6 +672,7 @@ async def bridge_heartbeat(profile_id: str, payload: BridgeHeartbeatRequest, req
             "market_sessions": market_sessions,
             "execution_reconciliation": execution_reconciliation,
             "execution_reconciliation_status": execution_status,
+            "quick_position_reconciliation": quick_position_reconciliation,
             "long_position_reconciliation": long_reconciliation,
             "market_recovery": recovery_states,
             "order_submission_enabled": False,
