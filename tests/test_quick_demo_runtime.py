@@ -390,3 +390,73 @@ def test_active_quick_demo_session_recovers_after_runtime_restart(runtime_db, mo
     assert recovered["broker_orders_enabled"] is False
     assert recovered["broker_position_closure_enabled"] is False
 
+
+
+def test_demo_account_metrics_recover_after_partial_position_close(runtime_db, monkeypatch):
+    monkeypatch.setattr(
+        "app.services.learning.record_demo_learning_observation",
+        lambda position_id: {"status": "recorded"},
+    )
+    account = demo_account.create_demo_account(
+        name="Quick Demo Account Recovery",
+        starting_balance=10_000,
+        leverage_ceiling=10,
+    )
+    first = demo_account.open_simulated_position(
+        account_id=account["id"], symbol="EURUSD", direction="BUY",
+        quantity=1000, entry_price=1.10000, leverage=10,
+        stop_loss=1.09000, target_price=1.20000,
+    )
+    second = demo_account.open_simulated_position(
+        account_id=account["id"], symbol="EURUSD", direction="BUY",
+        quantity=2000, entry_price=1.10000, leverage=10,
+        stop_loss=1.09000, target_price=1.20000,
+    )
+
+    demo_account.mark_simulated_position(first["position_id"], 1.12000)
+    demo_account.mark_simulated_position(second["position_id"], 1.09500)
+
+    # Re-reading through fresh database connections simulates a worker restart.
+    before_close = demo_account.account_metrics(account["id"])
+    assert before_close["balance"] == pytest.approx(10_000.00)
+    assert before_close["equity"] == pytest.approx(10_010.00)
+    assert before_close["unrealised_pnl"] == pytest.approx(10.00)
+    assert before_close["used_margin"] == pytest.approx(330.00)
+    assert before_close["free_margin"] == pytest.approx(9_680.00)
+    assert before_close["open_positions"] == 2
+
+    closed = demo_account.close_simulated_position(
+        first["position_id"], 1.11500, "RECOVERY_PARTIAL_CLOSE",
+    )
+    assert closed["realised_pnl"] == pytest.approx(15.00)
+
+    # A second fresh read must combine realised balance with only the
+    # still-open position's persisted floating P/L and margin.
+    after_close = demo_account.account_metrics(account["id"])
+    assert after_close["balance"] == pytest.approx(10_015.00)
+    assert after_close["equity"] == pytest.approx(10_005.00)
+    assert after_close["unrealised_pnl"] == pytest.approx(-10.00)
+    assert after_close["used_margin"] == pytest.approx(220.00)
+    assert after_close["free_margin"] == pytest.approx(9_785.00)
+    assert after_close["open_positions"] == 1
+
+    with demo_account.connect() as db:
+        account_row = db.execute(
+            "SELECT balance, equity FROM kitt_demo_accounts WHERE id = ?",
+            (account["id"],),
+        ).fetchone()
+        ledger = db.execute(
+            """SELECT event_type, reference_id, amount, balance_after
+               FROM kitt_demo_ledger WHERE account_id = ?
+               ORDER BY id ASC""",
+            (account["id"],),
+        ).fetchall()
+    assert float(account_row["balance"]) == pytest.approx(after_close["balance"])
+    assert float(account_row["equity"]) == pytest.approx(after_close["equity"])
+    assert [row["event_type"] for row in ledger] == [
+        "POSITION_OPENED", "POSITION_OPENED", "POSITION_CLOSED",
+    ]
+    assert ledger[-1]["reference_id"] == first["position_id"]
+    assert float(ledger[-1]["amount"]) == pytest.approx(15.00)
+    assert float(ledger[-1]["balance_after"]) == pytest.approx(10_015.00)
+    assert demo_account.list_demo_positions(account["id"], "OPEN")[0]["id"] == second["position_id"]
