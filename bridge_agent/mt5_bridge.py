@@ -272,6 +272,23 @@ def _deal_history_snapshot(
     return deals, truncated
 
 
+def _account_trade_mode(account: Any) -> str:
+    """Map MT5 ACCOUNT_TRADE_MODE_* to a verified KITT account mode."""
+    raw_mode = getattr(account, "trade_mode", None)
+    if isinstance(raw_mode, bool):
+        return "UNKNOWN"
+    try:
+        mode = int(raw_mode)
+    except (TypeError, ValueError, OverflowError):
+        return "UNKNOWN"
+    mode_map = {
+        int(getattr(mt5, "ACCOUNT_TRADE_MODE_DEMO", 0)): "DEMO",
+        int(getattr(mt5, "ACCOUNT_TRADE_MODE_CONTEST", 1)): "CONTEST",
+        int(getattr(mt5, "ACCOUNT_TRADE_MODE_REAL", 2)): "REAL",
+    }
+    return mode_map.get(mode, "UNKNOWN")
+
+
 def _account_payload(expected_broker: str, expected_account: str, expected_server: str, *, include_candles: bool = False, candle_limit: int = 300, server_utc_offset_hours: float = 0.0) -> dict[str, Any]:
     terminal = mt5.terminal_info()
     account = mt5.account_info()
@@ -332,6 +349,7 @@ def _account_payload(expected_broker: str, expected_account: str, expected_serve
             and getattr(account, "trade_allowed", False)
             and getattr(account, "trade_expert", False)
         ),
+        "account_trade_mode": _account_trade_mode(account) if identity_matches else "UNKNOWN",
         "account_currency": str(account.currency) if identity_matches else None,
         "balance": float(account.balance) if identity_matches else None,
         "equity": float(account.equity) if identity_matches else None,
