@@ -442,7 +442,7 @@ def test_mql5_audit_lane_pages_bounded_windows_and_revisits_rolling_horizon():
 def test_mql5_forward_lane_sorts_history_before_advancing_cursor():
     source = SOURCE.read_text(encoding="utf-8")
     start = source.index("string BuildDealHistorySnapshot")
-    end = source.index("\\nstring CanonicalSymbolForBroker", start)
+    end = source.index("\nstring CanonicalSymbolForBroker", start)
     history = source[start:end]
     assert "SortKITTDealHistoryRefs(history_refs, 0, history_ref_count - 1)" in history
     assert "ulong ticket = history_refs[i].ticket;" in history
