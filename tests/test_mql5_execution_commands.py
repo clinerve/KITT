@@ -185,8 +185,10 @@ def test_demo_execution_queue_risk_sizes_and_redelivers_idempotently(command_db,
     result = commands.poll_demo_execution_commands("profile-a", terminal_id="terminal-a")
     assert result["count"] == 1
     command = result["commands"][0]
-    assert command["volume"] == pytest.approx(0.25)
+    # BUY risk is measured from the executable Ask, not the planned signal entry.
+    assert command["volume"] == pytest.approx(0.22)
     assert command["risk_percent"] == pytest.approx(0.25)
+    assert command["risk_cash"] == pytest.approx(25.0)
     assert command["stop_loss"] == pytest.approx(1.0990)
     assert command["take_profit"] == pytest.approx(1.1020)
 
@@ -1818,3 +1820,63 @@ def test_partial_open_fill_remains_unknown_and_risk_reserved_until_full_volume(c
             (command["command_id"],),
         ).fetchone()["state"]
     assert state == "UNKNOWN"
+
+
+def _sizing_facts(demo_account):
+    bridge = commands.get_bridge_status("profile-a")
+    instrument = bridge["instruments"][0]
+    signal = {
+        "symbol": "EURUSD", "direction": "BUY",
+        "entry_price": 1.1000, "stop_loss": 1.0990,
+    }
+    return signal, bridge, instrument
+
+
+def test_risk_sizing_uses_executable_ask_for_buy_and_bid_for_sell(demo_account):
+    signal, bridge, instrument = _sizing_facts(demo_account)
+    buy = commands._size_from_snapshot(signal, bridge, instrument, 0.25)
+    assert buy["sizing_entry_price"] == pytest.approx(1.1001)
+    assert buy["volume"] == pytest.approx(0.22)
+    assert buy["estimated_risk"] <= buy["risk_cash"]
+
+    sell_signal = {**signal, "direction": "SELL", "stop_loss": 1.1010}
+    sell = commands._size_from_snapshot(sell_signal, bridge, instrument, 0.25)
+    assert sell["sizing_entry_price"] == pytest.approx(1.0999)
+    assert sell["volume"] == pytest.approx(0.22)
+    assert sell["estimated_risk"] <= sell["risk_cash"]
+
+
+@pytest.mark.parametrize("risk_percent", [True, False, 0, -0.1, 0.51, float("nan"), float("inf")])
+def test_risk_sizing_rejects_invalid_risk_budget(demo_account, risk_percent):
+    signal, bridge, instrument = _sizing_facts(demo_account)
+    with pytest.raises(ValueError, match="risk"):
+        commands._size_from_snapshot(signal, bridge, instrument, risk_percent)
+
+
+def test_risk_sizing_rejects_buy_stop_at_or_above_executable_ask(demo_account):
+    signal, bridge, instrument = _sizing_facts(demo_account)
+    signal["stop_loss"] = 1.1001
+    with pytest.raises(ValueError, match="BUY stop loss"):
+        commands._size_from_snapshot(signal, bridge, instrument, 0.25)
+
+
+def test_risk_sizing_rejects_sell_stop_at_or_below_executable_bid(demo_account):
+    signal, bridge, instrument = _sizing_facts(demo_account)
+    signal.update({"direction": "SELL", "stop_loss": 1.0999})
+    with pytest.raises(ValueError, match="SELL stop loss"):
+        commands._size_from_snapshot(signal, bridge, instrument, 0.25)
+
+
+def test_risk_sizing_rejects_stale_quote_and_symbol_mismatch(demo_account):
+    signal, bridge, instrument = _sizing_facts(demo_account)
+    with pytest.raises(ValueError, match="fresh usable MT5 quote"):
+        commands._size_from_snapshot(signal, bridge, {**instrument, "quote_usable": False}, 0.25)
+    with pytest.raises(ValueError, match="does not match"):
+        commands._size_from_snapshot(signal, bridge, {**instrument, "symbol": "XAUUSD"}, 0.25)
+
+
+def test_risk_sizing_rejects_minimum_volume_that_breaks_risk_budget(demo_account):
+    signal, bridge, instrument = _sizing_facts(demo_account)
+    signal["stop_loss"] = 1.09999
+    with pytest.raises(ValueError, match="Minimum broker volume"):
+        commands._size_from_snapshot(signal, {**bridge, "equity": 10.0}, instrument, 0.01)
