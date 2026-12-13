@@ -121,7 +121,12 @@ def sync_mt5_candle_batches(
                 received_count=len(candles),
                 latest_timestamp=latest_timestamp,
                 message="Closed MT5 candles synchronized into KITT market data.",
-                details={\n                    "source": source,\n                    "quality": quality,\n                    "freshness": candle_freshness,\n                    "timestamp_diagnostics": timestamp_diagnostics,\n                },
+                details={
+                    "source": source,
+                    "quality": quality,
+                    "freshness": candle_freshness,
+                    "timestamp_diagnostics": timestamp_diagnostics,
+                },
             )
             demo_runtime = {
                 "source": source,
