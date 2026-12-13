@@ -215,13 +215,17 @@
             ? (bridgeResult.value.bridge || null) : null;
         const discoveries = discoveryResult.status === "fulfilled"
             ? (discoveryResult.value.discoveries || []) : [];
+        const bindingUnavailable = bindingResult.status === "rejected";
+        const bridgeUnavailable = bridgeResult.status === "rejected";
         const paired = Boolean(binding?.broker && binding?.account_id);
         const connected = bridge?.connected === true && bridge?.authenticated === true;
         const mode = String(bridge?.account_trade_mode || "UNKNOWN").toUpperCase();
         const modeLabel = mode === "DEMO" ? "BROKER DEMO"
             : mode === "REAL" ? "REAL ACCOUNT"
             : mode === "CONTEST" ? "CONTEST ACCOUNT" : "MODE UNKNOWN";
-        const status = !paired ? "NOT PAIRED"
+        const status = bindingUnavailable ? "BINDING STATUS UNAVAILABLE"
+            : !paired ? "NOT PAIRED"
+            : bridgeUnavailable ? "BRIDGE STATUS UNAVAILABLE"
             : connected ? "CONNECTED" : bridge?.status === "PROFILE_BINDING_MISMATCH"
                 ? "IDENTITY MISMATCH" : "MT5 OFFLINE / HEARTBEAT STALE";
         const sameBinding = item => paired &&
@@ -248,7 +252,11 @@
         }).join("") : `<p class="kitt-small-note">${discoveryResult.status === "fulfilled"
             ? "No pending MT5 account discovery. Log in to Headway or Exness inside MT5; KITT will request approval when the EA reports the terminal identity."
             : "Pending discovery status is temporarily unavailable. Refresh the Account Setup tab after the dashboard API recovers."}</p>`;
-        const accountDetails = paired ? `
+        const accountDetails = bindingUnavailable ? `
+            <div class="kitt-risk-row"><span>Broker account</span><strong>Unable to verify</strong></div>
+            <div class="kitt-risk-row"><span>Terminal link</span><strong>BINDING STATUS UNAVAILABLE</strong></div>
+            <p class="kitt-small-note">KITT could not confirm the saved broker binding. This is not evidence that the profile is unpaired. Do not switch MT5 accounts or approve a new discovery until the dashboard API can verify the current binding.</p>
+        ` : paired ? `
             <div class="kitt-risk-row"><span>Broker</span><strong>${escapeHTML(binding.broker)}</strong></div>
             <div class="kitt-risk-row"><span>MT5 account</span><strong>${escapeHTML(binding.account_id)}</strong></div>
             <div class="kitt-risk-row"><span>Server</span><strong>${escapeHTML(binding.server_name || "Not recorded")}</strong></div>
@@ -257,7 +265,9 @@
             <div class="kitt-risk-row"><span>Trading permission in MT5</span><strong>${bridge?.trading_allowed === true ? "Enabled" : "Disabled / unavailable"}</strong></div>
             <p class="kitt-small-note">${connected
                 ? "The signed MT5 heartbeat currently matches the approved broker, account, server and terminal identity. This confirms telemetry only; it does not authorize broker orders."
-                : escapeHTML(bridge?.blocked_reason || "The account binding is saved, but a fresh authenticated MT5 heartbeat is not available. New entries remain blocked; existing positions must be reconciled after reconnect.")}</p>
+                : bridgeUnavailable
+                    ? "The broker binding is known, but current MT5 connection health could not be checked. Treat the terminal as unavailable; new entries remain blocked until a fresh authenticated heartbeat is confirmed."
+                    : escapeHTML(bridge?.blocked_reason || "The account binding is saved, but a fresh authenticated MT5 heartbeat is not available. New entries remain blocked; existing positions must be reconciled after reconnect.")}</p>
         ` : `
             <div class="kitt-risk-row"><span>Broker account</span><strong>Not paired</strong></div>
             <div class="kitt-risk-row"><span>Connection source</span><strong>Authenticated MT5 EA discovery</strong></div>
@@ -268,7 +278,7 @@
                 <h3>MT5 broker account</h3>
                 <p>One approved MT5 account per KITT profile. Broker identity and Demo/Real mode are read from the authenticated terminal, not typed into this dashboard.</p>
                 ${accountDetails}
-                ${paired ? `<div class="kitt-zone-actions"><button type="button" class="btn btn-secondary" data-kitt-release-account>Release this account for switching</button></div>
+                ${paired && !bindingUnavailable ? `<div class="kitt-zone-actions"><button type="button" class="btn btn-secondary" data-kitt-release-account>Release this account for switching</button></div>
                     <p class="kitt-small-note">Release is permitted only after MT5 reports a fresh complete flat-position snapshot, Algo Trading is disabled and all execution commands are reconciled. A blocked release protects open positions and unresolved orders.</p>` : ""}
                 <h4>Pending MT5 account approvals</h4>
                 ${pendingCards}
