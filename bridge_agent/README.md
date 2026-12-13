@@ -19,3 +19,14 @@ Run signer unit tests with:
 `\.venv\Scripts\python.exe -m unittest discover -s bridge_agent\python -p test_local_signer.py -v`
 
 **Security boundary:** the backend HMAC secret is not embedded in the EA. The signer is loopback-only and route-restricted, but another process running as the same Windows user can call a loopback service. Do not expose port 8765 to the network.
+
+
+## Automatic local startup (Windows)
+
+From the KITT repository root, run:
+
+`powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\bridge_agent\start-kitt-local.ps1`
+
+The launcher checks the active MT5 terminal through the repository virtual environment, reuses a healthy KITT API already listening on loopback, starts the API only when it is absent, and starts the local signer only when it is absent. It does not terminate unknown processes or expose either service beyond localhost. Logs are written to `logs\local-bridge`.
+
+Run this launcher after signing in to Windows/MT5. Attach the EA to one EURUSD or XAUUSD chart once and save the MT5 profile/template; MT5 can then restore the chart and EA on subsequent terminal starts. The launcher cannot silently attach an EA to a chart because the MetaTrader5 Python API does not provide a supported chart-EA attachment operation. All EA broker-order switches must remain disabled during telemetry validation.
