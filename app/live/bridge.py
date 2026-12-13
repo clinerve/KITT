@@ -10,7 +10,7 @@ import time
 from datetime import datetime, timezone
 from typing import Any
 from app.db.database import get_connection
-from app.live.accounts import get_profile_broker
+from app.live.accounts import get_profile_broker_binding as get_profile_broker
 
 NONCE_PATTERN = re.compile(r"^[A-Za-z0-9_-]{16,128}$")
 MAX_CLOCK_SKEW_SECONDS = 60
