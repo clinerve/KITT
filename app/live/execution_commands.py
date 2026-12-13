@@ -17,7 +17,7 @@ from app.live.accounts import get_profile_broker
 from app.live.bridge import get_bridge_status
 from app.live.signal_delivery import _matching_terminal
 from app.services.setup_lifecycle import get_setup as get_setup_lifecycle
-from app.services.market_sessions import get_market_session_from_bridge
+from app.services.market_director import assess_market_entry_readiness
 
 DEFAULT_RISK_PERCENT = 0.25
 MAX_RISK_PERCENT = 0.50
@@ -639,7 +639,7 @@ def poll_demo_execution_commands(profile_id: str, *, terminal_id: str, limit: in
     if not is_live and not active_quick_session:
         for signal_row in eligible:
             try:
-                if get_market_session_from_bridge(str(signal_row["symbol"]), bridge).get("state") != "OPEN":
+                if assess_market_entry_readiness(str(signal_row["symbol"]), bridge).get("ready") is not True:
                     continue
                 created.append(_create_for_signal(profile_id, dict(signal_row), _execution_risk_percent(profile_id, bridge)))
             except ValueError:
@@ -690,9 +690,9 @@ def poll_demo_execution_commands(profile_id: str, *, terminal_id: str, limit: in
             item = dict(row)
             if item.get("command_type") == "OPEN":
                 try:
-                    if get_market_session_from_bridge(str(item.get("symbol") or ""), bridge).get("state") != "OPEN":
+                    if assess_market_entry_readiness(str(item.get("symbol") or ""), bridge).get("ready") is not True:
                         continue
-                except ValueError:
+                except (ValueError, RuntimeError):
                     continue
             updated = db.execute("""
                 UPDATE mt5_execution_commands
@@ -1321,11 +1321,12 @@ def queue_long_trading_entry(profile_id: str, signal_id: str) -> dict[str, Any]:
         raise ValueError("This acknowledged signal is not assigned to Long Trading.")
     if signal.get("state") != "ACKNOWLEDGED":
         raise ValueError("The terminal must acknowledge the setup before Long execution.")
-    market_session = get_market_session_from_bridge(str(signal.get("symbol") or ""), bridge)
-    if market_session.get("state") != "OPEN":
+    readiness = assess_market_entry_readiness(str(signal.get("symbol") or ""), bridge)
+    if readiness.get("ready") is not True:
+        blockers = (readiness.get("policy") or {}).get("resume_blockers", [])
         raise ValueError(
             "Market Director is holding Long entry: "
-            + str(market_session.get("reason") or market_session.get("state"))
+            + ", ".join(str(item) for item in blockers[:5])
         )
     if signal.get("broker") != ownership["broker"] or str(signal.get("account_id")) != ownership["broker_account_id"]:
         raise ValueError("Approved setup belongs to a different broker account.")
