@@ -23,6 +23,7 @@ def assess_market_entry_readiness(
     symbol: str,
     bridge_snapshot: dict[str, Any],
     *,
+    direction: str | None = None,
     now: datetime | None = None,
 ) -> dict[str, Any]:
     canonical = str(symbol or "").strip().upper()
@@ -44,10 +45,16 @@ def assess_market_entry_readiness(
     symbol_trade_mode = session_snapshot.get("symbol_trade_mode")
     if symbol_trade_mode is None:
         symbol_trade_mode = instrument.get("trade_mode")
+    normalized_direction = str(direction or "").strip().upper()
+    direction_allowed = not (
+        (symbol_trade_mode == 1 and normalized_direction in {"SELL", "SHORT"})
+        or (symbol_trade_mode == 2 and normalized_direction in {"BUY", "LONG"})
+    )
     symbol_entry_allowed = (
         isinstance(symbol_trade_mode, int)
         and not isinstance(symbol_trade_mode, bool)
         and symbol_trade_mode in {1, 2, 4}
+        and direction_allowed
     )
     positions_reconciled = (
         bridge_snapshot.get("connected") is True
