@@ -1125,3 +1125,44 @@ def test_recovery_requirements_keep_long_gate_when_strategy_is_disabled_but_owns
     )
     assert result["active_strategy_owner"] == "LONG"
     assert result["active_owner_reconciliation_ready"] is False
+
+
+def test_heartbeat_accepts_mt5_session_without_any_quote_snapshot():
+    from app.api.live_routes import BridgeHeartbeatRequest
+    payload = BridgeHeartbeatRequest(
+        broker="HEADWAY",
+        account_id="session-only-demo",
+        terminal_connected=True,
+        authenticated=True,
+        server="Headway-Demo",
+        market_sessions=[{
+            "symbol": "EURUSD",
+            "broker_symbol": "EURUSD",
+            "schedule_known": True,
+            "session_open": False,
+            "server_time_msc": 1797249600000,
+            "schedule_source": "MT5_SYMBOL_SESSIONS",
+        }],
+    )
+    assert payload.instruments == []
+    assert payload.market_sessions[0].session_open is False
+
+
+def test_heartbeat_rejects_session_claim_from_disconnected_terminal():
+    from pydantic import ValidationError
+    from app.api.live_routes import BridgeHeartbeatRequest
+    with pytest.raises(ValidationError, match="Disconnected or unauthenticated"):
+        BridgeHeartbeatRequest(
+            broker="HEADWAY",
+            account_id="session-only-demo",
+            terminal_connected=False,
+            authenticated=False,
+            server="Headway-Demo",
+            market_sessions=[{
+                "symbol": "EURUSD",
+                "broker_symbol": "EURUSD",
+                "schedule_known": True,
+                "session_open": False,
+                "server_time_msc": 1797249600000,
+            }],
+        )
