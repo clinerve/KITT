@@ -145,7 +145,7 @@ def arm_live_quick_execution(
     binding = get_profile_broker(profile_id)
     bridge = get_bridge_status(profile_id)
     if not _live_terminal(binding, bridge):
-        raise ValueError("A fresh authenticated, trading-enabled REAL MT5 terminal matching this profile is required.")
+        raise ValueError("Real-account execution is disabled; only a verified Demo MT5 terminal can authorize orders.")
     now = _now().isoformat()
     with get_connection() as db:
         db.execute("""
@@ -172,12 +172,12 @@ def _execution_terminal(profile_id: str, binding: dict[str, Any], bridge: dict[s
 
 
 def _trading_terminal(profile_id: str, binding: dict[str, Any], bridge: dict[str, Any]) -> bool:
-    """Authorize a broker-bound Quick session on Demo or an explicitly armed Live account."""
+    """Authorize a broker-bound Quick session only on the verified Demo account."""
     return _execution_terminal(profile_id, binding, bridge)
 
 
 def _position_management_terminal(profile_id: str, binding: dict[str, Any], bridge: dict[str, Any]) -> bool:
-    """Permit protective position management on a verified account even after Live entry disarm."""
+    """Permit protective position management only on the verified Demo MT5 account."""
     return _demo_terminal(binding, bridge) or _live_terminal(binding, bridge)
 
 
@@ -1259,7 +1259,7 @@ def queue_demo_position_management(
     owner_strategy: str = "QUICK",
     long_account_id: str | None = None,
 ) -> dict[str, Any]:
-    """Queue a tightly validated Demo or session-owned Live position modify/close command."""
+    """Queue a tightly validated Demo position modify/close command."""
     if action not in {"MODIFY", "CLOSE"}:
         raise ValueError("Position action must be MODIFY or CLOSE.")
     if owner_strategy not in {"QUICK", "LONG"}:
@@ -1271,7 +1271,7 @@ def queue_demo_position_management(
     binding = get_profile_broker(profile_id)
     bridge = get_bridge_status(profile_id)
     if not _position_management_terminal(profile_id, binding, bridge):
-        raise ValueError("Position management requires a fresh matching Demo or Real MT5 terminal.")
+        raise ValueError("Real-account execution is disabled; position management requires a matching authenticated Demo MT5 terminal.")
     position = next((p for p in bridge.get("positions", [])
                     if str(p.get("ticket")) == position_ticket), None)
     if not isinstance(position, dict):
