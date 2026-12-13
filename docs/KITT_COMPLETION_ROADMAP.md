@@ -174,3 +174,26 @@ Acceptance:
 ## Definition of complete
 
 KITT is ready for its first research/demo release only when a clean install can ingest a verified dataset, run and persist an explainable research cycle, generate and track a setup, evaluate the same dataset without look-ahead leakage, simulate a virtual position through risk controls, reconcile performance metrics, and present the complete state in the dashboard — with CI and documented recovery procedures passing.
+
+
+## Integration branch update — 2026-12-13
+
+This update supersedes any earlier 2026-12-10 statements below where they describe broker-bridge capabilities as wholly absent. The older audit is retained as historical context.
+
+### Current source-level integration state
+
+- The integration branch now includes an authenticated MT5 telemetry boundary, broker-profile binding to the exact broker/account/server identity, heartbeat persistence, candle synchronization, signal polling/acknowledgement, and guarded execution-command polling/acknowledgement.
+- Quick and Long ownership are represented separately. The Long position ledger uses broker/account/server-scoped identity, and heartbeat recovery checks use complete account/position snapshots, fresh quotes, fresh closed candles, execution-command reconciliation, and strategy-owner reconciliation before allowing new-position recovery.
+- Market-session state is persisted separately from feed health. A closed session must block new entries; it must not be interpreted as proof that an existing broker position has closed.
+- The API's generic `POST /orders` route remains explicitly disabled. The presence of authenticated telemetry or command transport is not proof that broker order execution is ready or authorized. All live execution permissions must remain unarmed unless the user explicitly authorizes a separately reviewed live rollout.
+- DEMO virtual-ledger execution and broker-terminal DEMO command delivery are distinct paths and must not be conflated in performance reporting or account state.
+
+### Current runtime acceptance blocker
+
+- On 2026-12-13, the user's MT5 terminal continued to report HTTP 409 for the telemetry heartbeat after the freshly compiled EA binary was copied into the active MT5 Experts directory and its SHA-256 hash was verified against the source build.
+- The latest observed Experts log still omitted the newly added `response=` diagnostic field. The backend rejection reason therefore remains unconfirmed. Do not change credentials, account binding, server identity, or security settings based on speculation.
+- The next local acceptance step, when the user's PC is available, is to refresh/re-attach the EA and capture the complete heartbeat rejection line. No claim of a healthy authenticated terminal connection or end-to-end broker recovery acceptance should be made until a successful heartbeat and matching account snapshot are observed.
+
+### Remote work permitted while the PC is unavailable
+
+Continue source review, deterministic regression tests, documentation, and GitHub Actions validation on `batch-11-integration`. Do not claim MT5 runtime validation, do not enable live order submission, and do not ask the user for routine local checks that can be performed by remote CI.
