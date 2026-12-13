@@ -348,7 +348,9 @@ def test_mql5_position_management_validates_identity_and_quote_before_mutation()
     start = module.index("bool KITT_ManageDemoPosition")
     end = module.index("bool KITT_ExecuteDemoCommand", start)
     manage = module[start:end]
-    assert "IntegerToString((long)ticket)!=ticket_text" in manage
+    assert "IntegerToString((long)requested_ticket)!=ticket_text" in manage
+    assert "IntegerToString(position_identifier)!=position_identifier_text" in manage
+    assert "PositionGetInteger(POSITION_IDENTIFIER)==position_identifier" in manage
     assert "!IsFinitePositive(position_magic)" in manage
     assert "position_magic>2147483647.0" in manage
     assert "MathFloor(position_magic)!=position_magic" in manage
