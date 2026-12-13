@@ -714,3 +714,35 @@ def test_position_snapshot_completeness_defaults_closed_for_closure_decisions(le
     assert row["status"] == "OPEN"
     assert result["positions_complete"] is False
     assert result["closure_accounting_status"] == "held_open_incomplete_position_snapshot"
+
+
+def test_legacy_ticket_key_is_not_assumed_to_be_stable_position_identifier(ledger_env):
+    """A legacy ticket-keyed row must remain unresolved after MT5 ticket migration."""
+    owner, bridge, connect = ledger_env
+    # Older ledger versions could persist the mutable current ticket. The stable
+    # POSITION_IDENTIFIER and current ticket are deliberately different here.
+    _insert_open_ledger(connect, owner, "99027")
+    current_position = {
+        "ticket": "99028", "position_id": "7027", "symbol": "EURUSD",
+        "type": "BUY", "volume": 0.08, "price_open": 1.1000,
+        "profit": 0.25, "swap": -0.01, "magic": owner["magic_number"],
+        "comment": owner["comment_tag"] + ":abcdef012345",
+    }
+    deals = [
+        _owned_deal(owner, "7027", "IN", volume=0.10),
+        _owned_deal(owner, "7027", "OUT", volume=0.02, direction="SELL", profit=0.20),
+    ]
+    result = ownership.reconcile_long_position_ledger(
+        "profile-ledger", {**bridge, "positions": [current_position]}, deals,
+        deals_complete=True, positions_complete=True,
+    )
+    with connect() as db:
+        rows = db.execute(
+            "SELECT position_ticket,status FROM long_trading_position_ledger "
+            "WHERE position_ticket IN ('99027','7027') ORDER BY position_ticket"
+        ).fetchall()
+    assert [(row["position_ticket"], row["status"]) for row in rows] == [
+        ("7027", "OPEN"), ("99027", "OPEN")
+    ]
+    assert result["held_missing_closure_evidence_count"] == 1
+    assert result["closure_accounting_status"] == "held_open_missing_closure_evidence"

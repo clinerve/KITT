@@ -241,3 +241,12 @@ Continue source review, deterministic regression tests, documentation, and GitHu
 - Added direct regression coverage for adverse BUY/SELL exposure, profitable-side stops, MT5 numeric position types, and malformed broker facts.
 - This is a risk-accounting correction only; it does not alter position size, remove margin limits, or enable Live execution.
 - LIVE order submission remains disabled; MT5 runtime acceptance remains pending local terminal availability.
+
+
+### Integration branch update — 2026-12-13 (legacy Long ticket identity audit)
+
+- GitHub Actions run 1168 passed on commit 3973311: 1,046 tests passed; Python compilation, dashboard JavaScript validation and patch-whitespace validation also passed.
+- Audited the Long position ledger's transition from mutable MT5 position tickets to stable POSITION_IDENTIFIER keys. Current reconciliation uses the stable identifier for open-position and deal-history matching; it does not guess a mapping from an older ticket-only ledger row.
+- Added regression coverage for a legacy ticket-keyed open row when MT5 now reports a different current ticket and stable position identifier. The old row must remain OPEN without verified exit evidence, and the unresolved record must keep closure accounting non-complete. This deliberately blocks recovery rather than silently migrating or closing an ambiguous position.
+- Legacy ticket-only records that cannot be linked by verified broker evidence require explicit review; do not auto-merge them based on symbol, direction, volume, entry price or proximity.
+- LIVE order submission remains disabled; MT5 runtime acceptance remains pending local terminal availability.
