@@ -639,7 +639,7 @@ def poll_demo_execution_commands(profile_id: str, *, terminal_id: str, limit: in
     if not is_live and not active_quick_session:
         for signal_row in eligible:
             try:
-                if assess_market_entry_readiness(str(signal_row["symbol"]), bridge, direction=signal_row.get("direction")).get("ready") is not True:
+                if assess_market_entry_readiness(str(signal_row["symbol"]), bridge, direction=signal_row["direction"]).get("ready") is not True:
                     continue
                 created.append(_create_for_signal(profile_id, dict(signal_row), _execution_risk_percent(profile_id, bridge)))
             except ValueError:
