@@ -287,3 +287,11 @@ Continue source review, deterministic regression tests, documentation, and GitHu
 - DEMO and REAL broker-origin outcomes carry an explicit account mode. This is an observation/audit pipeline, not permission to submit orders or an automatic strategy mutation mechanism.
 - Added regression tests for idempotency, account isolation, corrected-outcome versioning and rejection of unknown account modes.
 - GitHub Actions validation is pending for this change. LIVE order submission remains disabled; MT5 runtime acceptance remains pending local terminal availability.
+
+### Integration branch update — 2026-12-13 (original Long trade volume)
+
+- Added a persistent `original_volume` field to the Long position ledger, distinct from the current remaining `volume`. New records preserve the original entry size across partial exits and netting updates.
+- Existing databases receive a backward-compatible additive migration. Historical rows are assigned an explicit unknown value (zero) rather than guessing original size from a possibly partial remaining volume.
+- Long learning observations use original volume and exclude legacy rows where original size cannot be proven. This prevents training features from misrepresenting trade size.
+- Added regression coverage confirming a 0.10-lot opening position remains recorded as 0.10 after a 0.04 partial exit leaves 0.06 open.
+- GitHub Actions validation is pending. LIVE order submission remains disabled.
