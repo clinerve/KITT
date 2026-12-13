@@ -209,6 +209,19 @@ def market_session(symbol: str, profile_id: str = "default"):
             long_activation, recovery, quick_reconciled, long_reconciled,
         )
         market_open = session.get("state") == "OPEN"
+        session_snapshot = next(
+            (item for item in bridge.get("market_sessions", [])
+             if item.get("symbol") == session["symbol"]),
+            {},
+        )
+        symbol_trade_mode = session_snapshot.get("symbol_trade_mode")
+        if symbol_trade_mode is None:
+            symbol_trade_mode = instrument.get("trade_mode")
+        symbol_entry_allowed = (
+            isinstance(symbol_trade_mode, int)
+            and not isinstance(symbol_trade_mode, bool)
+            and symbol_trade_mode in {1, 2, 4}
+        )
         policy = build_market_session_policy(
             session,
             quotes_fresh=(
@@ -225,6 +238,13 @@ def market_session(symbol: str, profile_id: str = "default"):
                 if market_open else True
             ),
         )
+        if not symbol_entry_allowed:
+            policy["allow_new_positions"] = False
+            policy["allow_live_scanning"] = False
+            policy["resume_ready"] = False
+            policy["resume_blockers"].append("BROKER_SYMBOL_NOT_ACCEPTING_NEW_ENTRIES")
+        policy["symbol_trade_mode"] = symbol_trade_mode
+        policy["symbol_entry_allowed"] = symbol_entry_allowed
         policy["active_strategy_owner"] = active_owner
         policy["quick_reconciliation_ready"] = quick_reconciled
         policy["long_reconciliation_ready"] = long_reconciled
