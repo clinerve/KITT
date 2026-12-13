@@ -1002,5 +1002,15 @@ function renderTrading() {
     }
   });
 
+  // Pending MT5 terminal discoveries expire after ten minutes. Keep the approval
+  // list fresh while the operator is viewing the LIVE Trading Zone so a request
+  // arriving after the initial render is not silently missed.
+  window.setInterval(() => {
+    if (state.mode === "real" && state.page === "trading" &&
+        document.getElementById("terminalPairingRequests")) {
+      loadLiveTradingStatus();
+    }
+  }, 10000);
+
   render();
 })();
