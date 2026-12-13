@@ -81,9 +81,11 @@ def test_input_is_not_mutated():
 
 def test_staleness_can_be_excluded_from_integrity_assessment():
     rows = series()
-    rows[-1]["timestamp"] = (
-        datetime.now(timezone.utc) - timedelta(days=3)
-    ).isoformat()
+    # Preserve one-minute continuity while moving the whole batch into the past.
+    for row in rows:
+        row["timestamp"] = (
+            datetime.fromisoformat(row["timestamp"]) - timedelta(days=3)
+        ).isoformat()
     result = inspect_candles(rows, "M1", check_staleness=False)
     assert result["status"] == "healthy"
     assert result["stale"] is False
