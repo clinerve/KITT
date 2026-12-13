@@ -1,8 +1,9 @@
 """Account-mode gated, risk-sized MT5 execution command queue.
 
-Demo execution is gated by a matching Demo/Trial terminal. Live Quick and Live
-Long entries require their own explicit, account-bound permission on a matching
-Real MT5 terminal. Signal delivery remains separate from order submission.
+Broker order submission and position management are Demo-only. Every command
+must be bound to the authenticated MT5 terminal and the selected broker account.
+Real MT5 accounts are telemetry-only and cannot poll or acknowledge commands.
+Signal delivery remains separate from order submission.
 """
 from __future__ import annotations
 
