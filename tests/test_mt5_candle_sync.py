@@ -408,3 +408,38 @@ def test_authenticated_profile_scan_does_not_publish_with_stale_candles(monkeypa
     assert scan["mql5_signal_delivery"]["status"] == "held_session_or_recovery_gate"
     assert "FRESH_CANDLES_REQUIRED" in scan["session_policy"]["resume_blockers"]
 
+
+
+def test_stale_mt5_batch_is_imported_for_audit_but_never_triggers_live_scan(monkeypatch):
+    monkeypatch.setattr(
+        mt5_candle_sync, "import_market_csv",
+        lambda **kwargs: {"inserted": 0, "duplicates": 30, "revised": 0},
+    )
+    monkeypatch.setattr(mt5_candle_sync, "record_feed_result", lambda **kwargs: None)
+    monkeypatch.setattr(mt5_candle_sync, "get_market_data", lambda **kwargs: pytest.fail("stale batch must not read research history"))
+    monkeypatch.setattr(mt5_candle_sync, "market_data_freshness", lambda *args, **kwargs: {
+        "status": "stale", "reason": "CANDLE_TOO_OLD",
+    })
+    monkeypatch.setattr(
+        mt5_candle_sync, "monitor_current_demo_account_positions",
+        lambda **kwargs: {"status": "no_open_positions"},
+    )
+    monkeypatch.setattr(
+        mt5_candle_sync, "record_unobserved_demo_positions",
+        lambda **kwargs: {"status": "completed", "recorded": 0},
+    )
+    monkeypatch.setattr(
+        mt5_candle_sync, "process_active_quick_demo_sessions",
+        lambda **kwargs: {"status": "completed", "sessions_considered": 0},
+    )
+    monkeypatch.setattr(
+        mt5_candle_sync, "scan_live_market",
+        lambda **kwargs: pytest.fail("stale batch must not start a live scan"),
+    )
+
+    batch = MT5CandleBatch(symbol="EURUSD", timeframe="M1", candles=_rows())
+    result = mt5_candle_sync.sync_mt5_candle_batches("HEADWAY", "demo-account", [batch])
+
+    assert result["accepted_batches"] == 1
+    assert result["results"][0]["research_scan"]["status"] == "held_stale_market_batch"
+    assert result["results"][0]["research_scan"]["live_scan_started"] is False
