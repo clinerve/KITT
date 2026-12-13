@@ -409,11 +409,15 @@ def test_authenticated_profile_scan_does_not_publish_with_stale_candles(monkeypa
 
 
 def test_stale_mt5_batch_is_imported_for_audit_but_never_triggers_live_scan(monkeypatch):
+    feed_events = []
     monkeypatch.setattr(
         mt5_candle_sync, "import_market_csv",
         lambda **kwargs: {"inserted": 0, "duplicates": 30, "revised": 0},
     )
-    monkeypatch.setattr(mt5_candle_sync, "record_feed_result", lambda **kwargs: None)
+    monkeypatch.setattr(
+        mt5_candle_sync, "record_feed_result",
+        lambda **kwargs: feed_events.append(kwargs),
+    )
     monkeypatch.setattr(mt5_candle_sync, "get_market_data", lambda **kwargs: pytest.fail("stale batch must not read research history"))
     monkeypatch.setattr(mt5_candle_sync, "market_data_freshness", lambda *args, **kwargs: {
         "status": "stale", "reason": "CANDLE_TOO_OLD",
@@ -441,3 +445,9 @@ def test_stale_mt5_batch_is_imported_for_audit_but_never_triggers_live_scan(monk
     assert result["accepted_batches"] == 1
     assert result["results"][0]["research_scan"]["status"] == "held_stale_market_batch"
     assert result["results"][0]["research_scan"]["live_scan_started"] is False
+    # Historical candle integrity remains healthy; recency is reported
+    # separately and still blocks live research while the bar is stale.
+    assert result["results"][0]["quality"]["status"] == "healthy"
+    assert feed_events[0]["status"] == "healthy"
+    assert feed_events[0]["details"]["freshness"]["status"] == "stale"
+    assert feed_events[0]["details"]["quality"]["staleness_checked"] is False
