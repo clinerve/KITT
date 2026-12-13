@@ -207,3 +207,13 @@ Continue source review, deterministic regression tests, documentation, and GitHu
 - Retry deduplication is keyed by stable position identity, with a narrow compatibility fallback for pre-migration rows that have no stable identifier.
 - GitHub Actions run 1139 passed: Python compilation, full test suite (1,030 passed), dashboard JavaScript validation and patch-whitespace validation.
 - The EA source change has not yet been compiled in MetaEditor or exercised against a live MT5 terminal. Local runtime acceptance remains pending PC availability. Keep live order submission disabled.
+
+
+### Integration branch update — 2026-12-13 (Long aggregate-risk reservations)
+
+- Unresolved Long OPEN commands in `UNKNOWN` state now remain in pending position counts and aggregate risk reservations even after their original command expiry timestamp. Expiry does not prove that a broker order was not filled.
+- Same-symbol duplicate protection likewise treats unresolved UNKNOWN OPEN commands as active until broker reconciliation resolves them.
+- New Long entries now require an explicitly complete, non-truncated broker position snapshot before calculating aggregate open risk. This prevents omitted positions from reducing the risk total.
+- Regression coverage added for expired UNKNOWN exposure reservations and truncated position snapshots.
+- GitHub Actions run 1147 passed, including Python compilation, full test suite, dashboard JavaScript validation and patch-whitespace validation. Test summary: 2026-12-13T08:10:57.4803242Z 1034 passed in 82.49s (0:01:22).
+- Live order submission remains disabled; EA/MT5 runtime acceptance is still pending local terminal availability.
