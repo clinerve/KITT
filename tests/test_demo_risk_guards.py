@@ -63,7 +63,11 @@ def test_demo_drawdown_guard_tracks_peak_equity_and_blocks_entries(demo_db):
 
 
 def test_demo_mark_updates_peak_equity_for_intraday_high_water_mark(demo_db):
-    position = _open_small_position(demo_db["id"])
+    position = demo_account.open_simulated_position(
+        account_id=demo_db["id"], symbol="EURUSD", direction="BUY",
+        quantity=10_000, entry_price=1.1, leverage=10, stop_loss=1.09,
+        target_price=1.2,
+    )
     demo_account.mark_simulated_position(position["position_id"], 1.2)
     high = demo_account.account_metrics(demo_db["id"])
     assert high["peak_equity"] == pytest.approx(11_000.0)
@@ -71,7 +75,7 @@ def test_demo_mark_updates_peak_equity_for_intraday_high_water_mark(demo_db):
     demo_account.mark_simulated_position(position["position_id"], 1.1)
     lower = demo_account.account_metrics(demo_db["id"])
     assert lower["peak_equity"] == pytest.approx(11_000.0)
-    assert lower["drawdown_percent"] == pytest.approx(100 / 11_000 * 100)
+    assert lower["drawdown_percent"] == pytest.approx(1_000 / 11_000 * 100)
 
 
 def test_demo_aggregate_open_stop_risk_is_capped_at_two_r(demo_db):
