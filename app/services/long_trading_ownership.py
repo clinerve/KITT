@@ -307,13 +307,12 @@ def read_long_trading_activation(profile_id: str) -> dict[str, Any]:
     if row["enabled"] and not identity_matches:
         reason = "Broker account or authenticated MT5 terminal changed; Long runtime is paused."
     elif row["enabled"] and mode == "REAL":
-        permission = read_live_long_execution_permission(profile_id)
-        active = active and permission.get("armed") is True
-        if not active:
-            reason = "Long Live permission is not armed for this exact Real account."
+        read_live_long_execution_permission(profile_id)  # revoke any legacy stored permission
+        active = False
+        reason = "Real-account execution is disabled; Long Trading is Demo-only."
     elif row["enabled"] and mode != "DEMO":
         active = False
-        reason = "Long runtime requires a verified Demo account or separately authorized Real account."
+        reason = "Long runtime requires a verified Demo account; other account modes are telemetry-only."
     return {**dict(row), "enabled": active, "configured_enabled": bool(row["enabled"]),
             "account_mode": mode or None, "reason": reason}
 
@@ -339,7 +338,7 @@ def read_live_long_execution_permission(profile_id: str) -> dict[str, Any]:
             db.execute("UPDATE live_long_execution_permissions SET armed=0,updated_at=? WHERE profile_id=?",
                        (_now(), profile_id))
     return {"profile_id": profile_id, "armed": armed,
-            "configured_armed": bool(row and row["armed"] and identity_ok and bridge.get("account_trade_mode") != "REAL"),
+            "configured_armed": False,
             "terminal_ready": bool(real_terminal),
             "risk_percent": float(row["risk_percent"]) if row else DEFAULT_RISK_PERCENT,
             "account_mode": bridge.get("account_trade_mode", "UNKNOWN")}
