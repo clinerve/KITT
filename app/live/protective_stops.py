@@ -1,0 +1,294 @@
+"""MT5 protective-stop auditing and conservative recovery for owned positions.
+
+The monitor never invents a stop. It can only queue a MODIFY that restores the
+original stop recorded on a uniquely matched, executed KITT OPEN command.
+"""
+from __future__ import annotations
+
+import math
+from typing import Any
+
+from app.db.database import get_connection
+from app.live.accounts import get_profile_broker
+from app.live.bridge import get_bridge_status
+from app.live.execution_commands import (
+    _position_management_terminal,
+    queue_demo_position_management,
+    queue_long_position_management,
+)
+
+
+def _number(value: Any) -> float | None:
+    if isinstance(value, bool):
+        return None
+    try:
+        result = float(value)
+    except (TypeError, ValueError, OverflowError):
+        return None
+    return result if math.isfinite(result) else None
+
+
+def _owner_for_position(db, profile_id: str, binding: dict[str, Any],
+                        bridge: dict[str, Any], position: dict[str, Any]) -> dict[str, Any] | None:
+    magic = position.get("magic")
+    comment = str(position.get("comment") or "")
+    if isinstance(magic, bool) or not isinstance(magic, int) or magic <= 0 or not comment:
+        return None
+
+    matches: list[dict[str, Any]] = []
+    for table, strategy, account_column, tag_prefix in (
+        ("quick_session_execution_ownership", "QUICK", "broker_account_id", "KQ"),
+        ("long_trading_account_ownership", "LONG", "broker_account_id", "KL"),
+    ):
+        exists = db.execute(
+            "SELECT 1 FROM sqlite_master WHERE type='table' AND name=?", (table,)
+        ).fetchone()
+        if exists is None:
+            continue
+        rows = db.execute(
+            f"""SELECT * FROM {table}
+                WHERE profile_id=? AND broker=? AND {account_column}=?
+                  AND lower(server_name)=lower(?) AND magic_number=?""",
+            (profile_id, binding["broker"], str(binding["account_id"]),
+             str(bridge["server"]), magic),
+        ).fetchall()
+        for row in rows:
+            record = dict(row)
+            tag = str(record.get("comment_tag") or "")
+            if tag.startswith(tag_prefix) and (
+                comment == tag or comment.startswith(tag + ":")
+            ):
+                matches.append({
+                    "strategy": strategy,
+                    "long_account_id": tag if strategy == "LONG" else None,
+                    "magic": magic,
+                    "comment": comment,
+                    "ownership_record": record,
+                })
+    if len(matches) > 1:
+        raise ValueError("Protective-stop ownership is ambiguous across KITT strategies.")
+    return matches[0] if matches else None
+
+
+def _original_open_command(db, profile_id: str, binding: dict[str, Any],
+                           bridge: dict[str, Any], position: dict[str, Any],
+                           owner: dict[str, Any]) -> dict[str, Any] | None:
+    rows = db.execute("""
+        SELECT * FROM mt5_execution_commands
+        WHERE profile_id=? AND broker=? AND account_id=?
+          AND lower(server_name)=lower(?) AND command_type='OPEN'
+          AND owner_strategy=? AND position_magic=? AND position_comment=?
+          AND symbol=? AND direction=? AND state='EXECUTED'
+        ORDER BY created_at DESC LIMIT 2
+    """, (
+        profile_id, binding["broker"], str(binding["account_id"]),
+        str(bridge["server"]), owner["strategy"], owner["magic"],
+        owner["comment"], position.get("symbol"), position.get("direction"),
+    )).fetchall()
+    if len(rows) != 1:
+        return None
+    return dict(rows[0])
+
+
+def audit_protective_stops(profile_id: str, *, bridge: dict[str, Any] | None = None,
+                           repair_owned_positions: bool = True) -> dict[str, Any]:
+    """Audit every supported MT5 position and queue only provable stop restoration.
+
+    Manual positions and KITT positions without a unique executed OPEN record
+    are reported, never modified. Position management is allowed after Live
+    entry disarm, but only through the existing matching-terminal safety gate.
+    """
+    snapshot = bridge if bridge is not None else get_bridge_status(profile_id)
+    if (
+        not isinstance(snapshot, dict)
+        or snapshot.get("connected") is not True
+        or snapshot.get("authenticated") is not True
+        or snapshot.get("account_snapshot_usable") is not True
+        or snapshot.get("positions_snapshot_present") is not True
+        or snapshot.get("positions_truncated") is not False
+        or not isinstance(snapshot.get("positions"), list)
+    ):
+        return {
+            "status": "blocked",
+            "complete": False,
+            "positions_checked": 0,
+            "protected_count": 0,
+            "unprotected_count": 0,
+            "repair_queued_count": 0,
+            "blockers": ["COMPLETE_AUTHENTICATED_MT5_POSITION_SNAPSHOT_REQUIRED"],
+            "findings": [],
+            "order_submission_enabled": False,
+        }
+
+    binding = get_profile_broker(profile_id)
+    if (
+        snapshot.get("broker") != binding.get("broker")
+        or str(snapshot.get("account_id") or "") != str(binding.get("account_id") or "")
+        or str(snapshot.get("server") or "").casefold()
+        != str(binding.get("server_name") or "").casefold()
+    ):
+        return {
+            "status": "blocked", "complete": False, "positions_checked": 0,
+            "protected_count": 0, "unprotected_count": 0,
+            "repair_queued_count": 0,
+            "blockers": ["MT5_ACCOUNT_BINDING_MISMATCH"],
+            "findings": [], "order_submission_enabled": False,
+        }
+    if not _position_management_terminal(profile_id, binding, snapshot):
+        return {
+            "status": "blocked", "complete": False, "positions_checked": 0,
+            "protected_count": 0, "unprotected_count": 0,
+            "repair_queued_count": 0,
+            "blockers": ["MATCHING_MT5_POSITION_MANAGEMENT_TERMINAL_REQUIRED"],
+            "findings": [], "order_submission_enabled": False,
+        }
+
+    instruments = {
+        str(item.get("symbol") or ""): item
+        for item in snapshot.get("instruments", []) if isinstance(item, dict)
+    }
+    findings: list[dict[str, Any]] = []
+    protected = 0
+    unprotected = 0
+    repair_queued = 0
+    with get_connection() as db:
+        for position in snapshot["positions"]:
+            if not isinstance(position, dict):
+                findings.append({
+                    "status": "POSITION_SNAPSHOT_MALFORMED",
+                    "repair": "NOT_ATTEMPTED",
+                })
+                unprotected += 1
+                continue
+            ticket = str(position.get("ticket") or "")
+            symbol = str(position.get("symbol") or "")
+            direction = str(position.get("direction") or "").upper()
+            entry = _number(position.get("price_open"))
+            current = _number(position.get("price_current"))
+            actual_sl = _number(position.get("stop_loss"))
+            actual_tp = _number(position.get("take_profit"))
+            instrument = instruments.get(symbol)
+            tick_size = _number((instrument or {}).get("trade_tick_size"))
+            if (
+                not ticket or symbol not in {"EURUSD", "XAUUSD"}
+                or direction not in {"BUY", "SELL"}
+                or entry is None or entry <= 0 or current is None or current <= 0
+                or instrument is None or tick_size is None or tick_size <= 0
+            ):
+                findings.append({
+                    "ticket": ticket or None, "symbol": symbol or None,
+                    "status": "POSITION_OR_CONTRACT_EVIDENCE_INVALID",
+                    "repair": "NOT_ATTEMPTED",
+                })
+                unprotected += 1
+                continue
+
+            if actual_sl is not None and actual_sl > 0:
+                side_valid = actual_sl < current if direction == "BUY" else actual_sl > current
+                tick_aligned = abs(round(actual_sl / tick_size) * tick_size - actual_sl) <= tick_size * 0.01
+                if side_valid and tick_aligned:
+                    protected += 1
+                    findings.append({
+                        "ticket": ticket, "symbol": symbol,
+                        "status": "PROTECTED", "stop_loss": actual_sl,
+                        "repair": "NOT_REQUIRED",
+                    })
+                    continue
+
+            unprotected += 1
+            owner = _owner_for_position(db, profile_id, binding, snapshot, position)
+            finding = {
+                "ticket": ticket, "symbol": symbol,
+                "status": "STOP_MISSING" if actual_sl is None or actual_sl <= 0 else "STOP_INVALID",
+                "stop_loss": actual_sl,
+                "ownership": owner["strategy"] if owner else "UNVERIFIED",
+                "repair": "NOT_ATTEMPTED",
+            }
+            if owner is None:
+                finding["status"] = (
+                    "MANUAL_OR_UNVERIFIED_POSITION_WITHOUT_VALID_STOP"
+                )
+                findings.append(finding)
+                continue
+
+            original = _original_open_command(
+                db, profile_id, binding, snapshot, position, owner,
+            )
+            original_sl = _number((original or {}).get("stop_loss"))
+            original_tp = _number((original or {}).get("take_profit"))
+            if original is None or original_sl is None or original_sl <= 0 or original_tp is None or original_tp <= 0:
+                finding["status"] = "ORIGINAL_PROTECTIVE_LEVELS_UNVERIFIED"
+                findings.append(finding)
+                continue
+
+            original_side_valid = (
+                original_sl < current and original_tp > current
+                if direction == "BUY"
+                else original_sl > current and original_tp < current
+            )
+            original_tick_aligned = (
+                abs(round(original_sl / tick_size) * tick_size - original_sl)
+                <= tick_size * 0.01
+            )
+            if not original_side_valid or not original_tick_aligned:
+                finding["status"] = "ORIGINAL_STOP_NO_LONGER_SAFE_TO_RESTORE"
+                findings.append(finding)
+                continue
+
+            # A valid stop that is tighter than the original is respected.
+            if actual_sl is not None and actual_sl > 0:
+                if direction == "BUY" and actual_sl >= original_sl:
+                    finding["status"] = "PROTECTED_TIGHTER_THAN_ORIGINAL"
+                    finding["repair"] = "NOT_REQUIRED"
+                    protected += 1
+                    unprotected -= 1
+                    findings.append(finding)
+                    continue
+                if direction == "SELL" and actual_sl <= original_sl:
+                    finding["status"] = "PROTECTED_TIGHTER_THAN_ORIGINAL"
+                    finding["repair"] = "NOT_REQUIRED"
+                    protected += 1
+                    unprotected -= 1
+                    findings.append(finding)
+                    continue
+
+            if repair_owned_positions:
+                try:
+                    if owner["strategy"] == "LONG":
+                        command = queue_long_position_management(
+                            profile_id, action="MODIFY", position_ticket=ticket,
+                            stop_loss=original_sl, take_profit=original_tp,
+                        )
+                    else:
+                        command = queue_demo_position_management(
+                            profile_id, action="MODIFY", position_ticket=ticket,
+                            position_identifier=str(position.get("position_id") or ""),
+                            stop_loss=original_sl, take_profit=original_tp,
+                            owner_magic=owner["magic"],
+                            owner_comment=owner["comment"],
+                            owner_strategy="QUICK",
+                        )
+                    finding["repair"] = "QUEUED"
+                    finding["command_id"] = command.get("command_id")
+                    repair_queued += 1
+                except (ValueError, RuntimeError) as error:
+                    finding["repair"] = "BLOCKED"
+                    finding["repair_reason"] = str(error)[:200]
+            findings.append(finding)
+
+    blockers = []
+    if unprotected:
+        blockers.append("POSITIONS_WITHOUT_VERIFIED_PROTECTIVE_STOPS")
+    if repair_queued:
+        blockers.append("PROTECTIVE_STOP_REPAIR_PENDING_BROKER_CONFIRMATION")
+    return {
+        "status": "clear" if not blockers else "attention_required",
+        "complete": True,
+        "positions_checked": len(snapshot["positions"]),
+        "protected_count": protected,
+        "unprotected_count": unprotected,
+        "repair_queued_count": repair_queued,
+        "blockers": blockers,
+        "findings": findings,
+        "order_submission_enabled": False,
+    }
