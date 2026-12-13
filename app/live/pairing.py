@@ -76,6 +76,22 @@ def create_terminal_discovery(profile_id: str, identity: dict[str, Any]) -> dict
         raise ValueError("A stable MT5 terminal ID is required.")
     if not server_name or len(server_name) > 120 or mode not in {"DEMO", "CONTEST", "REAL", "UNKNOWN"} or platform != "MT5":
         raise ValueError("MT5 server, account mode and platform identity are invalid.")
+    # Repeated startup discovery from the already pinned terminal is idempotent.
+    from app.live.accounts import get_profile_broker_binding
+    binding = get_profile_broker_binding(profile_id)
+    if (
+        binding.get("broker") == broker
+        and str(binding.get("account_id") or "") == account_id
+        and str(binding.get("server_name") or "").casefold() == server_name.casefold()
+        and str(binding.get("terminal_id") or "") == terminal_id
+    ):
+        return {
+            "request_id": "", "profile_id": profile_id, "broker": broker,
+            "account_id": account_id, "terminal_id": terminal_id,
+            "server_name": server_name, "account_trade_mode": mode,
+            "platform": platform, "state": "APPROVED",
+            "already_paired": True,
+        }
     now = _now()
     now_iso = now.isoformat()
     expires = (now + timedelta(minutes=DISCOVERY_TTL_MINUTES)).isoformat()
