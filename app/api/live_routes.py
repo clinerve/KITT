@@ -13,7 +13,7 @@ from app.live.bridge import (
     get_bridge_market_status, get_bridge_status, record_bridge_heartbeat,
     verify_bridge_signature,
 )
-from app.services.market_sessions import (get_market_session, record_market_session_state, record_market_recovery_evidence)
+from app.services.market_sessions import (get_market_session, get_market_session_from_bridge, record_market_session_state, record_market_recovery_evidence)
 from app.live.accounts import (DEFAULT_PROFILE_ID, bind_profile_broker, get_profile_broker,
                                list_broker_options, unbind_profile_broker)
 from app.services.mt5_candle_sync import sync_mt5_candle_batches
@@ -545,58 +545,7 @@ async def bridge_heartbeat(profile_id: str, payload: BridgeHeartbeatRequest, req
     market_sessions = []
     for symbol in ("EURUSD", "XAUUSD"):
         try:
-            broker_session = next((item for item in payload.market_sessions if item.symbol == symbol), None)
-            instrument = next((item for item in payload.instruments if item.symbol == symbol), None)
-            broker_session_open = (
-                broker_session.session_open
-                if (
-                    payload.terminal_connected is True
-                    and payload.authenticated is True
-                    and broker_session is not None
-                    and broker_session.schedule_known is True
-                )
-                else (
-                    instrument.trade_session_open
-                    if (
-                        payload.terminal_connected is True
-                        and payload.authenticated is True
-                        and instrument is not None
-                        and instrument.trade_session_known
-                    )
-                    else None
-                )
-            )
-            session = get_market_session(symbol, broker_session_open=broker_session_open)
-            if broker_session is not None and broker_session.schedule_known:
-                session["broker_symbol"] = broker_session.broker_symbol
-                session["broker_server_time_msc"] = broker_session.server_time_msc
-                session["schedule_source"] = "MT5_SYMBOL_SESSIONS"
-                if broker_session.session_open is False and session["reason"] != "WEEKEND_CLOSURE":
-                    session.update(
-                        state="DAILY_BREAK",
-                        reason="BROKER_SYMBOL_SESSION_BREAK",
-                        new_positions_allowed=False,
-                        existing_positions_policy="PRESERVE_AND_RECONCILE",
-                        resume_requires=["fresh_quotes", "position_reconciliation", "valid_candles"],
-                    )
-                elif broker_session.session_open is True:
-                    session["state"] = "OPEN"
-                    session["reason"] = "BROKER_SYMBOL_SESSION_OPEN"
-                    session["new_positions_allowed"] = True
-                    session["existing_positions_policy"] = "NORMAL_RISK_MANAGEMENT"
-            elif payload.terminal_connected is not True or payload.authenticated is not True:
-                session.update(
-                    state="DISCONNECTED", reason="MT5_TERMINAL_DISCONNECTED",
-                    schedule_source="NONE", new_positions_allowed=False,
-                    existing_positions_policy="PRESERVE_AND_RECONCILE",
-                )
-            elif payload.market_sessions:
-                session.update(
-                    state="UNKNOWN", reason="BROKER_SESSION_SCHEDULE_UNKNOWN",
-                    schedule_source="MT5_SYMBOL_SESSIONS_UNAVAILABLE",
-                    new_positions_allowed=False,
-                    existing_positions_policy="PRESERVE_AND_RECONCILE",
-                )
+            session = get_market_session_from_bridge(symbol, bridge)
             market_sessions.append(record_market_session_state(session))
         except (ValueError, RuntimeError) as session_error:
             # Session bookkeeping must never reject otherwise valid signed telemetry.
@@ -604,6 +553,7 @@ async def bridge_heartbeat(profile_id: str, payload: BridgeHeartbeatRequest, req
                 "symbol": symbol,
                 "status": "SESSION_STATE_UNAVAILABLE",
                 "error": str(session_error)[:200],
+                "new_positions_allowed": False,
             })
     execution_reconciliation = reconcile_demo_execution_commands(
         profile_id, broker=payload.broker, account_id=payload.account_id,
