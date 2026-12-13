@@ -686,6 +686,7 @@ async def bridge_heartbeat(profile_id: str, payload: BridgeHeartbeatRequest, req
                 "bridge_last_seen_at": current_bridge.get("last_seen_at"),
                 "broker": current_bridge.get("broker"),
                 "account_id": str(current_bridge.get("account_id") or ""),
+                "account_trade_mode": current_bridge.get("account_trade_mode"),
                 "server": str(current_bridge.get("server") or ""),
                 "market_state": session.get("state", "UNKNOWN"),
                 "market_reason": session.get("reason", "SESSION_STATE_UNAVAILABLE"),
