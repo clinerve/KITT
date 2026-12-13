@@ -275,6 +275,9 @@ def record_bridge_heartbeat(profile_id: str, payload: Any) -> dict[str, Any]:
              payload.balance, payload.equity, payload.leverage, payload.used_margin, payload.free_margin,
              payload.account_trade_mode, payload.server, payload.platform, seen_at,
              json.dumps({"instruments": instruments, "market_sessions": market_sessions,
+                         "market_session_telemetry_present": (
+                             "market_sessions" in getattr(payload, "model_fields_set", set())
+                         ),
                          "errors": payload.instrument_errors, "positions": positions,
                          "positions_truncated": payload.positions_truncated,
                          "deal_history_truncated": payload.deal_history_truncated,
@@ -315,6 +318,9 @@ def get_bridge_status(profile_id: str) -> dict[str, Any]:
     market_snapshot = json.loads(result.pop("instruments_json", "{}") or "{}")
     result["instruments"] = market_snapshot.get("instruments", [])
     result["market_sessions"] = market_snapshot.get("market_sessions", [])
+    result["market_session_telemetry_present"] = bool(
+        market_snapshot.get("market_session_telemetry_present", False)
+    )
     result["instrument_errors"] = market_snapshot.get("errors", {})
     result["positions"] = market_snapshot.get("positions", [])
     result["positions_truncated"] = bool(market_snapshot.get("positions_truncated", False))
