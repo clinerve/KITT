@@ -289,6 +289,7 @@ def test_market_director_entry_readiness_requires_all_recovery_evidence(monkeypa
         }}]},
     )
     bridge = {
+        "profile_id": "profile-a",
         "connected": True, "authenticated": True,
         "broker": "HEADWAY", "account_id": "account-1",
         "account_snapshot_usable": True, "positions_truncated": False,
@@ -327,6 +328,7 @@ def test_market_director_entry_readiness_blocks_without_complete_positions(monke
         }}]},
     )
     bridge = {
+        "profile_id": "profile-a",
         "connected": True, "authenticated": True,
         "broker": "HEADWAY", "account_id": "account-1",
         "account_snapshot_usable": True, "positions_truncated": True,
@@ -361,6 +363,7 @@ def test_market_director_requires_recent_profile_recovery_evidence(monkeypatch):
         lambda profile_id, symbol: {"items": []},
     )
     bridge = {
+        "profile_id": "profile-a",
         "profile_id": "profile-a",
         "connected": True, "authenticated": True,
         "broker": "HEADWAY", "account_id": "account-1",
