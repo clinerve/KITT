@@ -597,16 +597,14 @@ function renderTrading() {
             </div>
           </section>
           <section class="card">
-            <div class="card-header"><h3>Secure MT5 login & bridge pairing</h3><span class="pill blue">Connection wizard</span></div>
+            <div class="card-header"><h3>MT5 terminal setup</h3><span class="pill blue">One chart · two instruments</span></div>
             <ol class="setup-steps">
-              <li><strong>Log in through MT5</strong><small>Open the official MetaTrader 5 desktop terminal on your Windows execution computer. Log in to the selected Exness or Headway account there. KITT never receives your broker password.</small></li>
-              <li><strong>Configure the shared bridge secret</strong><small>Generate a unique secret on the Windows computer. Set the same value as LIVE_BRIDGE_SHARED_SECRET in KITT's deployment environment and KITT_BRIDGE_SHARED_SECRET on Windows. Never paste it into this dashboard or GitHub.</small></li>
-              <li><strong>Pair and verify</strong><small>Run the KITT MT5 bridge agent. It signs heartbeats and reports account, server, quotes and closed candles. KITT checks that the account and exact server match this profile.</small></li>
+              <li><strong>Log in to Headway or Exness in MT5</strong><small>Use the broker's official MT5 terminal. KITT never asks for or stores your trading or investor password.</small></li>
+              <li><strong>Attach KITT_Telemetry_Bridge to one chart</strong><small>Use any chart. The EA discovers the authenticated account and reports both EURUSD and XAUUSD; a second chart or second EA instance is not required.</small></li>
+              <li><strong>Allow the required WebRequest destinations</strong><small>In MT5, open Tools → Options → Expert Advisors and allow the KITT API URL plus the local signer URL configured on this PC. Keep the signer bound to localhost.</small></li>
+              <li><strong>Approve the discovered account</strong><small>Keep MT5 and KITT running. The account appears above for local approval. After approval, authenticated heartbeat and market telemetry begin automatically.</small></li>
             </ol>
-            <label class="field-label" for="bridgeSetupCommands">Windows PowerShell setup (replace the placeholders)</label>
-            <pre id="bridgeSetupCommands" class="code-panel">Save the broker account and server above to generate setup commands.</pre>
-            <button class="btn btn-secondary" id="copyBridgeSetup" type="button">Copy setup commands</button>
-            <div class="notice" style="margin-top:12px">The MT5 connector supplies authenticated market/account telemetry and guarded Quick execution. Live entries require explicit server-side permission and EnableLiveOrderExecution in the EA; protective position management remains available while new Live entries are disarmed.</div>
+            <div class="notice" style="margin-top:12px">The shared bridge secret stays in the local signer and KITT server environment; never paste it into the dashboard, EA inputs, chat or GitHub. Pairing only authorizes telemetry identity. It does not enable broker order execution.</div>
           </section>
           <section class="card">
             <div class="card-header"><h3>LIVE readiness</h3><span class="pill amber" id="liveExecutionStatus">Checking</span></div>
