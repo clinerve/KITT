@@ -375,7 +375,12 @@ async def discover_mt5_terminal(profile_id: str, payload: TerminalDiscoveryReque
         pending = create_terminal_discovery(profile_id, payload.model_dump())
     except ValueError as error:
         raise HTTPException(status_code=409, detail=str(error)) from error
-    return {"status": "pending_approval", "discovery": pending, "order_submission_enabled": False}
+    return {
+        "status": "paired" if pending.get("state") == "APPROVED" else "pending_approval",
+        "state": pending["state"],
+        "discovery": pending,
+        "order_submission_enabled": False,
+    }
 
 
 @router.get("/profiles/{profile_id}/bridge/discovery/pending")

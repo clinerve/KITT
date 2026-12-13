@@ -99,3 +99,30 @@ def test_legacy_account_binding_is_upgraded_only_after_discovery_approval(pairin
     assert approved["account_id"] == "demo-123456"
     assert approved["server_name"] == "Headway-Demo"
     assert approved["terminal_id"] == "terminal-instance-123456789"
+
+
+def test_discovery_route_exposes_top_level_state_expected_by_mql5(pairing_profile, monkeypatch):
+    import asyncio
+    from fastapi import Request
+    from app.api import live_routes
+
+    async def allow_signed_discovery(profile_id, request):
+        return None
+
+    monkeypatch.setattr(live_routes, "_authenticate_signal_request", allow_signed_discovery)
+    request = Request({
+        "type": "http", "method": "POST",
+        "path": f"/live-api/profiles/{pairing_profile}/bridge/discovery",
+        "headers": [],
+    })
+    payload = live_routes.TerminalDiscoveryRequest(**identity())
+
+    pending = asyncio.run(live_routes.discover_mt5_terminal(pairing_profile, payload, request))
+    assert pending["state"] == "PENDING"
+    assert pending["discovery"]["state"] == "PENDING"
+    assert pending["order_submission_enabled"] is False
+
+    approve_terminal_discovery(pairing_profile, pending["discovery"]["request_id"])
+    approved = asyncio.run(live_routes.discover_mt5_terminal(pairing_profile, payload, request))
+    assert approved["state"] == "APPROVED"
+    assert approved["status"] == "paired"
