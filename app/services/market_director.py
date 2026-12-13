@@ -127,7 +127,11 @@ def assess_market_entry_readiness(
         policy["resume_ready"] = False
     return {
         "symbol": canonical,
-        "ready": policy["allow_new_positions"] is True and recovery_ready,
+        "ready": (
+            policy["allow_new_positions"] is True
+            and recovery_ready
+            and symbol_entry_allowed
+        ),
         "market_session": session,
         "quote_fresh": quotes_fresh,
         "symbol_trade_mode": symbol_trade_mode,
