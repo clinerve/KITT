@@ -1116,7 +1116,8 @@ def queue_demo_position_management(
     binding = get_profile_broker(profile_id)
     bridge = get_bridge_status(profile_id)
     if not _position_management_terminal(profile_id, binding, bridge):
-        raise ValueError("Position management requires a fresh matching Demo or Real MT5 terminal.")    position = next((p for p in bridge.get("positions", [])
+        raise ValueError("Position management requires a fresh matching Demo or Real MT5 terminal.")
+    position = next((p for p in bridge.get("positions", [])
                     if str(p.get("ticket")) == position_ticket), None)
     if not isinstance(position, dict):
         raise ValueError("The selected position is not present in the latest authenticated MT5 snapshot.")
