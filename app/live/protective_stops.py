@@ -256,19 +256,39 @@ def audit_protective_stops(profile_id: str, *, bridge: dict[str, Any] | None = N
                 findings.append(finding)
                 continue
 
-            original_side_valid = (
+            original_entry_levels_valid = (
                 original_sl < entry and original_tp > entry
-                and original_sl < current and original_tp > current
                 if direction == "BUY"
                 else original_sl > entry and original_tp < entry
-                and original_sl > current and original_tp < current
+            )
+            original_stop_safe_now = (
+                original_sl < current if direction == "BUY" else original_sl > current
             )
             original_tick_aligned = (
                 abs(round(original_sl / tick_size) * tick_size - original_sl)
                 <= tick_size * 0.01
             )
-            if not original_side_valid or not original_tick_aligned:
+            if not original_entry_levels_valid or not original_stop_safe_now or not original_tick_aligned:
                 finding["status"] = "ORIGINAL_STOP_NO_LONGER_SAFE_TO_RESTORE"
+                findings.append(finding)
+                continue
+
+            restore_tp = original_tp
+            actual_tp_valid = (
+                actual_tp is not None and actual_tp > 0
+                and (actual_tp > current if direction == "BUY" else actual_tp < current)
+                and abs(round(actual_tp / tick_size) * tick_size - actual_tp) <= tick_size * 0.01
+            )
+            if actual_tp_valid:
+                restore_tp = (
+                    max(original_tp, actual_tp)
+                    if direction == "BUY"
+                    else min(original_tp, actual_tp)
+                )
+            if (direction == "BUY" and restore_tp <= current) or (
+                direction == "SELL" and restore_tp >= current
+            ):
+                finding["status"] = "ORIGINAL_TAKE_PROFIT_NO_LONGER_SAFE_TO_RESTORE"
                 findings.append(finding)
                 continue
 
@@ -277,13 +297,13 @@ def audit_protective_stops(profile_id: str, *, bridge: dict[str, Any] | None = N
                     if owner["strategy"] == "LONG":
                         command = queue_long_position_management(
                             profile_id, action="MODIFY", position_ticket=ticket,
-                            stop_loss=original_sl, take_profit=original_tp,
+                            stop_loss=original_sl, take_profit=restore_tp,
                         )
                     else:
                         command = queue_demo_position_management(
                             profile_id, action="MODIFY", position_ticket=ticket,
                             position_identifier=str(position.get("position_id") or ""),
-                            stop_loss=original_sl, take_profit=original_tp,
+                            stop_loss=original_sl, take_profit=restore_tp,
                             owner_magic=owner["magic"],
                             owner_comment=owner["comment"],
                             owner_strategy="QUICK",
