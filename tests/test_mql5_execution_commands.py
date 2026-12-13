@@ -1507,3 +1507,42 @@ def test_close_reconciliation_matches_stable_identifier_after_ticket_migration(
     assert row["state"] == "EXECUTED"
     assert row["terminal_ticket"] == "close-deal-70022"
     assert row["filled_volume"] == pytest.approx(0.10)
+
+
+@pytest.mark.parametrize(
+    ("initial_state", "expected_state", "requires_reconciliation"),
+    [
+        ("QUEUED", "EXPIRED", False),
+        ("DELIVERED", "UNKNOWN", True),
+    ],
+)
+def test_legacy_management_commands_without_stable_identifier_are_quarantined(
+    command_db, initial_state, expected_state, requires_reconciliation,
+):
+    now = datetime.now(timezone.utc).isoformat()
+    with command_db() as db:
+        db.execute(
+            """INSERT INTO mt5_execution_commands
+            (command_id,profile_id,signal_id,broker,account_id,server_name,
+             command_type,position_ticket,close_volume,position_magic,position_comment,
+             symbol,direction,volume,entry_price,max_entry_deviation,stop_loss,take_profit,
+             risk_percent,risk_cash,estimated_margin,state,expires_at,created_at,updated_at)
+            VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)""",
+            (
+                "legacy-management-command", "profile-a", "legacy-management-signal",
+                "HEADWAY", "12345", "Headway-Demo", "CLOSE", "90031", 0.10,
+                123456, "KQABCDEF1234", "EURUSD", "BUY", 0.10, 1.1010, 0.0,
+                1.0990, 1.1030, 0.0, 0.0, 0.0, initial_state,
+                (datetime.now(timezone.utc)+timedelta(minutes=2)).isoformat(), now, now,
+            ),
+        )
+
+    commands.initialise_execution_command_schema()
+
+    with command_db() as db:
+        row = db.execute(
+            "SELECT state,result_json FROM mt5_execution_commands WHERE command_id=?",
+            ("legacy-management-command",),
+        ).fetchone()
+    assert row["state"] == expected_state
+    assert json.loads(row["result_json"]).get("reconciliation_required", False) is requires_reconciliation
