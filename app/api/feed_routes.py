@@ -44,7 +44,7 @@ class FeedIngestionRequest(BaseModel):
     symbol: str = Field(min_length=3, max_length=12)
     timeframe: str = Field(min_length=2, max_length=4)
     limit: int = Field(default=300, ge=30, le=2000)
-    provider: str = "http_json"
+    provider: str = "mt5_ea"
     source: str | None = Field(default=None, max_length=200)
 
 

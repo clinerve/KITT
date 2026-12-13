@@ -114,7 +114,7 @@ def ingest_market_data(
     symbol: str,
     timeframe: str,
     limit: int = 300,
-    provider_name: str = "http_json",
+    provider_name: str = "mt5_ea",
 ) -> dict:
     symbol = symbol.upper()
     timeframe = timeframe.upper()

@@ -22,7 +22,7 @@ def test_live_scan_blocks_stale_market_data(monkeypatch):
             "provider_status": "healthy",
             "latest_candle_is_closed": True,
             "latest_candle": {"timestamp": "2026-12-10T12:00:00+00:00", "is_closed": True},
-            "data_source": "unit-test-feed",
+            "data_source": "mt5_ea:headway:test-account",
             "quality": {"status": "healthy", "errors": [], "warnings": []},
         },
     )
@@ -54,7 +54,7 @@ def test_live_scan_blocks_unhealthy_provider(monkeypatch):
             "provider_status": "stale",
             "latest_candle_is_closed": True,
             "latest_candle": {"timestamp": "2026-12-10T12:00:00+00:00", "is_closed": True},
-            "data_source": "unit-test-feed",
+            "data_source": "mt5_ea:headway:test-account",
             "quality": {"status": "healthy", "errors": [], "warnings": []},
         },
     )
@@ -75,7 +75,7 @@ def test_live_scan_runs_research_and_setup_on_verified_feed(monkeypatch):
             "provider_status": "healthy",
             "latest_candle_is_closed": True,
             "latest_candle": {"timestamp": "2026-12-10T12:00:00+00:00", "is_closed": True},
-            "data_source": "unit-test-feed",
+            "data_source": "mt5_ea:headway:test-account",
             "quality": {"status": "healthy", "errors": [], "warnings": []},
         },
     )
@@ -153,7 +153,7 @@ def test_live_scan_blocks_duplicate_candle_timestamps(monkeypatch):
             "provider_status": "healthy",
             "latest_candle_is_closed": True,
             "latest_candle": {"timestamp": "2026-12-10T12:00:00+00:00", "is_closed": True},
-            "data_source": "unit-test-feed",
+            "data_source": "mt5_ea:headway:test-account",
             "quality": {
                 "status": "warning", "errors": [], "warnings": [],
                 "duplicate_count": 1, "out_of_order": False,
@@ -183,7 +183,7 @@ def test_live_scan_blocks_candle_gaps_and_future_timestamps(monkeypatch):
             "provider_status": "healthy",
             "latest_candle_is_closed": True,
             "latest_candle": {"timestamp": "2026-12-10T12:00:00+00:00", "is_closed": True},
-            "data_source": "unit-test-feed",
+            "data_source": "mt5_ea:headway:test-account",
             "quality": {
                 "status": "warning", "errors": [], "warnings": [],
                 "duplicate_count": 0, "out_of_order": False,
@@ -208,7 +208,7 @@ def test_live_scan_blocks_candle_gaps_and_future_timestamps(monkeypatch):
 
 def test_live_scan_pins_all_stages_to_selected_mt5_account(monkeypatch):
     calls = []
-    source = "mt5_bridge:exness:123456"
+    source = "mt5_ea:exness:123456"
 
     monkeypatch.setattr(
         live_market_monitor,
@@ -218,7 +218,7 @@ def test_live_scan_pins_all_stages_to_selected_mt5_account(monkeypatch):
             "provider_status": "healthy",
             "latest_candle_is_closed": True,
             "latest_candle": {"timestamp": "2026-12-10T12:00:00+00:00", "is_closed": True},
-            "data_source": "unit-test-feed",
+            "data_source": "mt5_ea:headway:test-account",
             "quality": {"status": "healthy", "errors": [], "warnings": [], "source_count": 1},
             "data_source": source,
         },
@@ -269,7 +269,7 @@ def test_live_scan_blocks_mixed_sources_without_explicit_selection(monkeypatch):
             "provider_status": "healthy",
             "latest_candle_is_closed": True,
             "latest_candle": {"timestamp": "2026-12-10T12:00:00+00:00", "is_closed": True},
-            "data_source": "unit-test-feed",
+            "data_source": "mt5_ea:headway:test-account",
             "quality": {
                 "status": "warning", "errors": [], "warnings": [],
                 "source_count": 2, "duplicate_count": 0,
@@ -293,7 +293,7 @@ def test_live_scan_blocks_mixed_sources_without_explicit_selection(monkeypatch):
 
 def test_live_scan_pins_all_stages_to_selected_mt5_account(monkeypatch):
     calls = []
-    source = "mt5_bridge:exness:123456"
+    source = "mt5_ea:exness:123456"
 
     monkeypatch.setattr(
         live_market_monitor,
@@ -303,7 +303,7 @@ def test_live_scan_pins_all_stages_to_selected_mt5_account(monkeypatch):
             "provider_status": "healthy",
             "latest_candle_is_closed": True,
             "latest_candle": {"timestamp": "2026-12-10T12:00:00+00:00", "is_closed": True},
-            "data_source": "unit-test-feed",
+            "data_source": "mt5_ea:headway:test-account",
             "quality": {"status": "healthy", "errors": [], "warnings": [], "source_count": 1},
             "data_source": source,
         },
@@ -354,7 +354,7 @@ def test_live_scan_blocks_mixed_sources_without_explicit_selection(monkeypatch):
             "provider_status": "healthy",
             "latest_candle_is_closed": True,
             "latest_candle": {"timestamp": "2026-12-10T12:00:00+00:00", "is_closed": True},
-            "data_source": "unit-test-feed",
+            "data_source": "mt5_ea:headway:test-account",
             "quality": {
                 "status": "warning", "errors": [], "warnings": [],
                 "source_count": 2, "duplicate_count": 0,
@@ -382,7 +382,7 @@ def test_live_scan_reuses_completed_result_for_same_closed_candle(monkeypatch, t
     monkeypatch.setattr(database, "STORAGE_DIR", tmp_path)
     monkeypatch.setattr(database, "DATABASE_PATH", tmp_path / "kitt.db")
 
-    source = "mt5_bridge:exness:account-77"
+    source = "mt5_ea:exness:account-77"
     candle_timestamp = "2026-12-10T12:00:00+00:00"
     calls = []
 
@@ -436,3 +436,10 @@ def test_live_scan_reuses_completed_result_for_same_closed_candle(monkeypatch, t
     assert second["deduplicated"] is True
     assert second["original_result"]["scan"]["scan_id"] == first["scan"]["scan_id"]
     assert calls == ["research", "setup", "candles"]
+
+
+def test_live_scan_rejects_non_mt5_source_before_market_research():
+    with pytest.raises(ValueError, match="authenticated MT5 EA bridge"):
+        live_market_monitor.scan_live_market(
+            "EURUSD", "H1", source="provider:http_json",
+        )

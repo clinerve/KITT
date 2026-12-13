@@ -82,26 +82,37 @@ def build_market_snapshot(
 
     limit = max(30, min(int(limit), 2000))
 
-    candles = get_market_data(
-        symbol,
-        timeframe,
-        limit,
-        closed_only=closed_only,
-        source=source,
-        through_timestamp=through_timestamp,
-    )
+    # Legacy imports and retired external providers may remain for audit,
+    # but are never eligible for current market intelligence. With no account
+    # explicitly selected, inspect a bounded recent window and retain only
+    # authenticated MT5 EA bridge rows.
+    if source is not None and not str(source).startswith("mt5_ea:"):
+        candles = []
+    else:
+        candles = get_market_data(
+            symbol,
+            timeframe,
+            2000 if source is None else limit,
+            closed_only=closed_only,
+            source=source,
+            through_timestamp=through_timestamp,
+        )
+        candles = [
+            candle for candle in candles
+            if str(candle.get("source") or "").startswith("mt5_ea:")
+        ]
+        candles = candles[-limit:]
 
     quality = inspect_candles(
         candles,
         timeframe,
     )
 
-    selected_provider = "mt5_bridge" if source and source.startswith("mt5_bridge:") else None
     feeds = get_latest_feed_status(
         symbol=symbol,
         timeframe=timeframe,
-        provider=selected_provider,
-        source=source,
+        provider="mt5_ea",
+        source=source if source and source.startswith("mt5_ea:") else None,
     )
 
     latest_feed = feeds[0] if feeds else None
@@ -211,6 +222,8 @@ def build_market_snapshot(
         "requested_source": source,
         "through_timestamp": through_timestamp,
         "source_isolated": source is not None,
+        "market_data_authority": "MT5_ONLY",
+        "non_mt5_sources_eligible": False,
         "candle_count": len(candles),
         "latest_candle": latest_values,
         "latest_candle_is_closed": latest_closed,

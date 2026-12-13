@@ -115,3 +115,18 @@ def test_feed_normalizer_rejects_ambiguous_finality_values():
     }
     with pytest.raises(ValueError, match="Invalid candle is_closed"):
         _normalise_candles([row])
+
+
+def test_market_data_registry_exposes_only_mt5_push_bridge():
+    import pytest
+    from app.market_data.providers.registry import get_provider, list_providers
+
+    providers = list_providers()
+    assert [item["provider"] for item in providers] == ["mt5_ea"]
+    assert providers[0]["status"] == "bridge_push_only"
+
+    with pytest.raises(ValueError, match="authenticated MT5 bridge"):
+        get_provider("http_json")
+
+    with pytest.raises(RuntimeError, match="push-only"):
+        get_provider("mt5_ea")

@@ -19,7 +19,7 @@ def sample_candles(timestamp=None):
             "low": 1.0950,
             "close": 1.1020,
             "volume": 100,
-            "source": "test-import",
+            "source": "mt5_ea:headway:test-account",
         }
     ]
 
@@ -82,7 +82,7 @@ def test_snapshot_reports_available_recent_candle(monkeypatch):
 
     assert result["snapshot_status"] == "available"
     assert result["latest_candle"]["close"] == 1.1020
-    assert result["data_source"] == "test-import"
+    assert result["data_source"] == "mt5_ea:headway:test-account"
     assert result["latest_candle_is_closed"] is None
 
 
@@ -149,7 +149,7 @@ def test_snapshot_marks_old_provider_check_as_stale(monkeypatch):
         market_snapshot,
         "get_latest_feed_status",
         lambda **kwargs: [{
-            "provider": "test-provider",
+            "provider": "mt5_ea",
             "status": "healthy",
             "checked_at": old_check,
             "message": "Previous successful check",
@@ -222,3 +222,40 @@ def test_snapshot_closed_only_excludes_open_and_unknown_candles(monkeypatch):
     assert result["latest_candle_is_closed"] is True
     assert result["closed_candle_count"] == 1
     assert result["closed_only_filter_applied"] is True
+
+
+def test_snapshot_excludes_legacy_and_external_sources(monkeypatch):
+    rows = [
+        {**sample_candles("2026-12-14T10:00:00Z")[0], "source": "provider:http_json"},
+        {**sample_candles("2026-12-14T11:00:00Z")[0], "source": "mt5_ea:headway:123"},
+    ]
+    monkeypatch.setattr(market_snapshot, "get_market_data", lambda *args, **kwargs: rows)
+    monkeypatch.setattr(
+        market_snapshot, "get_latest_feed_status",
+        lambda **kwargs: [{
+            "provider": "mt5_ea", "status": "healthy",
+            "checked_at": datetime.now(timezone.utc).isoformat(),
+        }],
+    )
+
+    result = market_snapshot.build_market_snapshot("EURUSD", "H1")
+
+    assert result["market_data_authority"] == "MT5_ONLY"
+    assert result["non_mt5_sources_eligible"] is False
+    assert result["data_source"] == "mt5_ea:headway:123"
+    assert result["candle_count"] == 1
+
+
+def test_snapshot_rejects_explicit_non_mt5_source(monkeypatch):
+    monkeypatch.setattr(
+        market_snapshot, "get_market_data",
+        lambda *args, **kwargs: pytest.fail("Non-MT5 source must not be queried."),
+    )
+    monkeypatch.setattr(market_snapshot, "get_latest_feed_status", lambda **kwargs: [])
+
+    result = market_snapshot.build_market_snapshot(
+        "EURUSD", "H1", source="provider:http_json",
+    )
+
+    assert result["snapshot_status"] == "unavailable"
+    assert result["data_source"] is None

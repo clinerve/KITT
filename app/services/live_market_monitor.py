@@ -135,6 +135,10 @@ def scan_live_market(
     if source is not None and (not source.strip() or len(source) > 200):
         raise ValueError("Selected market-data source is invalid.")
     requested_source = source.strip() if source else None
+    if requested_source is not None and not requested_source.startswith("mt5_ea:"):
+        raise ValueError(
+            "KITT market intelligence accepts only authenticated MT5 EA bridge sources."
+        )
 
     snapshot = build_market_snapshot(
         symbol, timeframe, limit,
@@ -144,6 +148,11 @@ def scan_live_market(
     quality = snapshot.get("quality") or {}
     blockers = []
 
+    if not str(snapshot.get("data_source") or "").startswith("mt5_ea:"):
+        blockers.append(
+            "No authenticated MT5 EA candle source is available; "
+            "external and imported feeds are ineligible."
+        )
     if snapshot.get("snapshot_status") != "available":
         blockers.append(
             f"Market snapshot is {snapshot.get('snapshot_status', 'unknown')}; fresh candles are required."
