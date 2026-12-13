@@ -172,3 +172,91 @@ def test_summer_and_winter_weekly_open_use_the_same_new_york_wall_clock():
     assert summer["state"] == "OPEN"
     assert winter["schedule_source"] == "WEEKLY_FX_BASELINE_ESTIMATE"
     assert summer["schedule_source"] == "WEEKLY_FX_BASELINE_ESTIMATE"
+
+
+@pytest.mark.parametrize(
+    ("stamp", "session_open", "expected_state"),
+    [
+        ("2026-12-14T12:00:00Z", False, "DAILY_BREAK"),
+        ("2026-12-12T12:00:00Z", False, "WEEKEND_CLOSED"),
+        ("2026-12-14T12:00:00Z", True, "OPEN"),
+    ],
+)
+def test_market_director_uses_independent_mt5_session_without_quote(
+    stamp, session_open, expected_state,
+):
+    now = _utc(stamp)
+    snapshot = {
+        "connected": True,
+        "authenticated": True,
+        # No instruments/quotes: session state must still be classifiable.
+        "instruments": [],
+        "market_sessions": [{
+            "symbol": "EURUSD",
+            "broker_symbol": "EURUSD",
+            "schedule_known": True,
+            "session_open": session_open,
+            "server_time_msc": int(now.timestamp() * 1000),
+        }],
+    }
+    from app.services.market_sessions import get_market_session_from_bridge
+
+    session = get_market_session_from_bridge("EURUSD", snapshot, now=now)
+    assert session["state"] == expected_state
+    assert session["schedule_source"] == "MT5_SYMBOL_SESSIONS"
+    assert session["new_positions_allowed"] is (expected_state == "OPEN")
+
+
+def test_market_director_unknown_schedule_fails_closed():
+    now = _utc("2026-12-14T12:00:00Z")
+    from app.services.market_sessions import get_market_session_from_bridge
+
+    session = get_market_session_from_bridge(
+        "XAUUSD",
+        {
+            "connected": True,
+            "authenticated": True,
+            "market_sessions": [{
+                "symbol": "XAUUSD", "broker_symbol": "XAUUSD",
+                "schedule_known": False, "session_open": None,
+                "server_time_msc": int(now.timestamp() * 1000),
+            }],
+        },
+        now=now,
+    )
+    assert session["state"] == "UNKNOWN"
+    assert session["new_positions_allowed"] is False
+
+
+def test_market_director_disconnection_is_not_market_closure():
+    now = _utc("2026-12-14T12:00:00Z")
+    from app.services.market_sessions import get_market_session_from_bridge
+
+    session = get_market_session_from_bridge(
+        "EURUSD", {"connected": False, "authenticated": False}, now=now,
+    )
+    assert session["state"] == "DISCONNECTED"
+    assert session["reason"] == "MT5_CONNECTION_NOT_VERIFIED"
+    assert session["new_positions_allowed"] is False
+
+
+def test_market_director_rejects_stale_broker_server_clock():
+    now = _utc("2026-12-14T12:00:00Z")
+    from app.services.market_sessions import get_market_session_from_bridge
+
+    session = get_market_session_from_bridge(
+        "EURUSD",
+        {
+            "connected": True,
+            "authenticated": True,
+            "market_sessions": [{
+                "symbol": "EURUSD", "broker_symbol": "EURUSD",
+                "schedule_known": True, "session_open": True,
+                "server_time_msc": int((now.timestamp() - 600) * 1000),
+            }],
+        },
+        now=now,
+    )
+    assert session["state"] == "UNKNOWN"
+    assert session["reason"] == "MT5_SERVER_CLOCK_STALE"
+    assert session["new_positions_allowed"] is False
