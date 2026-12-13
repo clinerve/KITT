@@ -286,6 +286,9 @@ def record_bridge_heartbeat(profile_id: str, payload: Any) -> dict[str, Any]:
                              "market_sessions" in getattr(payload, "model_fields_set", set())
                          ),
                          "errors": payload.instrument_errors, "positions": positions,
+                         "positions_snapshot_present": (
+                             "positions" in getattr(payload, "model_fields_set", set())
+                         ),
                          "positions_truncated": payload.positions_truncated,
                          "deal_history_truncated": payload.deal_history_truncated,
                          "deal_history_audit_truncated": payload.deal_history_audit_truncated,
@@ -330,7 +333,8 @@ def get_bridge_status(profile_id: str) -> dict[str, Any]:
     )
     result["instrument_errors"] = market_snapshot.get("errors", {})
     result["positions"] = market_snapshot.get("positions", [])
-    result["positions_truncated"] = bool(market_snapshot.get("positions_truncated", False))
+    result["positions_snapshot_present"] = bool(market_snapshot.get("positions_snapshot_present", False))
+    result["positions_truncated"] = bool(market_snapshot.get("positions_truncated", True))
     result["deal_history_truncated"] = bool(market_snapshot.get("deal_history_truncated", False))
     result["deal_history_audit_truncated"] = bool(market_snapshot.get("deal_history_audit_truncated", True))
     result["deal_history_audit_lookback_hours"] = int(market_snapshot.get("deal_history_audit_lookback_hours", 0) or 0)
