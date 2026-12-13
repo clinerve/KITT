@@ -303,3 +303,11 @@ Continue source review, deterministic regression tests, documentation, and GitHu
 - Added regression coverage: a duplicated 0.06-lot close deal cannot be counted twice to confirm a 0.10-lot close; the command remains UNKNOWN pending unambiguous broker evidence.
 - The preceding original-volume migration compiled successfully; its full test run is still in progress. Current duplicate-deal regression validation is pending.
 - LIVE order submission remains disabled.
+
+### Integration branch update — 2026-12-13 (partial-fill lifecycle)
+
+- Execution acknowledgements that report EXECUTED but contain less than the requested OPEN or CLOSE volume are now persisted as UNKNOWN, retaining the reported partial fill details and reconciliation requirement.
+- Broker reconciliation will not promote an OPEN command to EXECUTED until confirmed entry volume reaches the requested command volume. CLOSE retains its requested-close-volume check.
+- Session-owned entry deal aggregation now requires non-empty, unique broker deal tickets. Duplicate or malformed matching deal evidence is treated as ambiguous rather than inflating the confirmed fill.
+- Added a regression test proving a partial OPEN acknowledgement and matching partial broker deal remain UNKNOWN.
+- LIVE order submission remains disabled. Full CI for the latest code commits is pending.
