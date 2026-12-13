@@ -144,6 +144,18 @@ def evaluate_account_wide_risk(
         if spec is None:
             raise ValueError(f"MT5 contract metadata is missing for open {symbol or 'unknown-symbol'} exposure.")
         try:
+            direction = str(position.get("direction") or "").upper()
+            current_price = _finite(position.get("price_current"), "position current price", positive=True)
+            stop_price = _finite(position.get("stop_loss"), "position protective stop", positive=True)
+            tick_size = _finite(spec.get("trade_tick_size"), "instrument tick size", positive=True)
+            if direction not in {"BUY", "SELL"}:
+                raise ValueError("Open position direction is invalid.")
+            if (direction == "BUY" and stop_price >= current_price) or (
+                direction == "SELL" and stop_price <= current_price
+            ):
+                raise ValueError("Open position stop is on the wrong side of the current market.")
+            if abs(round(stop_price / tick_size) * tick_size - stop_price) > tick_size * 0.01:
+                raise ValueError("Open position stop is not aligned to the broker tick size.")
             open_risk_cash += position_stop_risk_cash(position, spec)
             floating_pnl += _finite(position.get("profit"), "floating profit") + _finite(
                 position.get("swap"), "floating swap"
