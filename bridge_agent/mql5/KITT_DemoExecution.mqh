@@ -130,7 +130,7 @@ bool KITT_BrokerOrderAlreadySeen(const string comment_tag)
 
 bool KITT_ManageDemoPosition(const string json,const string action)
 {
-   string id="",broker="",account="",server="",symbol="",direction="",ticket_text="",expiry="",position_comment="";
+   string id="",broker="",account="",server="",symbol="",direction="",ticket_text="",position_identifier_text="",expiry="",position_comment="";
    double sl=0,tp=0,volume=0,position_magic=0;
    if(!JsonReadString(json,"command_id",id)||
       !JsonReadString(json,"broker",broker)||
@@ -139,6 +139,7 @@ bool KITT_ManageDemoPosition(const string json,const string action)
       !JsonReadString(json,"symbol",symbol)||
       !JsonReadString(json,"direction",direction)||
       !JsonReadString(json,"position_ticket",ticket_text)||
+      !JsonReadString(json,"position_identifier",position_identifier_text)||
       !JsonReadString(json,"expires_at",expiry)||
       !JsonReadString(json,"position_comment",position_comment)||
       !JsonReadNumber(json,"position_magic",position_magic)||
@@ -150,13 +151,16 @@ bool KITT_ManageDemoPosition(const string json,const string action)
    StringReplace(expiry_date,"-",".");
    datetime expires=StringToTime(expiry_date+" "+StringSubstr(expiry,11,5));
    expires-=(TimeLocal()-TimeGMT());
-   ulong ticket=(ulong)StringToInteger(ticket_text);
+   ulong requested_ticket=(ulong)StringToInteger(ticket_text);
+   long position_identifier=(long)StringToInteger(position_identifier_text);
+   ulong ticket=0;
    if(expires<=0||TimeGMT()>=expires)
    {
       KITT_SendExecutionAck(id,"REJECTED","",0,0,0,"Position-management command expired.");
       return false;
    }
-   if(id==""||ticket==0||IntegerToString((long)ticket)!=ticket_text||
+   if(id==""||requested_ticket==0||IntegerToString((long)requested_ticket)!=ticket_text||
+      position_identifier<=0||IntegerToString(position_identifier)!=position_identifier_text||
       !KITT_PositionManagementAllowed()||
       broker!=BrokerCode||account!=ExpectedAccountLogin||server!=ExpectedServerName||
       (symbol!="EURUSD"&&symbol!="XAUUSD")||
@@ -168,14 +172,28 @@ bool KITT_ManageDemoPosition(const string json,const string action)
       KITT_SendExecutionAck(id,"REJECTED","",0,0,0,"Position-management identity or fields are invalid.");
       return false;
    }
-   if(!PositionSelectByTicket(ticket)||
+   // Resolve the mutable ticket from MT5's stable POSITION_IDENTIFIER at
+   // execution time. A broker ticket migration must not redirect management.
+   for(int i=0;i<PositionsTotal();i++)
+   {
+      ulong candidate=PositionGetTicket(i);
+      if(candidate==0||!PositionSelectByTicket(candidate))
+         continue;
+      if(PositionGetInteger(POSITION_IDENTIFIER)==position_identifier)
+      {
+         ticket=candidate;
+         break;
+      }
+   }
+   if(ticket==0||!PositionSelectByTicket(ticket)||
       PositionGetString(POSITION_SYMBOL)!=(symbol=="EURUSD"?EurUsdSymbol:XauUsdSymbol)||
       PositionGetInteger(POSITION_MAGIC)!=(long)position_magic||
       PositionGetString(POSITION_COMMENT)!=position_comment)
    {
-      KITT_SendExecutionAck(id,"REJECTED","",0,0,0,"Position ticket is not an open KITT-managed position.");
+      KITT_SendExecutionAck(id,"REJECTED","",0,0,0,"Stable position identifier is not an open position with the expected KITT ownership.");
       return false;
    }
+   ticket_text=IntegerToString((long)ticket);
    string marker="KITT_MGMT_"+StringSubstr(id,0,24);
    if(GlobalVariableCheck(marker))
    {
