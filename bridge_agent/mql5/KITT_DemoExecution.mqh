@@ -435,9 +435,20 @@ bool KITT_ExecuteDemoCommand(const string json)
    }
 
    string broker_symbol = (symbol=="EURUSD" ? EurUsdSymbol : XauUsdSymbol);
-   if(!SymbolSelect(broker_symbol,true)) return false;
+   // These failures happen before OrderSend and before the write-ahead marker.
+   // Report a definitive preflight rejection so the backend can release the
+   // reservation instead of quarantining a command that never reached a broker.
+   if(!SymbolSelect(broker_symbol,true))
+   {
+      KITT_SendExecutionAck(id,"REJECTED","",0,0,0,"Broker symbol could not be selected; no order was submitted.");
+      return false;
+   }
    MqlTick tick;
-   if(!SymbolInfoTick(broker_symbol,tick)) return false;
+   if(!SymbolInfoTick(broker_symbol,tick))
+   {
+      KITT_SendExecutionAck(id,"REJECTED","",0,0,0,"Broker tick is unavailable; no order was submitted.");
+      return false;
+   }
    double tick_size=SymbolInfoDouble(broker_symbol,SYMBOL_TRADE_TICK_SIZE);
    double point=SymbolInfoDouble(broker_symbol,SYMBOL_POINT);
    double tick_value_loss=SymbolInfoDouble(broker_symbol,SYMBOL_TRADE_TICK_VALUE_LOSS);
