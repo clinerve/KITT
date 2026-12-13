@@ -136,3 +136,39 @@ def test_naive_clock_and_unsupported_symbol_are_rejected():
         get_market_session("EURUSD", now=datetime(2026, 12, 14, 15, 0))
     with pytest.raises(ValueError, match="Unsupported instrument"):
         get_market_session("GBPUSD")
+
+
+def test_fx_weekly_session_boundaries_remain_new_york_local_across_dst():
+    # July is EDT (UTC-4): Friday 16:45 New York is 20:45 UTC.
+    friday_summer = get_market_session(
+        "EURUSD", now=_utc("2026-07-10T20:45:00Z")
+    )
+    # Sunday 17:02 New York is 21:02 UTC during EDT.
+    sunday_summer = get_market_session(
+        "XAUUSD", now=_utc("2026-07-12T21:02:00Z")
+    )
+    monday_summer = get_market_session(
+        "EURUSD", now=_utc("2026-07-13T13:00:00Z")
+    )
+
+    assert friday_summer["state"] == "PRE_CLOSE"
+    assert friday_summer["new_positions_allowed"] is False
+    assert sunday_summer["state"] == "REOPENING"
+    assert sunday_summer["new_positions_allowed"] is False
+    assert monday_summer["state"] == "OPEN"
+    assert monday_summer["new_positions_allowed"] is True
+    assert monday_summer["timezone"] == "America/New_York"
+
+
+def test_summer_and_winter_weekly_open_use_the_same_new_york_wall_clock():
+    winter = get_market_session(
+        "EURUSD", now=_utc("2026-12-13T22:06:00Z")
+    )
+    summer = get_market_session(
+        "EURUSD", now=_utc("2026-07-12T21:06:00Z")
+    )
+
+    assert winter["state"] == "OPEN"
+    assert summer["state"] == "OPEN"
+    assert winter["schedule_source"] == "WEEKLY_FX_BASELINE_ESTIMATE"
+    assert summer["schedule_source"] == "WEEKLY_FX_BASELINE_ESTIMATE"
