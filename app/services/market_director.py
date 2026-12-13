@@ -123,6 +123,7 @@ def assess_market_entry_readiness(
     recovery_binding_matches = (
         recovery.get("broker") == bridge_snapshot.get("broker")
         and str(recovery.get("account_id") or "") == str(bridge_snapshot.get("account_id") or "")
+        and recovery.get("account_trade_mode") == bridge_snapshot.get("account_trade_mode")
         and str(recovery.get("server") or "").casefold()
         == str(bridge_snapshot.get("server") or "").casefold()
         and recovery.get("bridge_last_seen_at") == bridge_snapshot.get("last_seen_at")
