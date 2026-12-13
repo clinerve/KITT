@@ -728,7 +728,7 @@ def poll_demo_execution_commands(profile_id: str, *, terminal_id: str, limit: in
             profile_id, bridge, delivery_history,
         )
         open_delivery_allowed = delivery_risk.get("new_positions_allowed") is True
-    except (ValueError, RuntimeError) as risk_error:
+    except Exception as risk_error:
         delivery_risk = {
             "status": "blocked",
             "new_positions_allowed": False,
