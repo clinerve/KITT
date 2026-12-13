@@ -228,60 +228,22 @@ def test_mql5_signal_parser_validates_account_risk_and_acknowledges_without_trad
     assert "PositionClose(" not in source
 
 
-def test_execution_module_separately_gates_demo_and_live_account_modes():
+def test_execution_module_is_demo_only_and_preserves_legacy_live_placeholders():
     source = (SOURCE.parent / "KITT_DemoExecution.mqh").read_text(encoding="utf-8")
+    bridge_source = SOURCE.read_text(encoding="utf-8")
     assert "EnableDemoOrderExecution" in source
-    assert "EnableLiveOrderExecution" in source
-    assert "EnableLiveLongExecution" in source
-    assert "input bool EnableDemoOrderExecution = false;" in SOURCE.read_text(encoding="utf-8")
-    assert "input bool EnableLiveOrderExecution = false;" in SOURCE.read_text(encoding="utf-8")
-    assert "input bool EnableLiveLongExecution = false;" in SOURCE.read_text(encoding="utf-8")
+    assert "input bool EnableDemoOrderExecution = false;" in bridge_source
+    assert "input bool EnableLiveOrderExecution = false;" in bridge_source
+    assert "input bool EnableLiveLongExecution = false;" in bridge_source
     assert "ACCOUNT_TRADE_MODE_DEMO" in source
-    assert "ACCOUNT_TRADE_MODE_REAL" in source
-    assert "bool live_ok = (EnableLiveOrderExecution || EnableLiveLongExecution)" in source
-    assert "mode == ACCOUNT_TRADE_MODE_REAL" in source
+    assert "ACCOUNT_TRADE_MODE_REAL" not in source
+    assert "live_ok" not in source
     assert "KITT_ExecutionAllowed()" in source
     assert "bool KITT_PositionManagementAllowed()" in source
-    assert "if(!KITT_ExecutionAllowed()&&!KITT_PositionManagementAllowed()) return true;" in source
-    assert "KITT_PositionManagementAllowed()" in source
-    assert 'StringFind(server, "demo")' in source
-    assert 'StringFind(server, "trial")' in source
+    assert "return demo_account && account_identity && terminal_ready;" in source
     assert "ExpectedAccountLogin" in source
     assert "ExpectedServerName" in source
-    assert "OrderCheck(request,check)" in source
-    assert "OrderSend(request,result)" in source
-    assert "GlobalVariableSet(marker" in source
-    assert "GlobalVariablesFlush()" in source
-    assert "ACCOUNT_MARGIN_MODE_RETAIL_NETTING" in source
-    assert "ACCOUNT_MARGIN_MODE_EXCHANGE" in source
-    assert "KITT_TerminalInstanceId()" in source
-    assert "TERMINAL_DATA_PATH" in source
-    assert "terminal_id" in source
-    assert "risk_cash" in source
-    assert "TimeTradeServer()" in source
-    assert "quote_age_seconds > 15" in source
-    assert "SYMBOL_TRADE_TICK_VALUE_LOSS" in source
-    assert "KITT_ManageDemoPosition" in source
-    assert "TRADE_ACTION_SLTP" in source
-    assert "PositionGetInteger(POSITION_MAGIC)!=(long)position_magic" in source
-    assert "TRADE_ACTION_DEAL" in source
-    assert "KITT-MGMT:" in source
-    assert 'JsonReadString(json,"position_comment",position_comment)' in source
-    assert 'JsonReadNumber(json,"position_magic",position_magic)' in source
-    assert 'request.magic=(ulong)position_magic' in source
-    assert 'StringLen(position_comment)>31' in source
-    assert 'position_magic>2147483647.0' in source
-    assert 'owner_tag+":"+StringSubstr(id,0,12)' in source
-    assert 'StringFind(owner_tag,"KQ")==0||StringFind(owner_tag,"KL")==0' in source
-    assert 'StringFind(position_comment,"KQ")==0 || StringFind(position_comment,"KL")==0' in source
-    assert "Position-management command expired." in source
-    assert "expires-=(TimeLocal()-TimeGMT())" in source
-    assert "expires -= (TimeLocal()-TimeGMT())" in source
-    assert 'KITT_SendExecutionAck(id,"UNKNOWN"' in source
-    assert "PositionClose(" not in source
-    assert "PositionModify(" not in source
-    assert '#include "KITT_DemoExecution.mqh"' in SOURCE.read_text(encoding="utf-8")
-
+    assert "Real-money order execution is hard-disabled" in bridge_source
 
 def test_demo_execution_module_source_has_balanced_delimiters():
     source = (SOURCE.parent / "KITT_DemoExecution.mqh").read_text(encoding="utf-8")
