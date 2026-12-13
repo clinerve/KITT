@@ -74,7 +74,7 @@ def test_long_real_activation_requires_its_separate_permission(long_db):
     binding["server_name"] = "Headway-Live"
     with ownership.get_connection() as db:
         db.execute("UPDATE long_trading_account_ownership SET broker_account_id='live-100',server_name='Headway-Live'")
-    with pytest.raises(ValueError, match="separate account-bound Live permission"):
+    with pytest.raises(ValueError, match="Real-account execution is disabled"):
         ownership.set_long_trading_activation("profile-a", enabled=True)
 
 
