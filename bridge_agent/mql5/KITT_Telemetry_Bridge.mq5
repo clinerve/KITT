@@ -172,6 +172,31 @@ bool GetBrokerTradeSessionState(const string symbol, bool &known, bool &is_open)
    return known;
 }
 
+string BuildMarketSessionSnapshot(const string canonical_symbol, const string broker_symbol)
+{
+   // Independent of SymbolInfoTick(): a silent quote feed during a scheduled
+   // daily break must not erase the broker's authoritative session schedule.
+   if(broker_symbol == "" || !SymbolSelect(broker_symbol, true))
+      return "";
+   datetime server_now = TimeTradeServer();
+   if(server_now <= 0)
+      return "";
+   bool known = false;
+   bool is_open = false;
+   GetBrokerTradeSessionState(broker_symbol, known, is_open);
+   long server_time_msc = ((long)server_now - g_server_utc_offset_seconds) * 1000;
+   if(server_time_msc <= 0)
+      return "";
+   return "{" +
+      "\"symbol\":\"" + JsonEscape(canonical_symbol) + "\"," +
+      "\"broker_symbol\":\"" + JsonEscape(broker_symbol) + "\"," +
+      "\"schedule_known\":" + (known ? "true" : "false") + "," +
+      "\"session_open\":" + (known ? (is_open ? "true" : "false") : "null") + "," +
+      "\"server_time_msc\":" + IntegerToString(server_time_msc) + "," +
+      "\"schedule_source\":\"MT5_SYMBOL_SESSIONS\"" +
+      "}";
+}
+
 string BuildInstrumentSnapshot(const string canonical_symbol, const string broker_symbol)
 {
    if(broker_symbol == "" || !SymbolSelect(broker_symbol, true))
@@ -996,6 +1021,15 @@ string BuildHeartbeatPayload(const bool include_candles)
    }
    instruments += "]";
 
+   string market_sessions = "[";
+   int market_session_count = 0;
+   if(identity_matches)
+   {
+      AppendJsonItem(market_sessions, BuildMarketSessionSnapshot("EURUSD", EurUsdSymbol), market_session_count);
+      AppendJsonItem(market_sessions, BuildMarketSessionSnapshot("XAUUSD", XauUsdSymbol), market_session_count);
+   }
+   market_sessions += "]";
+
    string candle_batches = "[";
    int candle_count = 0;
    if(identity_matches && include_candles)
@@ -1058,6 +1092,7 @@ string BuildHeartbeatPayload(const bool include_candles)
       "\"server\":" + (actual_server != "" ? "\"" + JsonEscape(actual_server) + "\"" : "null") + "," +
       "\"platform\":\"MT5\"," +
       "\"instruments\":" + instruments + "," +
+      "\"market_sessions\":" + market_sessions + "," +
       "\"instrument_errors\":{}," +
       "\"candle_batches\":" + candle_batches + "," +
       "\"positions\":" + positions_json + "," +
