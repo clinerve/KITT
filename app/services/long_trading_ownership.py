@@ -421,8 +421,16 @@ def identify_long_positions(profile_id: str, bridge_snapshot: dict[str, Any]) ->
 
 def reconcile_long_position_ledger(profile_id: str, bridge_snapshot: dict[str, Any],
                                    deals: list[dict[str, Any]], *,
-                                   positions_complete: bool = True) -> dict[str, Any]:
-    """Persist broker-confirmed positions; never infer closure from a truncated position snapshot."""
+                                   positions_complete: bool = True,
+                                   deals_complete: bool = False) -> dict[str, Any]:
+    """Persist broker-confirmed positions only with explicit complete-history evidence.
+
+    positions_complete protects absence-based closure decisions; deals_complete
+    independently proves that the supplied deal list is a complete history window.
+    It defaults closed so partial pages cannot become final broker accounting.
+    """
+    if deals_complete is not True:
+        raise ValueError("Long ledger reconciliation requires explicitly complete broker deal history.")
     if not isinstance(deals, list):
         raise ValueError("A complete broker deal-history list is required.")
     if not isinstance(positions_complete, bool):
