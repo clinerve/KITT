@@ -300,10 +300,18 @@ string BuildCandleBatch(const string canonical_symbol,
    string candles = "[";
    int emitted = 0;
    long previous_timestamp = 0;
+   long utc_now = (long)TimeGMT();
+   if(utc_now <= 0)
+      return "";
+
    for(int i = 0; i < copied; i++)
    {
+      // MT5 history can contain a malformed bar with a far-future server
+      // timestamp. Never forward it to KITT or let it poison the live feed.
+      // The API independently enforces the same future-time boundary.
       long utc_timestamp = (long)rates[i].time - g_server_utc_offset_seconds;
       if(utc_timestamp <= previous_timestamp ||
+         utc_timestamp > utc_now + 60 ||
          !IsFinitePositive(rates[i].open) ||
          !IsFinitePositive(rates[i].high) ||
          !IsFinitePositive(rates[i].low) ||
