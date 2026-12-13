@@ -61,6 +61,7 @@ def _owner_for_position(db, profile_id: str, binding: dict[str, Any],
                 matches.append({
                     "strategy": strategy,
                     "long_account_id": tag if strategy == "LONG" else None,
+                    "quick_session_id": record.get("session_id") if strategy == "QUICK" else None,
                     "magic": magic,
                     "comment": comment,
                     "ownership_record": record,
@@ -77,13 +78,15 @@ def _original_open_command(db, profile_id: str, binding: dict[str, Any],
         SELECT * FROM mt5_execution_commands
         WHERE profile_id=? AND broker=? AND account_id=?
           AND lower(server_name)=lower(?) AND command_type='OPEN'
-          AND owner_strategy=? AND position_magic=? AND position_comment=?
+          AND owner_strategy=? AND long_account_id IS ? AND quick_session_id IS ?
+          AND position_magic=? AND position_comment=?
           AND symbol=? AND direction=? AND state='EXECUTED'
         ORDER BY created_at DESC LIMIT 2
     """, (
         profile_id, binding["broker"], str(binding["account_id"]),
-        str(bridge["server"]), owner["strategy"], owner["magic"],
-        owner["comment"], position.get("symbol"), position.get("direction"),
+        str(bridge["server"]), owner["strategy"], owner["long_account_id"],
+        owner["quick_session_id"], owner["magic"], owner["comment"],
+        position.get("symbol"), position.get("direction"),
     )).fetchall()
     if len(rows) != 1:
         return None
@@ -222,9 +225,11 @@ def audit_protective_stops(profile_id: str, *, bridge: dict[str, Any] | None = N
                 continue
 
             original_side_valid = (
-                original_sl < current and original_tp > current
+                original_sl < entry and original_tp > entry
+                and original_sl < current and original_tp > current
                 if direction == "BUY"
-                else original_sl > current and original_tp < current
+                else original_sl > entry and original_tp < entry
+                and original_sl > current and original_tp < current
             )
             original_tick_aligned = (
                 abs(round(original_sl / tick_size) * tick_size - original_sl)
