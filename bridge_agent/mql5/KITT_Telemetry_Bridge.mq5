@@ -184,6 +184,8 @@ string BuildMarketSessionSnapshot(const string canonical_symbol, const string br
    bool known = false;
    bool is_open = false;
    GetBrokerTradeSessionState(broker_symbol, known, is_open);
+   long symbol_trade_mode = 0;
+   SymbolInfoInteger(broker_symbol, SYMBOL_TRADE_MODE, symbol_trade_mode);
    long server_time_msc = ((long)server_now - g_server_utc_offset_seconds) * 1000;
    if(server_time_msc <= 0)
       return "";
@@ -193,6 +195,7 @@ string BuildMarketSessionSnapshot(const string canonical_symbol, const string br
       "\"schedule_known\":" + (known ? "true" : "false") + "," +
       "\"session_open\":" + (known ? (is_open ? "true" : "false") : "null") + "," +
       "\"server_time_msc\":" + IntegerToString(server_time_msc) + "," +
+      "\"symbol_trade_mode\":" + IntegerToString(symbol_trade_mode) + "," +
       "\"schedule_source\":\"MT5_SYMBOL_SESSIONS\"" +
       "}";
 }
