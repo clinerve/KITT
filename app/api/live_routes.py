@@ -379,7 +379,15 @@ async def discover_mt5_terminal(profile_id: str, payload: TerminalDiscoveryReque
 
 
 @router.get("/profiles/{profile_id}/bridge/discovery/pending")
-def read_pending_mt5_discoveries(profile_id: str):
+def read_pending_mt5_discoveries(profile_id: str, request: Request):
+    # Account identity is private terminal metadata. Until dashboard sessions
+    # exist, only a local dashboard may read pending pairing requests.
+    client_host = request.client.host if request.client else ""
+    if client_host not in {"127.0.0.1", "::1", "testclient"}:
+        raise HTTPException(
+            status_code=403,
+            detail="Pending MT5 account discovery is restricted to the local dashboard until user authentication is implemented.",
+        )
     return {"status": "success", "discoveries": list_pending_terminal_discoveries(profile_id)}
 
 
