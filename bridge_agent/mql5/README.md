@@ -1,6 +1,6 @@
 # KITT MQL5 Connector
 
-This Expert Advisor is KITT's MT5 terminal connector. It reads broker/account identity from the connected terminal and obtains HMAC signatures from the local Windows signer; the backend HMAC secret is not stored in EA inputs. Broker order execution remains disabled by default. The local signer currently refuses execution signing on REAL accounts; keep execution switches disabled during initial telemetry validation.
+This Expert Advisor is KITT's only account gateway: it reads broker/account identity and trading data from the connected MT5 terminal and obtains HMAC signatures from the local Windows signer. KITT has no direct Headway/Exness account API. Order execution is Demo-only. A REAL account may provide telemetry, but KITT must never submit, modify or close its orders.
 
 ## What it sends
 
@@ -14,9 +14,11 @@ This Expert Advisor is KITT's MT5 terminal connector. It reads broker/account id
 
 It deliberately does not send broker passwords or investor passwords. Log in
 inside MT5 first; the EA reads the authenticated terminal session. The order
-Demo execution requires `EnableDemoOrderExecution=true` and an MT5 Demo account
-whose server name contains `demo` or `trial`; Live execution requires
-`EnableLiveOrderExecution=true`, a REAL MT5 account, and explicit KITT arming.
+Demo execution requires `EnableDemoOrderExecution=true`, an MT5 Demo account
+whose server name contains `demo` or `trial`, and exact broker, login, server and
+terminal identity matches. Real-account order execution is blocked in both the
+backend and EA. Legacy Live switches are retained for compatibility but have no
+execution effect.
 The EA and local signer discover the broker, account login and server from MT5; KITT still enforces the server-side profile/account binding.
 
 ## Compile and attach
@@ -63,7 +65,7 @@ You can also compile manually:
 - `CandleSyncSeconds`: 60.
 - `SignalPollSeconds`: 2 (allowed range 1–120 seconds). A one-second EA scheduler keeps signal polling independent from the slower telemetry heartbeat.
 - `EnableDemoOrderExecution`: `false` by default. Enable only for a deliberate, supervised Demo execution test after telemetry validation.
-- `EnableLiveOrderExecution`: `false` by default. Keep disabled during integration and testing.
+- `EnableLiveOrderExecution`: legacy compatibility input; ignored by the execution gate.
 - `ExecutionPollSeconds`: 2 (allowed range 1–120 seconds).
 - `MaxExecutionSlippagePoints`: 20 (allowed range 0–100).
 - `KittMagicNumber`: `6121101` (positive identifier used to tag KITT orders).
@@ -109,7 +111,7 @@ signature headers. The signature canonical string includes the exact HTTP
 method, URL path and raw JSON request body. The API refuses polling and
 acknowledgement unless the profile has a fresh authenticated MT5 connection
 whose broker, account and configured server identity match its selected
-binding. The same approved signal pipeline serves Demo and Live accounts.
+binding. The same account-bound signal delivery contract may provide read-only signals to authenticated MT5 accounts. Receiving or acknowledging a signal never authorizes an order. The order-command gate is Demo-only; Real accounts cannot poll, acknowledge or execute broker order commands.
 This does not grant either terminal permission to trade: order commands have
 a separate environment-specific execution gate. Backend Live Quick and Live Long permissions remain separate; local EA execution signing is currently Demo-only during this integration phase.
 
@@ -123,7 +125,7 @@ submit a broker order.
 
 The EA polls one approved signal after a successful heartbeat, validates its account identity, instrument, direction, risk approval, stop geometry and expiry, then sends a signed `RECEIVED` or `REJECTED` acknowledgement. Demo and Live terminals use this same signal contract. After the signal is acknowledged, a separate command queue delivers risk-sized commands. Ordinary Demo execution and session-bound Quick execution use the same signed queue; Live command support remains in the backend, but the current local signer deliberately blocks execution signing for REAL accounts until the telemetry and Demo bridge have passed controlled validation.
 
-## MT5 execution channel (Demo, Live Quick and Live Long)
+## MT5 execution channel (Demo only)
 
 The EA includes `KITT_DemoExecution.mqh`, which polls the authenticated
 `/bridge/execution/poll` endpoint separately from signal delivery and telemetry.
@@ -131,8 +133,9 @@ Each command is leased to a terminal-instance ID derived by SHA-256 from the loc
 The server creates commands only after the approved signal has been received,
 rechecks the setup and quote, sizes volume from a 0.25% equity risk budget using
 broker tick-value-loss, tick size, volume step and margin metadata, and sends
-commands only to a matching fresh Demo/Trial account or an explicitly armed Real account. Live Quick and Live Long risk are each capped at 0.25% per position; the Demo risk budget is capped
+commands only to a matching fresh Demo/Trial account. The Demo risk budget is capped
 at 0.50%; if broker minimum volume would exceed the budget, no command is sent.
+Real-account command polling is rejected server-side.
 
 Before `OrderSend`, the EA independently checks the expected account mode, terminal and
 account trade permissions, exact account/server identity, command expiry,
@@ -144,7 +147,7 @@ marker before `OrderSend`; uncertain outcomes are reported as `UNKNOWN` and are
 not automatically retried. This prevents duplicate submission after a lost
 response, but uncertain cases require broker reconciliation.
 
-`EnableDemoOrderExecution`, `EnableLiveOrderExecution` and `EnableLiveLongExecution` are **false by default**. The Live input is not authorization: real-money entries remain blocked unless KITT explicitly arms the exact Real account. Demo entries require the actual MT5 Demo account mode, a Demo/Trial server and exact broker/login/server/terminal checks. Live Quick entries require the actual Real account mode, the exact broker/login/server, an explicitly armed Quick permission capped at 0.25% risk per position, and the EA Live input; they must also be bound to an active Quick session. Live Long entries require the actual Real account mode, the exact broker/login/server, the separate explicitly armed Long permission capped at 0.25% risk per position, an active Long runtime and the EA Live input. Disarming either strategy blocks its new OPEN commands without disabling protective MODIFY/CLOSE commands for already-owned positions.
+`EnableDemoOrderExecution` is **false by default**. Demo entries require the actual MT5 Demo account mode, a Demo/Trial server, exact broker/login/server/terminal checks, fresh telemetry, valid risk sizing and the backend's active strategy/session gates. The legacy `EnableLiveOrderExecution` and `EnableLiveLongExecution` inputs are ignored. No setting or permission can enable Real-account order execution. MODIFY/CLOSE commands are Demo-only.
 
 ## Quick and Long Trading command compatibility
 
@@ -171,11 +174,11 @@ broker-terminal integration has passed.
 
 ## Demo position management
 
-The authenticated `/bridge/positions/manage` endpoint queues `MODIFY` or `CLOSE` commands against an open KITT-managed position on a verified Demo account or a Real account with the relevant strategy's account-bound permission. `MODIFY` requires a tighter stop-loss and preserves the existing take-profit unless a valid replacement is supplied. `CLOSE` supports partial or full volume subject to the broker minimum and volume step. The EA rechecks the position ticket, KITT magic number/comment, direction, fresh quote, stop geometry, close volume and broker `OrderCheck` before sending the request. Commands are write-ahead marked to prevent blind retries. Uncertain stop modifications are reconciled against the next position snapshot; uncertain closes are reconciled against MT5 deal history. Live accounts can poll and acknowledge protective management commands while the exact Real terminal remains connected and trade-enabled, even after new-entry permission is disarmed. New Live OPEN commands still require the account-bound permission.
+The authenticated `/bridge/positions/manage` endpoint queues `MODIFY` or `CLOSE` commands against an open KITT-managed position on a verified Demo account or a Real account with the relevant strategy's account-bound permission. `MODIFY` requires a tighter stop-loss and preserves the existing take-profit unless a valid replacement is supplied. `CLOSE` supports partial or full volume subject to the broker minimum and volume step. The EA rechecks the position ticket, KITT magic number/comment, direction, fresh quote, stop geometry, close volume and broker `OrderCheck` before sending the request. Commands are write-ahead marked to prevent blind retries. Uncertain stop modifications are reconciled against the next position snapshot; uncertain closes are reconciled against MT5 deal history. Real accounts cannot poll or acknowledge execution commands, including protective management commands. They remain telemetry-only.
 
 
 ## Quick broker-session lifecycle
 
 Broker-bound Quick sessions use the existing BROKER_MONITOR_ONLY session mode for authenticated account binding, P/L reconciliation and session-scoped Demo/Live entries. The scheduler now processes these sessions every five seconds: it calculates realised plus floating P/L after commissions, fees and swaps, transitions the session to CLOSING at its profit target or 30-minute deadline, and queues full-close commands only for positions matching that session's exact MT5 magic number and comment tag. Close commands preserve the session magic and append a short command identifier to the session comment so the resulting deal can be reconciled into the correct session P/L. Duplicate outstanding close commands are not re-issued. A session is marked complete only after a fresh broker snapshot confirms that no session-owned positions remain.
 
-The local API also exposes POST /quick-api/sessions/{session_id}/process for an immediate reconciliation/management cycle. This process endpoint reconciles session state and runs the same safe entry/management cycle as the scheduler. The scheduler automatically queues a session-owned entry from an acknowledged, unexpired KITT signal while the session remains RUNNING; the `POST /quick-api/sessions/{session_id}/execute-signal` endpoint is also available for an explicit immediate cycle. Live sessions require explicit Live arming and the EA Live switch. Target/deadline handling stops new entries and queues closes only for the session's exact magic/comment identity. Generic Live order submission remains disabled.
+The local API also exposes POST /quick-api/sessions/{session_id}/process for an immediate reconciliation/management cycle. This process endpoint reconciles session state and runs the same safe entry/management cycle as the scheduler. The scheduler automatically queues a session-owned entry from an acknowledged, unexpired KITT signal while the session remains RUNNING; the `POST /quick-api/sessions/{session_id}/execute-signal` endpoint is also available for an explicit immediate cycle. Quick broker sessions are Demo-only. Target/deadline handling stops new entries and queues closes only for the session's exact magic/comment identity. Real-account order submission and management remain blocked.
