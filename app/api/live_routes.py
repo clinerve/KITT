@@ -420,7 +420,13 @@ def select_profile_broker(profile_id: str, payload: BrokerBindingRequest):
 
 @router.delete("/profiles/{profile_id}/broker")
 def clear_profile_broker(profile_id: str):
-    return {"status": "success", "binding": unbind_profile_broker(profile_id)}
+    """Safely release a broker binding for an explicit account switch."""
+    try:
+        binding = unbind_profile_broker(profile_id)
+    except ValueError as error:
+        raise HTTPException(status_code=409, detail=str(error)) from error
+    return {"status": "success", "binding": binding,
+            "message": "Broker binding released. Approve the newly discovered MT5 account to pair it."}
 
 
 @router.get("/profiles/{profile_id}/quick-execution/permission")
