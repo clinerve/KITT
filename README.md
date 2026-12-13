@@ -16,10 +16,21 @@ python -m venv .venv
 source .venv/bin/activate
 pip install -r requirements.txt
 cp .env.example .env
+```
+
+Before starting the server, edit `.env` and set:
+- `DASHBOARD_USERNAME` to your KITT operator username.
+- `DASHBOARD_PASSWORD` to a unique password of at least 14 characters.
+- `DASHBOARD_SESSION_SECRET` to an independent random secret of at least 32 characters. Generate one with `python -c "import secrets; print(secrets.token_urlsafe(48))"`.
+- Keep `DASHBOARD_SESSION_SECRET` separate from `LIVE_BRIDGE_SHARED_SECRET`; never use your MT5 broker password as the dashboard password.
+
+Then start KITT:
+
+```bash
 uvicorn app.main:app --host 0.0.0.0 --port 8000 --reload
 ```
 
-Open `/dashboard/v2` for the current workspace, `/docs` for the API schema, and `/runtime-api/health` for component diagnostics.
+Open `/dashboard/v2` and sign in with the dashboard credentials. `/login` is the sign-in page, `/docs` is protected by the same dashboard session, and `/runtime-api/health` remains available for component diagnostics. Remote phone access must use HTTPS through a trusted reverse proxy; do not expose the development server or local MT5 signer directly to the public internet..
 
 On Windows, activate the environment with `.venv\\Scripts\\activate`.
 
