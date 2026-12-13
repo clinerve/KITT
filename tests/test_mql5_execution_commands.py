@@ -11,7 +11,7 @@ from app.live import execution_commands as commands
 def command_db(tmp_path, monkeypatch):
     monkeypatch.setattr(
         commands, "assess_market_entry_readiness",
-        lambda symbol, bridge: {"ready": True, "policy": {"resume_blockers": []}},
+        lambda symbol, bridge, **kwargs: {"ready": True, "policy": {"resume_blockers": []}},
     )
     path = tmp_path / "commands.sqlite3"
 
@@ -52,7 +52,7 @@ def command_db(tmp_path, monkeypatch):
 def demo_account(monkeypatch):
     monkeypatch.setattr(
         commands, "assess_market_entry_readiness",
-        lambda symbol, bridge: {"ready": True, "policy": {"resume_blockers": []}},
+        lambda symbol, bridge, **kwargs: {"ready": True, "policy": {"resume_blockers": []}},
     )
     monkeypatch.setattr(
         commands, "get_profile_broker",
