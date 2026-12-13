@@ -265,6 +265,22 @@ def initialise_execution_command_schema() -> None:
               AND state IN ('QUEUED','DELIVERED')
               AND (position_magic IS NULL OR position_comment IS NULL)
         """, (_now().isoformat(),))
+        # Commands created before stable POSITION_IDENTIFIER support cannot
+        # safely follow a ticket migration. Expire queued work and quarantine
+        # delivered work for broker-history reconciliation; never redeliver it.
+        migration_time = _now().isoformat()
+        db.execute("""
+            UPDATE mt5_execution_commands
+            SET state=CASE WHEN state='QUEUED' THEN 'EXPIRED' ELSE 'UNKNOWN' END,
+                updated_at=?,
+                result_json=CASE WHEN state='QUEUED'
+                    THEN '{"reason":"Stable MT5 position identifier unavailable after schema migration"}'
+                    ELSE '{"reason":"Delivered management command lacks stable MT5 position identifier","reconciliation_required":true}'
+                END
+            WHERE command_type IN ('MODIFY','CLOSE')
+              AND state IN ('QUEUED','DELIVERED')
+              AND position_identifier IS NULL
+        """, (migration_time,))
         db.execute("""CREATE INDEX IF NOT EXISTS idx_mt5_execution_commands_poll
             ON mt5_execution_commands(profile_id, state, expires_at, created_at)""")
 
