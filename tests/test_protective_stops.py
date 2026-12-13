@@ -316,7 +316,7 @@ def test_recent_rejected_stop_repair_is_not_requeued_on_every_heartbeat(monitor_
             state,stop_loss,take_profit,result_json,created_at,updated_at
         ) VALUES (
             'rejected-repair','profile-a','HEADWAY','12345','Headway-Demo',
-            'MODIFY','QUICK',NULL,'session-1','90001','90001',123456,
+            'MODIFY','QUICK',NULL,'session-1','89999','90001',123456,
             'KQABCDEF1234:123456789012','EURUSD','BUY','REJECTED',
             1.0990,1.1030,'{}',?,?
         )
