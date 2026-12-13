@@ -65,9 +65,13 @@ def demo_account(monkeypatch):
         lambda profile_id: {
             "connected": True, "authenticated": True, "trading_allowed": True,
             "account_snapshot_usable": True, "positions_truncated": False,
+            "positions_snapshot_present": True, "positions": [],
+            "deal_history_truncated": False,
+            "deal_history_audit_truncated": False,
+            "deal_history_audit_lookback_hours": 2160,
             "broker": "HEADWAY", "account_id": "12345",
             "server": "Headway-Demo", "account_trade_mode": "DEMO",
-            "equity": 10000.0, "free_margin": 5000.0,
+            "balance": 10000.0, "equity": 10000.0, "free_margin": 5000.0,
             "instruments": [{
                 "symbol": "EURUSD", "quote_usable": True, "bid": 1.0999, "ask": 1.1001,
                 "trade_tick_size": 0.00001, "trade_tick_value": 1.0,
@@ -75,6 +79,15 @@ def demo_account(monkeypatch):
                 "volume_max": 100.0, "volume_step": 0.01,
                 "margin_per_lot_buy": 1000.0, "margin_per_lot_sell": 1000.0,
             }],
+        },
+    )
+    monkeypatch.setattr(
+        commands, "get_bridge_deal_history",
+        lambda profile_id, limit=500, **kwargs: {
+            "connected": True, "deals": [], "deal_count": 0,
+            "deal_history_truncated": False,
+            "deal_history_audit_truncated": False,
+            "deal_history_audit_lookback_hours": 2160,
         },
     )
     monkeypatch.setattr(
