@@ -64,7 +64,8 @@ finally:
     if ($mt5ExitCode -ne 0 -or ($mt5Output -join " ") -notmatch "MT5_CONNECTED") { throw "KITT Python cannot read the active MT5 terminal. Confirm MT5 is logged in and install bridge_agent\python\requirements.txt. Details: $($mt5Output -join ' ')" }
     Write-Host ($mt5Output -join " ")
 }
-$apiUrl = "http://127.0.0.1:$ApiPort/runtime-api/health"
+# Use the intentionally public liveness endpoint; runtime diagnostics require an authenticated dashboard session.
+$apiUrl = "http://127.0.0.1:$ApiPort/status"
 $apiListener = Get-ListeningProcess -Port $ApiPort
 if ($apiListener) {
     try {
