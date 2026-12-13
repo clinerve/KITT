@@ -809,6 +809,7 @@ def test_expired_unknown_long_open_still_consumes_aggregate_risk(command_db, dem
     expired = (datetime.now(timezone.utc) - timedelta(minutes=5)).isoformat()
     now = datetime.now(timezone.utc).isoformat()
     with command_db() as db:
+        db.execute("UPDATE live_bridge_signals SET owner_strategy='LONG' WHERE signal_id='signal-a'")
         db.execute(
             """INSERT INTO mt5_execution_commands
             (command_id,profile_id,signal_id,broker,account_id,server_name,command_type,
