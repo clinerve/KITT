@@ -1,6 +1,7 @@
 import pytest
 
 from app.db.database import get_connection
+from app.live import bridge as bridge_module
 from app.live.accounts import (
     bind_profile_broker,
     get_profile_broker,
@@ -62,9 +63,19 @@ def test_profiles_are_isolated_from_each_other():
     assert get_profile_broker("profile-b")["broker"] == "EXNESS"
 
 
-def test_unbind_removes_only_selected_profile():
-    bind_profile_broker("profile-a", "HEADWAY", "headway-1")
+def test_unbind_removes_only_selected_profile(monkeypatch):
+    bind_profile_broker(
+        "profile-a", "HEADWAY", "headway-1", server_name="Headway-Demo",
+        terminal_id="terminal-instance-profile-a",
+    )
     bind_profile_broker("profile-b", "EXNESS", "exness-2")
+    monkeypatch.setattr(bridge_module, "get_bridge_status", lambda profile_id: {
+        "status": "CONNECTED", "connected": True, "authenticated": True,
+        "broker": "HEADWAY", "account_id": "headway-1",
+        "server": "Headway-Demo", "terminal_id": "terminal-instance-profile-a",
+        "account_snapshot_usable": True, "positions": [],
+        "positions_truncated": False, "trading_allowed": False,
+    })
     result = unbind_profile_broker("profile-a")
     assert result["broker"] is None
     assert get_profile_broker("profile-b")["broker"] == "EXNESS"
