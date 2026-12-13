@@ -225,8 +225,20 @@
       let phase = "RECOVERY CHECK REQUIRED";
       let tone = "amber";
 
-      if (marketState === "CLOSED") {
-        phase = "MARKET CLOSED · POSITIONS PRESERVED";
+      if (marketState === "DAILY_BREAK") {
+        phase = "BROKER DAILY BREAK · POSITIONS PRESERVED";
+        tone = "amber";
+      } else if (marketState === "WEEKEND_CLOSED" || marketState === "CLOSED") {
+        phase = "WEEKEND / SCHEDULED CLOSE · POSITIONS PRESERVED";
+        tone = "amber";
+      } else if (marketState === "HOLIDAY_CLOSED") {
+        phase = "BROKER HOLIDAY CLOSE · POSITIONS PRESERVED";
+        tone = "amber";
+      } else if (marketState === "DISCONNECTED") {
+        phase = "MT5 DISCONNECTED · NEW ENTRIES BLOCKED";
+        tone = "amber";
+      } else if (marketState === "UNKNOWN") {
+        phase = "MARKET STATE UNKNOWN · FAILING CLOSED";
         tone = "amber";
       } else if (marketState === "PRE_CLOSE") {
         phase = "PRE-CLOSE · NEW ENTRIES HELD";
