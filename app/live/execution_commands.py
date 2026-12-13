@@ -1324,6 +1324,14 @@ def queue_demo_position_management(
             raise ValueError("A valid existing or replacement take-profit is required.")
         if (direction == "BUY" and new_tp <= current) or (direction == "SELL" and new_tp >= current):
             raise ValueError("Take-profit must remain on the profitable side of the market.")
+        tick_size = float(instrument.get("trade_tick_size") or 0)
+        if not math.isfinite(tick_size) or tick_size <= 0:
+            raise ValueError("Fresh broker tick-size metadata is required for stop modification.")
+        if (
+            abs(round(new_sl / tick_size) * tick_size - new_sl) > tick_size * 0.01
+            or abs(round(new_tp / tick_size) * tick_size - new_tp) > tick_size * 0.01
+        ):
+            raise ValueError("Stop-loss and take-profit must align to the broker tick size.")
         command_volume = current_volume
     else:
         if close_volume is None or not math.isfinite(float(close_volume)) or float(close_volume) <= 0:
