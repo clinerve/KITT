@@ -58,6 +58,7 @@ def initialise_live_bridge_schema() -> None:
             profile_id TEXT PRIMARY KEY,
             broker TEXT NOT NULL CHECK (broker IN ('EXNESS', 'HEADWAY')),
             account_id TEXT NOT NULL,
+            terminal_id TEXT NOT NULL DEFAULT '',
             terminal_connected INTEGER NOT NULL,
             authenticated INTEGER NOT NULL,
             trading_allowed INTEGER NOT NULL,
@@ -73,6 +74,8 @@ def initialise_live_bridge_schema() -> None:
             last_seen_at TEXT NOT NULL,
             instruments_json TEXT NOT NULL DEFAULT '{}')""")
         columns = {row["name"] for row in db.execute("PRAGMA table_info(live_bridge_heartbeats)").fetchall()}
+        if "terminal_id" not in columns:
+            db.execute("ALTER TABLE live_bridge_heartbeats ADD COLUMN terminal_id TEXT NOT NULL DEFAULT ''")
         if "instruments_json" not in columns:
             db.execute("ALTER TABLE live_bridge_heartbeats ADD COLUMN instruments_json TEXT NOT NULL DEFAULT '{}'")
         for column, sql_type in (
@@ -257,12 +260,12 @@ def record_bridge_heartbeat(profile_id: str, payload: Any) -> dict[str, Any]:
             if not pinned_server or pinned_server.casefold() != observed_server.casefold():
                 raise ValueError("Bridge MT5 server does not match this profile's selected server.")
         db.execute("""INSERT INTO live_bridge_heartbeats (
-            profile_id, broker, account_id, terminal_connected, authenticated,
+            profile_id, broker, account_id, terminal_id, terminal_connected, authenticated,
             trading_allowed, account_currency, balance, equity, leverage, used_margin,
             free_margin, account_trade_mode, server, platform, last_seen_at, instruments_json
-        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+         ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
         ON CONFLICT(profile_id) DO UPDATE SET
-            broker=excluded.broker, account_id=excluded.account_id,
+            broker=excluded.broker, account_id=excluded.account_id, terminal_id=excluded.terminal_id,
             terminal_connected=excluded.terminal_connected, authenticated=excluded.authenticated,
             trading_allowed=excluded.trading_allowed, account_currency=excluded.account_currency,
             balance=excluded.balance, equity=excluded.equity, leverage=excluded.leverage,
@@ -270,8 +273,8 @@ def record_bridge_heartbeat(profile_id: str, payload: Any) -> dict[str, Any]:
             account_trade_mode=excluded.account_trade_mode,
             server=excluded.server, platform=excluded.platform, last_seen_at=excluded.last_seen_at,
             instruments_json=excluded.instruments_json""",
-            (profile_id, payload.broker, payload.account_id, int(payload.terminal_connected),
-             int(payload.authenticated), int(payload.trading_allowed), payload.account_currency,
+            (profile_id, payload.broker, payload.account_id, str(getattr(payload, "terminal_id", "") or "")[:128],
+             int(payload.terminal_connected), int(payload.authenticated), int(payload.trading_allowed), payload.account_currency,
              payload.balance, payload.equity, payload.leverage, payload.used_margin, payload.free_margin,
              payload.account_trade_mode, payload.server, payload.platform, seen_at,
              json.dumps({"instruments": instruments, "market_sessions": market_sessions,

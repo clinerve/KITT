@@ -1008,6 +1008,8 @@ void AppendJsonItem(string &array_json, const string item, int &count)
    count++;
 }
 
+string KITT_TerminalInstanceId();
+
 string BuildHeartbeatPayload(const bool include_candles)
 {
    // Never reuse a pending checkpoint from a payload that was not actually sent.
@@ -1090,6 +1092,7 @@ string BuildHeartbeatPayload(const bool include_candles)
    return "{" +
       "\"broker\":\"" + JsonEscape(DetectBrokerCode()) + "\"," +
       "\"account_id\":\"" + JsonEscape(IntegerToString(actual_login)) + "\"," +
+      "\"terminal_id\":\"" + JsonEscape(KITT_TerminalInstanceId()) + "\","
       "\"terminal_connected\":" + (terminal_connected ? "true" : "false") + "," +
       "\"authenticated\":" + (identity_matches ? "true" : "false") + "," +
       "\"trading_allowed\":" + (trading_allowed ? "true" : "false") + "," +

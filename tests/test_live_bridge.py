@@ -1166,3 +1166,14 @@ def test_heartbeat_rejects_session_claim_from_disconnected_terminal():
                 "server_time_msc": 1797249600000,
             }],
         )
+
+
+def test_bridge_heartbeat_accepts_terminal_instance_identity():
+    from app.api.live_routes import BridgeHeartbeatRequest
+
+    payload = BridgeHeartbeatRequest(
+        broker="HEADWAY", account_id="account-identity-test",
+        terminal_id="mt5-terminal-instance-identity",
+        terminal_connected=True, authenticated=True, server="Headway-Demo",
+    )
+    assert payload.terminal_id == "mt5-terminal-instance-identity"

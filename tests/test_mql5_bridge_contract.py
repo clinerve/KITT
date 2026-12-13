@@ -107,6 +107,8 @@ def test_mql5_bridge_matches_authenticated_heartbeat_contract():
         "instruments",
         "account_currency",
         "account_trade_mode",
+        "terminal_id",
+        "KITT_TerminalInstanceId()",
         "ACCOUNT_TRADE_MODE_DEMO",
         "ACCOUNT_TRADE_MODE_REAL",
         "ACCOUNT_TRADE_MODE_CONTEST",

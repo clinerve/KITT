@@ -272,6 +272,7 @@ class BrokerMarketSessionSnapshot(BaseModel):
 class BridgeHeartbeatRequest(BaseModel):
     broker: Literal["EXNESS", "HEADWAY"]
     account_id: str = Field(min_length=1, max_length=120)
+    terminal_id: str = Field(default="", max_length=128)
     terminal_connected: bool
     authenticated: bool
     trading_allowed: bool = False
