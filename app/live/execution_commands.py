@@ -975,6 +975,8 @@ def reconcile_demo_execution_commands(
             elif row["position_magic"] is not None and row["position_comment"]:
                 owner_tag = str(row["position_comment"])
                 matching_deals: list[dict[str, Any]] = []
+                seen_deal_tickets: set[str] = set()
+                ambiguous_deal_history = False
                 for deal in deals:
                     comment = str(deal.get("comment") or "")
                     if not (
@@ -983,18 +985,25 @@ def reconcile_demo_execution_commands(
                         and deal.get("entry") in {"IN", "INOUT"}
                     ):
                         continue
+                    deal_ticket = str(deal.get("ticket") or "")
+                    if not deal_ticket or deal_ticket in seen_deal_tickets:
+                        ambiguous_deal_history = True
+                        continue
+                    seen_deal_tickets.add(deal_ticket)
                     try:
                         price_value = float(deal.get("price"))
                         volume_value = float(deal.get("volume"))
                         if math.isfinite(price_value) and price_value > 0 and math.isfinite(volume_value) and volume_value > 0:
                             matching_deals.append({
-                                "ticket": str(deal.get("ticket") or ""),
+                                "ticket": deal_ticket,
                                 "price": price_value, "volume": volume_value,
                             })
+                        else:
+                            ambiguous_deal_history = True
                     except (TypeError, ValueError, OverflowError):
-                        continue
+                        ambiguous_deal_history = True
                 item = None
-                if matching_deals:
+                if matching_deals and not ambiguous_deal_history:
                     total_volume = sum(float(value["volume"]) for value in matching_deals)
                     weighted_price = sum(
                         float(value["price"]) * float(value["volume"]) for value in matching_deals
