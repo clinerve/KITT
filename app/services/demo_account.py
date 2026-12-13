@@ -19,6 +19,8 @@ SUPPORTED_CURRENCIES = {"USD", "EUR", "GBP", "NGN"}
 
 DEFAULT_MAX_POSITION_RISK_PERCENT = 1.0
 DEFAULT_MAX_DRAWDOWN_PERCENT = 10.0
+DEMO_MAX_DAILY_LOSS_R = 3.0
+DEMO_MAX_OPEN_RISK_R = 2.0
 DEFAULT_CONTRACT_SIZES = {"EURUSD": 100_000.0, "XAUUSD": 100.0}
 
 
@@ -95,6 +97,17 @@ def initialise_demo_schema():
             )
             """
         )
+
+        account_columns = {
+            row["name"] for row in db.execute("PRAGMA table_info(kitt_demo_accounts)").fetchall()
+        }
+        if "peak_equity" not in account_columns:
+            db.execute("ALTER TABLE kitt_demo_accounts ADD COLUMN peak_equity REAL NOT NULL DEFAULT 0")
+        db.execute("""
+            UPDATE kitt_demo_accounts
+            SET peak_equity = MAX(peak_equity, starting_balance)
+            WHERE peak_equity < starting_balance
+        """)
 
         db.execute(
             """
@@ -279,17 +292,18 @@ def create_demo_account(
             """
             INSERT INTO kitt_demo_accounts (
                 id, name, currency, starting_balance,
-                balance, equity, leverage_ceiling,
+                balance, equity, peak_equity, leverage_ceiling,
                 max_position_risk_percent,
                 max_drawdown_percent, enabled,
                 created_at, updated_at
             )
-            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 1, ?, ?)
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1, ?, ?)
             """,
             (
                 account_id,
                 name.strip(),
                 currency,
+                starting_balance,
                 starting_balance,
                 starting_balance,
                 starting_balance,
@@ -371,6 +385,9 @@ def calculate_position_pnl(
 
 def account_metrics(account_id: str):
     initialise_demo_schema()
+    day_start = datetime.now(timezone.utc).replace(
+        hour=0, minute=0, second=0, microsecond=0
+    ).isoformat()
 
     with connect() as db:
         account = db.execute(
@@ -391,40 +408,95 @@ def account_metrics(account_id: str):
             """,
             (account_id,),
         ).fetchall()
+        daily_realised_row = db.execute(
+            """
+            SELECT COALESCE(SUM(amount), 0) AS pnl
+            FROM kitt_demo_ledger
+            WHERE account_id = ? AND event_type = 'POSITION_CLOSED'
+              AND created_at >= ?
+            """,
+            (account_id, day_start),
+        ).fetchone()
 
     open_positions = [dict(row) for row in positions]
-
     balance = float(account["balance"])
-
-    unrealised = sum(
-        float(position["unrealised_pnl"])
-        for position in open_positions
-    )
-
-    used_margin = sum(
-        float(position["margin_used"])
-        for position in open_positions
-    )
-
+    unrealised = sum(float(position["unrealised_pnl"]) for position in open_positions)
+    used_margin = sum(float(position["margin_used"]) for position in open_positions)
     equity = balance + unrealised
     free_margin = equity - used_margin
+    peak_equity = max(
+        float(account["peak_equity"] or 0),
+        float(account["starting_balance"]),
+        equity,
+    )
+    drawdown_percent = (
+        max(0.0, (peak_equity - equity) / peak_equity * 100.0)
+        if peak_equity > 0 else 100.0
+    )
+    daily_realised_pnl = float(daily_realised_row["pnl"] or 0.0)
+    daily_net_pnl = daily_realised_pnl + unrealised
+    risk_unit_cash = equity * float(account["max_position_risk_percent"]) / 100.0
+    daily_loss_r = (
+        max(0.0, -daily_net_pnl) / risk_unit_cash
+        if risk_unit_cash > 0 else float("inf")
+    )
+
+    open_stop_risk_cash = 0.0
+    open_risk_data_valid = True
+    for position in open_positions:
+        try:
+            entry = float(position["entry_price"])
+            stop = float(position["stop_loss"])
+            quantity = float(position["quantity"])
+            contract_size = (
+                float(position.get("contract_size") or 1.0)
+                if str(position.get("quantity_unit") or "UNITS").upper() == "LOTS"
+                else 1.0
+            )
+            direction = str(position["direction"]).upper()
+            values = (entry, stop, quantity, contract_size)
+            if (direction not in {"BUY", "SELL"}
+                    or not all(math.isfinite(value) and value > 0 for value in values)):
+                raise ValueError("Invalid open-position stop-risk data.")
+            adverse_distance = entry - stop if direction == "BUY" else stop - entry
+            open_stop_risk_cash += max(0.0, adverse_distance) * quantity * contract_size
+        except (KeyError, TypeError, ValueError, OverflowError):
+            open_risk_data_valid = False
+            break
+    if not math.isfinite(open_stop_risk_cash):
+        open_risk_data_valid = False
+    open_risk_r = (
+        open_stop_risk_cash / risk_unit_cash
+        if open_risk_data_valid and risk_unit_cash > 0 else None
+    )
+
+    with connect() as db:
+        db.execute(
+            "UPDATE kitt_demo_accounts SET peak_equity = MAX(peak_equity, ?) WHERE id = ?",
+            (peak_equity, account_id),
+        )
 
     return {
         "account_id": account_id,
         "currency": account["currency"],
         "balance": round(balance, 2),
         "equity": round(equity, 2),
-        "unrealised_pnl": round(unrealised, 2),
+        "peak_equity": round(peak_equity, 2),
+        "drawdown_percent": round(drawdown_percent, 4),
+        "daily_realised_pnl": round(daily_realised_pnl, 2),
+        "daily_net_pnl": round(daily_net_pnl, 2),
+        "daily_loss_r": round(daily_loss_r, 4) if math.isfinite(daily_loss_r) else None,
+        "daily_loss_limit_r": DEMO_MAX_DAILY_LOSS_R,
+        "open_stop_risk_cash": round(open_stop_risk_cash, 4) if open_risk_data_valid else None,
+        "open_risk_r": round(open_risk_r, 4) if open_risk_r is not None else None,
+        "open_risk_data_valid": open_risk_data_valid,
+        "open_risk_limit_r": DEMO_MAX_OPEN_RISK_R,
         "used_margin": round(used_margin, 2),
         "free_margin": round(free_margin, 2),
         "open_positions": len(open_positions),
         "leverage_ceiling": account["leverage_ceiling"],
-        "max_position_risk_percent": account[
-            "max_position_risk_percent"
-        ],
-        "max_drawdown_percent": account[
-            "max_drawdown_percent"
-        ],
+        "max_position_risk_percent": account["max_position_risk_percent"],
+        "max_drawdown_percent": account["max_drawdown_percent"],
     }
 
 
@@ -512,6 +584,26 @@ def open_simulated_position(
     ) * effective_quantity
 
     metrics = account_metrics(account_id)
+
+    if metrics["drawdown_percent"] >= float(account["max_drawdown_percent"]):
+        raise ValueError(
+            "Simulation halted: the configured maximum-equity-drawdown limit has been reached."
+        )
+    if metrics["daily_loss_r"] is None or metrics["daily_loss_r"] >= DEMO_MAX_DAILY_LOSS_R:
+        raise ValueError(
+            "Simulation halted: the daily loss limit of 3R has been reached."
+        )
+    if not metrics["open_risk_data_valid"] or metrics["open_risk_r"] is None:
+        raise ValueError(
+            "Simulation halted: existing open-position stop-risk data is incomplete."
+        )
+    if metrics["open_risk_r"] + (hypothetical_loss / max(
+        metrics["equity"] * float(account["max_position_risk_percent"]) / 100,
+        1e-12,
+    )) > DEMO_MAX_OPEN_RISK_R + 1e-9:
+        raise ValueError(
+            "Simulation rejected: aggregate open stop exposure would exceed the 2R limit."
+        )
 
     risk_cap = (
         metrics["equity"]
@@ -711,10 +803,16 @@ def mark_simulated_position(
                 FROM kitt_demo_positions
                 WHERE account_id = ? AND status = 'OPEN'
             ),
+            peak_equity = MAX(peak_equity, balance + (
+                SELECT COALESCE(SUM(unrealised_pnl), 0)
+                FROM kitt_demo_positions
+                WHERE account_id = ? AND status = 'OPEN'
+            )),
             updated_at = ?
             WHERE id = ?
             """,
             (
+                position["account_id"],
                 position["account_id"],
                 timestamp,
                 position["account_id"],
@@ -815,11 +913,13 @@ def close_simulated_position(
             UPDATE kitt_demo_accounts
             SET balance = ?,
                 equity = ?,
+                peak_equity = MAX(peak_equity, ?),
                 updated_at = ?
             WHERE id = ?
             """,
             (
                 new_balance,
+                new_equity,
                 new_equity,
                 timestamp,
                 position["account_id"],
