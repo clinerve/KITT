@@ -590,3 +590,39 @@ def test_market_director_keeps_real_account_entry_path_disabled(monkeypatch):
     assert result["ready"] is False
     assert result["demo_account_ready"] is False
     assert "DEMO_ACCOUNT_REQUIRED_FOR_BROKER_ENTRY" in result["policy"]["resume_blockers"]
+
+
+@pytest.mark.parametrize(
+    ("state", "expected_status", "expected_feed", "updates_expected", "closed_flag"),
+    [
+        ("DAILY_BREAK", "MARKET_CLOSED", "UPDATES_NOT_EXPECTED", False, True),
+        ("WEEKEND_CLOSED", "MARKET_CLOSED", "UPDATES_NOT_EXPECTED", False, True),
+        ("PRE_CLOSE", "MARKET_PRE_CLOSE", "MONITORING", True, False),
+        ("REOPENING", "MARKET_REOPENING", "RECOVERY_PENDING", True, False),
+        ("DISCONNECTED", "MT5_DISCONNECTED", "CONNECTION_FAILURE", False, False),
+        ("UNKNOWN", "MARKET_STATE_UNKNOWN", "UNVERIFIED", False, False),
+    ],
+)
+def test_market_policy_distinguishes_closure_from_feed_failure(
+    state, expected_status, expected_feed, updates_expected, closed_flag,
+):
+    policy = build_market_session_policy(
+        {
+            "state": state,
+            "existing_positions_policy": "PRESERVE_AND_RECONCILE",
+        },
+        quotes_fresh=False,
+        candles_fresh=False,
+        positions_reconciled=False,
+    )
+
+    assert policy["market_status"] == expected_status
+    assert policy["feed_health"] == expected_feed
+    assert policy["market_updates_expected"] is updates_expected
+    assert policy["treat_stale_quotes_as_market_closed"] is closed_flag
+    assert policy["allow_new_positions"] is False
+    assert policy["order_submission_enabled"] is False
+    if state == "DISCONNECTED":
+        assert "MT5_CONNECTION_REQUIRED" in policy["resume_blockers"]
+    if state == "UNKNOWN":
+        assert "MT5_SESSION_STATE_UNVERIFIED" in policy["resume_blockers"]
