@@ -56,5 +56,65 @@ class SignerTests(unittest.TestCase):
             validate(request, "x" * 40, "default", self.account, now=123)
 
 
+    def test_demo_execution_signature_allowed(self):
+        request = self.request("execution/poll", {"limit": 1})
+        result = validate(request, "x" * 40, "default", self.account, now=123)
+        self.assertEqual(len(result), 64)
+
+    def test_live_execution_ack_rejected(self):
+        self.account["trade_mode"] = "2"
+        with self.assertRaisesRegex(ValueError, "demo"):
+            validate(self.request("execution/ack", {"command_id": "x", "outcome": "REJECTED"}),
+                     "x" * 40, "default", self.account, now=123)
+
+    def test_unrecognized_broker_rejected(self):
+        self.account["server"] = "Unknown-Demo"
+        self.account["company"] = "Unknown Broker"
+        with self.assertRaisesRegex(ValueError, "unrecognized"):
+            validate(self.request(), "x" * 40, "default", self.account, now=123)
+
+    def test_heartbeat_server_mismatch_rejected(self):
+        request = self.request()
+        payload = json.loads(request["body"])
+        payload["server"] = "Headway-Live"
+        request["body"] = json.dumps(payload, separators=(",", ":"))
+        with self.assertRaisesRegex(ValueError, "identity"):
+            validate(request, "x" * 40, "default", self.account, now=123)
+
+    def test_heartbeat_broker_mismatch_rejected(self):
+        request = self.request()
+        payload = json.loads(request["body"])
+        payload["broker"] = "EXNESS"
+        request["body"] = json.dumps(payload, separators=(",", ":"))
+        with self.assertRaisesRegex(ValueError, "identity"):
+            validate(request, "x" * 40, "default", self.account, now=123)
+
+    def test_unauthenticated_heartbeat_rejected(self):
+        request = self.request()
+        payload = json.loads(request["body"])
+        payload["authenticated"] = False
+        request["body"] = json.dumps(payload, separators=(",", ":"))
+        with self.assertRaisesRegex(ValueError, "identity"):
+            validate(request, "x" * 40, "default", self.account, now=123)
+
+    def test_non_post_method_rejected(self):
+        request = self.request()
+        request["method"] = "GET"
+        with self.assertRaisesRegex(ValueError, "POST"):
+            validate(request, "x" * 40, "default", self.account, now=123)
+
+    def test_invalid_nonce_rejected(self):
+        request = self.request()
+        request["nonce"] = "short"
+        with self.assertRaisesRegex(ValueError, "nonce"):
+            validate(request, "x" * 40, "default", self.account, now=123)
+
+    def test_non_object_payload_rejected(self):
+        request = self.request()
+        request["body"] = "[]"
+        with self.assertRaisesRegex(ValueError, "JSON object"):
+            validate(request, "x" * 40, "default", self.account, now=123)
+
+
 if __name__ == "__main__":
     unittest.main()
