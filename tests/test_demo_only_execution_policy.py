@@ -58,7 +58,7 @@ def test_verified_demo_mt5_account_remains_eligible_for_execution(monkeypatch):
 
 def test_mql5_terminal_boundary_has_no_real_account_order_path():
     source = (
-        Path(__ecution_commands_path()).parents[1]
+        Path(execution_commands.__file__).resolve().parents[2]
         / "bridge_agent"
         / "mql5"
         / "KITT_DemoExecution.mqh"
@@ -68,6 +68,3 @@ def test_mql5_terminal_boundary_has_no_real_account_order_path():
     assert "live_ok" not in source
     assert "return demo_account && account_identity && terminal_ready;" in source
 
-
-def __ecution_commands_path():
-    return Path(execution_commands.__file__)
