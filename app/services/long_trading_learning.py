@@ -73,7 +73,7 @@ def record_verified_long_outcomes(
             FROM long_trading_position_ledger
             WHERE profile_id=? AND broker=? AND broker_account_id=?
               AND lower(server_name)=lower(?) AND status='CLOSED'
-              AND closed_at IS NOT NULL
+              AND closed_at IS NOT NULL AND original_volume>0
             ORDER BY closed_at, position_ticket
         """, identity).fetchall()
 
