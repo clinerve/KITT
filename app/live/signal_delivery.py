@@ -321,7 +321,7 @@ def poll_signals(profile_id: str, *, limit: int = 10) -> dict[str, Any]:
                 f"(status={lifecycle_status or 'MISSING'})."
             )
 
-        readiness = assess_market_entry_readiness(item["symbol"], bridge)
+        readiness = assess_market_entry_readiness(item["symbol"], bridge, direction=item.get("direction"))
         if readiness.get("ready") is not True:
             # A scheduled closure, stale feed or incomplete recovery is a
             # temporary delivery hold, not a rejection of a valid setup.
