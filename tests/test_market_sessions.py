@@ -490,3 +490,40 @@ def test_legacy_bridge_without_quote_tied_session_evidence_fails_closed():
     assert session["state"] == "UNKNOWN"
     assert session["reason"] == "MT5_BROKER_SESSION_EVIDENCE_UNAVAILABLE"
     assert session["new_positions_allowed"] is False
+
+
+def test_market_director_rejects_direction_blocked_by_long_only_symbol(monkeypatch):
+    from app.services import market_director
+
+    now = _utc("2026-12-14T12:00:00Z")
+    monkeypatch.setattr(
+        market_director, "get_market_session_from_bridge",
+        lambda symbol, bridge, now=None: {
+            "symbol": symbol, "state": "OPEN", "reason": "BROKER_SYMBOL_SESSION_OPEN",
+            "existing_positions_policy": "NORMAL_RISK_MANAGEMENT",
+        },
+    )
+    monkeypatch.setattr(market_director, "get_market_data", lambda **kwargs: [{"timestamp": now.isoformat()}])
+    monkeypatch.setattr(market_director, "market_data_freshness", lambda *args, **kwargs: {"status": "fresh"})
+    monkeypatch.setattr(
+        market_director, "get_market_recovery_evidence",
+        lambda profile_id, symbol: {"items": [{"evidence": {
+            "checked_at": now.isoformat(), "resume_ready": True,
+            "new_positions_allowed": True, "market_state": "OPEN",
+        }}]},
+    )
+    bridge = {
+        "profile_id": "profile-a", "connected": True, "authenticated": True,
+        "broker": "HEADWAY", "account_id": "account-1",
+        "account_snapshot_usable": True, "positions_truncated": False,
+        "instruments": [{
+            "symbol": "EURUSD", "quote_fresh": True, "quote_usable": True,
+            "trade_mode": 1,
+        }],
+    }
+    result = market_director.assess_market_entry_readiness(
+        "EURUSD", bridge, direction="SELL", now=now,
+    )
+    assert result["ready"] is False
+    assert result["symbol_entry_allowed"] is False
+    assert "BROKER_SYMBOL_NOT_ACCEPTING_NEW_ENTRIES" in result["policy"]["resume_blockers"]
