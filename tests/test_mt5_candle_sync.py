@@ -378,20 +378,18 @@ def test_authenticated_profile_scan_does_not_publish_with_stale_candles(monkeypa
     })
     monkeypatch.setattr(mt5_candle_sync, "import_market_csv", lambda **kwargs: {"inserted": 100})
     monkeypatch.setattr(mt5_candle_sync, "record_feed_result", lambda **kwargs: None)
-    monkeypatch.setattr(mt5_candle_sync, "get_market_data", lambda **kwargs: [{}] * 100)
-    monkeypatch.setattr(mt5_candle_sync, "market_data_freshness", lambda *args, **kwargs: {"status": "stale_feed"})
+    monkeypatch.setattr(
+        mt5_candle_sync, "market_data_freshness",
+        lambda *args, **kwargs: {"status": "stale_feed", "reason": "CANDLE_TOO_OLD"},
+    )
     monkeypatch.setattr(mt5_candle_sync, "process_active_quick_demo_sessions", lambda **kwargs: {"status": "completed"})
     monkeypatch.setattr(
+        mt5_candle_sync, "get_market_data",
+        lambda **kwargs: pytest.fail("stale candles must not be loaded for a live scan"),
+    )
+    monkeypatch.setattr(
         mt5_candle_sync, "scan_live_market",
-        lambda **kwargs: {"status": "completed", "setup": {"id": "setup-stale", "status": "PENDING"}},
-    )
-    monkeypatch.setattr(
-        mt5_candle_sync, "dispatch_research_setup_to_demo_if_enabled",
-        lambda *args, **kwargs: {"status": "held"},
-    )
-    monkeypatch.setattr(
-        "app.services.long_trading_ownership.read_long_trading_activation",
-        lambda profile_id: {"enabled": False},
+        lambda **kwargs: pytest.fail("stale candles must never start a live research scan"),
     )
     monkeypatch.setattr(
         signal_delivery, "publish_research_scan_if_eligible",
@@ -405,9 +403,9 @@ def test_authenticated_profile_scan_does_not_publish_with_stale_candles(monkeypa
 
     assert published == []
     scan = result["results"][0]["research_scan"]
-    assert scan["mql5_signal_delivery"]["status"] == "held_session_or_recovery_gate"
-    assert "FRESH_CANDLES_REQUIRED" in scan["session_policy"]["resume_blockers"]
-
+    assert scan["status"] == "held_stale_market_batch"
+    assert scan["candle_freshness"]["reason"] == "CANDLE_TOO_OLD"
+    assert scan["live_scan_started"] is False
 
 
 def test_stale_mt5_batch_is_imported_for_audit_but_never_triggers_live_scan(monkeypatch):
