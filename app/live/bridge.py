@@ -153,6 +153,10 @@ def record_bridge_heartbeat(profile_id: str, payload: Any) -> dict[str, Any]:
     expected_server = str(binding.get("server_name") or "").strip()
     if expected_server and observed_server.casefold() != expected_server.casefold():
         raise ValueError("Bridge MT5 server does not match this profile's selected server.")
+    expected_terminal = str(binding.get("terminal_id") or "").strip()
+    observed_terminal = str(getattr(payload, "terminal_id", "") or "").strip()
+    if expected_terminal and observed_terminal != expected_terminal:
+        raise ValueError("Bridge terminal identity does not match the approved MT5 pairing.")
     if payload.broker not in {"EXNESS", "HEADWAY"}:
         raise ValueError("Bridge broker must be EXNESS or HEADWAY.")
     for field in ("balance", "equity", "used_margin", "free_margin"):
