@@ -301,6 +301,8 @@ def unbind_profile_broker(profile_id: str) -> dict:
         raise ValueError("Account switch blocked: the current terminal identity does not match the approved broker binding.")
     if bridge.get("account_snapshot_usable") is not True:
         raise ValueError("Account switch blocked: a complete current account snapshot is required.")
+    if bridge.get("positions_snapshot_present") is not True:
+        raise ValueError("Account switch blocked: MT5 has not supplied an explicit open-position snapshot.")
     if bridge.get("positions_truncated") is not False or not isinstance(bridge.get("positions"), list):
         raise ValueError("Account switch blocked: the open-position snapshot is incomplete; KITT will not assume the account is flat.")
     if bridge.get("positions"):
