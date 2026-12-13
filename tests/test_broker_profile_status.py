@@ -173,3 +173,45 @@ def test_account_switch_requires_algo_trading_disabled(tmp_path, monkeypatch):
     with pytest.raises(ValueError, match="disable MT5 Algo Trading first"):
         unbind_profile_broker("switch-algo")
     assert get_profile_broker_binding("switch-algo")["account_id"] == "6475712"
+
+
+def test_account_switch_refuses_incomplete_position_snapshot(tmp_path, monkeypatch):
+    monkeypatch.setattr(database, "DATABASE_PATH", tmp_path / "broker-switch-incomplete.db")
+    initialise_broker_profile_schema()
+    bind_profile_broker(
+        "switch-incomplete", "HEADWAY", "6475712", server_name="Headway-Demo",
+        terminal_id="terminal-instance-123456789",
+    )
+    monkeypatch.setattr(
+        bridge_module, "get_bridge_status",
+        lambda profile_id: _switch_ready_bridge(positions_truncated=True),
+    )
+
+    import pytest
+    with pytest.raises(ValueError, match="open-position snapshot is incomplete"):
+        unbind_profile_broker("switch-incomplete")
+    assert get_profile_broker_binding("switch-incomplete")["account_id"] == "6475712"
+
+
+def test_account_switch_refuses_unresolved_execution_commands(tmp_path, monkeypatch):
+    monkeypatch.setattr(database, "DATABASE_PATH", tmp_path / "broker-switch-command.db")
+    initialise_broker_profile_schema()
+    bind_profile_broker(
+        "switch-command", "HEADWAY", "6475712", server_name="Headway-Demo",
+        terminal_id="terminal-instance-123456789",
+    )
+    with database.get_connection() as db:
+        db.execute("""CREATE TABLE mt5_execution_commands (
+            profile_id TEXT NOT NULL, state TEXT NOT NULL,
+            updated_at TEXT NOT NULL DEFAULT '', result_json TEXT NOT NULL DEFAULT '{}'
+        )""")
+        db.execute(
+            "INSERT INTO mt5_execution_commands(profile_id,state) VALUES (?, 'UNKNOWN')",
+            ("switch-command",),
+        )
+    monkeypatch.setattr(bridge_module, "get_bridge_status", lambda profile_id: _switch_ready_bridge())
+
+    import pytest
+    with pytest.raises(ValueError, match="outstanding or uncertain MT5 commands"):
+        unbind_profile_broker("switch-command")
+    assert get_profile_broker_binding("switch-command")["account_id"] == "6475712"
