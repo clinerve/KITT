@@ -329,20 +329,18 @@ def read_live_long_execution_permission(profile_id: str) -> dict[str, Any]:
         and str(row["account_id"]) == str(binding.get("account_id") or "")
         and str(row["server_name"]).casefold() == str(binding.get("server_name") or "").casefold())
     server_text = str(bridge.get("server") or "").casefold()
-    real_terminal = (identity_ok and bridge.get("connected") is True
-        and bridge.get("authenticated") is True and bridge.get("account_trade_mode") == "REAL"
-        and "demo" not in server_text and "trial" not in server_text
-        and bridge.get("account_snapshot_usable") is True and bridge.get("trading_allowed") is True
-        and bridge.get("broker") == row["broker"]
-        and str(bridge.get("account_id") or "") == row["account_id"]
-        and str(bridge.get("server") or "").casefold() == row["server_name"].casefold())
-    armed = bool(row and row["armed"] and real_terminal)
-    if row and row["armed"] and (not identity_ok or bridge.get("account_trade_mode") in {"DEMO", "CONTEST"}):
+    # Real-account order execution is disabled. MT5 remains the only account
+    # gateway, but REAL terminals are telemetry-only and never command-enabled.
+    real_terminal = False
+    armed = False
+    if row and row["armed"] and (
+        not identity_ok or bridge.get("account_trade_mode") in {"DEMO", "CONTEST", "REAL"}
+    ):
         with get_connection() as db:
             db.execute("UPDATE live_long_execution_permissions SET armed=0,updated_at=? WHERE profile_id=?",
                        (_now(), profile_id))
     return {"profile_id": profile_id, "armed": armed,
-            "configured_armed": bool(row and row["armed"] and identity_ok),
+            "configured_armed": bool(row and row["armed"] and identity_ok and bridge.get("account_trade_mode") != "REAL"),
             "terminal_ready": bool(real_terminal),
             "risk_percent": float(row["risk_percent"]) if row else DEFAULT_RISK_PERCENT,
             "account_mode": bridge.get("account_trade_mode", "UNKNOWN")}
@@ -374,7 +372,7 @@ def arm_live_long_execution(profile_id: str, *, armed: bool, risk_percent: float
     if (not ownership or bridge.get("account_trade_mode") != "REAL" or "demo" in server_text or "trial" in server_text
         or bridge.get("connected") is not True or bridge.get("authenticated") is not True
         or bridge.get("account_snapshot_usable") is not True or bridge.get("trading_allowed") is not True):
-        raise ValueError("A fresh authenticated, trading-enabled REAL MT5 account bound to Long Trading is required.")
+        raise ValueError("Real-account execution is disabled; only verified Demo MT5 accounts can authorize Long Trading orders.")
     identity = _identity(profile_id, binding, bridge)
     now = _now()
     with get_connection() as db:
