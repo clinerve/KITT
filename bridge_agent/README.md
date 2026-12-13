@@ -44,7 +44,7 @@ KITT keeps session state separate from quote, candle, account and position evide
 - `PRE_CLOSE` / `REOPENING`: conservative entry buffers.
 - `DISCONNECTED` / `UNKNOWN`: no trusted market-state claim; new entries fail closed.
 
-A recurring MT5 weekly session schedule is not a date-specific holiday calendar. KITT does not invent holiday certainty from a missing tick. If the broker does not provide a trustworthy session snapshot, the state is UNKNOWN and new entries remain blocked. Fresh quotes, account/position reconciliation, current account-bound M1 candles and fresh per-profile recovery evidence are required before Quick or Long entry delivery resumes.
+A recurring MT5 weekly session schedule is not a date-specific holiday calendar. KITT does not invent holiday certainty from a missing tick. If the broker does not provide a trustworthy session snapshot, the state is UNKNOWN and new entries remain blocked. Broker entry delivery is Demo-only at this stage; REAL, CONTEST and UNKNOWN account modes fail closed while the Real path remains a placeholder. Fresh quotes, account/position reconciliation, current account-bound M1 candles and fresh per-profile recovery evidence are required before Quick or Long entry delivery resumes.
 
 Closed-session quote/candle silence is normal: it is not recorded as a feed failure merely because no new tick or candle arrived. Existing broker positions remain tracked and owned; disconnection or missing telemetry is never treated as proof that a position closed.
 
