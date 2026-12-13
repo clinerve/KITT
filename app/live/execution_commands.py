@@ -1174,8 +1174,10 @@ def queue_demo_position_management(
             SELECT command_id, state, expires_at, close_volume, volume
             FROM mt5_execution_commands
             WHERE profile_id=? AND broker=? AND account_id=? AND lower(server_name)=lower(?)
-              AND command_type=? AND position_identifier=? AND owner_strategy=?
-              AND long_account_id IS ? AND position_magic=? AND position_comment=?
+              AND command_type=?
+              AND (position_identifier=? OR (position_identifier IS NULL AND position_ticket=?))
+              AND owner_strategy=? AND long_account_id IS ?
+              AND position_magic=? AND position_comment=?
               AND (
                     state IN ('DELIVERED','UNKNOWN')
                     OR (state='QUEUED' AND expires_at>?)
@@ -1183,7 +1185,7 @@ def queue_demo_position_management(
             ORDER BY created_at DESC LIMIT 1
         """, (
             profile_id, binding["broker"], str(binding["account_id"]), str(bridge["server"]),
-            action, actual_position_identifier, owner_strategy, long_account_id,
+            action, actual_position_identifier, position_ticket, owner_strategy, long_account_id,
             actual_magic, actual_comment, now.isoformat(),
         )).fetchone()
         if existing is not None:
