@@ -189,6 +189,7 @@ def market_session(symbol: str, profile_id: str = "default"):
             and recovery.get("bridge_last_seen_at") == bridge.get("last_seen_at")
             and recovery.get("broker") == bridge.get("broker")
             and str(recovery.get("account_id") or "") == str(bridge.get("account_id") or "")
+            and recovery.get("account_trade_mode") == bridge.get("account_trade_mode")
             and str(recovery.get("server") or "").casefold() == str(bridge.get("server") or "").casefold()
         )
         command_clear = (
