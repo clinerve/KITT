@@ -1,0 +1,73 @@
+from pathlib import Path
+
+from app.live import execution_commands
+
+
+def test_real_mt5_account_never_passes_backend_execution_gate():
+    binding = {
+        "broker": "HEADWAY",
+        "account_id": "6475712",
+        "server_name": "Headway-Live",
+    }
+    bridge = {
+        "broker": "HEADWAY",
+        "account_id": "6475712",
+        "server": "Headway-Live",
+        "account_trade_mode": "REAL",
+        "account_snapshot_usable": True,
+        "trading_allowed": True,
+        "connected": True,
+        "authenticated": True,
+    }
+
+    assert execution_commands._live_terminal(binding, bridge) is False
+    assert execution_commands._position_management_terminal(
+        "default", binding, bridge
+    ) is False
+    assert execution_commands._execution_terminal(
+        "default", binding, bridge
+    ) is False
+
+
+def test_verified_demo_mt5_account_remains_eligible_for_execution(monkeypatch):
+    binding = {
+        "broker": "HEADWAY",
+        "account_id": "6475712",
+        "server_name": "Headway-Demo",
+    }
+    bridge = {
+        "broker": "HEADWAY",
+        "account_id": "6475712",
+        "server": "Headway-Demo",
+        "account_trade_mode": "DEMO",
+        "account_snapshot_usable": True,
+        "trading_allowed": True,
+        "connected": True,
+        "authenticated": True,
+    }
+    monkeypatch.setattr(execution_commands, "_matching_terminal", lambda *_: True)
+
+    assert execution_commands._demo_terminal(binding, bridge) is True
+    assert execution_commands._position_management_terminal(
+        "default", binding, bridge
+    ) is True
+    assert execution_commands._execution_terminal(
+        "default", binding, bridge
+    ) is True
+
+
+def test_mql5_terminal_boundary_has_no_real_account_order_path():
+    source = (
+        Path(__ecution_commands_path()).parents[1]
+        / "bridge_agent"
+        / "mql5"
+        / "KITT_DemoExecution.mqh"
+    ).read_text(encoding="utf-8")
+
+    assert "ACCOUNT_TRADE_MODE_REAL" not in source
+    assert "live_ok" not in source
+    assert "return demo_account && account_identity && terminal_ready;" in source
+
+
+def __ecution_commands_path():
+    return Path(execution_commands.__file__)
