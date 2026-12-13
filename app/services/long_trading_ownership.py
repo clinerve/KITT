@@ -625,6 +625,16 @@ def reconcile_long_position_ledger(profile_id: str, bridge_snapshot: dict[str, A
         "held_open_insufficient_exit_volume" if held_partial_closures else
         "held_closed_late_deal_evidence_requires_review" if held_closed_late_updates else "complete"
     )
+    learning_result = None
+    if closure_status == "complete":
+        # Only fully reconciled broker outcomes enter their own account-scoped,
+        # versioned learning store. They never enter virtual DEMO statistics.
+        from app.services.long_trading_learning import record_verified_long_outcomes
+        learning_result = record_verified_long_outcomes(
+            profile_id, ownership["broker"], ownership["broker_account_id"],
+            ownership["server_name"], str(bridge_snapshot.get("account_trade_mode") or ""),
+            connection_factory=get_connection,
+        )
     return {"ownership_verified": True, "open_position_count": len(open_tickets),
             "positions_complete": positions_complete,
             "held_partial_closure_count": held_partial_closures,
@@ -632,4 +642,5 @@ def reconcile_long_position_ledger(profile_id: str, bridge_snapshot: dict[str, A
             "held_closed_late_update_count": held_closed_late_updates,
             "reconciled_closed_late_update_count": reconciled_closed_late_updates,
             "closure_accounting_status": closure_status,
+            "long_learning": learning_result,
             "position_ledger": [dict(r) for r in rows]}
