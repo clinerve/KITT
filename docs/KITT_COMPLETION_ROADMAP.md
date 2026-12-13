@@ -232,3 +232,12 @@ Continue source review, deterministic regression tests, documentation, and GitHu
 - A complete position snapshot that omits a previously open ledger position is not sufficient by itself to mark reconciliation complete. The ledger now requires positive exit-volume and zero-residual evidence for every vanished open position; positions whose opening history has aged out of the retained window remain explicitly held and block Long recovery.
 - The Long broker position ledger is currently a separate accounting store. Its verified closed outcomes are not yet ingested into the internal DEMO learning records or virtual-demo performance reports. Keep broker Long results separately labelled; do not mix them into virtual DEMO or generic historical execution statistics until a dedicated account-scoped outcome pipeline is implemented and tested.
 - LIVE order submission remains disabled; EA/MT5 runtime acceptance remains pending local terminal availability.
+
+
+### Integration branch update — 2026-12-13 (Long stop-risk accuracy)
+
+- Long aggregate risk now counts only adverse distance from entry to the current protective stop. A BUY stop above entry or SELL stop below entry locks in price profit and contributes zero remaining stop-loss exposure; absolute-distance accounting previously over-reserved risk in those cases.
+- Missing, non-finite, zero, or unsupported position/instrument facts still fail closed. Broker tick-value loss is preferred, with the broker tick-value field used only as the existing compatibility fallback.
+- Added direct regression coverage for adverse BUY/SELL exposure, profitable-side stops, MT5 numeric position types, and malformed broker facts.
+- This is a risk-accounting correction only; it does not alter position size, remove margin limits, or enable Live execution.
+- LIVE order submission remains disabled; MT5 runtime acceptance remains pending local terminal availability.
