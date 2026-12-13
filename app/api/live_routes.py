@@ -257,6 +257,7 @@ class BrokerMarketSessionSnapshot(BaseModel):
     schedule_known: bool
     session_open: bool | None = None
     server_time_msc: int = Field(gt=0)
+    symbol_trade_mode: int | None = Field(default=None, ge=0, le=4)
     schedule_source: Literal["MT5_SYMBOL_SESSIONS"] = "MT5_SYMBOL_SESSIONS"
 
     @model_validator(mode="after")
