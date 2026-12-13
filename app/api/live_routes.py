@@ -27,6 +27,7 @@ from app.services.quick_session_ownership import reconcile_active_quick_broker_s
 from app.services.long_trading_ownership import (arm_live_long_execution, read_live_long_execution_permission, reconcile_long_position_ledger, bind_long_trading_account, get_long_trading_ownership, read_long_trading_risk_limits, set_long_trading_risk_limits, read_long_trading_activation, set_long_trading_activation)
 from app.live.signal_delivery import acknowledge_signal, poll_signals
 from app.live.account_risk import evaluate_account_wide_risk
+from app.live.protective_stops import audit_protective_stops
 from app.live.execution_commands import (
     acknowledge_demo_execution_command, poll_demo_execution_commands,
     reconcile_demo_execution_commands, get_execution_command_reconciliation_status,
@@ -725,6 +726,19 @@ async def bridge_heartbeat(profile_id: str, payload: BridgeHeartbeatRequest, req
     }
     current_bridge = get_bridge_status(profile_id)
     try:
+        protective_stop_audit = audit_protective_stops(
+            profile_id, bridge=current_bridge, repair_owned_positions=True,
+        )
+    except Exception as stop_error:
+        protective_stop_audit = {
+            "status": "blocked", "complete": False,
+            "positions_checked": 0, "protected_count": 0,
+            "unprotected_count": 0, "repair_queued_count": 0,
+            "blockers": ["PROTECTIVE_STOP_AUDIT_UNAVAILABLE"],
+            "reason": str(stop_error)[:240],
+            "findings": [], "order_submission_enabled": False,
+        }
+    try:
         account_risk = evaluate_account_wide_risk(
             profile_id, current_bridge, history,
         )
@@ -811,6 +825,8 @@ async def bridge_heartbeat(profile_id: str, payload: BridgeHeartbeatRequest, req
                 blockers.append("QUICK_LONG_EXECUTION_COMMANDS_UNRESOLVED")
             if account_risk.get("new_positions_allowed") is not True:
                 blockers.append("ACCOUNT_WIDE_RISK_GUARD_BLOCKED")
+            if protective_stop_audit.get("status") != "clear":
+                blockers.append("PROTECTIVE_STOP_AUDIT_NOT_CLEAR")
             owner_requirements = recovery_owner_requirements(
                 long_required, quick_position_ready, long_ready,
             )
@@ -839,6 +855,7 @@ async def bridge_heartbeat(profile_id: str, payload: BridgeHeartbeatRequest, req
                 "quotes_expected": market_open,
                 "execution_command_reconciliation": execution_status,
                 "account_wide_risk": account_risk,
+                "protective_stop_audit": protective_stop_audit,
                 "quick_position_reconciliation": quick_position_reconciliation,
                 "long_trading_required": long_required,
                 **owner_requirements,
@@ -869,6 +886,7 @@ async def bridge_heartbeat(profile_id: str, payload: BridgeHeartbeatRequest, req
             "execution_reconciliation": execution_reconciliation,
             "execution_reconciliation_status": execution_status,
             "account_wide_risk": account_risk,
+            "protective_stop_audit": protective_stop_audit,
             "quick_position_reconciliation": quick_position_reconciliation,
             "long_position_reconciliation": long_reconciliation,
             "market_recovery": recovery_states,
