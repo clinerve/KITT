@@ -1893,3 +1893,54 @@ def test_risk_sizing_rejects_minimum_volume_that_breaks_risk_budget(demo_account
     signal["stop_loss"] = 1.09999
     with pytest.raises(ValueError, match="Minimum broker volume"):
         commands._size_from_snapshot(signal, {**bridge, "equity": 10.0}, instrument, 0.01)
+
+
+
+def test_long_entry_respects_account_wide_quick_pending_risk_reservation(
+    command_db, demo_account, monkeypatch,
+):
+    from app.services import long_trading_ownership as long_owner
+
+    ownership = {
+        "profile_id": "profile-a", "broker": "HEADWAY",
+        "broker_account_id": "12345", "server_name": "Headway-Demo",
+        "magic_number": 7654321, "comment_tag": "KL0123456789",
+    }
+    limits = {
+        "risk_percent": 0.25, "max_positions": 3,
+        "max_total_risk_percent": 1.0,
+    }
+    monkeypatch.setattr(long_owner, "get_long_trading_ownership", lambda profile_id: ownership)
+    monkeypatch.setattr(long_owner, "read_long_trading_activation", lambda profile_id: {"enabled": True, "account_mode": "DEMO"})
+    monkeypatch.setattr(long_owner, "read_long_trading_risk_limits", lambda profile_id: limits)
+    monkeypatch.setattr(long_owner, "identify_long_positions", lambda profile_id, snapshot: {
+        "ownership": ownership, "owned_positions": [], "owned_position_count": 0,
+        "ownership_verified": True,
+    })
+    now = datetime.now(timezone.utc)
+    with command_db() as db:
+        db.execute("UPDATE live_bridge_signals SET owner_strategy='LONG' WHERE signal_id='signal-a'")
+        db.execute("""
+            INSERT INTO mt5_execution_commands (
+                command_id,profile_id,signal_id,broker,account_id,server_name,
+                command_type,owner_strategy,symbol,direction,volume,entry_price,
+                max_entry_deviation,stop_loss,take_profit,risk_percent,risk_cash,
+                estimated_margin,state,expires_at,created_at,updated_at
+            ) VALUES (?,?,?,?,?,?,'OPEN','QUICK','EURUSD','BUY',0.30,1.1000,
+                      0.0005,1.0990,1.1020,0.25,30,300,'UNKNOWN',?,?,?)
+        """, (
+            "quick-pending-risk", "profile-a", "quick-signal-pending",
+            "HEADWAY", "12345", "Headway-Demo",
+            (now + timedelta(minutes=1)).isoformat(),
+            now.isoformat(), now.isoformat(),
+        ))
+
+    with pytest.raises(ValueError, match="ACCOUNT_WIDE_OPEN_RISK_LIMIT_EXCEEDED"):
+        commands.queue_long_trading_entry("profile-a", "signal-a")
+
+    with command_db() as db:
+        long_count = db.execute("""
+            SELECT COUNT(*) FROM mt5_execution_commands
+            WHERE owner_strategy='LONG' AND command_type='OPEN'
+        """).fetchone()[0]
+    assert long_count == 0
