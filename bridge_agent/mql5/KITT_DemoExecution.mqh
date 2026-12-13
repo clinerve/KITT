@@ -124,6 +124,12 @@ bool KITT_BrokerOrderAlreadySeen(const string comment_tag)
          if(ticket>0 && StringFind(HistoryOrderGetString(ticket,ORDER_COMMENT),comment_tag)>=0)
             return true;
       }
+      for(int i=0; i<HistoryDealsTotal(); i++)
+      {
+         ulong ticket=HistoryDealGetTicket(i);
+         if(ticket>0 && StringFind(HistoryDealGetString(ticket,DEAL_COMMENT),comment_tag)>=0)
+            return true;
+      }
    }
    return false;
 }
@@ -300,8 +306,14 @@ bool KITT_ManageDemoPosition(const string json,const string action)
       KITT_SendExecutionAck(id,"REJECTED","",0,0,check.retcode,"Position-management OrderCheck failed: "+check.comment);
       return false;
    }
-   GlobalVariableSet(marker,(double)TimeGMT());
+   datetime marker_written=GlobalVariableSet(marker,(double)TimeGMT());
    GlobalVariablesFlush();
+   if(marker_written==0 || !GlobalVariableCheck(marker))
+   {
+      KITT_SendExecutionAck(id,"UNKNOWN",ticket_text,0,0,0,
+      "Position-management write-ahead marker could not be persisted; no action was sent; reconcile before retry.");
+      return false;
+   }
    ResetLastError();
    bool sent=OrderSend(request,result);
    if(!sent)
@@ -530,8 +542,14 @@ bool KITT_ExecuteDemoCommand(const string json)
    }
 
    // Write-ahead marker prevents duplicate market orders after a lost HTTP reply or terminal restart.
-   GlobalVariableSet(marker,(double)TimeGMT());
+   datetime marker_written=GlobalVariableSet(marker,(double)TimeGMT());
    GlobalVariablesFlush();
+   if(marker_written==0 || !GlobalVariableCheck(marker))
+   {
+      KITT_SendExecutionAck(id,"UNKNOWN","",0,0,0,
+      "Write-ahead marker could not be persisted; no order was sent; reconcile before retry.");
+      return false;
+   }
    ResetLastError();
    bool sent=OrderSend(request,result);
    if(!sent)

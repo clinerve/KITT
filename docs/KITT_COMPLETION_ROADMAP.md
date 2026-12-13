@@ -261,3 +261,11 @@ Continue source review, deterministic regression tests, documentation, and GitHu
 - Added regression tests proving that an expired UNKNOWN command cannot be leased to a replacement terminal and that MQL5 write-ahead/broker-evidence guards execute before OrderSend.
 - This is a source-contract and deterministic test audit only. MetaEditor compilation and MT5 broker-runtime acceptance still require the user's PC; no broker execution was performed.
 - LIVE order submission remains disabled. Do not clear terminal markers or manually reset UNKNOWN commands to QUEUED; reconcile or explicitly review the broker evidence first.
+
+
+### Integration branch update — 2026-12-13 (write-ahead marker verification)
+
+- Tightened the EA order-submission boundary: both OPEN and position-management commands now verify that the marker write succeeded and that the marker is present after flushing. If persistence cannot be verified, the EA reports UNKNOWN and does not call OrderSend.
+- Extended the broker-side duplicate check to inspect executed deal comments in addition to current positions, active orders and historical orders. This improves detection when a prior order has already filled and is no longer active.
+- Added source-contract tests for marker persistence ordering and deal-history duplicate detection.
+- This is a source-level safeguard; actual MetaEditor compilation and broker-terminal behavior still require local MT5 acceptance. LIVE order submission remains disabled.

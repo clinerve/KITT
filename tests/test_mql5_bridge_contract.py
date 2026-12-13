@@ -561,3 +561,37 @@ def test_mql5_order_submission_has_durable_write_ahead_and_broker_evidence_guard
     management_write = manage.index("GlobalVariableSet(marker", management_guard)
     management_send = manage.index("bool sent=OrderSend(request,result)", management_write)
     assert management_guard < management_write < management_send
+
+
+
+def test_mql5_write_ahead_marker_must_be_persisted_before_order_send():
+    module = (SOURCE.parent / "KITT_DemoExecution.mqh").read_text(encoding="utf-8")
+    execute = module[module.index("bool KITT_ExecuteDemoCommand"):]
+    marker_set = execute.index("datetime marker_written=GlobalVariableSet(marker")
+    marker_flush = execute.index("GlobalVariablesFlush()", marker_set)
+    marker_check = execute.index("if(marker_written==0 || !GlobalVariableCheck(marker))", marker_flush)
+    order_send = execute.index("bool sent=OrderSend(request,result)", marker_check)
+    assert marker_set < marker_flush < marker_check < order_send
+    assert "Write-ahead marker could not be persisted; no order was sent" in execute
+
+    manage_start = module.index("bool KITT_ManageDemoPosition")
+    manage_end = module.index("bool KITT_ExecuteDemoCommand", manage_start)
+    manage = module[manage_start:manage_end]
+    marker_set = manage.index("datetime marker_written=GlobalVariableSet(marker")
+    marker_flush = manage.index("GlobalVariablesFlush()", marker_set)
+    marker_check = manage.index("if(marker_written==0 || !GlobalVariableCheck(marker))", marker_flush)
+    order_send = manage.index("bool sent=OrderSend(request,result)", marker_check)
+    assert marker_set < marker_flush < marker_check < order_send
+    assert "Position-management write-ahead marker could not be persisted" in manage
+
+
+def test_mql5_duplicate_order_guard_checks_broker_deal_history():
+    module = (SOURCE.parent / "KITT_DemoExecution.mqh").read_text(encoding="utf-8")
+    start = module.index("bool KITT_BrokerOrderAlreadySeen")
+    end = module.index("bool KITT_ManageDemoPosition", start)
+    guard = module[start:end]
+    assert "HistorySelect(to_time-90*86400,to_time)" in guard
+    assert "HistoryOrdersTotal()" in guard
+    assert "HistoryDealsTotal()" in guard
+    assert "HistoryDealGetTicket(i)" in guard
+    assert "HistoryDealGetString(ticket,DEAL_COMMENT)" in guard
