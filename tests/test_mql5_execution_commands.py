@@ -786,6 +786,49 @@ def test_repeated_position_close_request_is_atomic_and_returns_original_volume(c
     assert rows["close_volume"] == pytest.approx(0.10)
 
 
+
+def test_expired_unknown_long_open_still_consumes_aggregate_risk(command_db, demo_account, monkeypatch):
+    from app.services import long_trading_ownership as long_owner
+
+    ownership = {
+        "profile_id": "profile-a", "broker": "HEADWAY",
+        "broker_account_id": "12345", "server_name": "Headway-Demo",
+        "magic_number": 7654321, "comment_tag": "KL0123456789",
+    }
+    limits = {
+        "risk_percent": 0.25, "max_positions": 3,
+        "max_total_risk_percent": 1.0,
+    }
+    monkeypatch.setattr(long_owner, "get_long_trading_ownership", lambda profile_id: ownership)
+    monkeypatch.setattr(long_owner, "read_long_trading_activation", lambda profile_id: {"enabled": True, "account_mode": "DEMO"})
+    monkeypatch.setattr(long_owner, "read_long_trading_risk_limits", lambda profile_id: limits)
+    monkeypatch.setattr(long_owner, "identify_long_positions", lambda profile_id, snapshot: {
+        "ownership": ownership, "owned_positions": [], "owned_position_count": 0,
+        "ownership_verified": True,
+    })
+    expired = (datetime.now(timezone.utc) - timedelta(minutes=5)).isoformat()
+    now = datetime.now(timezone.utc).isoformat()
+    with command_db() as db:
+        db.execute(
+            """INSERT INTO mt5_execution_commands
+            (command_id,profile_id,signal_id,broker,account_id,server_name,command_type,
+             owner_strategy,long_account_id,position_magic,position_comment,symbol,direction,
+             volume,entry_price,max_entry_deviation,stop_loss,take_profit,risk_percent,
+             risk_cash,estimated_margin,state,expires_at,created_at,updated_at)
+            VALUES (?,?,?,?,?,?,'OPEN','LONG',?,?,?,?,?,?,?,?,?,?,?,?,?,'UNKNOWN',?,?,?)""",
+            (
+                "unknown-long-open", "profile-a", "previous-long-signal",
+                "HEADWAY", "12345", "Headway-Demo", ownership["comment_tag"],
+                ownership["magic_number"], ownership["comment_tag"] + ":abcdef012345",
+                "XAUUSD", "BUY", 0.10, 2000.0, 1.0, 1990.0, 2020.0,
+                0.25, 90.0, 100.0, expired, now, now,
+            ),
+        )
+
+    with pytest.raises(ValueError, match="aggregate risk limit"):
+        commands.queue_long_trading_entry("profile-a", "signal-a")
+
+
 def test_long_queue_rejects_non_finite_approved_atr(command_db, demo_account, monkeypatch):
     from app.services import long_trading_ownership as long_owner
 
