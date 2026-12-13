@@ -191,7 +191,10 @@ def sync_mt5_candle_batches(
                         research_scan["market_session"] = market_session
                         research_scan["candle_freshness"] = candle_freshness
                         research_scan["session_policy"] = session_policy
-                        if session_policy["allow_new_positions"] and candle_freshness.get("status") == "fresh":
+                        # Internal virtual DEMO dispatch is separate from broker
+                        # execution readiness; it still respects the authoritative
+                        # market session and requires a fresh closed candle.
+                        if market_session["state"] == "OPEN" and candle_freshness.get("status") == "fresh":
                             research_scan["demo_dispatch"] = dispatch_research_setup_to_demo_if_enabled(
                                 research_scan.get("setup"), source=source,
                             )
