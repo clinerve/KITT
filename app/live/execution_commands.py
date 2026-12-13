@@ -722,6 +722,21 @@ def poll_demo_execution_commands(profile_id: str, *, terminal_id: str, limit: in
             except ValueError:
                 # A rejected candidate is not a command; signal remains auditable.
                 continue
+    try:
+        delivery_history = get_bridge_deal_history(profile_id, limit=10_000)
+        delivery_risk = evaluate_account_wide_risk(
+            profile_id, bridge, delivery_history,
+        )
+        open_delivery_allowed = delivery_risk.get("new_positions_allowed") is True
+    except (ValueError, RuntimeError) as risk_error:
+        delivery_risk = {
+            "status": "blocked",
+            "new_positions_allowed": False,
+            "blockers": ["ACCOUNT_WIDE_RISK_EVIDENCE_UNAVAILABLE"],
+            "reason": str(risk_error)[:240],
+        }
+        open_delivery_allowed = False
+
     with get_connection() as db:
         quick_table = db.execute(
             "SELECT 1 FROM sqlite_master WHERE type='table' AND name='quick_trading_sessions'"
@@ -769,6 +784,8 @@ def poll_demo_execution_commands(profile_id: str, *, terminal_id: str, limit: in
     for row in rows:
         item = dict(row)
         if item.get("command_type") == "OPEN":
+            if not open_delivery_allowed:
+                continue
             try:
                 if assess_market_entry_readiness(str(item.get("symbol") or ""), bridge, direction=item.get("direction")).get("ready") is not True:
                     continue
@@ -819,6 +836,8 @@ def poll_demo_execution_commands(profile_id: str, *, terminal_id: str, limit: in
         "account_trade_mode": bridge.get("account_trade_mode", "UNKNOWN"),
         "commands": commands,
         "count": len(commands),
+        "account_wide_risk": delivery_risk,
+        "open_entry_delivery_blocked": not open_delivery_allowed,
         "demo_order_submission_enabled": bridge.get("account_trade_mode") == "DEMO",
         "live_quick_order_submission_enabled": is_live and live_armed,
         "live_long_order_submission_enabled": is_live and live_long_armed,
