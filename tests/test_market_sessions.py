@@ -260,3 +260,62 @@ def test_market_director_rejects_stale_broker_server_clock():
     assert session["state"] == "UNKNOWN"
     assert session["reason"] == "MT5_SERVER_CLOCK_STALE"
     assert session["new_positions_allowed"] is False
+
+
+def test_market_director_entry_readiness_requires_all_recovery_evidence(monkeypatch):
+    from app.services import market_director
+
+    now = _utc("2026-12-14T12:00:00Z")
+    monkeypatch.setattr(
+        market_director, "get_market_session_from_bridge",
+        lambda symbol, bridge, now=None: {
+            "symbol": symbol, "state": "OPEN", "reason": "BROKER_SYMBOL_SESSION_OPEN",
+            "existing_positions_policy": "NORMAL_RISK_MANAGEMENT",
+        },
+    )
+    monkeypatch.setattr(
+        market_director, "get_market_data",
+        lambda **kwargs: [{"timestamp": now.isoformat()}],
+    )
+    monkeypatch.setattr(
+        market_director, "market_data_freshness",
+        lambda timestamp, timeframe: {"status": "fresh"},
+    )
+    bridge = {
+        "connected": True, "authenticated": True,
+        "account_snapshot_usable": True, "positions_truncated": False,
+        "instruments": [{"symbol": "EURUSD", "quote_fresh": True, "quote_usable": True}],
+    }
+    result = market_director.assess_market_entry_readiness("EURUSD", bridge, now=now)
+    assert result["ready"] is True
+    assert result["policy"]["resume_blockers"] == []
+    assert result["order_submission_enabled"] is False
+
+
+def test_market_director_entry_readiness_blocks_without_complete_positions(monkeypatch):
+    from app.services import market_director
+
+    now = _utc("2026-12-14T12:00:00Z")
+    monkeypatch.setattr(
+        market_director, "get_market_session_from_bridge",
+        lambda symbol, bridge, now=None: {
+            "symbol": symbol, "state": "OPEN", "reason": "BROKER_SYMBOL_SESSION_OPEN",
+            "existing_positions_policy": "NORMAL_RISK_MANAGEMENT",
+        },
+    )
+    monkeypatch.setattr(
+        market_director, "get_market_data",
+        lambda **kwargs: [{"timestamp": now.isoformat()}],
+    )
+    monkeypatch.setattr(
+        market_director, "market_data_freshness",
+        lambda timestamp, timeframe: {"status": "fresh"},
+    )
+    bridge = {
+        "connected": True, "authenticated": True,
+        "account_snapshot_usable": True, "positions_truncated": True,
+        "instruments": [{"symbol": "EURUSD", "quote_fresh": True, "quote_usable": True}],
+    }
+    result = market_director.assess_market_entry_readiness("EURUSD", bridge, now=now)
+    assert result["ready"] is False
+    assert "POSITION_RECONCILIATION_REQUIRED" in result["policy"]["resume_blockers"]
