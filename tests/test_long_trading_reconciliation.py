@@ -698,3 +698,19 @@ def test_long_ledger_rejects_unverified_deal_history_by_default(ledger_env):
         ownership.reconcile_long_position_ledger(
             "profile-ledger", bridge, [], positions_complete=True,
         )
+
+
+def test_position_snapshot_completeness_defaults_closed_for_closure_decisions(ledger_env):
+    """Omitting completeness metadata must never permit absence-based closure."""
+    owner, bridge, connect = ledger_env
+    _insert_open_ledger(connect, owner, "7099")
+    result = ownership.reconcile_long_position_ledger(
+        "profile-ledger", bridge, [], deals_complete=True,
+    )
+    with connect() as db:
+        row = db.execute(
+            "SELECT status FROM long_trading_position_ledger WHERE position_ticket='7099'"
+        ).fetchone()
+    assert row["status"] == "OPEN"
+    assert result["positions_complete"] is False
+    assert result["closure_accounting_status"] == "held_open_incomplete_position_snapshot"

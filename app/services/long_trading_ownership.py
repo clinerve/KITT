@@ -421,7 +421,7 @@ def identify_long_positions(profile_id: str, bridge_snapshot: dict[str, Any]) ->
 
 def reconcile_long_position_ledger(profile_id: str, bridge_snapshot: dict[str, Any],
                                    deals: list[dict[str, Any]], *,
-                                   positions_complete: bool = True,
+                                   positions_complete: bool = False,
                                    deals_complete: bool = False) -> dict[str, Any]:
     """Persist broker-confirmed positions only with explicit complete-history evidence.
 
