@@ -255,10 +255,13 @@ bool KITT_ManageDemoPosition(const string json,const string action)
       double distance=stops*point;
       double new_sl=NormalizeDouble(MathRound(sl/tick_size)*tick_size,(int)digits);
       double new_tp=NormalizeDouble(MathRound(tp/tick_size)*tick_size,(int)digits);
+      // A valid existing stop may only be tightened. If the broker stop
+      // is missing or already on the wrong side of market, allow replacement
+      // only with a fresh, correctly sided, broker-distance-valid stop.
       if((direction=="BUY"&&(new_sl>=tick.bid||tick.bid-new_sl<distance||
-            (old_sl>0&&new_sl<=old_sl)||new_tp<=tick.ask))||
+            (old_sl>0&&old_sl<tick.bid&&new_sl<=old_sl)||new_tp<=tick.ask))||
          (direction=="SELL"&&(new_sl<=tick.ask||new_sl-tick.ask<distance||
-            (old_sl>0&&new_sl>=old_sl)||new_tp>=tick.bid))||
+            (old_sl>tick.ask&&new_sl>=old_sl)||new_tp>=tick.bid))||
          (old_tp>0&&new_tp!=old_tp&&
             ((direction=="BUY"&&new_tp<old_tp)||(direction=="SELL"&&new_tp>old_tp))))
       {
