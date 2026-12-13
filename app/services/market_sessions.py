@@ -229,10 +229,19 @@ def get_market_session_from_bridge(
     else:
         baseline = get_market_session(canonical, now=broker_now)
         is_weekend = baseline.get("reason") == "WEEKEND_CLOSURE"
+        estimated_state = baseline.get("state")
+        if is_weekend:
+            closed_state, closed_reason = "WEEKEND_CLOSED", "BROKER_WEEKLY_SESSION_CLOSED"
+        elif estimated_state == "PRE_CLOSE":
+            closed_state, closed_reason = "PRE_CLOSE", "BROKER_SESSION_PRE_CLOSE"
+        elif estimated_state == "REOPENING":
+            closed_state, closed_reason = "REOPENING", "BROKER_SESSION_REOPENING"
+        else:
+            closed_state, closed_reason = "DAILY_BREAK", "BROKER_SYMBOL_SESSION_BREAK"
         session = baseline
         session.update(
-            state="WEEKEND_CLOSED" if is_weekend else "DAILY_BREAK",
-            reason="BROKER_WEEKLY_SESSION_CLOSED" if is_weekend else "BROKER_SYMBOL_SESSION_BREAK",
+            state=closed_state,
+            reason=closed_reason,
             schedule_source="MT5_SYMBOL_SESSIONS",
             new_positions_allowed=False,
             existing_positions_policy="PRESERVE_AND_RECONCILE",
