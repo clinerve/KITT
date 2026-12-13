@@ -70,6 +70,7 @@ def test_market_session_route_uses_only_fresh_broker_session_state(
             "trade_session_open": False,
             "quote_fresh": False,
             "quote_usable": False,
+            "trade_mode": 4,
         }],
     }
     def fake_bridge_status(profile_id):
@@ -86,16 +87,16 @@ def test_market_session_route_uses_only_fresh_broker_session_state(
         lambda *args, **kwargs: {"status": "fresh"},
     )
 
-    def fake_session(symbol, broker_session_open=None):
-        captured["broker_session_open"] = broker_session_open
+    def fake_session(symbol, bridge_snapshot):
+        captured["session_bridge_snapshot"] = bridge_snapshot
         return {
             "symbol": symbol,
-            "state": "CLOSED" if broker_session_open is False else "OPEN",
-            "reason": "BROKER_REPORTED_CLOSED" if broker_session_open is False else "SCHEDULE_FALLBACK",
+            "state": "DAILY_BREAK" if connected else "DISCONNECTED",
+            "reason": "BROKER_REPORTED_CLOSED" if connected else "MT5_CONNECTION_NOT_VERIFIED",
             "existing_positions_policy": "PRESERVE_AND_RECONCILE",
         }
 
-    monkeypatch.setattr(feed_routes, "get_market_session", fake_session)
+    monkeypatch.setattr(feed_routes, "get_market_session_from_bridge", fake_session)
     monkeypatch.setattr(feed_routes, "record_market_session_state", lambda session: {"persisted": True})
     def fake_recovery_evidence(profile_id, symbol):
         captured["recovery_profile_id"] = profile_id
@@ -127,7 +128,7 @@ def test_market_session_route_uses_only_fresh_broker_session_state(
     assert captured["bridge_profile_id"] == "headway-profile"
     assert captured["recovery_profile_id"] == "headway-profile"
     assert captured["recovery_symbol"] == "EURUSD"
-    assert captured["broker_session_open"] is expected_override
-    assert result["policy"]["quotes_fresh"] is False
+    assert captured["session_bridge_snapshot"] is bridge
+    assert result["policy"]["quotes_fresh"] is True
     assert result["policy"]["candles_fresh"] is True
     assert result["candle_freshness"]["status"] == "fresh"
