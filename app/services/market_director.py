@@ -76,10 +76,9 @@ def assess_market_entry_readiness(
         try:
             recovery_time = datetime.fromisoformat(checked_at.replace("Z", "+00:00"))
             if recovery_time.tzinfo is not None:
+                current_time = (now or datetime.now(timezone.utc)).astimezone(timezone.utc)
                 recovery_age = max(
-                    0.0,
-                    (now or datetime.now(timezone.utc)).astimezone(timezone.utc)
-                    .__sub__(recovery_time.astimezone(timezone.utc)).total_seconds(),
+                    0.0, (current_time - recovery_time.astimezone(timezone.utc)).total_seconds(),
                 )
                 recovery_fresh = recovery_age <= 90
         except (TypeError, ValueError, OverflowError):
