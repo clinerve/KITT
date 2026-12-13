@@ -1,0 +1,87 @@
+import pytest
+
+from app.services import demo_account
+
+
+@pytest.fixture
+def demo_db(tmp_path, monkeypatch):
+    monkeypatch.setattr(demo_account, "DATABASE_PATH", tmp_path / "demo-risk.db")
+    demo_account.initialise_demo_schema()
+    return demo_account.create_demo_account(
+        "Risk Guard Demo",
+        10_000,
+        leverage_ceiling=10,
+        max_position_risk_percent=1.0,
+        max_drawdown_percent=10.0,
+    )
+
+
+def _open_small_position(account_id):
+    return demo_account.open_simulated_position(
+        account_id=account_id,
+        symbol="EURUSD",
+        direction="BUY",
+        quantity=1_000,
+        entry_price=1.1,
+        leverage=1,
+        stop_loss=1.0,
+        target_price=1.2,
+    )
+
+
+def test_demo_daily_loss_guard_blocks_new_entries_at_three_r(demo_db):
+    position = _open_small_position(demo_db["id"])
+    closed = demo_account.close_simulated_position(
+        position["position_id"], close_price=0.8, reason="TEST_DAILY_LOSS"
+    )
+    assert closed["realised_pnl"] == pytest.approx(-300.0)
+
+    metrics = demo_account.account_metrics(demo_db["id"])
+    assert metrics["daily_loss_r"] >= 3.0
+    assert metrics["daily_loss_limit_r"] == 3.0
+
+    with pytest.raises(ValueError, match="daily loss limit of 3R"):
+        _open_small_position(demo_db["id"])
+
+
+def test_demo_drawdown_guard_tracks_peak_equity_and_blocks_entries(demo_db):
+    initial = demo_account.account_metrics(demo_db["id"])
+    assert initial["peak_equity"] == pytest.approx(10_000.0)
+
+    with demo_account.connect() as db:
+        db.execute(
+            "UPDATE kitt_demo_accounts SET balance=8900, equity=8900 WHERE id=?",
+            (demo_db["id"],),
+        )
+
+    metrics = demo_account.account_metrics(demo_db["id"])
+    assert metrics["peak_equity"] == pytest.approx(10_000.0)
+    assert metrics["drawdown_percent"] == pytest.approx(11.0)
+
+    with pytest.raises(ValueError, match="maximum-equity-drawdown"):
+        _open_small_position(demo_db["id"])
+
+
+def test_demo_mark_updates_peak_equity_for_intraday_high_water_mark(demo_db):
+    position = _open_small_position(demo_db["id"])
+    demo_account.mark_simulated_position(position["position_id"], 1.2)
+    high = demo_account.account_metrics(demo_db["id"])
+    assert high["peak_equity"] == pytest.approx(11_000.0)
+
+    demo_account.mark_simulated_position(position["position_id"], 1.1)
+    lower = demo_account.account_metrics(demo_db["id"])
+    assert lower["peak_equity"] == pytest.approx(11_000.0)
+    assert lower["drawdown_percent"] == pytest.approx(100 / 11_000 * 100)
+
+
+def test_demo_aggregate_open_stop_risk_is_capped_at_two_r(demo_db):
+    account_id = demo_db["id"]
+    first = _open_small_position(account_id)
+    second = _open_small_position(account_id)
+
+    metrics = demo_account.account_metrics(account_id)
+    assert metrics["open_risk_r"] == pytest.approx(2.0)
+    assert len(demo_account.list_demo_positions(account_id, "OPEN")) == 2
+
+    with pytest.raises(ValueError, match="aggregate open stop exposure"):
+        _open_small_position(account_id)
