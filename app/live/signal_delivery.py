@@ -17,7 +17,7 @@ from app.live.accounts import get_profile_broker
 from app.live.bridge import get_bridge_status
 from app.services.setup_engine import market_data_freshness, MIN_SETUP_SCORE
 from app.services.setup_lifecycle import get_setup as get_setup_lifecycle
-from app.services.market_sessions import get_market_session_from_bridge
+from app.services.market_director import assess_market_entry_readiness
 
 SIGNAL_STATES = {"QUEUED", "DELIVERED", "ACKNOWLEDGED", "REJECTED", "EXPIRED"}
 ACK_STATES = {"RECEIVED", "REJECTED"}
@@ -321,10 +321,10 @@ def poll_signals(profile_id: str, *, limit: int = 10) -> dict[str, Any]:
                 f"(status={lifecycle_status or 'MISSING'})."
             )
 
-        market_session = get_market_session_from_bridge(item["symbol"], bridge)
-        if market_session.get("state") != "OPEN":
-            # A scheduled closure or uncertain market is a temporary delivery
-            # hold, not a rejection of an otherwise valid setup.
+        readiness = assess_market_entry_readiness(item["symbol"], bridge)
+        if readiness.get("ready") is not True:
+            # A scheduled closure, stale feed or incomplete recovery is a
+            # temporary delivery hold, not a rejection of a valid setup.
             continue
 
         instrument = next(
