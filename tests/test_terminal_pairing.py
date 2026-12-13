@@ -82,3 +82,20 @@ def test_manual_broker_binding_api_is_disabled(pairing_profile):
         )
     assert error.value.status_code == 409
     assert get_profile_broker_binding(pairing_profile)["broker"] is None
+
+
+def test_legacy_account_binding_is_upgraded_only_after_discovery_approval(pairing_profile):
+    from app.live.accounts import bind_profile_broker
+
+    bind_profile_broker(pairing_profile, "HEADWAY", "demo-123456")
+    pending = create_terminal_discovery(pairing_profile, identity())
+    assert pending["state"] == "PENDING"
+    before = get_profile_broker_binding(pairing_profile)
+    assert before["terminal_id"] is None
+    assert before["server_name"] is None
+
+    approved = approve_terminal_discovery(pairing_profile, pending["request_id"])
+    assert approved["broker"] == "HEADWAY"
+    assert approved["account_id"] == "demo-123456"
+    assert approved["server_name"] == "Headway-Demo"
+    assert approved["terminal_id"] == "terminal-instance-123456789"
