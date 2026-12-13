@@ -397,8 +397,7 @@ def _create_for_signal(profile_id: str, signal: dict[str, Any], risk_percent: fl
                 quick_session_id, position_magic, position_comment,
                 symbol, direction, volume, entry_price, max_entry_deviation, stop_loss, take_profit,
                 risk_percent, risk_cash, estimated_margin, state, expires_at,
-                created_at, updated_at
-            ) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)
+                created_at, updated_at            ) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)
         """, (
             command_id, profile_id, signal["signal_id"], binding["broker"],
             str(binding["account_id"]), str(bridge["server"]), session_id, session_magic, session_comment,
@@ -797,8 +796,7 @@ def acknowledge_demo_execution_command(
             if not late_result:
                 raise ValueError("Unknown command can only be resolved by its originally leased terminal.")
         elif row["state"] != "DELIVERED":
-            raise ValueError("Execution command must be delivered before acknowledgement.")
-        if outcome == "EXECUTED" and (not terminal_ticket or fill_price is None or filled_volume is None):
+            raise ValueError("Execution command must be delivered before acknowledgement.")        if outcome == "EXECUTED" and (not terminal_ticket or fill_price is None or filled_volume is None):
             raise ValueError("Executed acknowledgement requires broker ticket, fill price and filled volume.")
         db.execute("""
             UPDATE mt5_execution_commands
@@ -1117,8 +1115,7 @@ def queue_demo_position_management(
     binding = get_profile_broker(profile_id)
     bridge = get_bridge_status(profile_id)
     if not _position_management_terminal(profile_id, binding, bridge):
-        raise ValueError("Position management requires a fresh matching Demo or Real MT5 terminal.")
-    position = next((p for p in bridge.get("positions", [])
+        raise ValueError("Position management requires a fresh matching Demo or Real MT5 terminal.")    position = next((p for p in bridge.get("positions", [])
                     if str(p.get("ticket")) == position_ticket), None)
     if not isinstance(position, dict):
         raise ValueError("The selected position is not present in the latest authenticated MT5 snapshot.")
@@ -1311,15 +1308,13 @@ def queue_long_trading_entry(profile_id: str, signal_id: str) -> dict[str, Any]:
         raise ValueError("Live Long risk exceeds the configured Long per-position risk limit.")
     sizing = _size_from_snapshot(signal, bridge, instrument, risk_percent)
     owned = identify_long_positions(profile_id, bridge)["owned_positions"]
+    from app.services.long_trading_risk import position_stop_risk_cash
     open_risk_cash = 0.0
     for position in owned:
         spec = next((x for x in bridge.get("instruments", []) if x.get("symbol") == position.get("symbol")), None)
-        vals = (float(position.get("price_open") or 0), float(position.get("stop_loss") or 0),
-                float(position.get("volume") or 0), float((spec or {}).get("trade_tick_size") or 0),
-                float((spec or {}).get("trade_tick_value_loss") or (spec or {}).get("trade_tick_value") or 0))
-        if not all(math.isfinite(v) and v > 0 for v in vals):
-            raise ValueError("Every open Long position needs a verified stop and broker tick-value data.")
-        open_risk_cash += abs(vals[0]-vals[1]) / vals[3] * vals[4] * vals[2]
+        if not isinstance(spec, dict):
+            raise ValueError("Every open Long position needs verified broker tick-value data.")
+        open_risk_cash += position_stop_risk_cash(position, spec)
     now = _now()
     expiry = datetime.fromisoformat(str(signal["expires_at"]).replace("Z", "+00:00"))
     if expiry.tzinfo is None or expiry <= now:
