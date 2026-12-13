@@ -660,3 +660,16 @@ def test_owned_position_snapshot_rejects_duplicate_stable_position_identifiers(l
             "profile-ledger", {**bridge, "positions": [first, second]},
         )
 
+
+
+
+def test_long_ownership_treats_mt5_server_name_case_insensitively(ledger_env):
+    owner, bridge, _ = ledger_env
+    # MT5 server identifiers are semantically case-insensitive. A case-only
+    # difference must not break reconciliation for the same bound account.
+    lower_case_server = {**bridge, "server": bridge["server"].lower()}
+    result = ownership.identify_long_positions(
+        "profile-ledger", lower_case_server,
+    )
+    assert result["ownership_verified"] is True
+    assert result["ownership"]["server_name"] == "Headway-Demo"
