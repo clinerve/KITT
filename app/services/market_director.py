@@ -138,8 +138,12 @@ def assess_market_entry_readiness(
     if not recovery_ready:
         policy["resume_blockers"].append("FRESH_MARKET_RECOVERY_EVIDENCE_REQUIRED")
         policy["resume_ready"] = False
+    demo_account_ready = bridge_snapshot.get("account_trade_mode") == "DEMO"
     if not symbol_entry_allowed:
         policy["resume_blockers"].append("BROKER_SYMBOL_NOT_ACCEPTING_NEW_ENTRIES")
+        policy["resume_ready"] = False
+    if not demo_account_ready:
+        policy["resume_blockers"].append("DEMO_ACCOUNT_REQUIRED_FOR_BROKER_ENTRY")
         policy["resume_ready"] = False
     return {
         "symbol": canonical,
@@ -147,11 +151,13 @@ def assess_market_entry_readiness(
             policy["allow_new_positions"] is True
             and recovery_ready
             and symbol_entry_allowed
+            and demo_account_ready
         ),
         "market_session": session,
         "quote_fresh": quotes_fresh,
         "symbol_trade_mode": symbol_trade_mode,
         "symbol_entry_allowed": symbol_entry_allowed,
+        "demo_account_ready": demo_account_ready,
         "positions_reconciled": positions_reconciled,
         "candle_freshness": freshness,
         "market_data_error": market_data_error,
