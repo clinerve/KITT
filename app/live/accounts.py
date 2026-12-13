@@ -285,6 +285,9 @@ def unbind_profile_broker(profile_id: str) -> dict:
     if not binding.get("broker"):
         return get_profile_broker(profile_id)
 
+    if not str(binding.get("terminal_id") or "").strip():
+        raise ValueError("Account switch blocked: approve the current MT5 terminal discovery first so its identity is pinned to this profile.")
+
     from app.live.bridge import get_bridge_status
     bridge = get_bridge_status(profile_id)
     if bridge.get("connected") is not True or bridge.get("authenticated") is not True:
