@@ -1009,6 +1009,7 @@ void AppendJsonItem(string &array_json, const string item, int &count)
 }
 
 string KITT_TerminalInstanceId();
+bool JsonReadString(const string json, const string key, string &value);
 
 string BuildHeartbeatPayload(const bool include_candles)
 {
@@ -1134,6 +1135,76 @@ bool RefreshServerUtcOffset()
    return true;
 }
 
+bool SendTerminalDiscovery()
+{
+   string broker = DetectBrokerCode();
+   long login = AccountInfoInteger(ACCOUNT_LOGIN);
+   string server = AccountInfoString(ACCOUNT_SERVER);
+   if(broker == "" || login <= 0 || server == "" ||
+      !TerminalInfoInteger(TERMINAL_CONNECTED))
+      return false;
+
+   long mode_value = AccountInfoInteger(ACCOUNT_TRADE_MODE);
+   string account_mode = "UNKNOWN";
+   if(mode_value == ACCOUNT_TRADE_MODE_DEMO) account_mode = "DEMO";
+   else if(mode_value == ACCOUNT_TRADE_MODE_CONTEST) account_mode = "CONTEST";
+   else if(mode_value == ACCOUNT_TRADE_MODE_REAL) account_mode = "REAL";
+
+   string path = "/live-api/profiles/" + ProfileId + "/bridge/discovery";
+   string body = "{\"broker\":\"" + JsonEscape(broker) + "\"," +
+      "\"account_id\":\"" + IntegerToString(login) + "\"," +
+      "\"terminal_id\":\"" + JsonEscape(KITT_TerminalInstanceId()) + "\"," +
+      "\"server\":\"" + JsonEscape(server) + "\"," +
+      "\"account_trade_mode\":\"" + account_mode + "\",\"platform\":\"MT5\"}";
+
+   long timestamp = (long)TimeGMT();
+   g_nonce_counter++;
+   string nonce = IntegerToString(timestamp) + "-" +
+      IntegerToString((long)GetTickCount64()) + "-" +
+      IntegerToString(g_nonce_counter);
+   string canonical = IntegerToString(timestamp) + "\n" + nonce +
+      "\nPOST\n" + path + "\n" + body;
+   string signature = "";
+   if(!HmacSha256("", canonical, signature))
+      return false;
+
+   char request_body[];
+   int copied = StringToCharArray(body, request_body, 0, WHOLE_ARRAY, CP_UTF8);
+   if(copied <= 0) return false;
+   ArrayResize(request_body, copied - 1);
+   char response_body[];
+   string response_headers;
+   string headers = "Content-Type: application/json\r\n" +
+      "X-KITT-Timestamp: " + IntegerToString(timestamp) + "\r\n" +
+      "X-KITT-Nonce: " + nonce + "\r\n" +
+      "X-KITT-Signature: " + signature + "\r\n";
+   ResetLastError();
+   int status = WebRequest("POST", g_api_url + path, headers,
+      HttpTimeoutMilliseconds, request_body, response_body, response_headers);
+   if(status < 200 || status >= 300)
+   {
+      string detail = CharArrayToString(response_body, 0, WHOLE_ARRAY, CP_UTF8);
+      if(StringLen(detail) > 500) detail = StringSubstr(detail, 0, 500);
+      PrintFormat("KITT bridge: terminal discovery failed; HTTP=%d error=%d; response=%s",
+         status, GetLastError(), detail);
+      return false;
+   }
+
+   string response = CharArrayToString(response_body, 0, WHOLE_ARRAY, CP_UTF8);
+   string pairing_state = "";
+   if(!JsonReadString(response, "state", pairing_state))
+      return false;
+   if(pairing_state == "PENDING")
+   {
+      Print("KITT bridge: MT5 account discovered; waiting for local dashboard approval.");
+      return false;
+   }
+   if(pairing_state == "APPROVED")
+      return true;
+   Print("KITT bridge: discovery response did not confirm an approved pairing.");
+   return false;
+}
+
 bool SendHeartbeat()
 {
    if(!RefreshServerUtcOffset())
@@ -1147,6 +1218,11 @@ bool SendHeartbeat()
    string nonce = IntegerToString(timestamp) + "-" +
                   IntegerToString((long)GetTickCount64()) + "-" +
                   IntegerToString(g_nonce_counter);
+
+   // Establish the terminal identity before transmitting account telemetry.
+   // The server withholds approval until the user confirms the discovered account.
+   if(!SendTerminalDiscovery())
+      return false;
 
    bool include_candles = (g_last_candle_sync == 0 ||
       (TimeLocal() - g_last_candle_sync) >= CandleSyncSeconds);

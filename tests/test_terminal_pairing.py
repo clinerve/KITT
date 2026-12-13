@@ -56,3 +56,13 @@ def test_expired_discovery_cannot_be_approved(pairing_profile):
         db.execute("UPDATE live_terminal_discoveries SET expires_at='2000-01-01T00:00:00+00:00' WHERE request_id=?", (item["request_id"],))
     with pytest.raises(ValueError, match="missing, expired, or already decided"):
         approve_terminal_discovery(pairing_profile, item["request_id"])
+
+
+def test_repeated_discovery_from_approved_terminal_is_idempotent(pairing_profile):
+    first = create_terminal_discovery(pairing_profile, identity())
+    approve_terminal_discovery(pairing_profile, first["request_id"])
+    repeated = create_terminal_discovery(pairing_profile, identity())
+    assert repeated["state"] == "APPROVED"
+    assert repeated["already_paired"] is True
+    assert repeated["request_id"] == ""
+    assert list_pending_terminal_discoveries(pairing_profile) == []
