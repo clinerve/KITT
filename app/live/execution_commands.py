@@ -1333,7 +1333,11 @@ def queue_long_trading_entry(profile_id: str, signal_id: str) -> dict[str, Any]:
             if existing["owner_strategy"] != "LONG" or existing["long_account_id"] != ownership["comment_tag"]:
                 raise ValueError("This signal is already assigned to another execution workflow.")
             return dict(existing)
-        pending = db.execute("""SELECT COUNT(*) AS n,COALESCE(SUM(risk_cash),0) AS risk
+        pending = db.execute("""SELECT COUNT(*) AS n,
+                COALESCE(SUM(risk_cash),0) AS risk,
+                COALESCE(SUM(estimated_margin),0) AS margin,
+                MIN(risk_cash) AS min_risk, COUNT(risk_cash) AS risk_rows,
+                MIN(estimated_margin) AS min_margin, COUNT(estimated_margin) AS margin_rows
             FROM mt5_execution_commands WHERE profile_id=? AND long_account_id=?
             AND owner_strategy='LONG' AND command_type='OPEN'
             AND (
@@ -1341,12 +1345,28 @@ def queue_long_trading_entry(profile_id: str, signal_id: str) -> dict[str, Any]:
                 OR (state IN ('QUEUED','DELIVERED') AND expires_at>?)
             )""",
             (profile_id, ownership["comment_tag"], now.isoformat())).fetchone()
-        if len(owned) + int(pending["n"] or 0) >= int(limits["max_positions"]):
+        pending_count = int(pending["n"] or 0)
+        pending_risk = float(pending["risk"] or 0)
+        pending_margin = float(pending["margin"] or 0)
+        if pending_count and (
+            int(pending["risk_rows"] or 0) != pending_count
+            or int(pending["margin_rows"] or 0) != pending_count
+            or pending["min_risk"] is None or float(pending["min_risk"]) <= 0
+            or pending["min_margin"] is None or float(pending["min_margin"]) <= 0
+            or not math.isfinite(pending_risk) or not math.isfinite(pending_margin)
+        ):
+            raise ValueError("Pending Long commands contain incomplete or invalid risk and margin reservations.")
+        if len(owned) + pending_count >= int(limits["max_positions"]):
             raise ValueError("Long Trading has reached its independent position limit.")
         equity = float(bridge.get("equity") or 0)
-        aggregate = open_risk_cash + float(pending["risk"] or 0) + sizing["risk_cash"]
+        aggregate = open_risk_cash + pending_risk + sizing["risk_cash"]
         if equity <= 0 or aggregate > equity * float(limits["max_total_risk_percent"]) / 100:
             raise ValueError("Long entry would exceed its independent aggregate risk limit.")
+        free_margin = float(bridge.get("free_margin") or 0)
+        aggregate_pending_margin = pending_margin + sizing["estimated_margin"]
+        if (not math.isfinite(free_margin) or free_margin <= 0
+                or aggregate_pending_margin > free_margin * MAX_MARGIN_FRACTION):
+            raise ValueError("Long entry would exceed the aggregate pending margin limit.")
         duplicate = db.execute("""SELECT 1 FROM mt5_execution_commands
             WHERE profile_id=? AND long_account_id=? AND owner_strategy='LONG'
             AND command_type='OPEN' AND symbol=?
