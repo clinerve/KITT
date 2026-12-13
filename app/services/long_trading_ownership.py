@@ -263,11 +263,10 @@ def set_long_trading_activation(profile_id: str, *, enabled: bool) -> dict[str, 
         raise ValueError("Long activation requires a usable broker account snapshot and trading permission.")
     mode = str(bridge.get("account_trade_mode") or "").upper()
     if mode == "REAL":
-        permission = read_live_long_execution_permission(profile_id)
-        if permission.get("armed") is not True:
-            raise ValueError("Long Live activation requires its separate account-bound Live permission.")
+        read_live_long_execution_permission(profile_id)  # revoke any legacy stored permission
+        raise ValueError("Real-account execution is disabled; Long Trading activation is Demo-only.")
     elif mode != "DEMO":
-        raise ValueError("Long activation supports verified Demo accounts or separately authorized Real accounts only.")
+        raise ValueError("Long activation requires a verified Demo MT5 account; other account modes are telemetry-only.")
     _ensure_long_research_schedules()
     now = _now()
     with get_connection() as db:
