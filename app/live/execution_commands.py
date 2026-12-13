@@ -1256,6 +1256,8 @@ def queue_long_trading_entry(profile_id: str, signal_id: str) -> dict[str, Any]:
         raise ValueError("Long Trading runtime must be explicitly activated for this broker account.")
     if not _position_management_terminal(profile_id, binding, bridge):
         raise ValueError("Long Trading requires a fresh authenticated matching MT5 terminal.")
+    if bridge.get("positions_truncated") is not False:
+        raise ValueError("Long entry requires a complete, non-truncated broker position snapshot.")
     if bridge.get("account_trade_mode") == "REAL":
         permission = read_live_long_execution_permission(profile_id)
         if permission.get("armed") is not True:
