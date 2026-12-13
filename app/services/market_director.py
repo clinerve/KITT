@@ -45,17 +45,25 @@ def assess_market_entry_readiness(
     broker = str(bridge_snapshot.get("broker") or "").strip().lower()
     account_id = str(bridge_snapshot.get("account_id") or "").strip()
     candle_source = f"mt5_ea:{broker}:{account_id}" if broker and account_id else ""
-    candles = (
-        get_market_data(
-            symbol=canonical, timeframe="M1", limit=1,
-            closed_only=True, source=candle_source,
+    market_data_error = None
+    try:
+        candles = (
+            get_market_data(
+                symbol=canonical, timeframe="M1", limit=1,
+                closed_only=True, source=candle_source,
+            )
+            if candle_source else []
         )
-        if candle_source else []
-    )
-    freshness = (
-        market_data_freshness(candles[-1].get("timestamp"), "M1")
-        if candles else {"status": "no_data", "reason": "NO_CLOSED_M1_CANDLE"}
-    )
+        freshness = (
+            market_data_freshness(candles[-1].get("timestamp"), "M1")
+            if candles else {"status": "no_data", "reason": "NO_CLOSED_M1_CANDLE"}
+        )
+    except Exception as error:
+        # Storage/feed faults never authorize entries and should not crash the
+        # authenticated telemetry or recovery diagnostics path.
+        candles = []
+        freshness = {"status": "unavailable", "reason": "MARKET_DATA_READ_FAILED"}
+        market_data_error = type(error).__name__
     candles_fresh = freshness.get("status") == "fresh"
     policy = build_market_session_policy(
         session,
@@ -64,10 +72,15 @@ def assess_market_entry_readiness(
         candles_fresh=candles_fresh,
     )
     profile_id = str(bridge_snapshot.get("profile_id") or "").strip()
-    recovery_result = (
-        get_market_recovery_evidence(profile_id, canonical)
-        if profile_id else {"items": []}
-    )
+    recovery_lookup_error = None
+    try:
+        recovery_result = (
+            get_market_recovery_evidence(profile_id, canonical)
+            if profile_id else {"items": []}
+        )
+    except Exception as error:
+        recovery_result = {"items": []}
+        recovery_lookup_error = type(error).__name__
     recovery_items = recovery_result.get("items", [])
     recovery = recovery_items[-1].get("evidence", {}) if recovery_items else {}
     checked_at = recovery.get("checked_at")
@@ -99,11 +112,13 @@ def assess_market_entry_readiness(
         "quote_fresh": quotes_fresh,
         "positions_reconciled": positions_reconciled,
         "candle_freshness": freshness,
+        "market_data_error": market_data_error,
         "policy": policy,
         "market_recovery_evidence": {
             "fresh": recovery_fresh,
             "ready": recovery_ready,
             "checked_at": checked_at,
+            "lookup_error": recovery_lookup_error,
         },
         "order_submission_enabled": False,
     }
