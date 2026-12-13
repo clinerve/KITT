@@ -105,7 +105,7 @@ def _recent_terminal_repair(db, profile_id: str, binding: dict[str, Any],
         WHERE profile_id=? AND broker=? AND account_id=?
           AND lower(server_name)=lower(?) AND command_type='MODIFY'
           AND owner_strategy=? AND long_account_id IS ? AND quick_session_id IS ?
-          AND position_ticket=? AND position_identifier=?
+          AND position_identifier=?
           AND position_magic=? AND position_comment=?
           AND stop_loss=? AND take_profit=?
           AND state IN ('REJECTED','EXECUTED')
@@ -113,8 +113,8 @@ def _recent_terminal_repair(db, profile_id: str, binding: dict[str, Any],
     """, (
         profile_id, binding["broker"], str(binding["account_id"]),
         str(bridge["server"]), owner["strategy"], owner["long_account_id"],
-        owner["quick_session_id"], str(position.get("ticket") or ""),
-        str(position.get("position_id") or ""), owner["magic"], owner["comment"],
+        owner["quick_session_id"], str(position.get("position_id") or ""),
+        owner["magic"], owner["comment"],
         stop_loss, take_profit,
     )).fetchone()
     if row is None:
