@@ -240,23 +240,6 @@ def audit_protective_stops(profile_id: str, *, bridge: dict[str, Any] | None = N
                 findings.append(finding)
                 continue
 
-            # A valid stop that is tighter than the original is respected.
-            if actual_sl is not None and actual_sl > 0:
-                if direction == "BUY" and actual_sl >= original_sl:
-                    finding["status"] = "PROTECTED_TIGHTER_THAN_ORIGINAL"
-                    finding["repair"] = "NOT_REQUIRED"
-                    protected += 1
-                    unprotected -= 1
-                    findings.append(finding)
-                    continue
-                if direction == "SELL" and actual_sl <= original_sl:
-                    finding["status"] = "PROTECTED_TIGHTER_THAN_ORIGINAL"
-                    finding["repair"] = "NOT_REQUIRED"
-                    protected += 1
-                    unprotected -= 1
-                    findings.append(finding)
-                    continue
-
             if repair_owned_positions:
                 try:
                     if owner["strategy"] == "LONG":
