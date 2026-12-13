@@ -94,9 +94,10 @@ def test_staleness_can_be_excluded_from_integrity_assessment():
 
 def test_daily_weekend_closure_is_not_reported_as_missing_candles():
     rows = []
-    for day in (datetime(2026, 12, 10, 22, tzinfo=timezone.utc),
-                datetime(2026, 12, 11, 22, tzinfo=timezone.utc),
-                datetime(2026, 12, 14, 22, tzinfo=timezone.utc)):
+    # Thursday, Friday, then Monday: the weekend is a normal FX closure.
+    for day in (datetime(2026, 12, 3, 22, tzinfo=timezone.utc),
+                datetime(2026, 12, 4, 22, tzinfo=timezone.utc),
+                datetime(2026, 12, 7, 22, tzinfo=timezone.utc)):
         rows.append({
             "timestamp": day.isoformat(), "open": 1.1, "high": 1.2,
             "low": 1.0, "close": 1.15, "volume": 10,
