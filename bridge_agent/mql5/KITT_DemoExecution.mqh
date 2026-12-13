@@ -1,17 +1,13 @@
 // KITT MT5 execution transport. Included by KITT_Telemetry_Bridge.mq5.
-// Demo entries and explicitly armed Live Quick entries use separate gates.
+// Broker execution is demo-only. Real accounts may provide telemetry but never orders.
 bool KITT_ExecutionAllowed()
 {
    string server = AccountInfoString(ACCOUNT_SERVER);
    StringToLower(server);
-   long mode = AccountInfoInteger(ACCOUNT_TRADE_MODE);
    bool demo_ok = EnableDemoOrderExecution &&
-      mode == ACCOUNT_TRADE_MODE_DEMO &&
+      AccountInfoInteger(ACCOUNT_TRADE_MODE) == ACCOUNT_TRADE_MODE_DEMO &&
       (StringFind(server, "demo") >= 0 || StringFind(server, "trial") >= 0);
-   bool live_ok = (EnableLiveOrderExecution || EnableLiveLongExecution) &&
-      mode == ACCOUNT_TRADE_MODE_REAL &&
-      StringFind(server, "demo") < 0 && StringFind(server, "trial") < 0;
-   return (demo_ok || live_ok) &&
+   return demo_ok &&
       TerminalInfoInteger(TERMINAL_CONNECTED) &&
       TerminalInfoInteger(TERMINAL_TRADE_ALLOWED) &&
       MQLInfoInteger(MQL_TRADE_ALLOWED) &&
@@ -24,27 +20,21 @@ bool KITT_ExecutionAllowed()
 
 bool KITT_DemoExecutionAllowed()
 {
-   return AccountInfoInteger(ACCOUNT_TRADE_MODE) == ACCOUNT_TRADE_MODE_DEMO &&
-      KITT_ExecutionAllowed();
+   return KITT_ExecutionAllowed();
 }
 
 bool KITT_PositionManagementAllowed()
 {
-   long mode=AccountInfoInteger(ACCOUNT_TRADE_MODE);
    string server=AccountInfoString(ACCOUNT_SERVER);
    StringToLower(server);
+   bool demo_account=AccountInfoInteger(ACCOUNT_TRADE_MODE)==ACCOUNT_TRADE_MODE_DEMO &&
+      (StringFind(server,"demo")>=0 || StringFind(server,"trial")>=0);
    bool account_identity=(IntegerToString(AccountInfoInteger(ACCOUNT_LOGIN))==ExpectedAccountLogin &&
       AccountInfoString(ACCOUNT_SERVER)==ExpectedServerName && server!="");
    bool terminal_ready=TerminalInfoInteger(TERMINAL_CONNECTED) &&
       TerminalInfoInteger(TERMINAL_TRADE_ALLOWED) && MQLInfoInteger(MQL_TRADE_ALLOWED) &&
       AccountInfoInteger(ACCOUNT_TRADE_ALLOWED) && AccountInfoInteger(ACCOUNT_TRADE_EXPERT);
-   if(mode==ACCOUNT_TRADE_MODE_DEMO)
-      return account_identity && terminal_ready &&
-         (StringFind(server,"demo")>=0 || StringFind(server,"trial")>=0);
-   if(mode==ACCOUNT_TRADE_MODE_REAL)
-      return account_identity && terminal_ready &&
-         StringFind(server,"demo")<0 && StringFind(server,"trial")<0;
-   return false;
+   return demo_account && account_identity && terminal_ready;
 }
 
 string KITT_TerminalInstanceId()
