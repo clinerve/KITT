@@ -47,6 +47,10 @@ def command_db(tmp_path, monkeypatch):
 @pytest.fixture
 def demo_account(monkeypatch):
     monkeypatch.setattr(
+        commands, "assess_market_entry_readiness",
+        lambda symbol, bridge: {"ready": True, "policy": {"resume_blockers": []}},
+    )
+    monkeypatch.setattr(
         commands, "get_profile_broker",
         lambda profile_id: {
             "broker": "HEADWAY", "account_id": "12345", "server_name": "Headway-Demo",
