@@ -93,7 +93,23 @@ def inspect_candles(
         warnings.append("Multiple data sources are present in this candle series.")
 
     unique_ordered = sorted(set(timestamps))
-    gap_count = sum((current - previous).total_seconds() > interval * 1.5 for previous, current in zip(unique_ordered, unique_ordered[1:]))
+    gap_count = 0
+    for previous, current in zip(unique_ordered, unique_ordered[1:]):
+        elapsed = (current - previous).total_seconds()
+        if elapsed <= interval * 1.5:
+            continue
+        if timeframe == "D1":
+            # FX daily candles do not print on Saturday or Sunday. Count only
+            # missing weekday sessions between the observed daily bars.
+            cursor = previous.date() + timedelta(days=1)
+            missing_sessions = 0
+            while cursor < current.date():
+                if cursor.weekday() < 5:
+                    missing_sessions += 1
+                cursor += timedelta(days=1)
+            gap_count += missing_sessions
+        else:
+            gap_count += 1
     if gap_count:
         warnings.append(f"{gap_count} possible candle gaps detected.")
 
