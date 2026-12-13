@@ -13,6 +13,8 @@
         quickCountdownTimer: null,
         quickRefreshTimer: null,
         brokerRefreshTimer: null,
+        rendering: false,
+        renderToken: 0,
         loading: false
     };
 
@@ -897,6 +899,9 @@ async function historyView() {
 
         if (!content) return;
 
+        const renderToken = ++state.renderToken;
+        const requestedTab = state.tab;
+        state.rendering = true;
         hideMessage();
         if (state.quickCountdownTimer) {
             window.clearInterval(state.quickCountdownTimer);
@@ -915,7 +920,7 @@ async function historyView() {
         try {
             let html;
 
-            switch (state.tab) {
+            switch (requestedTab) {
                 case "account":
                     html = await accountSetupView();
                     break;
@@ -952,19 +957,23 @@ async function historyView() {
                     html = "<p>Workspace unavailable.</p>";
             }
 
+            if (renderToken !== state.renderToken || requestedTab !== state.tab) return;
             content.innerHTML = html;
             attachFormEvents();
 
         } catch (error) {
+            if (renderToken !== state.renderToken || requestedTab !== state.tab) return;
             content.innerHTML = "";
             showMessage(error.message, true);
+        } finally {
+            if (renderToken === state.renderToken) state.rendering = false;
         }
     }
 
     function attachFormEvents() {
         if (state.tab === "account") {
             state.brokerRefreshTimer = window.setInterval(() => {
-                if (state.tab === "account" && !state.loading) renderTab();
+                if (state.tab === "account" && !state.loading && !state.rendering) renderTab();
             }, 15000);
         }
 
@@ -1042,7 +1051,7 @@ async function historyView() {
             if (remaining > 0) state.quickCountdownTimer = window.setInterval(updateClock, 1000);
             if (["RUNNING", "CLOSING"].includes(quickRemaining.dataset.status)) {
                 state.quickRefreshTimer = window.setInterval(() => {
-                    if (state.tab === "quick") renderTab();
+                    if (state.tab === "quick" && !state.rendering) renderTab();
                 }, 15000);
             }
         }
