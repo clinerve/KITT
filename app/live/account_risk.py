@@ -52,7 +52,7 @@ def initialise_account_risk_schema(connection=None) -> None:
         initialise_account_risk_schema(db)
 
 
-def _validate_complete_evidence(bridge: dict[str, Any], history: dict[str, Any]) -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
+def _validate_complete_evidence(bridge: dict[str, Any], history: dict[str, Any]) -> tuple[list[dict[str, Any]], list[dict[str, Any]], datetime]:
     if not isinstance(bridge, dict) or not isinstance(history, dict):
         raise ValueError("A verified MT5 account snapshot and complete broker history are required.")
     if (
@@ -93,7 +93,7 @@ def _validate_complete_evidence(bridge: dict[str, Any], history: dict[str, Any])
         raise ValueError("MT5 deal history contains malformed or duplicate deal tickets.")
     if len({str(item.get("ticket") or "") for item in positions if isinstance(item, dict)}) != len(positions):
         raise ValueError("MT5 position snapshot contains malformed or duplicate position tickets.")
-    return positions, deals
+    return positions, deals, heartbeat_time
 
 
 def evaluate_account_wide_risk(
@@ -115,7 +115,7 @@ def evaluate_account_wide_risk(
     candidate = _finite(candidate_risk_cash, "candidate risk")
     if candidate < 0:
         raise ValueError("Candidate risk cannot be negative.")
-    positions, deals = _validate_complete_evidence(bridge, history)
+    positions, deals, heartbeat_time = _validate_complete_evidence(bridge, history)
 
     broker = str(bridge.get("broker") or "").upper()
     account_id = str(bridge.get("account_id") or "")
