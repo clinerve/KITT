@@ -6,6 +6,7 @@ original stop recorded on a uniquely matched, executed KITT OPEN command.
 from __future__ import annotations
 
 import math
+from datetime import datetime, timezone
 from typing import Any
 
 from app.db.database import get_connection
@@ -91,6 +92,43 @@ def _original_open_command(db, profile_id: str, binding: dict[str, Any],
     if len(rows) != 1:
         return None
     return dict(rows[0])
+
+
+def _recent_terminal_repair(db, profile_id: str, binding: dict[str, Any],
+                            bridge: dict[str, Any], position: dict[str, Any],
+                            owner: dict[str, Any], stop_loss: float,
+                            take_profit: float) -> dict[str, Any] | None:
+    """Avoid retry storms while a terminal acknowledgement and position snapshot converge."""
+    row = db.execute("""
+        SELECT command_id, state, updated_at, result_json
+        FROM mt5_execution_commands
+        WHERE profile_id=? AND broker=? AND account_id=?
+          AND lower(server_name)=lower(?) AND command_type='MODIFY'
+          AND owner_strategy=? AND long_account_id IS ? AND quick_session_id IS ?
+          AND position_ticket=? AND position_identifier=?
+          AND position_magic=? AND position_comment=?
+          AND stop_loss=? AND take_profit=?
+          AND state IN ('REJECTED','EXECUTED')
+        ORDER BY updated_at DESC LIMIT 1
+    """, (
+        profile_id, binding["broker"], str(binding["account_id"]),
+        str(bridge["server"]), owner["strategy"], owner["long_account_id"],
+        owner["quick_session_id"], str(position.get("ticket") or ""),
+        str(position.get("position_id") or ""), owner["magic"], owner["comment"],
+        stop_loss, take_profit,
+    )).fetchone()
+    if row is None:
+        return None
+    try:
+        updated = datetime.fromisoformat(str(row["updated_at"]).replace("Z", "+00:00"))
+        if updated.tzinfo is None:
+            return None
+        age = (datetime.now(timezone.utc) - updated.astimezone(timezone.utc)).total_seconds()
+    except (TypeError, ValueError, OverflowError):
+        return None
+    if age < 0 or age >= 60:
+        return None
+    return dict(row)
 
 
 def audit_protective_stops(profile_id: str, *, bridge: dict[str, Any] | None = None,
@@ -290,6 +328,20 @@ def audit_protective_stops(profile_id: str, *, bridge: dict[str, Any] | None = N
                 direction == "SELL" and restore_tp >= current
             ):
                 finding["status"] = "ORIGINAL_TAKE_PROFIT_NO_LONGER_SAFE_TO_RESTORE"
+                findings.append(finding)
+                continue
+
+            recent_terminal_repair = _recent_terminal_repair(
+                db, profile_id, binding, snapshot, position, owner,
+                original_sl, restore_tp,
+            )
+            if recent_terminal_repair is not None:
+                finding["repair"] = (
+                    "AWAITING_POSITION_SNAPSHOT"
+                    if recent_terminal_repair["state"] == "EXECUTED"
+                    else "COOLDOWN_AFTER_REJECTION"
+                )
+                finding["last_command_id"] = recent_terminal_repair["command_id"]
                 findings.append(finding)
                 continue
 
