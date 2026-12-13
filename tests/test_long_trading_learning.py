@@ -25,7 +25,7 @@ def ledger_db(tmp_path):
             CREATE TABLE long_trading_position_ledger (
                 profile_id TEXT, broker TEXT, broker_account_id TEXT, server_name TEXT,
                 position_ticket TEXT, symbol TEXT, direction TEXT, volume REAL,
-                entry_price REAL, status TEXT, gross_pnl REAL, commission REAL,
+                original_volume REAL, entry_price REAL, status TEXT, gross_pnl REAL, commission REAL,
                 swap REAL, fees REAL, net_pnl REAL, opened_at TEXT, closed_at TEXT
             )
         """)
@@ -35,8 +35,12 @@ def ledger_db(tmp_path):
 def insert_closed(connect, *, profile="p1", account="a1", ticket="pos-1", net=4.5):
     with connect() as db:
         db.execute("""
-            INSERT INTO long_trading_position_ledger VALUES (
-                ?, 'HEADWAY', ?, 'Headway-Demo', ?, 'EURUSD', 'BUY', 0.1,
+            INSERT INTO long_trading_position_ledger (
+                profile_id,broker,broker_account_id,server_name,position_ticket,
+                symbol,direction,volume,original_volume,entry_price,status,
+                gross_pnl,commission,swap,fees,net_pnl,opened_at,closed_at
+            ) VALUES (
+                ?, 'HEADWAY', ?, 'Headway-Demo', ?, 'EURUSD', 'BUY', 0.06, 0.1,
                 1.1, 'CLOSED', ?, -0.2, -0.1, -0.05, ?,
                 '2026-12-01T10:00:00Z', '2026-12-01T11:00:00Z'
             )
