@@ -1715,7 +1715,7 @@ int OnInit()
    g_signal_poll_path = "/live-api/profiles/" + ProfileId + "/bridge/signals/poll";
    // One-second scheduler keeps command/signal polling independent from telemetry cadence.
    EventSetTimer(1);
-   PrintFormat("KITT MQL5 connector initialized. Telemetry is active. Demo execution switch=%s; Live execution switch=%s; Live Long execution switch=%s. Keep all execution switches disabled during feed validation.", EnableDemoOrderExecution ? "ON" : "OFF", EnableLiveOrderExecution ? "ON" : "OFF", EnableLiveLongExecution ? "ON" : "OFF");
+   PrintFormat("KITT MT5 connector initialized. Telemetry is active. Demo execution switch=%s. Real-money order execution is hard-disabled; legacy Live switches are ignored.", EnableDemoOrderExecution ? "ON" : "OFF");
    return INIT_SUCCEEDED;
 }
 
