@@ -207,6 +207,7 @@ def initialise_execution_command_schema() -> None:
                 terminal_id TEXT,
                 command_type TEXT NOT NULL DEFAULT 'OPEN' CHECK(command_type IN ('OPEN','MODIFY','CLOSE')),
                 position_ticket TEXT,
+                position_identifier TEXT,
                 close_volume REAL,
                 position_magic INTEGER,
                 position_comment TEXT,
@@ -245,6 +246,8 @@ def initialise_execution_command_schema() -> None:
             db.execute("ALTER TABLE mt5_execution_commands ADD COLUMN position_ticket TEXT")
         if "close_volume" not in columns:
             db.execute("ALTER TABLE mt5_execution_commands ADD COLUMN close_volume REAL")
+        if "position_identifier" not in columns:
+            db.execute("ALTER TABLE mt5_execution_commands ADD COLUMN position_identifier TEXT")
         if "position_magic" not in columns:
             db.execute("ALTER TABLE mt5_execution_commands ADD COLUMN position_magic INTEGER")
         if "position_comment" not in columns:
@@ -684,6 +687,7 @@ def poll_demo_execution_commands(profile_id: str, *, terminal_id: str, limit: in
                     "command_id": item["command_id"],
                     "command_type": item["command_type"],
                     "position_ticket": item["position_ticket"],
+                    "position_identifier": item.get("position_identifier"),
                     "close_volume": item["close_volume"],
                     "position_magic": item["position_magic"],
                     "position_comment": item["position_comment"],
@@ -894,7 +898,10 @@ def reconcile_demo_execution_commands(
         """, (profile_id, broker, str(account_id), str(server_name))).fetchall()
         for row in rows:
             if row["command_type"] == "MODIFY":
-                position = positions_by_ticket.get(str(row["position_ticket"] or ""))
+                position = next((
+                    p for p in positions
+                    if str(p.get("position_id") or p.get("ticket") or "") == str(row["position_identifier"] or row["position_ticket"] or "")
+                ), None)
                 if position is None:
                     continue
                 # A matching ticket and stop/target values are not sufficient:
@@ -925,7 +932,7 @@ def reconcile_demo_execution_commands(
                         filled_volume=?, result_json=?, updated_at=?
                     WHERE command_id=? AND profile_id=?
                       AND state IN ('QUEUED','DELIVERED','UNKNOWN')
-                """, (str(row["position_ticket"]), price, volume,
+                """, (str(position.get("ticket") or row["position_ticket"]), price, volume,
                       json.dumps({"source":"POSITION_STATE_RECONCILIATION"},sort_keys=True),
                       now,row["command_id"],profile_id)).rowcount
                 matched += 1
@@ -1001,7 +1008,7 @@ def reconcile_demo_execution_commands(
             if row["command_type"] == "CLOSE":
                 if (
                     item.get("magic") != row["position_magic"]
-                    or str(item.get("position_id") or "") != str(row["position_ticket"] or "")
+                    or str(item.get("position_id") or "") != str(row["position_identifier"] or row["position_ticket"] or "")
                 ):
                     continue
                 # Session-owned Quick/Long closes must retain their immutable
@@ -1074,6 +1081,7 @@ def get_execution_command_reconciliation_status(
 
 def queue_demo_position_management(
     profile_id: str, *, action: str, position_ticket: str,
+    position_identifier: str | None = None,
     stop_loss: float | None = None, take_profit: float | None = None,
     close_volume: float | None = None,
     owner_magic: int | None = None,
@@ -1098,6 +1106,11 @@ def queue_demo_position_management(
                     if str(p.get("ticket")) == position_ticket), None)
     if not isinstance(position, dict):
         raise ValueError("The selected position is not present in the latest authenticated MT5 snapshot.")
+    actual_position_identifier = str(position.get("position_id") or "")
+    if not actual_position_identifier.isdigit() or len(actual_position_identifier) > 32:
+        raise ValueError("The selected position is missing its stable MT5 position identifier.")
+    if position_identifier is not None and str(position_identifier) != actual_position_identifier:
+        raise ValueError("The selected position identifier changed; refresh the broker snapshot before management.")
     actual_magic = int(position.get("magic") or 0)
     actual_comment = str(position.get("comment") or "")
     if owner_magic is None and owner_comment is None:
@@ -1161,7 +1174,7 @@ def queue_demo_position_management(
             SELECT command_id, state, expires_at, close_volume, volume
             FROM mt5_execution_commands
             WHERE profile_id=? AND broker=? AND account_id=? AND lower(server_name)=lower(?)
-              AND command_type=? AND position_ticket=? AND owner_strategy=?
+              AND command_type=? AND position_identifier=? AND owner_strategy=?
               AND long_account_id IS ? AND position_magic=? AND position_comment=?
               AND (
                     state IN ('DELIVERED','UNKNOWN')
@@ -1170,7 +1183,7 @@ def queue_demo_position_management(
             ORDER BY created_at DESC LIMIT 1
         """, (
             profile_id, binding["broker"], str(binding["account_id"]), str(bridge["server"]),
-            action, position_ticket, owner_strategy, long_account_id,
+            action, actual_position_identifier, owner_strategy, long_account_id,
             actual_magic, actual_comment, now.isoformat(),
         )).fetchone()
         if existing is not None:
@@ -1179,28 +1192,30 @@ def queue_demo_position_management(
             )
             return {
                 "command_id": existing["command_id"], "command_type": action,
-                "position_ticket": position_ticket, "state": existing["state"],
+                "position_ticket": position_ticket, "position_identifier": actual_position_identifier,
+                "state": existing["state"],
                 "expires_at": existing["expires_at"], "position_volume": current_volume,
                 "requested_volume": float(existing_volume), "already_queued": True,
             }
         db.execute("""
             INSERT INTO mt5_execution_commands (
                 command_id, profile_id, signal_id, broker, account_id, server_name,
-                command_type, owner_strategy, long_account_id, position_ticket, close_volume, position_magic, position_comment,
+                command_type, owner_strategy, long_account_id, position_ticket, position_identifier, close_volume, position_magic, position_comment,
                 symbol, direction, volume, entry_price, max_entry_deviation, stop_loss, take_profit,
                 risk_percent, risk_cash, estimated_margin, state, expires_at,
                 created_at, updated_at
-            ) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)
+            ) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)
         """, (
             command_id, profile_id, "position:" + position_ticket + ":" + command_id,
             binding["broker"], str(binding["account_id"]), str(bridge["server"]),
-            action, owner_strategy, long_account_id, position_ticket, command_volume if action == "CLOSE" else None,
-            actual_magic, actual_comment,
+            action, owner_strategy, long_account_id, position_ticket, actual_position_identifier,
+            command_volume if action == "CLOSE" else None, actual_magic, actual_comment,
             symbol, direction, command_volume, current, 0.0, new_sl, new_tp,
             0.0, 0.0, 0.0, "QUEUED", expires, now.isoformat(), now.isoformat(),
         ))
     return {"command_id": command_id, "command_type": action,
-            "position_ticket": position_ticket, "state": "QUEUED",
+            "position_ticket": position_ticket, "position_identifier": actual_position_identifier,
+            "state": "QUEUED",
             "expires_at": expires, "position_volume": current_volume,
             "requested_volume": command_volume}
 
@@ -1348,6 +1363,7 @@ def queue_long_position_management(profile_id: str, *, action: str, position_tic
     ownership = identify_long_positions(profile_id, bridge)["ownership"]
     return queue_demo_position_management(
         profile_id, action=action, position_ticket=position_ticket,
+        position_identifier=str(position.get("position_id") or ""),
         stop_loss=stop_loss, take_profit=take_profit, close_volume=close_volume,
         owner_magic=int(ownership["magic_number"]),
         owner_comment=str(position.get("comment") or ""),
