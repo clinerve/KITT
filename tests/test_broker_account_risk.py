@@ -219,3 +219,26 @@ def test_executed_fill_stays_reserved_until_a_newer_mt5_position_snapshot(risk_d
     )
     assert result["pending_entry_risk_cash"] == pytest.approx(30.0)
     assert result["new_positions_allowed"] is False
+
+
+
+@pytest.mark.parametrize("stop_loss", [1.1020, 1.099005])
+def test_wrong_side_or_off_tick_position_stop_blocks_account_risk(
+    risk_db, stop_loss,
+):
+    bridge, history = _evidence(positions=[{
+        "ticket": "invalid-stop-position",
+        "position_id": "invalid-stop-position",
+        "symbol": "EURUSD",
+        "direction": "BUY",
+        "volume": 0.10,
+        "price_open": 1.1000,
+        "price_current": 1.1010,
+        "stop_loss": stop_loss,
+        "profit": 0.0,
+        "swap": 0.0,
+    }])
+    with pytest.raises(ValueError, match="every open position needs a valid protective stop"):
+        evaluate_account_wide_risk(
+            "profile-a", bridge, history, connection=risk_db,
+        )
