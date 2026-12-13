@@ -73,3 +73,43 @@ def test_mql5_terminal_boundary_has_no_real_account_order_path():
     assert "live_ok" not in source
     assert "return demo_account && account_identity && terminal_ready;" in source
 
+
+
+
+def test_stored_real_quick_permission_is_revoked(command_db, monkeypatch):
+    binding = {
+        "broker": "HEADWAY",
+        "account_id": "6475712",
+        "server_name": "Headway-Live",
+    }
+    bridge = {
+        "broker": "HEADWAY",
+        "account_id": "6475712",
+        "server": "Headway-Live",
+        "account_trade_mode": "REAL",
+        "account_snapshot_usable": True,
+        "trading_allowed": True,
+        "connected": True,
+        "authenticated": True,
+    }
+    execution_commands.initialise_live_quick_permission_schema()
+    now = execution_commands._now().isoformat()
+    with command_db() as db:
+        db.execute(
+            """INSERT INTO live_quick_execution_permissions
+               (profile_id, broker, account_id, server_name, armed, risk_percent, armed_at, updated_at)
+               VALUES (?, ?, ?, ?, 1, 0.20, ?, ?)""",
+            ("default", "HEADWAY", "6475712", "Headway-Live", now, now),
+        )
+    monkeypatch.setattr(execution_commands, "get_profile_broker", lambda *_: binding)
+    monkeypatch.setattr(execution_commands, "get_bridge_status", lambda *_: bridge)
+
+    permission = execution_commands.read_live_quick_execution_permission("default")
+    assert permission["armed"] is False
+    assert permission["configured_armed"] is False
+    with command_db() as db:
+        row = db.execute(
+            "SELECT armed FROM live_quick_execution_permissions WHERE profile_id=?",
+            ("default",),
+        ).fetchone()
+    assert row["armed"] == 0
