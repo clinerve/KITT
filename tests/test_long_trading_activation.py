@@ -137,6 +137,8 @@ def test_stored_real_long_permission_is_revoked(long_db):
     permission = ownership.read_live_long_execution_permission("profile-a")
     assert permission["armed"] is False
     assert permission["configured_armed"] is False
+    with pytest.raises(ValueError, match="Real-account execution is disabled"):
+        ownership.arm_live_long_execution("profile-a", armed=True, risk_percent=0.20)
     with ownership.get_connection() as db:
         row = db.execute(
             "SELECT armed FROM live_long_execution_permissions WHERE profile_id='profile-a'"
