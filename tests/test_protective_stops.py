@@ -252,3 +252,36 @@ def test_stop_repair_preserves_a_more_protective_existing_take_profit(monitor_db
     )
     assert result["repair_queued_count"] == 1
     assert queued[0]["take_profit"] == pytest.approx(1.1040)
+
+
+
+def test_missing_sell_stop_restores_original_sell_protection(monitor_db, monkeypatch):
+    monitor_db.execute("""
+        INSERT INTO quick_session_execution_ownership
+        VALUES ('session-1','profile-a','HEADWAY','12345','Headway-Demo',
+                123456,'KQABCDEF1234','2026-12-13T00:00:00+00:00')
+    """)
+    comment = "KQABCDEF1234:123456789012"
+    monitor_db.execute("""
+        INSERT INTO mt5_execution_commands
+        VALUES ('command-sell','profile-a','HEADWAY','12345','Headway-Demo',
+                'OPEN','QUICK',NULL,'session-1',123456,?,'EURUSD','SELL','EXECUTED',1.1010,1.0970,
+                '2026-12-13T00:00:00+00:00')
+    """, (comment,))
+    position = {
+        "ticket": "90002", "position_id": "90002",
+        "symbol": "EURUSD", "direction": "SELL",
+        "volume": 0.10, "price_open": 1.1000,
+        "price_current": 1.0990, "stop_loss": None,
+        "take_profit": 1.0970, "profit": 10.0, "swap": 0.0,
+        "magic": 123456, "comment": comment,
+    }
+    queued = []
+    monkeypatch.setattr(protective_stops, "queue_demo_position_management",
+                        lambda *args, **kwargs: queued.append(kwargs) or {"command_id": "repair-sell"})
+    result = protective_stops.audit_protective_stops(
+        "profile-a", bridge=_bridge([position]),
+    )
+    assert result["repair_queued_count"] == 1
+    assert queued[0]["stop_loss"] == pytest.approx(1.1010)
+    assert queued[0]["take_profit"] == pytest.approx(1.0970)
