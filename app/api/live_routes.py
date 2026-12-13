@@ -621,7 +621,51 @@ async def bridge_heartbeat(profile_id: str, payload: BridgeHeartbeatRequest, req
     for symbol in ("EURUSD", "XAUUSD"):
         try:
             session = get_market_session_from_bridge(symbol, bridge)
-            market_sessions.append(record_market_session_state(session))
+            recorded = record_market_session_state(session)
+            state = str(session.get("state") or "UNKNOWN").upper()
+            if state in {"CLOSED", "DAILY_BREAK", "WEEKEND_CLOSED", "HOLIDAY_CLOSED"}:
+                display = {
+                    "market_status": "MARKET_CLOSED",
+                    "feed_health": "UPDATES_NOT_EXPECTED",
+                    "market_updates_expected": False,
+                    "treat_stale_quotes_as_market_closed": True,
+                }
+            elif state == "DISCONNECTED":
+                display = {
+                    "market_status": "MT5_DISCONNECTED",
+                    "feed_health": "CONNECTION_FAILURE",
+                    "market_updates_expected": False,
+                    "treat_stale_quotes_as_market_closed": False,
+                }
+            elif state == "UNKNOWN":
+                display = {
+                    "market_status": "MARKET_STATE_UNKNOWN",
+                    "feed_health": "UNVERIFIED",
+                    "market_updates_expected": False,
+                    "treat_stale_quotes_as_market_closed": False,
+                }
+            elif state == "PRE_CLOSE":
+                display = {
+                    "market_status": "MARKET_PRE_CLOSE",
+                    "feed_health": "MONITORING",
+                    "market_updates_expected": True,
+                    "treat_stale_quotes_as_market_closed": False,
+                }
+            elif state == "REOPENING":
+                display = {
+                    "market_status": "MARKET_REOPENING",
+                    "feed_health": "RECOVERY_PENDING",
+                    "market_updates_expected": True,
+                    "treat_stale_quotes_as_market_closed": False,
+                }
+            else:
+                display = {
+                    "market_status": "MARKET_OPEN",
+                    "feed_health": "LIVE_MONITORING",
+                    "market_updates_expected": True,
+                    "treat_stale_quotes_as_market_closed": False,
+                }
+            market_sessions.append({**recorded, **display})
         except (ValueError, RuntimeError) as session_error:
             # Session bookkeeping must never reject otherwise valid signed telemetry.
             market_sessions.append({
