@@ -634,3 +634,17 @@ def test_mql5_definitive_symbol_and_tick_preflight_failures_release_command_rese
     marker_write = execute.index("GlobalVariableSet(marker")
     order_send = execute.index("bool sent=OrderSend(request,result)")
     assert symbol_failure < symbol_rejection < tick_failure < tick_rejection < marker_write < order_send
+
+
+
+def test_mql5_stop_recovery_replaces_only_missing_or_wrong_side_stops():
+    module = (SOURCE.parent / "KITT_DemoExecution.mqh").read_text(encoding="utf-8")
+    start = module.index('if(action=="MODIFY")')
+    end = module.index('else if(action=="CLOSE")', start)
+    modify = module[start:end]
+    assert '(old_sl>0&&old_sl<tick.bid&&new_sl<=old_sl)' in modify
+    assert '(old_sl>tick.ask&&new_sl>=old_sl)' in modify
+    assert 'new_sl>=tick.bid' in modify
+    assert 'new_sl<=tick.ask' in modify
+    assert 'tick.bid-new_sl<distance' in modify
+    assert 'new_sl-tick.ask<distance' in modify
