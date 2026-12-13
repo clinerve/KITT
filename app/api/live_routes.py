@@ -26,6 +26,7 @@ from app.services.setup_engine import market_data_freshness
 from app.services.quick_session_ownership import reconcile_active_quick_broker_sessions
 from app.services.long_trading_ownership import (arm_live_long_execution, read_live_long_execution_permission, reconcile_long_position_ledger, bind_long_trading_account, get_long_trading_ownership, read_long_trading_risk_limits, set_long_trading_risk_limits, read_long_trading_activation, set_long_trading_activation)
 from app.live.signal_delivery import acknowledge_signal, poll_signals
+from app.live.account_risk import evaluate_account_wide_risk
 from app.live.execution_commands import (
     acknowledge_demo_execution_command, poll_demo_execution_commands,
     reconcile_demo_execution_commands, get_execution_command_reconciliation_status,
@@ -690,6 +691,12 @@ async def bridge_heartbeat(profile_id: str, payload: BridgeHeartbeatRequest, req
             "order_submission_enabled": False,
         }
     long_reconciliation = None
+    history = {
+        "connected": False, "deals": [], "deal_count": 0,
+        "deal_history_truncated": True,
+        "deal_history_audit_truncated": True,
+        "deal_history_audit_lookback_hours": 0,
+    }
     try:
         history = get_bridge_deal_history(profile_id, limit=10000)
         if broker_deal_history_is_complete(payload, history):
@@ -717,6 +724,18 @@ async def bridge_heartbeat(profile_id: str, payload: BridgeHeartbeatRequest, req
         "rejected_batches": 0, "results": [],
     }
     current_bridge = get_bridge_status(profile_id)
+    try:
+        account_risk = evaluate_account_wide_risk(
+            profile_id, current_bridge, history,
+        )
+    except Exception as risk_error:
+        account_risk = {
+            "status": "blocked",
+            "new_positions_allowed": False,
+            "blockers": ["ACCOUNT_WIDE_RISK_EVIDENCE_UNAVAILABLE"],
+            "reason": str(risk_error)[:240],
+            "order_submission_enabled": False,
+        }
     account_snapshot_complete = (
         payload.terminal_connected is True
         and payload.authenticated is True
@@ -790,6 +809,8 @@ async def bridge_heartbeat(profile_id: str, payload: BridgeHeartbeatRequest, req
                 blockers.append("FRESH_CLOSED_CANDLES_REQUIRED")
             if execution_status.get("unresolved_count", 0):
                 blockers.append("QUICK_LONG_EXECUTION_COMMANDS_UNRESOLVED")
+            if account_risk.get("new_positions_allowed") is not True:
+                blockers.append("ACCOUNT_WIDE_RISK_GUARD_BLOCKED")
             owner_requirements = recovery_owner_requirements(
                 long_required, quick_position_ready, long_ready,
             )
@@ -817,6 +838,7 @@ async def bridge_heartbeat(profile_id: str, payload: BridgeHeartbeatRequest, req
                 "candles_expected": market_open,
                 "quotes_expected": market_open,
                 "execution_command_reconciliation": execution_status,
+                "account_wide_risk": account_risk,
                 "quick_position_reconciliation": quick_position_reconciliation,
                 "long_trading_required": long_required,
                 **owner_requirements,
@@ -846,6 +868,7 @@ async def bridge_heartbeat(profile_id: str, payload: BridgeHeartbeatRequest, req
             "market_sessions": market_sessions,
             "execution_reconciliation": execution_reconciliation,
             "execution_reconciliation_status": execution_status,
+            "account_wide_risk": account_risk,
             "quick_position_reconciliation": quick_position_reconciliation,
             "long_position_reconciliation": long_reconciliation,
             "market_recovery": recovery_states,
