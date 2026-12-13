@@ -11,7 +11,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from threading import Lock
 
-ROUTE = re.compile(r"^/live-api/profiles/(?P<profile>[A-Za-z0-9_-]{1,64})/bridge/(?P<route>heartbeat|signals/poll|signals/ack|execution/poll|execution/ack)$")
+ROUTE = re.compile(r"^/live-api/profiles/(?P<profile>[A-Za-z0-9_-]{1,64})/bridge/(?P<route>discovery|heartbeat|signals/poll|signals/ack|execution/poll|execution/ack)$")
 NONCE = re.compile(r"^[A-Za-z0-9_-]{16,128}$")
 MAX_BODY = 8 * 1024 * 1024
 MT5_LOCK = Lock()
@@ -72,11 +72,22 @@ def validate(data: dict, secret: str, profile: str, account: dict, now: int | No
     broker = classify_broker(server, str(account.get("company") or ""))
     if not login.isdigit() or not server or not broker:
         raise ValueError("MT5 account unavailable or broker unrecognized")
-    if route.group("route") == "heartbeat":
+    route_name = route.group("route")
+    if route_name in {"discovery", "heartbeat"}:
         if (str(payload.get("account_id") or "") != login or payload.get("server") != server
-                or payload.get("broker") != broker or payload.get("authenticated") is not True):
-            raise ValueError("heartbeat identity does not match active MT5 account")
-    if route.group("route").startswith("execution/") and str(account.get("trade_mode")) != "0":
+                or payload.get("broker") != broker):
+            raise ValueError(f"{route_name} identity does not match active MT5 account")
+    if route_name == "heartbeat" and payload.get("authenticated") is not True:
+        raise ValueError("heartbeat identity does not match active MT5 account")
+    if route_name == "discovery":
+        expected_mode = {"0": "DEMO", "1": "CONTEST", "2": "REAL"}.get(str(account.get("trade_mode")), "UNKNOWN")
+        terminal_id = payload.get("terminal_id")
+        if (payload.get("platform") != "MT5"
+                or not isinstance(terminal_id, str)
+                or not 16 <= len(terminal_id) <= 128
+                or payload.get("account_trade_mode") != expected_mode):
+            raise ValueError("discovery terminal identity does not match active MT5 account")
+    if route_name.startswith("execution/") and str(account.get("trade_mode")) != "0":
         raise ValueError("execution signing is locked to MT5 demo accounts")
     return signature(secret, timestamp, nonce, "POST", path, body)
 
