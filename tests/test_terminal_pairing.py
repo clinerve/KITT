@@ -14,7 +14,6 @@ def pairing_profile():
     with get_connection() as db:
         db.execute("DELETE FROM live_terminal_pairing_audit WHERE profile_id=?", (profile_id,))
         db.execute("DELETE FROM live_terminal_discoveries WHERE profile_id=?", (profile_id,))
-        db.execute("DELETE FROM live_bridge_heartbeats WHERE profile_id=?", (profile_id,))
         db.execute("DELETE FROM live_broker_profiles WHERE profile_id=?", (profile_id,))
 
 def identity(**overrides):
