@@ -27,6 +27,42 @@ class SignerTests(unittest.TestCase):
         self.assertEqual(result, signature("x" * 40, "123", request["nonce"], "POST",
                                            request["path"], request["body"].encode()))
 
+    def test_valid_demo_discovery_signature(self):
+        request = self.request("discovery", {
+            "broker": "HEADWAY", "account_id": "6475712",
+            "terminal_id": "a" * 32, "server": "Headway-Demo",
+            "account_trade_mode": "DEMO", "platform": "MT5",
+        })
+        result = validate(request, "x" * 40, "default", self.account, now=123)
+        self.assertEqual(len(result), 64)
+
+    def test_discovery_rejects_different_account_or_terminal_identity(self):
+        request = self.request("discovery", {
+            "broker": "HEADWAY", "account_id": "9999999",
+            "terminal_id": "a" * 32, "server": "Headway-Demo",
+            "account_trade_mode": "DEMO", "platform": "MT5",
+        })
+        with self.assertRaisesRegex(ValueError, "discovery identity"):
+            validate(request, "x" * 40, "default", self.account, now=123)
+
+    def test_discovery_rejects_invalid_terminal_fingerprint(self):
+        request = self.request("discovery", {
+            "broker": "HEADWAY", "account_id": "6475712",
+            "terminal_id": "short", "server": "Headway-Demo",
+            "account_trade_mode": "DEMO", "platform": "MT5",
+        })
+        with self.assertRaisesRegex(ValueError, "terminal identity"):
+            validate(request, "x" * 40, "default", self.account, now=123)
+
+    def test_discovery_rejects_account_mode_mismatch(self):
+        request = self.request("discovery", {
+            "broker": "HEADWAY", "account_id": "6475712",
+            "terminal_id": "a" * 32, "server": "Headway-Demo",
+            "account_trade_mode": "REAL", "platform": "MT5",
+        })
+        with self.assertRaisesRegex(ValueError, "terminal identity"):
+            validate(request, "x" * 40, "default", self.account, now=123)
+
     def test_account_mismatch_rejected(self):
         request = self.request(payload={"account_id": "1", "server": "Headway-Demo",
                                         "broker": "HEADWAY", "authenticated": True})
