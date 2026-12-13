@@ -212,7 +212,8 @@ def get_market_session_from_bridge(
         )
         return session
     broker_now = datetime.fromtimestamp(server_time_msc / 1000.0, tz=timezone.utc)
-    if abs((current.astimezone(timezone.utc) - broker_now).total_seconds()) > 180:
+    broker_clock_age = (current.astimezone(timezone.utc) - broker_now).total_seconds()
+    if broker_clock_age < -60 or broker_clock_age > 180:
         session = get_market_session(canonical, now=current)
         session.update(
             state="UNKNOWN", reason="MT5_SERVER_CLOCK_STALE",
