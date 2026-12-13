@@ -250,6 +250,24 @@ class ExecutionCommandAcknowledgementRequest(BaseModel):
     reason: str = Field(default="", max_length=240)
 
 
+class BrokerMarketSessionSnapshot(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    symbol: Literal["EURUSD", "XAUUSD"]
+    broker_symbol: str = Field(min_length=1, max_length=40)
+    schedule_known: bool
+    session_open: bool | None = None
+    server_time_msc: int = Field(gt=0)
+    schedule_source: Literal["MT5_SYMBOL_SESSIONS"] = "MT5_SYMBOL_SESSIONS"
+
+    @model_validator(mode="after")
+    def validate_session_evidence(self):
+        if self.schedule_known and self.session_open is None:
+            raise ValueError("Known MT5 session schedules must report open or closed.")
+        if not self.schedule_known and self.session_open is not None:
+            raise ValueError("Unknown MT5 session schedules cannot claim open or closed.")
+        return self
+
+
 class BridgeHeartbeatRequest(BaseModel):
     broker: Literal["EXNESS", "HEADWAY"]
     account_id: str = Field(min_length=1, max_length=120)
@@ -266,6 +284,8 @@ class BridgeHeartbeatRequest(BaseModel):
     server: str | None = Field(default=None, max_length=120)
     platform: Literal["MT5"] = "MT5"
     instruments: list[InstrumentSnapshot] = Field(default_factory=list, max_length=2)
+    # Independent of quotes: MT5 must report scheduled sessions even when no tick exists.
+    market_sessions: list[BrokerMarketSessionSnapshot] = Field(default_factory=list, max_length=2)
     instrument_errors: dict[str, str] = Field(default_factory=dict)
     candle_batches: list[MT5CandleBatch] = Field(default_factory=list, max_length=16)
     positions: list[MT5PositionSnapshot] = Field(default_factory=list, max_length=500)
@@ -282,6 +302,11 @@ class BridgeHeartbeatRequest(BaseModel):
 
     @model_validator(mode="after")
     def validate_candle_batch_keys(self):
+        session_symbols = [item.symbol for item in self.market_sessions]
+        if len(session_symbols) != len(set(session_symbols)):
+            raise ValueError("Heartbeat contains duplicate broker market-session symbols.")
+        if self.market_sessions and not (self.authenticated and self.terminal_connected):
+            raise ValueError("Disconnected or unauthenticated heartbeats cannot report broker session schedules.")
         keys = [(item.symbol, item.timeframe) for item in self.candle_batches]
         if len(keys) != len(set(keys)):
             raise ValueError("Heartbeat contains duplicate symbol/timeframe candle batches.")
@@ -520,18 +545,58 @@ async def bridge_heartbeat(profile_id: str, payload: BridgeHeartbeatRequest, req
     market_sessions = []
     for symbol in ("EURUSD", "XAUUSD"):
         try:
+            broker_session = next((item for item in payload.market_sessions if item.symbol == symbol), None)
             instrument = next((item for item in payload.instruments if item.symbol == symbol), None)
             broker_session_open = (
-                instrument.trade_session_open
+                broker_session.session_open
                 if (
                     payload.terminal_connected is True
                     and payload.authenticated is True
-                    and instrument is not None
-                    and instrument.trade_session_known
+                    and broker_session is not None
+                    and broker_session.schedule_known is True
                 )
-                else None
+                else (
+                    instrument.trade_session_open
+                    if (
+                        payload.terminal_connected is True
+                        and payload.authenticated is True
+                        and instrument is not None
+                        and instrument.trade_session_known
+                    )
+                    else None
+                )
             )
             session = get_market_session(symbol, broker_session_open=broker_session_open)
+            if broker_session is not None and broker_session.schedule_known:
+                session["broker_symbol"] = broker_session.broker_symbol
+                session["broker_server_time_msc"] = broker_session.server_time_msc
+                session["schedule_source"] = "MT5_SYMBOL_SESSIONS"
+                if broker_session.session_open is False and session["reason"] != "WEEKEND_CLOSURE":
+                    session.update(
+                        state="DAILY_BREAK",
+                        reason="BROKER_SYMBOL_SESSION_BREAK",
+                        new_positions_allowed=False,
+                        existing_positions_policy="PRESERVE_AND_RECONCILE",
+                        resume_requires=["fresh_quotes", "position_reconciliation", "valid_candles"],
+                    )
+                elif broker_session.session_open is True:
+                    session["state"] = "OPEN"
+                    session["reason"] = "BROKER_SYMBOL_SESSION_OPEN"
+                    session["new_positions_allowed"] = True
+                    session["existing_positions_policy"] = "NORMAL_RISK_MANAGEMENT"
+            elif payload.terminal_connected is not True or payload.authenticated is not True:
+                session.update(
+                    state="DISCONNECTED", reason="MT5_TERMINAL_DISCONNECTED",
+                    schedule_source="NONE", new_positions_allowed=False,
+                    existing_positions_policy="PRESERVE_AND_RECONCILE",
+                )
+            elif payload.market_sessions:
+                session.update(
+                    state="UNKNOWN", reason="BROKER_SESSION_SCHEDULE_UNKNOWN",
+                    schedule_source="MT5_SYMBOL_SESSIONS_UNAVAILABLE",
+                    new_positions_allowed=False,
+                    existing_positions_policy="PRESERVE_AND_RECONCILE",
+                )
             market_sessions.append(record_market_session_state(session))
         except (ValueError, RuntimeError) as session_error:
             # Session bookkeeping must never reject otherwise valid signed telemetry.
