@@ -68,3 +68,44 @@ def test_demo_position_open_rejects_invalid_concurrent_limit(tmp_path, monkeypat
             stop_loss=1.09,
             max_open_positions=True,
         )
+
+
+
+def test_demo_aggregate_risk_cap_is_atomic_under_concurrent_entries(tmp_path, monkeypatch):
+    monkeypatch.setattr(
+        demo_account,
+        "DATABASE_PATH",
+        tmp_path / "demo-aggregate-risk.db",
+    )
+    demo_account.initialise_demo_schema()
+    account = demo_account.create_demo_account(
+        name="Aggregate Risk Concurrency",
+        starting_balance=10_000,
+        leverage_ceiling=10,
+        max_position_risk_percent=1.0,
+    )
+
+    def attempt_open():
+        try:
+            demo_account.open_simulated_position(
+                account_id=account["id"],
+                symbol="EURUSD",
+                direction="BUY",
+                quantity=10_000,
+                entry_price=1.1,
+                leverage=10,
+                stop_loss=1.09,
+                target_price=1.12,
+            )
+            return "opened"
+        except ValueError as error:
+            return str(error)
+
+    with ThreadPoolExecutor(max_workers=3) as pool:
+        results = list(pool.map(lambda _index: attempt_open(), range(3)))
+
+    assert results.count("opened") == 2
+    assert sum("aggregate open stop exposure" in str(item) for item in results) == 1
+    metrics = demo_account.account_metrics(account["id"])
+    assert metrics["open_risk_r"] == pytest.approx(2.0)
+    assert metrics["open_positions"] == 2
