@@ -1945,3 +1945,66 @@ def test_long_entry_respects_account_wide_quick_pending_risk_reservation(
             WHERE owner_strategy='LONG' AND command_type='OPEN'
         """).fetchone()[0]
     assert long_count == 0
+
+
+
+def test_daily_loss_halts_queued_open_delivery_but_keeps_close_management_available(
+    command_db, demo_account, monkeypatch,
+):
+    now = datetime.now(timezone.utc)
+    future = (now + timedelta(minutes=2)).isoformat()
+    with command_db() as db:
+        db.execute("""
+            INSERT INTO mt5_execution_commands (
+                command_id,profile_id,signal_id,broker,account_id,server_name,
+                command_type,position_ticket,close_volume,position_magic,position_comment,
+                symbol,direction,volume,entry_price,max_entry_deviation,stop_loss,take_profit,
+                risk_percent,risk_cash,estimated_margin,state,expires_at,created_at,updated_at
+            ) VALUES (
+                'queued-open-loss','profile-a','queued-open-loss','HEADWAY','12345','Headway-Demo',
+                'OPEN',NULL,NULL,NULL,NULL,'EURUSD','BUY',0.22,1.1000,0.0005,1.0990,1.1020,
+                0.25,25,220,'QUEUED',?,?,?
+            )
+        """, (future, now.isoformat(), now.isoformat()))
+        db.execute("""
+            INSERT INTO mt5_execution_commands (
+                command_id,profile_id,signal_id,broker,account_id,server_name,
+                command_type,position_ticket,close_volume,position_magic,position_comment,
+                symbol,direction,volume,entry_price,max_entry_deviation,stop_loss,take_profit,
+                risk_percent,risk_cash,estimated_margin,state,expires_at,created_at,updated_at
+            ) VALUES (
+                'queued-close-loss','profile-a','position:90001:close-loss','HEADWAY','12345','Headway-Demo',
+                'CLOSE','90001',0.22,123456,'KQABCDEF1234','EURUSD','BUY',0.22,1.1000,0.0,
+                1.0990,1.1020,0,0,0,'QUEUED',?,?,?
+            )
+        """, (future, now.isoformat(), now.isoformat()))
+
+    monkeypatch.setattr(commands, "get_bridge_deal_history", lambda profile_id, limit=500, **kwargs: {
+        "connected": True,
+        "deals": [{
+            "ticket": "daily-loss-deal",
+            "time_msc": int(now.timestamp() * 1000),
+            "profit": -60.0, "commission": -10.0, "swap": 0.0, "fee": -5.0,
+        }],
+        "deal_count": 1,
+        "deal_history_truncated": False,
+        "deal_history_audit_truncated": False,
+        "deal_history_audit_lookback_hours": 2160,
+    })
+
+    result = commands.poll_demo_execution_commands(
+        "profile-a", terminal_id="terminal-risk-guard",
+    )
+    assert result["open_entry_delivery_blocked"] is True
+    assert result["account_wide_risk"]["daily_loss_r"] == pytest.approx(3.0)
+    assert result["count"] == 1
+    assert result["commands"][0]["command_type"] == "CLOSE"
+    with command_db() as db:
+        states = {
+            row["command_id"]: row["state"]
+            for row in db.execute(
+                "SELECT command_id,state FROM mt5_execution_commands"
+            ).fetchall()
+        }
+    assert states["queued-open-loss"] == "QUEUED"
+    assert states["queued-close-loss"] == "DELIVERED"
