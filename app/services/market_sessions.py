@@ -138,6 +138,111 @@ def get_market_session(
     }
 
 
+def get_market_session_from_bridge(
+    symbol: str,
+    bridge_snapshot: dict,
+    *,
+    now: datetime | None = None,
+) -> dict:
+    """Resolve one symbol's session from authenticated MT5 evidence.
+
+    Missing/stale broker evidence fails closed. Legacy bridge clients retain
+    the explicitly estimated weekly fallback only when they do not send the
+    independent market_sessions field at all.
+    """
+    canonical = str(symbol or "").strip().upper()
+    if canonical not in SUPPORTED_SYMBOLS:
+        raise ValueError("Unsupported instrument.")
+    current = now or datetime.now(timezone.utc)
+    if current.tzinfo is None:
+        raise ValueError("Session clock must be timezone-aware.")
+    if not isinstance(bridge_snapshot, dict) or bridge_snapshot.get("connected") is not True or bridge_snapshot.get("authenticated") is not True:
+        session = get_market_session(canonical, now=current)
+        session.update(
+            state="DISCONNECTED", reason="MT5_CONNECTION_NOT_VERIFIED",
+            schedule_source="NONE", new_positions_allowed=False,
+            existing_positions_policy="PRESERVE_AND_RECONCILE",
+        )
+        return session
+
+    sessions = bridge_snapshot.get("market_sessions")
+    if sessions is None or sessions == []:
+        # Backward compatibility for old EAs. This is explicitly not broker
+        # authority and cannot bypass quote/candle/reconciliation gates.
+        instrument = next(
+            (item for item in bridge_snapshot.get("instruments", [])
+             if item.get("symbol") == canonical), {},
+        )
+        known = instrument.get("trade_session_known") is True
+        value = instrument.get("trade_session_open") if known else None
+        return get_market_session(canonical, now=current, broker_session_open=value)
+
+    snapshot = next(
+        (item for item in sessions if isinstance(item, dict) and item.get("symbol") == canonical),
+        None,
+    )
+    if snapshot is None or snapshot.get("schedule_known") is not True:
+        session = get_market_session(canonical, now=current)
+        session.update(
+            state="UNKNOWN", reason="MT5_SYMBOL_SESSION_UNKNOWN",
+            schedule_source="MT5_SYMBOL_SESSIONS_UNAVAILABLE",
+            new_positions_allowed=False,
+            existing_positions_policy="PRESERVE_AND_RECONCILE",
+        )
+        return session
+
+    server_time_msc = snapshot.get("server_time_msc")
+    if isinstance(server_time_msc, bool) or not isinstance(server_time_msc, int) or server_time_msc <= 0:
+        session = get_market_session(canonical, now=current)
+        session.update(
+            state="UNKNOWN", reason="MT5_SERVER_CLOCK_INVALID",
+            schedule_source="MT5_SYMBOL_SESSIONS_INVALID",
+            new_positions_allowed=False,
+            existing_positions_policy="PRESERVE_AND_RECONCILE",
+        )
+        return session
+    broker_now = datetime.fromtimestamp(server_time_msc / 1000.0, tz=timezone.utc)
+    if abs((current.astimezone(timezone.utc) - broker_now).total_seconds()) > 180:
+        session = get_market_session(canonical, now=current)
+        session.update(
+            state="UNKNOWN", reason="MT5_SERVER_CLOCK_STALE",
+            schedule_source="MT5_SYMBOL_SESSIONS_STALE",
+            new_positions_allowed=False,
+            existing_positions_policy="PRESERVE_AND_RECONCILE",
+        )
+        return session
+
+    is_open = snapshot.get("session_open")
+    if not isinstance(is_open, bool):
+        session = get_market_session(canonical, now=broker_now)
+        session.update(
+            state="UNKNOWN", reason="MT5_SESSION_VALUE_INVALID",
+            schedule_source="MT5_SYMBOL_SESSIONS_INVALID",
+            new_positions_allowed=False,
+            existing_positions_policy="PRESERVE_AND_RECONCILE",
+        )
+        return session
+
+    if is_open:
+        session = get_market_session(canonical, now=broker_now, broker_session_open=True)
+        session.update(reason="BROKER_SYMBOL_SESSION_OPEN", schedule_source="MT5_SYMBOL_SESSIONS")
+    else:
+        baseline = get_market_session(canonical, now=broker_now)
+        is_weekend = baseline.get("reason") == "WEEKEND_CLOSURE"
+        session = baseline
+        session.update(
+            state="WEEKEND_CLOSED" if is_weekend else "DAILY_BREAK",
+            reason="BROKER_WEEKLY_SESSION_CLOSED" if is_weekend else "BROKER_SYMBOL_SESSION_BREAK",
+            schedule_source="MT5_SYMBOL_SESSIONS",
+            new_positions_allowed=False,
+            existing_positions_policy="PRESERVE_AND_RECONCILE",
+            resume_requires=["fresh_quotes", "position_reconciliation", "valid_candles"],
+        )
+    session["broker_symbol"] = snapshot.get("broker_symbol")
+    session["broker_server_time_msc"] = server_time_msc
+    return session
+
+
 def build_market_session_policy(
     session: dict,
     *,
