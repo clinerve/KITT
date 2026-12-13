@@ -114,4 +114,6 @@ git diff --check
 - Missing data is represented as unavailable; KITT must not invent candles, prices, volume, spread or account values.
 - Backtest and strategy results are research observations, not promises of future performance.
 
+For secure phone access to a Windows-hosted KITT instance, see [Private Windows-to-phone dashboard access](docs/REMOTE_ACCESS_WINDOWS.md).
+
 See [KITT completion roadmap](docs/KITT_COMPLETION_ROADMAP.md) for the seven-milestone status and release acceptance criteria.
