@@ -529,25 +529,29 @@
     };
     const feedback = document.getElementById("liveBrokerFeedback");
     try {
-      const [options, bindingData, integration, bridgeData, quickPermission] = await Promise.all([
-        getJson("/live-api/brokers"),
+      const [bindingData, integration, bridgeData, quickPermission, pendingData] = await Promise.all([
         getJson("/live-api/profiles/default/broker"),
         getJson("/live-api/status"),
         getJson("/live-api/profiles/default/bridge/status"),
-        getJson("/live-api/profiles/default/quick-execution/permission")
+        getJson("/live-api/profiles/default/quick-execution/permission"),
+        getJson("/live-api/profiles/default/bridge/discovery/pending")
       ]);
       const binding = bindingData.binding || {};
-      const brokerSelect = document.getElementById("liveBrokerSelect");
-      const accountInput = document.getElementById("liveAccountId");
-      const serverInput = document.getElementById("liveServerName");
-      if (brokerSelect) {
-        brokerSelect.innerHTML = (options.brokers || []).map(item =>
-          `<option value="${escapeHtml(item.id)}">${escapeHtml(item.label)}</option>`
-        ).join("");
-        if (binding.broker) brokerSelect.value = binding.broker;
+      const pendingHost = document.getElementById("terminalPairingRequests");
+      const pending = pendingData.discoveries || [];
+      if (pendingHost) {
+        pendingHost.innerHTML = pending.length ? pending.map(item => `
+          <div class="notice" style="margin-top:10px">
+            <strong>${escapeHtml(item.broker)} · ${escapeHtml(item.account_trade_mode)} account</strong>
+            <div class="metric-note">Login ${escapeHtml(item.account_id)} · ${escapeHtml(item.server_name)}</div>
+            <div class="metric-note">Terminal ${escapeHtml(item.terminal_id)}</div>
+            <div class="metric-note">Expires ${escapeHtml(new Date(item.expires_at).toLocaleString())}</div>
+            <div style="display:flex;gap:8px;margin-top:10px">
+              <button class="btn btn-primary" data-pairing-approve="${escapeHtml(item.request_id)}">Approve this MT5 account</button>
+              <button class="btn btn-secondary" data-pairing-reject="${escapeHtml(item.request_id)}">Reject</button>
+            </div>
+          </div>`).join("") : '<p class="form-help">No pending terminal approval requests. Keep MT5 and the KITT EA running; discovery refreshes automatically.</p>';
       }
-      if (accountInput && binding.account_id) accountInput.value = binding.account_id;
-      if (serverInput && binding.server_name) serverInput.value = binding.server_name;
       updateBridgeSetupCommands();
       setText("liveEnvironmentStatus", "LIVE mode enabled and selectable");
       setText("liveAdapterStatus", binding.broker
@@ -565,8 +569,10 @@
         : "Live Quick requires verified REAL account and explicit arming");
       if (feedback) {
         feedback.textContent = binding.broker
-          ? `Selected ${binding.broker} account ${binding.account_id}. Connection: ${binding.connection_status || "NOT_CONNECTED"}.`
-          : "Choose Exness or Headway and save one account binding for this profile.";
+          ? `Paired ${binding.broker} account ${binding.account_id} on ${binding.server_name || "unknown server"} · ${binding.connection_status || "NOT_CONNECTED"} · ${binding.account_trade_mode || "mode pending"}.`
+          : pending.length
+            ? "MT5 account detected. Review and approve the exact account below."
+            : "No MT5 account paired yet. Sign in through MT5 and attach the KITT EA to any chart.";
       }
     } catch (error) {
       if (feedback) feedback.textContent = `LIVE status could not be loaded: ${error.message}`;
@@ -583,23 +589,12 @@ function renderTrading() {
         )}
         <div class="grid grid-2">
           <section class="card">
-            <div class="card-header"><h3>Broker account selection</h3><span class="pill amber">Not connected</span></div>
-            <label class="field-label" for="liveBrokerSelect">Broker</label>
-            <select class="select" id="liveBrokerSelect">
-              <option value="HEADWAY">Headway</option>
-              <option value="EXNESS">Exness</option>
-            </select>
-            <label class="field-label" for="liveAccountId" style="margin-top:14px">MT5 account login / account ID</label>
-            <input class="input" id="liveAccountId" type="text" maxlength="120" autocomplete="off" placeholder="Enter numeric MT5 login">
-            <label class="field-label" for="liveServerName" style="margin-top:14px">Exact MT5 server name</label>
-            <input class="input" id="liveServerName" type="text" maxlength="120" autocomplete="off" placeholder="Example: Headway-Live">
-            <label class="toggle-row" style="margin-top:12px">
-              <span class="toggle-copy"><strong>Replace existing binding</strong><small>Required only when changing the currently selected broker account.</small></span>
-              <input id="liveReplaceBinding" type="checkbox">
-            </label>
-            <button class="btn btn-primary" id="saveLiveBroker" style="margin-top:14px">Save broker selection</button>
-            <p class="form-help">This stores broker, account ID and server identity only. Do not enter a trading password, investor password, API secret or 2FA code here.</p>
-            <div id="liveBrokerFeedback" class="notice" role="status" aria-live="polite">Loading broker options…</div>
+            <div class="card-header"><h3>MT5 account discovery</h3><span class="pill amber">Approval required</span></div>
+            <p class="card-subtitle">Log in to Headway or Exness inside MT5, attach the KITT Telemetry Bridge once, and enable Algo Trading. KITT reads the authenticated terminal identity; no broker password or manual account entry is needed.</p>
+            <div class="notice" id="liveBrokerFeedback" role="status" aria-live="polite">Waiting for the MT5 terminal to report its account identity…</div>
+            <div id="terminalPairingRequests" style="margin-top:14px">
+              <p class="form-help">No pending terminal approval requests.</p>
+            </div>
           </section>
           <section class="card">
             <div class="card-header"><h3>Secure MT5 login & bridge pairing</h3><span class="pill blue">Connection wizard</span></div>
@@ -669,6 +664,33 @@ function renderTrading() {
       } catch (_) {
         const feedback = document.getElementById("liveBrokerFeedback");
         if (feedback) feedback.textContent = "Clipboard access unavailable. Select and copy the commands manually.";
+      }
+      return;
+    }
+
+    const approvePairing = event.target.closest("[data-pairing-approve]");
+    const rejectPairing = event.target.closest("[data-pairing-reject]");
+    if (approvePairing || rejectPairing) {
+      const button = approvePairing || rejectPairing;
+      const requestId = button.dataset.pairingApprove || button.dataset.pairingReject;
+      const decision = approvePairing ? "approve" : "reject";
+      button.disabled = true;
+      const feedback = document.getElementById("liveBrokerFeedback");
+      try {
+        const response = await fetch(`/live-api/profiles/default/bridge/discovery/${decision}`, {
+          method: "POST",
+          headers: { "Content-Type": "application/json", "Accept": "application/json" },
+          body: JSON.stringify({ request_id: requestId })
+        });
+        const result = await response.json();
+        if (!response.ok) throw new Error(result.detail || `HTTP ${response.status}`);
+        if (feedback) feedback.textContent = decision === "approve"
+          ? "MT5 terminal pairing approved. Waiting for its next authenticated heartbeat."
+          : "MT5 terminal discovery rejected.";
+        await loadLiveTradingStatus();
+      } catch (error) {
+        if (feedback) feedback.textContent = `Pairing decision failed: ${error.message}`;
+        button.disabled = false;
       }
       return;
     }
