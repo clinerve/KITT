@@ -94,6 +94,7 @@ def _original_open_command(db, profile_id: str, binding: dict[str, Any],
 
 
 def audit_protective_stops(profile_id: str, *, bridge: dict[str, Any] | None = None,
+                           binding: dict[str, Any] | None = None,
                            repair_owned_positions: bool = True) -> dict[str, Any]:
     """Audit every supported MT5 position and queue only provable stop restoration.
 
@@ -123,7 +124,7 @@ def audit_protective_stops(profile_id: str, *, bridge: dict[str, Any] | None = N
             "order_submission_enabled": False,
         }
 
-    binding = get_profile_broker(profile_id)
+    binding = binding if isinstance(binding, dict) else get_profile_broker(profile_id)
     if (
         snapshot.get("broker") != binding.get("broker")
         or str(snapshot.get("account_id") or "") != str(binding.get("account_id") or "")
