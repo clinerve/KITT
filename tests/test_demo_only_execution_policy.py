@@ -3,7 +3,7 @@ from pathlib import Path
 from app.live import execution_commands
 
 
-def test_real_mt5_account_never_passes_backend_execution_gate():
+def test_real_mt5_account_never_passes_backend_execution_gate(monkeypatch):
     binding = {
         "broker": "HEADWAY",
         "account_id": "6475712",
@@ -19,6 +19,11 @@ def test_real_mt5_account_never_passes_backend_execution_gate():
         "connected": True,
         "authenticated": True,
     }
+
+    monkeypatch.setattr(
+        execution_commands, "read_live_quick_execution_permission",
+        lambda *_args, **_kwargs: {"armed": True},
+    )
 
     assert execution_commands._live_terminal(binding, bridge) is False
     assert execution_commands._position_management_terminal(
