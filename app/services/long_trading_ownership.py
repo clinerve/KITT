@@ -81,6 +81,7 @@ def initialise_long_trading_schema() -> None:
             symbol TEXT NOT NULL CHECK(symbol IN ('EURUSD','XAUUSD')),
             direction TEXT NOT NULL CHECK(direction IN ('BUY','SELL')),
             volume REAL NOT NULL CHECK(volume > 0),
+            original_volume REAL NOT NULL DEFAULT 0 CHECK(original_volume >= 0),
             entry_price REAL NOT NULL CHECK(entry_price > 0),
             status TEXT NOT NULL CHECK(status IN ('OPEN','CLOSED')),
             gross_pnl REAL NOT NULL DEFAULT 0,
@@ -96,6 +97,16 @@ def initialise_long_trading_schema() -> None:
         CREATE INDEX IF NOT EXISTS idx_long_ledger_status
         ON long_trading_position_ledger(profile_id, broker_account_id, status);
         """)
+        # Existing rows cannot safely reconstruct original size from a partial
+        # remaining volume. Keep 0 as explicitly unknown; never fabricate it.
+        columns = {row["name"] for row in db.execute(
+            "PRAGMA table_info(long_trading_position_ledger)"
+        ).fetchall()}
+        if "original_volume" not in columns:
+            db.execute(
+                "ALTER TABLE long_trading_position_ledger "
+                "ADD COLUMN original_volume REAL NOT NULL DEFAULT 0"
+            )
 
 
 def _same_identity(left: dict[str, Any], right: dict[str, Any]) -> bool:
@@ -513,6 +524,14 @@ def reconcile_long_position_ledger(profile_id: str, bridge_snapshot: dict[str, A
                 or volume <= 0 or price <= 0):
                 raise ValueError("Owned open position is missing valid instrument, direction, volume, entry price or finite P/L.")
             costs = totals.get(ticket, {})
+            prior = db.execute("""SELECT original_volume FROM long_trading_position_ledger
+                WHERE profile_id=? AND broker=? AND broker_account_id=?
+                AND lower(server_name)=lower(?) AND position_ticket=?""",
+                (profile_id, ownership["broker"], ownership["broker_account_id"],
+                 ownership["server_name"], ticket)).fetchone()
+            original_volume = float(costs.get("entry_volume", 0.0) or 0.0)
+            if original_volume <= 0 and prior is not None:
+                original_volume = float(prior["original_volume"] or 0.0)
             gross = float(costs.get("gross", 0)) + floating_profit
             commission = float(costs.get("commission", 0))
             # Realised swap from partial exits and current floating swap are
@@ -521,14 +540,16 @@ def reconcile_long_position_ledger(profile_id: str, bridge_snapshot: dict[str, A
             fees = float(costs.get("fees", 0))
             db.execute("""INSERT INTO long_trading_position_ledger
                 (profile_id,broker,broker_account_id,server_name,position_ticket,symbol,direction,volume,
-                 entry_price,status,gross_pnl,commission,swap,fees,net_pnl,opened_at,last_reconciled_at)
-                VALUES (?,?,?,?,?,?,?,?,?,'OPEN',?,?,?,?,?,?,?)
+                 original_volume,entry_price,status,gross_pnl,commission,swap,fees,net_pnl,opened_at,last_reconciled_at)
+                VALUES (?,?,?,?,?,?,?,?,?,?,'OPEN',?,?,?,?,?,?,?)
                 ON CONFLICT(profile_id,broker,broker_account_id,server_name,position_ticket) DO UPDATE SET
-                direction=excluded.direction,volume=excluded.volume,entry_price=excluded.entry_price,
-                gross_pnl=excluded.gross_pnl,commission=excluded.commission,swap=excluded.swap,
+                direction=excluded.direction,volume=excluded.volume,
+                original_volume=CASE WHEN long_trading_position_ledger.original_volume<=0
+                    THEN excluded.original_volume ELSE long_trading_position_ledger.original_volume END,
+                entry_price=excluded.entry_price,gross_pnl=excluded.gross_pnl,commission=excluded.commission,swap=excluded.swap,
                 fees=excluded.fees,net_pnl=excluded.net_pnl,last_reconciled_at=excluded.last_reconciled_at""",
                 (profile_id,ownership["broker"],ownership["broker_account_id"],ownership["server_name"],
-                 ticket,symbol,direction,volume,price,gross,commission,swap,fees,gross+commission+swap+fees,
+                 ticket,symbol,direction,volume,original_volume,price,gross,commission,swap,fees,gross+commission+swap+fees,
                  str(p.get("time") or now),now))
         # An absent ticket is evidence of closure only when MT5 confirms the
         # position snapshot was not truncated. Otherwise it may simply be omitted.
