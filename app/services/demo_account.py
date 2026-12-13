@@ -477,6 +477,7 @@ def _account_metrics_from_connection(account_id: str, db):
         "currency": account["currency"],
         "balance": round(balance, 2),
         "equity": round(equity, 2),
+        "unrealised_pnl": round(unrealised, 2),
         "peak_equity": round(peak_equity, 2),
         "drawdown_percent": round(drawdown_percent, 4),
         "daily_realised_pnl": round(daily_realised_pnl, 2),
@@ -606,7 +607,7 @@ def open_simulated_position(
         / 100
     )
 
-    if hypothetical_loss > risk_cap:
+    if hypothetical_loss > risk_cap + max(1e-8, risk_cap * 1e-9):
         raise ValueError(
             "Simulation rejected: hypothetical stop exposure "
             "exceeds the account's configured risk limit."
@@ -640,7 +641,7 @@ def open_simulated_position(
         if locked_risk_unit <= 0 or locked_metrics["open_risk_r"] + hypothetical_loss / locked_risk_unit > DEMO_MAX_OPEN_RISK_R + 1e-9:
             raise ValueError("Simulation rejected: aggregate open stop exposure would exceed the 2R limit.")
         locked_risk_cap = locked_risk_unit
-        if hypothetical_loss > locked_risk_cap:
+        if hypothetical_loss > locked_risk_cap + max(1e-8, locked_risk_cap * 1e-9):
             raise ValueError("Simulation rejected: hypothetical stop exposure exceeds the account's configured risk limit.")
         if margin_required > locked_metrics["free_margin"]:
             raise ValueError("Simulation rejected: insufficient virtual free margin.")
