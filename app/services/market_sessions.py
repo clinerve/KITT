@@ -177,15 +177,25 @@ def get_market_session_from_bridge(
         )
         return session
     if sessions is None or sessions == []:
-        # Backward compatibility for old EAs only. A current EA explicitly
-        # sending an empty schedule is UNKNOWN, never a weekly-estimate OPEN.
+        # Older EAs may still provide an authenticated session value alongside
+        # a live quote. Without that explicit evidence, never substitute the
+        # generic New York FX estimate for the broker's actual daily schedule.
         instrument = next(
             (item for item in bridge_snapshot.get("instruments", [])
              if item.get("symbol") == canonical), {},
         )
         known = instrument.get("trade_session_known") is True
         value = instrument.get("trade_session_open") if known else None
-        return get_market_session(canonical, now=current, broker_session_open=value)
+        if known and isinstance(value, bool):
+            return get_market_session(canonical, now=current, broker_session_open=value)
+        session = get_market_session(canonical, now=current)
+        session.update(
+            state="UNKNOWN", reason="MT5_BROKER_SESSION_EVIDENCE_UNAVAILABLE",
+            schedule_source="NONE",
+            new_positions_allowed=False,
+            existing_positions_policy="PRESERVE_AND_RECONCILE",
+        )
+        return session
 
     snapshot = next(
         (item for item in sessions if isinstance(item, dict) and item.get("symbol") == canonical),
