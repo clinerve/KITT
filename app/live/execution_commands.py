@@ -1295,10 +1295,10 @@ def queue_demo_position_management(
         new_sl = float(stop_loss)
         if direction == "BUY":
             if new_sl >= current or (0 < old_sl < current and new_sl <= old_sl):
-                raise ValueError("BUY stop modification must tighten a valid existing stop; an invalid stop may only be replaced by a valid protective level.")
+                raise ValueError("BUY stop modification must tighten protection on a valid existing stop; an invalid stop may only be replaced by a valid protective level.")
         else:
             if new_sl <= current or (old_sl > current and new_sl >= old_sl):
-                raise ValueError("SELL stop modification must tighten a valid existing stop; an invalid stop may only be replaced by a valid protective level.")
+                raise ValueError("SELL stop modification must tighten protection on a valid existing stop; an invalid stop may only be replaced by a valid protective level.")
         new_tp = old_tp if take_profit is None else float(take_profit)
         if not math.isfinite(new_tp) or new_tp <= 0:
             raise ValueError("A valid existing or replacement take-profit is required.")
