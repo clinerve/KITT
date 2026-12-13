@@ -186,39 +186,71 @@ def audit_protective_stops(profile_id: str, *, bridge: dict[str, Any] | None = N
                 unprotected += 1
                 continue
 
-            if actual_sl is not None and actual_sl > 0:
-                side_valid = actual_sl < current if direction == "BUY" else actual_sl > current
-                tick_aligned = abs(round(actual_sl / tick_size) * tick_size - actual_sl) <= tick_size * 0.01
-                if side_valid and tick_aligned:
-                    protected += 1
-                    findings.append({
-                        "ticket": ticket, "symbol": symbol,
-                        "status": "PROTECTED", "stop_loss": actual_sl,
-                        "repair": "NOT_REQUIRED",
-                    })
-                    continue
-
-            unprotected += 1
+            actual_side_valid = (
+                actual_sl is not None and actual_sl > 0
+                and (actual_sl < current if direction == "BUY" else actual_sl > current)
+            )
+            actual_tick_aligned = (
+                actual_sl is not None and actual_sl > 0
+                and abs(round(actual_sl / tick_size) * tick_size - actual_sl) <= tick_size * 0.01
+            )
+            actual_valid = actual_side_valid and actual_tick_aligned
             owner = _owner_for_position(db, profile_id, binding, snapshot, position)
+            original = (
+                _original_open_command(db, profile_id, binding, snapshot, position, owner)
+                if owner else None
+            )
+            original_sl = _number((original or {}).get("stop_loss"))
+            original_tp = _number((original or {}).get("take_profit"))
+
             finding = {
                 "ticket": ticket, "symbol": symbol,
-                "status": "STOP_MISSING" if actual_sl is None or actual_sl <= 0 else "STOP_INVALID",
+                "status": (
+                    "PROTECTED" if actual_valid
+                    else "STOP_MISSING" if actual_sl is None or actual_sl <= 0
+                    else "STOP_INVALID"
+                ),
                 "stop_loss": actual_sl,
                 "ownership": owner["strategy"] if owner else "UNVERIFIED",
                 "repair": "NOT_ATTEMPTED",
             }
+
+            if actual_valid:
+                if original is None or original_sl is None or original_sl <= 0:
+                    protected += 1
+                    finding["status"] = "PROTECTED_ORIGINAL_LEVEL_UNVERIFIED" if owner else "PROTECTED"
+                    findings.append(finding)
+                    continue
+                # A tighter broker stop is preserved. A weaker stop is restored
+                # only when the exact original level remains valid at current price.
+                less_protective = (
+                    actual_sl < original_sl - tick_size * 0.01
+                    if direction == "BUY"
+                    else actual_sl > original_sl + tick_size * 0.01
+                )
+                if not less_protective:
+                    protected += 1
+                    finding["status"] = (
+                        "PROTECTED_TIGHTER_THAN_ORIGINAL"
+                        if abs(actual_sl - original_sl) > tick_size * 0.01
+                        else "PROTECTED"
+                    )
+                    findings.append(finding)
+                    continue
+                finding["status"] = "STOP_WEAKENED_FROM_ORIGINAL"
+
+            unprotected += 1
             if owner is None:
                 finding["status"] = (
                     "MANUAL_OR_UNVERIFIED_POSITION_WITHOUT_VALID_STOP"
+                    if not actual_valid else "PROTECTED"
                 )
+                if actual_valid:
+                    unprotected -= 1
+                    protected += 1
                 findings.append(finding)
                 continue
 
-            original = _original_open_command(
-                db, profile_id, binding, snapshot, position, owner,
-            )
-            original_sl = _number((original or {}).get("stop_loss"))
-            original_tp = _number((original or {}).get("take_profit"))
             if original is None or original_sl is None or original_sl <= 0 or original_tp is None or original_tp <= 0:
                 finding["status"] = "ORIGINAL_PROTECTIVE_LEVELS_UNVERIFIED"
                 findings.append(finding)
@@ -263,6 +295,7 @@ def audit_protective_stops(profile_id: str, *, bridge: dict[str, Any] | None = N
                     finding["repair"] = "BLOCKED"
                     finding["repair_reason"] = str(error)[:200]
             findings.append(finding)
+
 
     blockers = []
     if unprotected:
