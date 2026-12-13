@@ -220,7 +220,8 @@
         const paired = Boolean(binding?.broker && binding?.account_id);
         const connected = bridge?.connected === true && bridge?.authenticated === true;
         const mode = String(bridge?.account_trade_mode || "UNKNOWN").toUpperCase();
-        const modeLabel = mode === "DEMO" ? "BROKER DEMO"
+        const modeLabel = bridgeUnavailable ? "MODE UNAVAILABLE"
+            : mode === "DEMO" ? "BROKER DEMO"
             : mode === "REAL" ? "REAL ACCOUNT"
             : mode === "CONTEST" ? "CONTEST ACCOUNT" : "MODE UNKNOWN";
         const status = bindingUnavailable ? "BINDING STATUS UNAVAILABLE"
@@ -235,14 +236,16 @@
             String(binding.terminal_id || "") === String(item.terminal_id || "");
         const pendingCards = discoveries.length ? discoveries.map(item => {
             const alreadyCurrent = sameBinding(item);
-            const approvalBlocked = paired && !alreadyCurrent;
+            const approvalBlocked = bindingUnavailable || (paired && !alreadyCurrent);
             return `
                 <div class="kitt-zone-card">
                     <div class="kitt-risk-row"><span>Discovered account</span><strong>${escapeHTML(item.broker)} · ${escapeHTML(item.account_id)}</strong></div>
                     <div class="kitt-risk-row"><span>MT5 server</span><strong>${escapeHTML(item.server_name)}</strong></div>
                     <div class="kitt-risk-row"><span>Account mode reported by MT5</span><strong>${escapeHTML(item.account_trade_mode || "UNKNOWN")}</strong></div>
                     <p class="kitt-small-note">${approvalBlocked
-                        ? "A different account or terminal is currently paired. Safely release that binding after its positions and commands are reconciled, then approve this discovery."
+                        ? bindingUnavailable
+                            ? "The current account binding could not be verified. Approval is disabled until KITT can confirm whether another account is already paired."
+                            : "A different account or terminal is currently paired. Safely release that binding after its positions and commands are reconciled, then approve this discovery."
                         : alreadyCurrent ? "This terminal identity is already paired." : "Approve only if this is the MT5 terminal and account you intend KITT to monitor."}</p>
                     <div class="kitt-zone-actions">
                         <button type="button" data-kitt-approve-discovery="${escapeHTML(item.request_id)}" ${approvalBlocked || alreadyCurrent ? "disabled" : ""}>Approve this MT5 account</button>
