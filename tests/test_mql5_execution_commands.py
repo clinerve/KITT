@@ -2031,3 +2031,50 @@ def test_demo_position_management_can_replace_wrong_side_stop_with_safe_restorat
     )
     assert command["command_type"] == "MODIFY"
     assert command["state"] == "QUEUED"
+
+
+
+def test_protective_stop_audit_blocks_new_entries_but_delivers_stop_repairs(
+    command_db, demo_account, monkeypatch,
+):
+    from app.live import protective_stops
+
+    monkeypatch.setattr(protective_stops, "audit_protective_stops", lambda *args, **kwargs: {
+        "status": "attention_required", "complete": True,
+        "repair_queued_count": 1,
+        "blockers": ["PROTECTIVE_STOP_REPAIR_PENDING_BROKER_CONFIRMATION"],
+        "findings": [{"ticket": "90001", "repair": "QUEUED"}],
+    })
+    now = datetime.now(timezone.utc)
+    with command_db() as db:
+        db.execute("""
+            INSERT INTO mt5_execution_commands (
+                command_id,profile_id,signal_id,broker,account_id,server_name,
+                command_type,owner_strategy,position_ticket,position_identifier,
+                position_magic,position_comment,symbol,direction,volume,entry_price,
+                max_entry_deviation,stop_loss,take_profit,risk_percent,risk_cash,
+                estimated_margin,state,expires_at,created_at,updated_at
+            ) VALUES (
+                'protective-repair','profile-a','position:90001:repair','HEADWAY',
+                '12345','Headway-Demo','MODIFY','QUICK','90001','90001',
+                123456,'KITT:abcdef0123456789','EURUSD','BUY',0.10,1.1000,
+                0.0,1.0990,1.1030,0.0,0.0,0.0,'QUEUED',?,?,?
+            )
+        """, (
+            (now + timedelta(minutes=2)).isoformat(),
+            now.isoformat(), now.isoformat(),
+        ))
+
+    result = commands.poll_demo_execution_commands(
+        "profile-a", terminal_id="terminal-stop-guard", limit=5,
+    )
+    assert result["open_entry_delivery_blocked"] is True
+    assert result["protective_stop_audit"]["status"] == "attention_required"
+    assert result["count"] == 1
+    assert result["commands"][0]["command_type"] == "MODIFY"
+    with command_db() as db:
+        rows = db.execute(
+            "SELECT command_type,state FROM mt5_execution_commands"
+        ).fetchall()
+    assert not any(row["command_type"] == "OPEN" for row in rows)
+    assert next(row["state"] for row in rows if row["command_type"] == "MODIFY") == "DELIVERED"
