@@ -373,3 +373,26 @@ def test_market_director_requires_recent_profile_recovery_evidence(monkeypatch):
     result = market_director.assess_market_entry_readiness("EURUSD", bridge, now=now)
     assert result["ready"] is False
     assert "FRESH_MARKET_RECOVERY_EVIDENCE_REQUIRED" in result["policy"]["resume_blockers"]
+
+
+def test_current_mt5_bridge_with_empty_session_array_is_unknown_not_estimated_open():
+    now = _utc("2026-12-14T12:00:00Z")
+    from app.services.market_sessions import get_market_session_from_bridge
+
+    session = get_market_session_from_bridge(
+        "EURUSD",
+        {
+            "connected": True,
+            "authenticated": True,
+            "market_session_telemetry_present": True,
+            "market_sessions": [],
+            "instruments": [{
+                "symbol": "EURUSD", "trade_session_known": False,
+                "trade_session_open": None,
+            }],
+        },
+        now=now,
+    )
+    assert session["state"] == "UNKNOWN"
+    assert session["reason"] == "MT5_SESSION_TELEMETRY_MISSING"
+    assert session["new_positions_allowed"] is False
