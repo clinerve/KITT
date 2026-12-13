@@ -383,40 +383,38 @@ def calculate_position_pnl(
     raise ValueError("Direction must be BUY or SELL.")
 
 
-def account_metrics(account_id: str):
-    initialise_demo_schema()
+def account_metrics(account_id: str, *, connection=None):
+    """Return account risk metrics, optionally inside an existing write transaction."""
+    if connection is None:
+        initialise_demo_schema()
+        with connect() as db:
+            return _account_metrics_from_connection(account_id, db)
+    return _account_metrics_from_connection(account_id, connection)
+
+
+def _account_metrics_from_connection(account_id: str, db):
     day_start = datetime.now(timezone.utc).replace(
         hour=0, minute=0, second=0, microsecond=0
     ).isoformat()
-
-    with connect() as db:
-        account = db.execute(
-            """
-            SELECT * FROM kitt_demo_accounts
-            WHERE id = ?
-            """,
-            (account_id,),
-        ).fetchone()
-
-        if not account:
-            raise ValueError("Demo account not found.")
-
-        positions = db.execute(
-            """
-            SELECT * FROM kitt_demo_positions
-            WHERE account_id = ? AND status = 'OPEN'
-            """,
-            (account_id,),
-        ).fetchall()
-        daily_realised_row = db.execute(
-            """
-            SELECT COALESCE(SUM(amount), 0) AS pnl
-            FROM kitt_demo_ledger
-            WHERE account_id = ? AND event_type = 'POSITION_CLOSED'
-              AND created_at >= ?
-            """,
-            (account_id, day_start),
-        ).fetchone()
+    account = db.execute(
+        "SELECT * FROM kitt_demo_accounts WHERE id = ?",
+        (account_id,),
+    ).fetchone()
+    if not account:
+        raise ValueError("Demo account not found.")
+    positions = db.execute(
+        "SELECT * FROM kitt_demo_positions WHERE account_id = ? AND status = 'OPEN'",
+        (account_id,),
+    ).fetchall()
+    daily_realised_row = db.execute(
+        """
+        SELECT COALESCE(SUM(amount), 0) AS pnl
+        FROM kitt_demo_ledger
+        WHERE account_id = ? AND event_type = 'POSITION_CLOSED'
+          AND created_at >= ?
+        """,
+        (account_id, day_start),
+    ).fetchone()
 
     open_positions = [dict(row) for row in positions]
     balance = float(account["balance"])
@@ -470,12 +468,10 @@ def account_metrics(account_id: str):
         if open_risk_data_valid and risk_unit_cash > 0 else None
     )
 
-    with connect() as db:
-        db.execute(
-            "UPDATE kitt_demo_accounts SET peak_equity = MAX(peak_equity, ?) WHERE id = ?",
-            (peak_equity, account_id),
-        )
-
+    db.execute(
+        "UPDATE kitt_demo_accounts SET peak_equity = MAX(peak_equity, ?) WHERE id = ?",
+        (peak_equity, account_id),
+    )
     return {
         "account_id": account_id,
         "currency": account["currency"],
@@ -498,7 +494,6 @@ def account_metrics(account_id: str):
         "max_position_risk_percent": account["max_position_risk_percent"],
         "max_drawdown_percent": account["max_drawdown_percent"],
     }
-
 
 def open_simulated_position(
     account_id: str,
@@ -630,9 +625,25 @@ def open_simulated_position(
     timestamp = now_iso()
 
     with connect() as db:
-        # Serialize the cap check and insert so concurrent requests cannot
-        # both observe the same remaining slot.
+        # Serialize every account-level risk check with the insert. Without
+        # this in-transaction recheck, concurrent candidates could each pass
+        # against the same stale open-risk snapshot and collectively exceed 2R.
         db.execute("BEGIN IMMEDIATE")
+        locked_metrics = account_metrics(account_id, connection=db)
+        if locked_metrics["drawdown_percent"] >= float(account["max_drawdown_percent"]):
+            raise ValueError("Simulation halted: the configured maximum-equity-drawdown limit has been reached.")
+        if locked_metrics["daily_loss_r"] is None or locked_metrics["daily_loss_r"] >= DEMO_MAX_DAILY_LOSS_R:
+            raise ValueError("Simulation halted: the daily loss limit of 3R has been reached.")
+        if not locked_metrics["open_risk_data_valid"] or locked_metrics["open_risk_r"] is None:
+            raise ValueError("Simulation halted: existing open-position stop-risk data is incomplete.")
+        locked_risk_unit = locked_metrics["equity"] * float(account["max_position_risk_percent"]) / 100.0
+        if locked_risk_unit <= 0 or locked_metrics["open_risk_r"] + hypothetical_loss / locked_risk_unit > DEMO_MAX_OPEN_RISK_R + 1e-9:
+            raise ValueError("Simulation rejected: aggregate open stop exposure would exceed the 2R limit.")
+        locked_risk_cap = locked_risk_unit
+        if hypothetical_loss > locked_risk_cap:
+            raise ValueError("Simulation rejected: hypothetical stop exposure exceeds the account's configured risk limit.")
+        if margin_required > locked_metrics["free_margin"]:
+            raise ValueError("Simulation rejected: insufficient virtual free margin.")
         if quick_session_id is not None:
             session = db.execute(
                 """SELECT account_id, status, execution_mode, deadline_at
