@@ -140,111 +140,123 @@ def sync_mt5_candle_batches(
                 demo_runtime["quick_session_error"] = str(demo_error)[:300]
 
             try:
-                available_history = get_market_data(
-                    symbol=symbol,
-                    timeframe=timeframe,
-                    limit=100,
-                    closed_only=True,
-                    source=source,
-                )
-                if len(available_history) < 100:
+                # Historical bars remain useful as strategy context, but a
+                # stale broker batch must never trigger a "live" research scan.
+                # This also keeps weekend/daily-break history from being
+                # reprocessed as if a new market event had arrived.
+                batch_freshness = market_data_freshness(latest_timestamp, timeframe)
+                if batch_freshness.get("status") != "fresh":
                     research_scan = {
-                        "status": "awaiting_history",
-                        "required_candles": 100,
-                        "available_candles": len(available_history),
+                        "status": "held_stale_market_batch",
+                        "candle_freshness": batch_freshness,
+                        "live_scan_started": False,
                     }
                 else:
-                    research_scan = scan_live_market(
+                    available_history = get_market_data(
                         symbol=symbol,
                         timeframe=timeframe,
-                        limit=500,
+                        limit=100,
+                        closed_only=True,
                         source=source,
                     )
-                    if research_scan.get("status") in {"completed", "completed_with_warnings"}:
-                        bridge_snapshot = get_bridge_status(profile_id) if profile_id else {}
-                        symbol_snapshot = next(
-                            (item for item in bridge_snapshot.get("instruments", [])
-                             if item.get("symbol") == symbol),
-                            {},
-                        )
-                        market_session = get_market_session_from_bridge(
-                            symbol, bridge_snapshot,
-                        )
-                        record_market_session_state(market_session)
-                        quotes_fresh = (
-                            symbol_snapshot.get("quote_fresh") is True
-                            and symbol_snapshot.get("quote_usable") is True
-                        )
-                        positions_reconciled = (
-                            bridge_snapshot.get("connected") is True
-                            and bridge_snapshot.get("authenticated") is True
-                            and bridge_snapshot.get("account_snapshot_usable") is True
-                            and bridge_snapshot.get("positions_truncated") is False
-                        )
-                        candle_freshness = market_data_freshness(latest_timestamp, timeframe)
-                        session_policy = build_market_session_policy(
-                            market_session,
-                            quotes_fresh=quotes_fresh,
-                            positions_reconciled=positions_reconciled,
-                            candles_fresh=candle_freshness.get("status") == "fresh",
-                        )
-                        research_scan["market_session"] = market_session
-                        research_scan["candle_freshness"] = candle_freshness
-                        research_scan["session_policy"] = session_policy
-                        # Internal virtual DEMO dispatch is separate from broker
-                        # execution readiness; it still respects the authoritative
-                        # market session and requires a fresh closed candle.
-                        if market_session["state"] == "OPEN" and candle_freshness.get("status") == "fresh":
-                            research_scan["demo_dispatch"] = dispatch_research_setup_to_demo_if_enabled(
-                                research_scan.get("setup"), source=source,
-                            )
-                        else:
-                            research_scan["demo_dispatch"] = {
-                                "status": "held_session_or_candle_gate",
-                                "reason": market_session["reason"] if market_session["state"] != "OPEN" else candle_freshness.get("status", "CANDLE_NOT_FRESH"),
-                            }
-                        if (
-                            profile_id
-                            and session_policy["allow_new_positions"]
-                            and candle_freshness.get("status") == "fresh"
-                        ):
-                            try:
-                                from app.live.signal_delivery import publish_research_scan_if_eligible
-                                from app.services.long_trading_ownership import read_long_trading_activation
-
-                                long_activation = read_long_trading_activation(profile_id)
-                                signal_owner = "LONG" if long_activation.get("enabled") is True else "QUICK"
-                                research_scan["mql5_signal_delivery"] = publish_research_scan_if_eligible(
-                                    profile_id, research_scan, owner_strategy=signal_owner,
-                                )
-                            except Exception as delivery_error:
-                                research_scan["mql5_signal_delivery"] = {
-                                    "status": "not_published",
-                                    "error": str(delivery_error)[:300],
-                                }
-                        elif profile_id:
-                            research_scan["mql5_signal_delivery"] = {
-                                "status": "held_session_or_recovery_gate",
-                                "reason": (
-                                    market_session["reason"]
-                                    if market_session["state"] != "OPEN"
-                                    else candle_freshness.get("status", "CANDLE_NOT_FRESH")
-                                ),
-                                "new_positions_allowed": False,
-                                "existing_positions_policy": session_policy["existing_positions_policy"],
-                                "resume_blockers": session_policy["resume_blockers"],
-                            }
-                    if research_scan.get("status") == "already_processed":
-                        previous = research_scan.pop("original_result", None) or {}
+                    if len(available_history) < 100:
                         research_scan = {
-                            "status": "already_processed",
-                            "deduplicated": True,
-                            "scan_id": research_scan.get("scan_id"),
-                            "candle_timestamp": research_scan.get("candle_timestamp"),
-                            "previous_status": previous.get("status"),
-                            "research_cycle_id": (previous.get("research") or {}).get("cycle_id"),
-                            "setup_id": (previous.get("setup") or {}).get("id"),
+                            "status": "awaiting_history",
+                            "required_candles": 100,
+                            "available_candles": len(available_history),
                         }
+                    else:
+                        research_scan = scan_live_market(
+                            symbol=symbol,
+                            timeframe=timeframe,
+                            limit=500,
+                            source=source,
+                        )
+                        if research_scan.get("status") in {"completed", "completed_with_warnings"}:
+                            bridge_snapshot = get_bridge_status(profile_id) if profile_id else {}
+                            symbol_snapshot = next(
+                                (item for item in bridge_snapshot.get("instruments", [])
+                                 if item.get("symbol") == symbol),
+                                {},
+                            )
+                            market_session = get_market_session_from_bridge(
+                                symbol, bridge_snapshot,
+                            )
+                            record_market_session_state(market_session)
+                            quotes_fresh = (
+                                symbol_snapshot.get("quote_fresh") is True
+                                and symbol_snapshot.get("quote_usable") is True
+                            )
+                            positions_reconciled = (
+                                bridge_snapshot.get("connected") is True
+                                and bridge_snapshot.get("authenticated") is True
+                                and bridge_snapshot.get("account_snapshot_usable") is True
+                                and bridge_snapshot.get("positions_truncated") is False
+                            )
+                            candle_freshness = market_data_freshness(latest_timestamp, timeframe)
+                            session_policy = build_market_session_policy(
+                                market_session,
+                                quotes_fresh=quotes_fresh,
+                                positions_reconciled=positions_reconciled,
+                                candles_fresh=candle_freshness.get("status") == "fresh",
+                            )
+                            research_scan["market_session"] = market_session
+                            research_scan["candle_freshness"] = candle_freshness
+                            research_scan["session_policy"] = session_policy
+                            # Internal virtual DEMO dispatch is separate from broker
+                            # execution readiness; it still respects the authoritative
+                            # market session and requires a fresh closed candle.
+                            if market_session["state"] == "OPEN" and candle_freshness.get("status") == "fresh":
+                                research_scan["demo_dispatch"] = dispatch_research_setup_to_demo_if_enabled(
+                                    research_scan.get("setup"), source=source,
+                                )
+                            else:
+                                research_scan["demo_dispatch"] = {
+                                    "status": "held_session_or_candle_gate",
+                                    "reason": market_session["reason"] if market_session["state"] != "OPEN" else candle_freshness.get("status", "CANDLE_NOT_FRESH"),
+                                }
+                            if (
+                                profile_id
+                                and session_policy["allow_new_positions"]
+                                and candle_freshness.get("status") == "fresh"
+                            ):
+                                try:
+                                    from app.live.signal_delivery import publish_research_scan_if_eligible
+                                    from app.services.long_trading_ownership import read_long_trading_activation
+
+                                    long_activation = read_long_trading_activation(profile_id)
+                                    signal_owner = "LONG" if long_activation.get("enabled") is True else "QUICK"
+                                    research_scan["mql5_signal_delivery"] = publish_research_scan_if_eligible(
+                                        profile_id, research_scan, owner_strategy=signal_owner,
+                                    )
+                                except Exception as delivery_error:
+                                    research_scan["mql5_signal_delivery"] = {
+                                        "status": "not_published",
+                                        "error": str(delivery_error)[:300],
+                                    }
+                            elif profile_id:
+                                research_scan["mql5_signal_delivery"] = {
+                                    "status": "held_session_or_recovery_gate",
+                                    "reason": (
+                                        market_session["reason"]
+                                        if market_session["state"] != "OPEN"
+                                        else candle_freshness.get("status", "CANDLE_NOT_FRESH")
+                                    ),
+                                    "new_positions_allowed": False,
+                                    "existing_positions_policy": session_policy["existing_positions_policy"],
+                                    "resume_blockers": session_policy["resume_blockers"],
+                                }
+                        if research_scan.get("status") == "already_processed":
+                            previous = research_scan.pop("original_result", None) or {}
+                            research_scan = {
+                                "status": "already_processed",
+                                "deduplicated": True,
+                                "scan_id": research_scan.get("scan_id"),
+                                "candle_timestamp": research_scan.get("candle_timestamp"),
+                                "previous_status": previous.get("status"),
+                                "research_cycle_id": (previous.get("research") or {}).get("cycle_id"),
+                                "setup_id": (previous.get("setup") or {}).get("id"),
+                            }
             except Exception as scan_error:
                 research_scan = {
                     "status": "error",
