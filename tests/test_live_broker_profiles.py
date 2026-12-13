@@ -74,7 +74,8 @@ def test_unbind_removes_only_selected_profile(monkeypatch):
         "broker": "HEADWAY", "account_id": "headway-1",
         "server": "Headway-Demo", "terminal_id": "terminal-instance-profile-a",
         "account_snapshot_usable": True, "positions": [],
-        "positions_truncated": False, "trading_allowed": False,
+        "positions_snapshot_present": True, "positions_truncated": False,
+        "trading_allowed": False,
     })
     result = unbind_profile_broker("profile-a")
     assert result["broker"] is None
