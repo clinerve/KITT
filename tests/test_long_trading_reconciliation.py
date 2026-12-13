@@ -246,12 +246,13 @@ def test_open_long_position_reconciles_partial_exit_and_floating_pnl(ledger_env)
     )
     with ownership.get_connection() as db:
         row = db.execute(
-            """SELECT status,volume,gross_pnl,commission,swap,fees,net_pnl
+            """SELECT status,volume,original_volume,gross_pnl,commission,swap,fees,net_pnl
             FROM long_trading_position_ledger WHERE position_ticket='7003'"""
         ).fetchone()
     assert result["open_position_count"] == 1
     assert row["status"] == "OPEN"
     assert row["volume"] == pytest.approx(0.06)
+    assert row["original_volume"] == pytest.approx(0.10)
     assert row["gross_pnl"] == pytest.approx(2.05)
     assert row["commission"] == pytest.approx(-0.28)
     assert row["swap"] == pytest.approx(-0.03)
