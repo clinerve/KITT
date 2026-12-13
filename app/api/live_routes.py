@@ -354,13 +354,26 @@ def read_profile_broker(profile_id: str = DEFAULT_PROFILE_ID):
 @router.put("/profiles/{profile_id}/broker")
 def select_profile_broker(profile_id: str, payload: BrokerBindingRequest):
     try:
-        return {"status": "success",
-                "binding": bind_profile_broker(profile_id=profile_id, broker=payload.broker,
-                                               account_id=payload.account_id,
-                                               replace_existing=payload.replace_existing,
-                                               server_name=payload.server_name),
-                "connected": False, "order_submission_enabled": False,
-                "message": "Broker account and MT5 server selected for this profile; authenticate inside the local MT5 terminal, then pair the bridge."}
+        binding = bind_profile_broker(
+            profile_id=profile_id,
+            broker=payload.broker,
+            account_id=payload.account_id,
+            replace_existing=payload.replace_existing,
+            server_name=payload.server_name,
+        )
+        connected = binding.get("connected") is True
+        return {
+            "status": "success",
+            "binding": binding,
+            "connected": connected,
+            "bridge_status": binding.get("bridge_status", "NOT_PAIRED"),
+            "order_submission_enabled": False,
+            "message": (
+                "Broker selection saved and the matching authenticated MT5 bridge is connected."
+                if connected else
+                "Broker account and MT5 server selected. Authenticate the matching local MT5 terminal to pair the bridge."
+            ),
+        }
     except ValueError as error:
         raise HTTPException(status_code=409, detail=str(error))
 
