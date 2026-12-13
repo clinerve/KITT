@@ -620,3 +620,15 @@ def test_mql5_nonfinal_order_send_results_are_never_reported_as_rejected_or_retr
     assert 'KITT_SendExecutionAck(id,"UNKNOWN","",result.price,result.volume,result.retcode' in execute
     assert 'KITT_SendExecutionAck(id,"REJECTED",ticket_text,result.price' not in manage
     assert 'KITT_SendExecutionAck(id,"REJECTED","",result.price' not in execute
+
+
+def test_mql5_definitive_symbol_and_tick_preflight_failures_release_command_reservation():
+    module = (SOURCE.parent / "KITT_DemoExecution.mqh").read_text(encoding="utf-8")
+    execute = module[module.index("bool KITT_ExecuteDemoCommand"):module.index("bool KITT_PollDemoExecution")]
+    symbol_failure = execute.index('if(!SymbolSelect(broker_symbol,true))')
+    symbol_rejection = execute.index('KITT_SendExecutionAck(id,"REJECTED","",0,0,0,"Broker symbol could not be selected; no order was submitted.")', symbol_failure)
+    tick_failure = execute.index("if(!SymbolInfoTick(broker_symbol,tick))", symbol_rejection)
+    tick_rejection = execute.index('KITT_SendExecutionAck(id,"REJECTED","",0,0,0,"Broker tick is unavailable; no order was submitted.")', tick_failure)
+    marker_write = execute.index("GlobalVariableSet(marker")
+    order_send = execute.index("bool sent=OrderSend(request,result)")
+    assert symbol_failure < symbol_rejection < tick_failure < tick_rejection < marker_write < order_send
