@@ -41,14 +41,8 @@ def _demo_terminal(binding: dict[str, Any], bridge: dict[str, Any]) -> bool:
 
 
 def _live_terminal(binding: dict[str, Any], bridge: dict[str, Any]) -> bool:
-    server = str(bridge.get("server") or "").strip().casefold()
-    return (
-        _matching_terminal(binding, bridge)
-        and bridge.get("account_trade_mode") == "REAL"
-        and "demo" not in server and "trial" not in server
-        and bridge.get("account_snapshot_usable") is True
-        and bridge.get("trading_allowed") is True
-    )
+    """Real-money execution is deliberately disabled; MT5 remains the sole gateway."""
+    return False
 
 
 def initialise_live_quick_permission_schema() -> None:
@@ -385,7 +379,7 @@ def _create_for_signal(profile_id: str, signal: dict[str, Any], risk_percent: fl
     binding = get_profile_broker(profile_id)
     bridge = get_bridge_status(profile_id)
     if not _execution_terminal(profile_id, binding, bridge):
-        raise ValueError("A matching Demo terminal or explicitly armed Live terminal is required for execution.")
+        raise ValueError("A matching authenticated Headway/Exness Demo MT5 terminal is required; Real-account execution is disabled.")
     if signal["state"] != "ACKNOWLEDGED":
         raise ValueError("The terminal must acknowledge the approved signal before execution is queued.")
     if signal["broker"] != binding.get("broker") or str(signal["account_id"]) != str(binding.get("account_id")):
@@ -519,7 +513,7 @@ def queue_quick_session_entry(profile_id: str, session_id: str, signal_id: str) 
     binding = get_profile_broker(profile_id)
     bridge = get_bridge_status(profile_id)
     if not _execution_terminal(profile_id, binding, bridge):
-        raise ValueError("Quick entries require a matching Demo terminal or explicitly armed matching Live terminal.")
+        raise ValueError("Quick entries require a matching authenticated Demo MT5 terminal; Real-account execution is disabled.")
     if (
         bridge.get("broker") != ownership["broker"]
         or str(bridge.get("account_id") or "") != ownership["broker_account_id"]
@@ -667,7 +661,7 @@ def poll_demo_execution_commands(profile_id: str, *, terminal_id: str, limit: in
     binding = get_profile_broker(profile_id)
     bridge = get_bridge_status(profile_id)
     if not _position_management_terminal(profile_id, binding, bridge):
-        raise ValueError("A matching authenticated Demo or Real MT5 terminal is required for command polling.")
+        raise ValueError("A matching authenticated Demo MT5 terminal is required for command polling; Real-account execution is disabled.")
     live_armed = (
         bridge.get("account_trade_mode") == "REAL"
         and read_live_quick_execution_permission(profile_id).get("armed") is True
