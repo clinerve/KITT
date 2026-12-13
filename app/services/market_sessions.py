@@ -260,7 +260,10 @@ def build_market_session_policy(
         "existing_positions_policy": session.get(
             "existing_positions_policy", "PRESERVE_AND_RECONCILE"
         ),
-        "treat_stale_quotes_as_market_closed": state in {"CLOSED", "PRE_CLOSE", "REOPENING"},
+        "treat_stale_quotes_as_market_closed": state in {
+            "CLOSED", "DAILY_BREAK", "WEEKEND_CLOSED", "PRE_CLOSE",
+            "REOPENING", "DISCONNECTED", "UNKNOWN",
+        },
         "resume_ready": allow_new,
         "candles_fresh": candles_fresh,
         "resume_blockers": [
@@ -367,7 +370,10 @@ def record_market_session_state(session: dict) -> dict:
     state = str(session.get("state") or "").upper()
     reason = str(session.get("reason") or "UNKNOWN")
     checked_at = str(session.get("checked_at") or datetime.now(timezone.utc).isoformat())
-    if symbol not in SUPPORTED_SYMBOLS or state not in {"OPEN", "PRE_CLOSE", "CLOSED", "REOPENING"}:
+    if symbol not in SUPPORTED_SYMBOLS or state not in {
+        "OPEN", "PRE_CLOSE", "CLOSED", "REOPENING",
+        "DAILY_BREAK", "WEEKEND_CLOSED", "DISCONNECTED", "UNKNOWN",
+    }:
         raise ValueError("Invalid market session state.")
     initialise_market_session_schema()
     payload = json.dumps(session, sort_keys=True, default=str)
