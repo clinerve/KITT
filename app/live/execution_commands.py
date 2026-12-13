@@ -639,7 +639,7 @@ def poll_demo_execution_commands(profile_id: str, *, terminal_id: str, limit: in
     if not is_live and not active_quick_session:
         for signal_row in eligible:
             try:
-                if assess_market_entry_readiness(str(signal_row["symbol"]), bridge).get("ready") is not True:
+                if assess_market_entry_readiness(str(signal_row["symbol"]), bridge, direction=signal_row.get("direction")).get("ready") is not True:
                     continue
                 created.append(_create_for_signal(profile_id, dict(signal_row), _execution_risk_percent(profile_id, bridge)))
             except ValueError:
@@ -693,7 +693,7 @@ def poll_demo_execution_commands(profile_id: str, *, terminal_id: str, limit: in
         item = dict(row)
         if item.get("command_type") == "OPEN":
             try:
-                if assess_market_entry_readiness(str(item.get("symbol") or ""), bridge).get("ready") is not True:
+                if assess_market_entry_readiness(str(item.get("symbol") or ""), bridge, direction=item.get("direction")).get("ready") is not True:
                     continue
             except (ValueError, RuntimeError):
                 continue
@@ -1325,7 +1325,7 @@ def queue_long_trading_entry(profile_id: str, signal_id: str) -> dict[str, Any]:
         raise ValueError("This acknowledged signal is not assigned to Long Trading.")
     if signal.get("state") != "ACKNOWLEDGED":
         raise ValueError("The terminal must acknowledge the setup before Long execution.")
-    readiness = assess_market_entry_readiness(str(signal.get("symbol") or ""), bridge)
+    readiness = assess_market_entry_readiness(str(signal.get("symbol") or ""), bridge, direction=signal.get("direction"))
     if readiness.get("ready") is not True:
         blockers = (readiness.get("policy") or {}).get("resume_blockers", [])
         raise ValueError(
