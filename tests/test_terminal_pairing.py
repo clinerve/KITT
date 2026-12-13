@@ -66,3 +66,19 @@ def test_repeated_discovery_from_approved_terminal_is_idempotent(pairing_profile
     assert repeated["already_paired"] is True
     assert repeated["request_id"] == ""
     assert list_pending_terminal_discoveries(pairing_profile) == []
+
+
+def test_manual_broker_binding_api_is_disabled(pairing_profile):
+    from fastapi import HTTPException
+    from app.api.live_routes import BrokerBindingRequest, select_profile_broker
+
+    with pytest.raises(HTTPException) as error:
+        select_profile_broker(
+            pairing_profile,
+            BrokerBindingRequest(
+                broker="HEADWAY", account_id="demo-123456",
+                server_name="Headway-Demo",
+            ),
+        )
+    assert error.value.status_code == 409
+    assert get_profile_broker_binding(pairing_profile)["broker"] is None
