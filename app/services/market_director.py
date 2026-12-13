@@ -41,8 +41,15 @@ def assess_market_entry_readiness(
         and bridge_snapshot.get("account_snapshot_usable") is True
         and bridge_snapshot.get("positions_truncated") is False
     )
-    candles = get_market_data(
-        symbol=canonical, timeframe="M1", limit=1, closed_only=True,
+    broker = str(bridge_snapshot.get("broker") or "").strip().lower()
+    account_id = str(bridge_snapshot.get("account_id") or "").strip()
+    candle_source = f"mt5_ea:{broker}:{account_id}" if broker and account_id else ""
+    candles = (
+        get_market_data(
+            symbol=canonical, timeframe="M1", limit=1,
+            closed_only=True, source=candle_source,
+        )
+        if candle_source else []
     )
     freshness = (
         market_data_freshness(candles[-1].get("timestamp"), "M1")
