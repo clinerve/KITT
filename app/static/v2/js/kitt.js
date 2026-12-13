@@ -30,7 +30,11 @@
       if (!["GET", "HEAD", "OPTIONS"].includes(requestMethod)) {
         headers.set("X-KITT-CSRF", dashboardCsrfToken);
       }
-      return nativeFetch(input, { ...init, headers, credentials: "same-origin" });
+      const response = await nativeFetch(input, { ...init, headers, credentials: "same-origin" });
+      if (response.status === 401 && !["/auth/logout"].includes(path)) {
+        window.location.replace("/login");
+      }
+      return response;
     }
     return nativeFetch(input, init);
   };

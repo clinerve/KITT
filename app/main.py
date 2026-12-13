@@ -216,9 +216,12 @@ def dashboard_session(request: Request):
 
 
 @app.post("/auth/logout")
-def dashboard_logout():
+def dashboard_logout(request: Request):
     response = JSONResponse({"status": "logged_out"})
-    response.delete_cookie(SESSION_COOKIE_NAME, path="/", httponly=True, samesite="strict")
+    response.delete_cookie(
+        SESSION_COOKIE_NAME, path="/", httponly=True,
+        secure=request.url.scheme == "https", samesite="strict",
+    )
     return response
 
 
