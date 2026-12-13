@@ -272,7 +272,8 @@ def test_missing_exit_deal_keeps_ledger_open_even_with_complete_position_snapsho
     assert row["status"] == "OPEN"
     assert row["net_pnl"] == pytest.approx(0.0)
     assert result["open_position_count"] == 0
-    assert result["closure_accounting_status"] == "complete"
+    assert result["held_missing_closure_evidence_count"] == 1
+    assert result["closure_accounting_status"] == "held_open_missing_closure_evidence"
 
 
 def test_open_long_position_includes_realised_and_floating_swap(ledger_env):
