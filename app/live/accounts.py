@@ -274,9 +274,50 @@ def bind_profile_broker(
 
 
 def unbind_profile_broker(profile_id: str) -> dict:
+    """Remove a broker binding only after a live, flat, execution-disabled snapshot.
+
+    This is the controlled account-switch boundary. A missing or stale snapshot
+    is never interpreted as a flat account, and outstanding terminal commands
+    must be reconciled before the binding can be removed.
+    """
     initialise_broker_profile_schema()
+    binding = get_profile_broker_binding(profile_id)
+    if not binding.get("broker"):
+        return get_profile_broker(profile_id)
+
+    from app.live.bridge import get_bridge_status
+    bridge = get_bridge_status(profile_id)
+    if bridge.get("connected") is not True or bridge.get("authenticated") is not True:
+        raise ValueError("Account switch blocked: reconnect the currently paired MT5 terminal and wait for a fresh authenticated heartbeat.")
+    if (
+        bridge.get("broker") != binding.get("broker")
+        or str(bridge.get("account_id") or "") != str(binding.get("account_id") or "")
+        or str(bridge.get("server") or "").casefold() != str(binding.get("server_name") or "").casefold()
+        or str(bridge.get("terminal_id") or "") != str(binding.get("terminal_id") or "")
+    ):
+        raise ValueError("Account switch blocked: the current terminal identity does not match the approved broker binding.")
+    if bridge.get("account_snapshot_usable") is not True:
+        raise ValueError("Account switch blocked: a complete current account snapshot is required.")
+    if bridge.get("positions_truncated") is not False or not isinstance(bridge.get("positions"), list):
+        raise ValueError("Account switch blocked: the open-position snapshot is incomplete; KITT will not assume the account is flat.")
+    if bridge.get("positions"):
+        raise ValueError("Account switch blocked: close or safely manage every open broker position before switching accounts.")
+    if bridge.get("trading_allowed") is not False:
+        raise ValueError("Account switch blocked: disable MT5 Algo Trading first, then wait for KITT to receive the updated terminal heartbeat.")
+
     now = _now()
     with get_connection() as db:
+        command_table = db.execute(
+            "SELECT 1 FROM sqlite_master WHERE type='table' AND name='mt5_execution_commands'"
+        ).fetchone()
+        if command_table is not None:
+            unresolved = db.execute(
+                """SELECT COUNT(*) AS total FROM mt5_execution_commands
+                   WHERE profile_id=? AND state IN ('QUEUED','DELIVERED','ACCEPTED','UNKNOWN')""",
+                (profile_id,),
+            ).fetchone()["total"]
+            if int(unresolved or 0):
+                raise ValueError("Account switch blocked: outstanding or uncertain MT5 commands must be reconciled before changing accounts.")
         _quarantine_profile_execution_commands(db, profile_id, now)
         db.execute(
             "DELETE FROM live_broker_profiles WHERE profile_id = ?",
