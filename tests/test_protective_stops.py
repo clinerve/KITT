@@ -24,9 +24,10 @@ def monitor_db(monkeypatch):
             command_id TEXT, profile_id TEXT, broker TEXT, account_id TEXT,
             server_name TEXT, command_type TEXT, owner_strategy TEXT,
             long_account_id TEXT, quick_session_id TEXT,
+            position_ticket TEXT, position_identifier TEXT,
             position_magic INTEGER, position_comment TEXT, symbol TEXT,
             direction TEXT, state TEXT, stop_loss REAL, take_profit REAL,
-            created_at TEXT
+            result_json TEXT, created_at TEXT, updated_at TEXT
         );
     """)
     @contextmanager
@@ -74,9 +75,14 @@ def _add_quick_owner_and_open(db, *, stop_loss=1.0990, comment="KQABCDEF1234:123
                 123456,'KQABCDEF1234','2026-12-13T00:00:00+00:00')
     """)
     db.execute("""
-        INSERT INTO mt5_execution_commands
-        VALUES ('command-1','profile-a','HEADWAY','12345','Headway-Demo',
-                'OPEN','QUICK',NULL,'session-1',123456,?,'EURUSD','BUY','EXECUTED',?,1.1030,
+        INSERT INTO mt5_execution_commands (
+            command_id,profile_id,broker,account_id,server_name,command_type,
+            owner_strategy,long_account_id,quick_session_id,position_ticket,
+            position_identifier,position_magic,position_comment,symbol,direction,
+            state,stop_loss,take_profit,result_json,created_at,updated_at
+        ) VALUES ('command-1','profile-a','HEADWAY','12345','Headway-Demo',
+                'OPEN','QUICK',NULL,'session-1',NULL,NULL,123456,?,'EURUSD','BUY',
+                'EXECUTED',?,1.1030,'{}','2026-12-13T00:00:00+00:00',
                 '2026-12-13T00:00:00+00:00')
     """, (comment, stop_loss))
 
@@ -215,9 +221,14 @@ def test_long_owned_position_uses_long_management_path(monitor_db, monkeypatch):
     """)
     comment = "KL0123456789:ABCDEF123456"
     monitor_db.execute("""
-        INSERT INTO mt5_execution_commands
-        VALUES ('command-long','profile-a','HEADWAY','12345','Headway-Demo',
-                'OPEN','LONG','KL0123456789',NULL,7654321,?,'EURUSD','BUY','EXECUTED',1.0990,1.1030,
+        INSERT INTO mt5_execution_commands (
+            command_id,profile_id,broker,account_id,server_name,command_type,
+            owner_strategy,long_account_id,quick_session_id,position_ticket,
+            position_identifier,position_magic,position_comment,symbol,direction,
+            state,stop_loss,take_profit,result_json,created_at,updated_at
+        ) VALUES ('command-long','profile-a','HEADWAY','12345','Headway-Demo',
+                'OPEN','LONG','KL0123456789',NULL,NULL,NULL,7654321,?,'EURUSD','BUY',
+                'EXECUTED',1.0990,1.1030,'{}','2026-12-13T00:00:00+00:00',
                 '2026-12-13T00:00:00+00:00')
     """, (comment,))
     queued = []
@@ -263,9 +274,14 @@ def test_missing_sell_stop_restores_original_sell_protection(monitor_db, monkeyp
     """)
     comment = "KQABCDEF1234:123456789012"
     monitor_db.execute("""
-        INSERT INTO mt5_execution_commands
-        VALUES ('command-sell','profile-a','HEADWAY','12345','Headway-Demo',
-                'OPEN','QUICK',NULL,'session-1',123456,?,'EURUSD','SELL','EXECUTED',1.1010,1.0970,
+        INSERT INTO mt5_execution_commands (
+            command_id,profile_id,broker,account_id,server_name,command_type,
+            owner_strategy,long_account_id,quick_session_id,position_ticket,
+            position_identifier,position_magic,position_comment,symbol,direction,
+            state,stop_loss,take_profit,result_json,created_at,updated_at
+        ) VALUES ('command-sell','profile-a','HEADWAY','12345','Headway-Demo',
+                'OPEN','QUICK',NULL,'session-1',NULL,NULL,123456,?,'EURUSD','SELL',
+                'EXECUTED',1.1010,1.0970,'{}','2026-12-13T00:00:00+00:00',
                 '2026-12-13T00:00:00+00:00')
     """, (comment,))
     position = {
@@ -285,3 +301,32 @@ def test_missing_sell_stop_restores_original_sell_protection(monitor_db, monkeyp
     assert result["repair_queued_count"] == 1
     assert queued[0]["stop_loss"] == pytest.approx(1.1010)
     assert queued[0]["take_profit"] == pytest.approx(1.0970)
+
+
+
+def test_recent_rejected_stop_repair_is_not_requeued_on_every_heartbeat(monitor_db, monkeypatch):
+    _add_quick_owner_and_open(monitor_db)
+    now = datetime.now(timezone.utc).isoformat()
+    monitor_db.execute("""
+        INSERT INTO mt5_execution_commands (
+            command_id,profile_id,broker,account_id,server_name,command_type,
+            owner_strategy,long_account_id,quick_session_id,position_ticket,
+            position_identifier,position_magic,position_comment,symbol,direction,
+            state,stop_loss,take_profit,result_json,created_at,updated_at
+        ) VALUES (
+            'rejected-repair','profile-a','HEADWAY','12345','Headway-Demo',
+            'MODIFY','QUICK',NULL,'session-1','90001','90001',123456,
+            'KQABCDEF1234:123456789012','EURUSD','BUY','REJECTED',
+            1.0990,1.1030,'{}',?,?
+        )
+    """, (now, now))
+    queued = []
+    monkeypatch.setattr(protective_stops, "queue_demo_position_management",
+                        lambda *args, **kwargs: queued.append(kwargs))
+    result = protective_stops.audit_protective_stops(
+        "profile-a", bridge=_bridge([_position()]),
+    )
+    assert result["repair_queued_count"] == 0
+    assert result["findings"][0]["repair"] == "COOLDOWN_AFTER_REJECTION"
+    assert result["findings"][0]["last_command_id"] == "rejected-repair"
+    assert queued == []
