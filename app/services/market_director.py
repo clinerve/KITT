@@ -7,13 +7,14 @@ new entries.
 """
 from __future__ import annotations
 
-from datetime import datetime
+from datetime import datetime, timezone
 from typing import Any
 
 from app.services.market_data import get_market_data
 from app.services.market_sessions import (
     build_market_session_policy,
     get_market_session_from_bridge,
+    get_market_recovery_evidence,
 )
 from app.services.setup_engine import market_data_freshness
 
@@ -62,13 +63,48 @@ def assess_market_entry_readiness(
         positions_reconciled=positions_reconciled,
         candles_fresh=candles_fresh,
     )
+    profile_id = str(bridge_snapshot.get("profile_id") or "").strip()
+    recovery_result = (
+        get_market_recovery_evidence(profile_id, canonical)
+        if profile_id else {"items": []}
+    )
+    recovery_items = recovery_result.get("items", [])
+    recovery = recovery_items[-1].get("evidence", {}) if recovery_items else {}
+    checked_at = recovery.get("checked_at")
+    recovery_fresh = False
+    if isinstance(checked_at, str):
+        try:
+            recovery_time = datetime.fromisoformat(checked_at.replace("Z", "+00:00"))
+            if recovery_time.tzinfo is not None:
+                recovery_age = max(
+                    0.0,
+                    (now or datetime.now(timezone.utc)).astimezone(timezone.utc)
+                    .__sub__(recovery_time.astimezone(timezone.utc)).total_seconds(),
+                )
+                recovery_fresh = recovery_age <= 90
+        except (TypeError, ValueError, OverflowError):
+            recovery_fresh = False
+    recovery_ready = (
+        recovery_fresh
+        and recovery.get("resume_ready") is True
+        and recovery.get("new_positions_allowed") is True
+        and recovery.get("market_state") == "OPEN"
+    )
+    if not recovery_ready:
+        policy["resume_blockers"].append("FRESH_MARKET_RECOVERY_EVIDENCE_REQUIRED")
+        policy["resume_ready"] = False
     return {
         "symbol": canonical,
-        "ready": policy["allow_new_positions"] is True,
+        "ready": policy["allow_new_positions"] is True and recovery_ready,
         "market_session": session,
         "quote_fresh": quotes_fresh,
         "positions_reconciled": positions_reconciled,
         "candle_freshness": freshness,
         "policy": policy,
+        "market_recovery_evidence": {
+            "fresh": recovery_fresh,
+            "ready": recovery_ready,
+            "checked_at": checked_at,
+        },
         "order_submission_enabled": False,
     }
