@@ -40,6 +40,7 @@ def _evidence(*, equity=10_000.0, positions=None, deals=None):
             "broker": "HEADWAY",
             "account_id": "12345",
             "server": "Headway-Demo",
+            "last_seen_at": datetime.now(timezone.utc).isoformat(),
             "balance": equity,
             "equity": equity,
             "positions": positions or [],
