@@ -283,6 +283,7 @@ def test_market_director_entry_readiness_requires_all_recovery_evidence(monkeypa
     )
     bridge = {
         "connected": True, "authenticated": True,
+        "broker": "HEADWAY", "account_id": "account-1",
         "account_snapshot_usable": True, "positions_truncated": False,
         "instruments": [{"symbol": "EURUSD", "quote_fresh": True, "quote_usable": True}],
     }
@@ -313,6 +314,7 @@ def test_market_director_entry_readiness_blocks_without_complete_positions(monke
     )
     bridge = {
         "connected": True, "authenticated": True,
+        "broker": "HEADWAY", "account_id": "account-1",
         "account_snapshot_usable": True, "positions_truncated": True,
         "instruments": [{"symbol": "EURUSD", "quote_fresh": True, "quote_usable": True}],
     }
