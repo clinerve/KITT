@@ -437,3 +437,36 @@ def test_market_director_blocks_close_only_symbol_mode(monkeypatch):
     result = market_director.assess_market_entry_readiness("EURUSD", bridge, now=now)
     assert result["ready"] is False
     assert "BROKER_SYMBOL_NOT_ACCEPTING_NEW_ENTRIES" in result["policy"]["resume_blockers"]
+
+
+def test_market_director_does_not_require_ticks_or_candles_during_daily_break(monkeypatch):
+    from app.services import market_director
+
+    now = _utc("2026-12-14T12:00:00Z")
+    monkeypatch.setattr(market_director, "get_market_data", lambda **kwargs: [])
+    monkeypatch.setattr(
+        market_director, "get_market_recovery_evidence",
+        lambda profile_id, symbol: {"items": []},
+    )
+    bridge = {
+        "profile_id": "profile-a",
+        "connected": True, "authenticated": True,
+        "broker": "HEADWAY", "account_id": "account-1",
+        "account_snapshot_usable": True, "positions_truncated": False,
+        "instruments": [{
+            "symbol": "EURUSD", "quote_fresh": False,
+            "quote_usable": False, "trade_mode": 4,
+        }],
+        "market_session_telemetry_present": True,
+        "market_sessions": [{
+            "symbol": "EURUSD", "broker_symbol": "EURUSD",
+            "schedule_known": True, "session_open": False,
+            "server_time_msc": int(now.timestamp() * 1000),
+            "symbol_trade_mode": 4,
+        }],
+    }
+    result = market_director.assess_market_entry_readiness("EURUSD", bridge, now=now)
+    assert result["market_session"]["state"] == "DAILY_BREAK"
+    assert result["ready"] is False
+    assert "FRESH_BROKER_QUOTES_REQUIRED" not in result["policy"]["resume_blockers"]
+    assert "FRESH_CLOSED_CANDLES_REQUIRED" not in result["policy"]["resume_blockers"]
