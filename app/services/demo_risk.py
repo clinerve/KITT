@@ -91,6 +91,24 @@ def assess_demo_position(
     checks["position_risk_within_limit"] = (
         stop_exposure <= risk_limit
     )
+    checks["daily_loss_within_limit"] = (
+        metrics.get("daily_loss_r") is not None
+        and metrics["daily_loss_r"] < metrics["daily_loss_limit_r"]
+    )
+    checks["drawdown_within_limit"] = (
+        metrics["drawdown_percent"] < float(account["max_drawdown_percent"])
+    )
+    risk_unit = risk_limit
+    aggregate_risk_after_entry = (
+        metrics["open_risk_r"] + stop_exposure / risk_unit
+        if metrics.get("open_risk_data_valid") and metrics.get("open_risk_r") is not None and risk_unit > 0
+        else None
+    )
+    checks["aggregate_open_risk_data_valid"] = aggregate_risk_after_entry is not None
+    checks["aggregate_open_risk_within_limit"] = (
+        aggregate_risk_after_entry is not None
+        and aggregate_risk_after_entry <= metrics["open_risk_limit_r"] + 1e-9
+    )
 
     notional = effective_quantity * entry_price
     margin_required = notional / leverage
@@ -138,5 +156,12 @@ def assess_demo_position(
             "quantity_unit": quantity_unit,
             "contract_size": contract_size,
             "contract_size_source": contract_size_source,
+            "daily_loss_r": metrics.get("daily_loss_r"),
+            "daily_loss_limit_r": metrics.get("daily_loss_limit_r"),
+            "drawdown_percent": metrics.get("drawdown_percent"),
+            "max_drawdown_percent": metrics.get("max_drawdown_percent"),
+            "open_risk_r": metrics.get("open_risk_r"),
+            "open_risk_limit_r": metrics.get("open_risk_limit_r"),
+            "aggregate_open_risk_after_entry_r": aggregate_risk_after_entry,
         },
     }
