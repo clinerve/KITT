@@ -27,8 +27,14 @@ def _finite(value: Any) -> float:
     return result
 
 
-def inspect_candles(candles: list[dict], timeframe: str, stale_after_seconds: int | None = None) -> dict:
-    """Inspect integrity without mutating, sorting, or repairing supplied candles."""
+def inspect_candles(
+    candles: list[dict],
+    timeframe: str,
+    stale_after_seconds: int | None = None,
+    *,
+    check_staleness: bool = True,
+) -> dict:
+    """Inspect candle integrity; optionally assess recency as a separate concern."""
     if not isinstance(candles, list):
         raise ValueError("Candles must be supplied as a list.")
     if not isinstance(timeframe, str):
@@ -97,8 +103,14 @@ def inspect_candles(candles: list[dict], timeframe: str, stale_after_seconds: in
     future_count = sum(timestamp > now + timedelta(seconds=max(5, interval * 0.1)) for timestamp in timestamps)
     if future_count:
         warnings.append(f"{future_count} candle timestamp(s) are unexpectedly in the future.")
-    threshold = stale_after_seconds if stale_after_seconds is not None else interval * 3
-    stale = bool(latest and age_seconds is not None and age_seconds > threshold)
+    threshold = (
+        stale_after_seconds if stale_after_seconds is not None
+        else interval * 3 if check_staleness else None
+    )
+    stale = bool(
+        check_staleness and latest and age_seconds is not None
+        and threshold is not None and age_seconds > threshold
+    )
     if stale:
         warnings.append("Latest candle may be stale.")
     if not candles:
@@ -117,7 +129,7 @@ def inspect_candles(candles: list[dict], timeframe: str, stale_after_seconds: in
         "possible_gap_count": gap_count, "out_of_order": out_of_order,
         "source_count": len(sources), "sources": sorted(sources),
         "latest_timestamp": latest.isoformat() if latest else None,
-        "latest_age_seconds": age_seconds, "stale_threshold_seconds": threshold,
+        "latest_age_seconds": age_seconds, "stale_threshold_seconds": threshold,\n        "staleness_checked": check_staleness, "stale": stale,
         "future_timestamp_count": future_count, "quality_score": max(0, 100 - deductions),
         "errors": errors[:100], "warnings": warnings[:100],
         "method": "Deterministic integrity deductions; diagnostic only, not a market-confidence measure.",
