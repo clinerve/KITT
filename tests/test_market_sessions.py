@@ -197,6 +197,7 @@ def test_market_director_uses_independent_mt5_session_without_quote(
             "schedule_known": True,
             "session_open": session_open,
             "server_time_msc": int(now.timestamp() * 1000),
+            "symbol_trade_mode": 4,
         }],
     }
     from app.services.market_sessions import get_market_session_from_bridge
