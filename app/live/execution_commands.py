@@ -683,6 +683,20 @@ def poll_demo_execution_commands(profile_id: str, *, terminal_id: str, limit: in
         long_runtime_enabled = False
         live_long_armed = False
     active_quick_session = _has_active_broker_quick_session(profile_id)
+    try:
+        from app.live.protective_stops import audit_protective_stops
+        protective_stop_audit = audit_protective_stops(
+            profile_id, bridge=bridge, binding=binding,
+            repair_owned_positions=True,
+        )
+    except Exception as stop_error:
+        protective_stop_audit = {
+            "status": "blocked", "complete": False,
+            "blockers": ["PROTECTIVE_STOP_AUDIT_UNAVAILABLE"],
+            "reason": str(stop_error)[:240],
+            "repair_queued_count": 0, "findings": [],
+        }
+    protective_stops_clear = protective_stop_audit.get("status") == "clear"
     now = _now().isoformat()
     with get_connection() as db:
         # Queued commands never reached MT5 and may safely expire. A delivered
@@ -713,7 +727,7 @@ def poll_demo_execution_commands(profile_id: str, *, terminal_id: str, limit: in
             ORDER BY s.created_at ASC LIMIT ?
         """, (profile_id, now, limit)).fetchall()
     created = []
-    if not is_live and not active_quick_session:
+    if not is_live and not active_quick_session and protective_stops_clear:
         for signal_row in eligible:
             try:
                 if assess_market_entry_readiness(str(signal_row["symbol"]), bridge, direction=signal_row["direction"]).get("ready") is not True:
@@ -727,7 +741,10 @@ def poll_demo_execution_commands(profile_id: str, *, terminal_id: str, limit: in
         delivery_risk = evaluate_account_wide_risk(
             profile_id, bridge, delivery_history,
         )
-        open_delivery_allowed = delivery_risk.get("new_positions_allowed") is True
+        open_delivery_allowed = (
+            delivery_risk.get("new_positions_allowed") is True
+            and protective_stops_clear
+        )
     except Exception as risk_error:
         delivery_risk = {
             "status": "blocked",
@@ -735,6 +752,8 @@ def poll_demo_execution_commands(profile_id: str, *, terminal_id: str, limit: in
             "blockers": ["ACCOUNT_WIDE_RISK_EVIDENCE_UNAVAILABLE"],
             "reason": str(risk_error)[:240],
         }
+        open_delivery_allowed = False
+    if not protective_stops_clear:
         open_delivery_allowed = False
 
     with get_connection() as db:
@@ -837,6 +856,7 @@ def poll_demo_execution_commands(profile_id: str, *, terminal_id: str, limit: in
         "commands": commands,
         "count": len(commands),
         "account_wide_risk": delivery_risk,
+        "protective_stop_audit": protective_stop_audit,
         "open_entry_delivery_blocked": not open_delivery_allowed,
         "demo_order_submission_enabled": bridge.get("account_trade_mode") == "DEMO",
         "live_quick_order_submission_enabled": is_live and live_armed,
