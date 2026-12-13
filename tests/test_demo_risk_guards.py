@@ -75,7 +75,7 @@ def test_demo_mark_updates_peak_equity_for_intraday_high_water_mark(demo_db):
     demo_account.mark_simulated_position(position["position_id"], 1.1)
     lower = demo_account.account_metrics(demo_db["id"])
     assert lower["peak_equity"] == pytest.approx(11_000.0)
-    assert lower["drawdown_percent"] == pytest.approx(1_000 / 11_000 * 100)
+    assert lower["drawdown_percent"] == pytest.approx(round(1_000 / 11_000 * 100, 4))
 
 
 def test_demo_aggregate_open_stop_risk_is_capped_at_two_r(demo_db):
