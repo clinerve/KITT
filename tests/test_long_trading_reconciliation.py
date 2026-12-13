@@ -663,6 +663,21 @@ def test_owned_position_snapshot_rejects_duplicate_stable_position_identifiers(l
 
 
 
+def test_owned_long_position_requires_stable_position_identifier(ledger_env):
+    owner, bridge, _ = ledger_env
+    position = {
+        "ticket": "99041", "symbol": "EURUSD", "type": "BUY",
+        "volume": 0.10, "price_open": 1.1000, "profit": 0.0, "swap": 0.0,
+        "magic": owner["magic_number"],
+        "comment": owner["comment_tag"] + ":stable-id-missing",
+    }
+    with pytest.raises(ValueError, match="missing its stable position identifier"):
+        ownership.identify_long_positions(
+            "profile-ledger", {**bridge, "positions": [position]},
+        )
+
+
+
 def test_long_ownership_treats_mt5_server_name_case_insensitively(ledger_env):
     owner, bridge, _ = ledger_env
     # MT5 server identifiers are semantically case-insensitive. A case-only
