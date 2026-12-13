@@ -55,6 +55,7 @@ def test_bridge_status_fails_closed_after_profile_account_replacement():
         bind_profile_broker(profile_id, "HEADWAY", "headway-account-001")
         payload = BridgeHeartbeatRequest(
             broker="HEADWAY", account_id="headway-account-001",
+            terminal_id="terminal-instance-test",
             terminal_connected=True, authenticated=True, trading_allowed=True,
             account_currency="USD", balance=100.0, equity=100.0,
             leverage=1000, used_margin=25.0, free_margin=75.0,
@@ -86,6 +87,7 @@ def test_bridge_status_fails_closed_after_profile_account_replacement():
             }],
         )
         first = record_bridge_heartbeat(profile_id, payload)
+        assert first["terminal_id"] == "terminal-instance-test"
         assert first["connected"] is True
         assert first["order_submission_enabled"] is False
 
