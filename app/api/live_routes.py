@@ -593,6 +593,15 @@ async def bridge_heartbeat(profile_id: str, payload: BridgeHeartbeatRequest, req
         consume_bridge_nonce(nonce)
     except BridgeAuthenticationError as error:
         raise HTTPException(status_code=401, detail=str(error))
+    # Legacy/manual account rows without an approved terminal pin must re-enter
+    # the explicit discovery workflow; a signed heartbeat alone is not approval.
+    from app.live.accounts import get_profile_broker_binding
+    binding = get_profile_broker_binding(profile_id)
+    if not binding.get("terminal_id"):
+        raise HTTPException(
+            status_code=409,
+            detail="MT5 terminal pairing approval is required before heartbeat telemetry is accepted.",
+        )
     try:
         bridge = record_bridge_heartbeat(profile_id, payload)
     except ValueError as error:
