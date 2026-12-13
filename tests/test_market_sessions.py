@@ -294,6 +294,7 @@ def test_market_director_entry_readiness_requires_all_recovery_evidence(monkeypa
     )
     bridge = {
         "profile_id": "profile-a",
+        "last_seen_at": "2026-12-14T12:00:00+00:00",
         "connected": True, "authenticated": True,
         "broker": "HEADWAY", "account_id": "account-1",
         "account_snapshot_usable": True, "positions_truncated": False,
@@ -336,6 +337,7 @@ def test_market_director_entry_readiness_blocks_without_complete_positions(monke
     )
     bridge = {
         "profile_id": "profile-a",
+        "last_seen_at": "2026-12-14T12:00:00+00:00",
         "connected": True, "authenticated": True,
         "broker": "HEADWAY", "account_id": "account-1",
         "account_snapshot_usable": True, "positions_truncated": True,
@@ -371,6 +373,7 @@ def test_market_director_requires_recent_profile_recovery_evidence(monkeypatch):
     )
     bridge = {
         "profile_id": "profile-a",
+        "last_seen_at": "2026-12-14T12:00:00+00:00",
         "connected": True, "authenticated": True,
         "broker": "HEADWAY", "account_id": "account-1",
         "account_snapshot_usable": True, "positions_truncated": False,
@@ -435,6 +438,7 @@ def test_market_director_blocks_close_only_symbol_mode(monkeypatch):
     )
     bridge = {
         "profile_id": "profile-a",
+        "last_seen_at": "2026-12-14T12:00:00+00:00",
         "connected": True, "authenticated": True,
         "broker": "HEADWAY", "account_id": "account-1",
         "account_snapshot_usable": True, "positions_truncated": False,
@@ -459,6 +463,7 @@ def test_market_director_does_not_require_ticks_or_candles_during_daily_break(mo
     )
     bridge = {
         "profile_id": "profile-a",
+        "last_seen_at": "2026-12-14T12:00:00+00:00",
         "connected": True, "authenticated": True,
         "broker": "HEADWAY", "account_id": "account-1",
         "account_snapshot_usable": True, "positions_truncated": False,
