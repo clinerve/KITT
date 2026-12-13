@@ -1334,7 +1334,10 @@ def queue_long_trading_entry(profile_id: str, signal_id: str) -> dict[str, Any]:
         pending = db.execute("""SELECT COUNT(*) AS n,COALESCE(SUM(risk_cash),0) AS risk
             FROM mt5_execution_commands WHERE profile_id=? AND long_account_id=?
             AND owner_strategy='LONG' AND command_type='OPEN'
-            AND state IN ('QUEUED','DELIVERED','UNKNOWN') AND expires_at>?""",
+            AND (
+                state='UNKNOWN'
+                OR (state IN ('QUEUED','DELIVERED') AND expires_at>?)
+            )""",
             (profile_id, ownership["comment_tag"], now.isoformat())).fetchone()
         if len(owned) + int(pending["n"] or 0) >= int(limits["max_positions"]):
             raise ValueError("Long Trading has reached its independent position limit.")
@@ -1344,8 +1347,9 @@ def queue_long_trading_entry(profile_id: str, signal_id: str) -> dict[str, Any]:
             raise ValueError("Long entry would exceed its independent aggregate risk limit.")
         duplicate = db.execute("""SELECT 1 FROM mt5_execution_commands
             WHERE profile_id=? AND long_account_id=? AND owner_strategy='LONG'
-            AND command_type='OPEN' AND symbol=? AND state IN ('QUEUED','DELIVERED','UNKNOWN')
-            AND expires_at>? LIMIT 1""",
+            AND command_type='OPEN' AND symbol=?
+            AND (state='UNKNOWN' OR (state IN ('QUEUED','DELIVERED') AND expires_at>?))
+            LIMIT 1""",
             (profile_id, ownership["comment_tag"], signal["symbol"], now.isoformat())).fetchone()
         if duplicate:
             raise ValueError("A Long entry for this instrument is already awaiting broker confirmation.")
