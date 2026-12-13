@@ -23,14 +23,14 @@ sudo systemctl enable --now kitt
 sudo systemctl status kitt
 ```
 
-6. Verify `/runtime-api/health`, `/scheduler-api/worker`, and the configured schedule list. Configure the required symbol/timeframe schedules in the dashboard's Market Analysis workspace.
+6. Sign in to the dashboard, then verify `/runtime-api/health`, `/scheduler-api/worker`, and the configured schedule list. These diagnostic API routes require the same authenticated session. Configure the required symbol/timeframe schedules in the dashboard's Market Analysis workspace.
 
 ## Dashboard authentication and remote access
 
 - The dashboard is closed by default until `DASHBOARD_USERNAME`, `DASHBOARD_PASSWORD` (14+ characters), and `DASHBOARD_SESSION_SECRET` (32+ characters) are configured. Unconfigured authentication returns a setup error rather than silently allowing anonymous access.
 - Browser sessions use a signed, expiring, HttpOnly, SameSite=Strict cookie and a per-session CSRF token for state-changing requests. The login password is independent of MT5 broker credentials.
 - All dashboard APIs and dashboard assets require an authenticated session. The MT5 EA's discovery, heartbeat, signal and execution transport endpoints are exempt from browser cookies only because each independently verifies the bridge HMAC signature and replay nonce.
-- Remote phone access must use HTTPS through a properly configured reverse proxy. Do not expose the local MT5 signer or an unauthenticated API port to the public internet. Configure Uvicorn proxy-header trust only for the actual reverse proxy.
+- The example service binds Uvicorn to `127.0.0.1`; keep that loopback binding. Remote phone access must use HTTPS through a properly configured reverse proxy that forwards the original scheme. Configure Uvicorn proxy-header trust only for the actual reverse proxy. Do not bind the signer to a public interface or expose an unauthenticated API port to the internet.
 - The dashboard login is single-operator environment configuration, not a multi-user account-management system. Rotate the password and session signing secret if the host or browser session is suspected compromised.
 
 ## Operational constraints

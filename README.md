@@ -27,10 +27,10 @@ Before starting the server, edit `.env` and set:
 Then start KITT:
 
 ```bash
-uvicorn app.main:app --host 0.0.0.0 --port 8000 --reload
+uvicorn app.main:app --host 127.0.0.1 --port 8000 --reload
 ```
 
-Open `/dashboard/v2` and sign in with the dashboard credentials. `/login` is the sign-in page, `/docs` is protected by the same dashboard session, and `/runtime-api/health` remains available for component diagnostics. Remote phone access must use HTTPS through a trusted reverse proxy; do not expose the development server or local MT5 signer directly to the public internet..
+Open `/dashboard/v2` and sign in with the dashboard credentials. `/login` is the sign-in page, `/docs` and `/runtime-api/health` are protected by the same dashboard session. Only the minimal `/status` and `/health` probes are public. Remote phone access must use HTTPS through a trusted reverse proxy; do not expose the development server or local MT5 signer directly to the public internet..
 
 On Windows, activate the environment with `.venv\\Scripts\\activate`.
 
