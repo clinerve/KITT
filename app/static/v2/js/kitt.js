@@ -1,6 +1,40 @@
 (() => {
   "use strict";
 
+  // Bootstrap the authenticated browser session before allowing dashboard API
+  // calls. All unsafe same-origin requests carry the per-session CSRF token.
+  const nativeFetch = window.fetch.bind(window);
+  let dashboardCsrfToken = "";
+  const dashboardSessionReady = nativeFetch("/auth/session", {
+    credentials: "same-origin", cache: "no-store"
+  }).then(async response => {
+    if (!response.ok) throw new Error("Dashboard session unavailable.");
+    const session = await response.json();
+    if (!session.authenticated) {
+      window.location.replace("/login");
+      return;
+    }
+    dashboardCsrfToken = session.csrf_token || "";
+  }).catch(() => {
+    window.location.replace("/login");
+  });
+
+  window.fetch = async (input, init = {}) => {
+    const requestUrl = typeof input === "string" ? input : input.url;
+    const path = requestUrl.split("?")[0];
+    if (requestUrl.startsWith("/") && !["/auth/session", "/auth/login"].includes(path)) {
+      await dashboardSessionReady;
+      if (!dashboardCsrfToken) throw new Error("Dashboard session expired. Sign in again.");
+      const requestMethod = (init.method || (input instanceof Request ? input.method : "GET")).toUpperCase();
+      const headers = new Headers(init.headers || (input instanceof Request ? input.headers : undefined));
+      if (!["GET", "HEAD", "OPTIONS"].includes(requestMethod)) {
+        headers.set("X-KITT-CSRF", dashboardCsrfToken);
+      }
+      return nativeFetch(input, { ...init, headers, credentials: "same-origin" });
+    }
+    return nativeFetch(input, init);
+  };
+
   const content = document.getElementById("pageContent");
   const heading = document.getElementById("pageHeading");
   const breadcrumb = document.getElementById("pageBreadcrumb");
@@ -903,6 +937,21 @@ function renderTrading() {
         button.disabled = false;
       }
     });
+  });
+
+  document.getElementById("logoutButton")?.addEventListener("click", async () => {
+    const button = document.getElementById("logoutButton");
+    if (button) button.disabled = true;
+    try {
+      const response = await fetch("/auth/logout", { method: "POST" });
+      if (!response.ok) throw new Error("Could not close the dashboard session.");
+      window.location.replace("/login");
+    } catch (error) {
+      if (button) {
+        button.disabled = false;
+        button.textContent = error.message;
+      }
+    }
   });
 
   document.getElementById("mobileMenu").addEventListener("click", () => {

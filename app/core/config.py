@@ -12,6 +12,11 @@ class Settings(BaseSettings):
     RESEARCH_WORKER_SHUTDOWN_SECONDS: float = 30.0
     # Configure the same high-entropy secret in KITT's deployment and trusted bridge agent.
     LIVE_BRIDGE_SHARED_SECRET: str = ""
+    # Single-operator dashboard credentials; configure these in the server environment.
+    DASHBOARD_USERNAME: str = ""
+    DASHBOARD_PASSWORD: str = ""
+    DASHBOARD_SESSION_SECRET: str = ""
+    DASHBOARD_SESSION_TTL_SECONDS: int = 43200
     model_config = SettingsConfigDict(env_file=".env", extra="ignore")
 
 settings = Settings()

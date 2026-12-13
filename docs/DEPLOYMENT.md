@@ -6,7 +6,14 @@ The research scheduler is an in-process worker started by the FastAPI applicatio
 
 1. Create a dedicated Linux service account named `kitt`.
 2. Place the repository at `/opt/kitt`, create its virtual environment at `/opt/kitt/.venv`, and install `requirements.txt`.
-3. Create `/etc/kitt/kitt.env` with permissions restricted to the service account. Add only the market-data provider configuration required by your deployment. Do not commit API tokens or credentials.
+3. Create `/etc/kitt/kitt.env` with permissions restricted to the service account. Configure the dashboard login before starting KITT:
+   - Set `DASHBOARD_USERNAME` to the operator login.
+   - Set `DASHBOARD_PASSWORD` to a unique password of at least 14 characters.
+   - Set `DASHBOARD_SESSION_SECRET` to a separately generated random value of at least 32 characters. Do not reuse the MT5 bridge shared secret.
+   - Keep `LIVE_BRIDGE_SHARED_SECRET` separate; it authenticates the MT5 EA and is not a dashboard login.
+   - Do not commit any of these values or share them in chat.
+   
+   Generate independent random values with `python -c "import secrets; print(secrets.token_urlsafe(48))"`. Store the output privately in the server environment.
 4. Review `deploy/kitt.service.example`. Adjust paths and account names if your host differs, then install it as `/etc/systemd/system/kitt.service`.
 5. Reload systemd and enable the service at boot:
 
@@ -17,6 +24,14 @@ sudo systemctl status kitt
 ```
 
 6. Verify `/runtime-api/health`, `/scheduler-api/worker`, and the configured schedule list. Configure the required symbol/timeframe schedules in the dashboard's Market Analysis workspace.
+
+## Dashboard authentication and remote access
+
+- The dashboard is closed by default until `DASHBOARD_USERNAME`, `DASHBOARD_PASSWORD` (14+ characters), and `DASHBOARD_SESSION_SECRET` (32+ characters) are configured. Unconfigured authentication returns a setup error rather than silently allowing anonymous access.
+- Browser sessions use a signed, expiring, HttpOnly, SameSite=Strict cookie and a per-session CSRF token for state-changing requests. The login password is independent of MT5 broker credentials.
+- All dashboard APIs and dashboard assets require an authenticated session. The MT5 EA's discovery, heartbeat, signal and execution transport endpoints are exempt from browser cookies only because each independently verifies the bridge HMAC signature and replay nonce.
+- Remote phone access must use HTTPS through a properly configured reverse proxy. Do not expose the local MT5 signer or an unauthenticated API port to the public internet. Configure Uvicorn proxy-header trust only for the actual reverse proxy.
+- The dashboard login is single-operator environment configuration, not a multi-user account-management system. Rotate the password and session signing secret if the host or browser session is suspected compromised.
 
 ## Operational constraints
 

@@ -2,11 +2,16 @@
 from contextlib import asynccontextmanager
 from pathlib import Path
 
-from fastapi import FastAPI
-from fastapi.responses import FileResponse
+from fastapi import FastAPI, Request
+from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, RedirectResponse
 from fastapi.staticfiles import StaticFiles
 
 from app.core.config import settings
+from app.core.dashboard_auth import (
+    SESSION_COOKIE_NAME, authenticate_dashboard_user, create_dashboard_session,
+    dashboard_auth_configured, is_signed_mt5_request, read_dashboard_session,
+    validate_csrf,
+)
 
 from app.db.database import initialize_database
 from app.execution.schema import initialize_execution_schema
@@ -119,6 +124,103 @@ app = FastAPI(
     ),
     lifespan=lifespan,
 )
+
+# MT5 requests use their own HMAC-authenticated bridge identity.
+
+
+@app.middleware("http")
+async def require_dashboard_session(request: Request, call_next):
+    path = request.url.path
+    if path in {"/login", "/auth/login", "/auth/session", "/status", "/health"}:
+        return await call_next(request)
+    if is_signed_mt5_request(path, request.method):
+        return await call_next(request)
+
+    session = read_dashboard_session(request.cookies.get(SESSION_COOKIE_NAME))
+    if session is None:
+        if path == "/auth/logout":
+            return JSONResponse({"detail": "Dashboard session required."}, status_code=401)
+        if path.startswith("/dashboard") or path == "/" or path.startswith("/static/"):
+            return RedirectResponse("/login", status_code=303)
+        return JSONResponse({"detail": "Dashboard authentication required."}, status_code=401)
+
+    if request.method.upper() not in {"GET", "HEAD", "OPTIONS"}:
+        if not validate_csrf(session, request.headers.get("X-KITT-CSRF")):
+            return JSONResponse({"detail": "CSRF validation failed."}, status_code=403)
+
+    return await call_next(request)
+
+
+@app.get("/login", response_class=HTMLResponse)
+def dashboard_login_page():
+    return HTMLResponse("""<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="robots" content="noindex,nofollow"><title>KITT · Secure sign in</title>
+<style>
+*{box-sizing:border-box}body{margin:0;min-height:100vh;display:grid;place-items:center;background:#0b1220;color:#e8edf7;font:15px system-ui,sans-serif}
+main{width:min(420px,calc(100% - 32px));padding:32px;border:1px solid #26344b;border-radius:18px;background:#121d2e;box-shadow:0 24px 80px #0006}
+h1{margin:0 0 8px;font-size:27px}p{color:#9eacc1;line-height:1.55}label{display:block;margin:18px 0 7px;color:#cbd5e1}
+input{width:100%;padding:13px;border:1px solid #35445c;border-radius:9px;background:#0b1423;color:#fff;font:inherit}
+button{width:100%;margin-top:22px;padding:13px;border:0;border-radius:9px;background:#3478f6;color:white;font-weight:700;font:inherit;cursor:pointer}
+#message{min-height:24px;color:#ffb4a9;font-size:13px}.small{font-size:12px}
+</style></head><body><main><h1>KITT</h1><p>Secure operator sign-in. Your MT5 terminal continues using its separate signed bridge connection.</p>
+<form id="login"><label for="username">Username</label><input id="username" name="username" autocomplete="username" required>
+<label for="password">Password</label><input id="password" name="password" type="password" autocomplete="current-password" required>
+<button id="submit" type="submit">Sign in</button><p id="message" role="status"></p>
+<p class="small">Dashboard access requires server-side credentials and a session signing secret. Do not use your broker password here.</p></form></main>
+<script>
+document.getElementById("login").addEventListener("submit",async event=>{
+ event.preventDefault();const button=document.getElementById("submit"),message=document.getElementById("message");
+ button.disabled=true;message.textContent="Authenticating…";
+ try{const response=await fetch("/auth/login",{method:"POST",headers:{"Content-Type":"application/json","Accept":"application/json"},body:JSON.stringify({username:document.getElementById("username").value,password:document.getElementById("password").value})});
+ const result=await response.json();if(!response.ok)throw new Error(result.detail||"Sign-in failed.");
+ location.replace("/dashboard/v2");
+ }catch(error){message.textContent=error.message;}finally{button.disabled=false;document.getElementById("password").value="";}
+});
+</script></body></html>""")
+
+
+@app.post("/auth/login")
+async def dashboard_login(request: Request):
+    if not dashboard_auth_configured():
+        return JSONResponse(
+            {"detail": "Dashboard authentication is not configured. Set DASHBOARD_USERNAME, a DASHBOARD_PASSWORD of at least 14 characters, and a DASHBOARD_SESSION_SECRET of at least 32 characters in the server environment."},
+            status_code=503,
+        )
+    try:
+        payload = await request.json()
+    except Exception:
+        return JSONResponse({"detail": "Invalid sign-in request."}, status_code=400)
+    if not isinstance(payload, dict):
+        return JSONResponse({"detail": "Invalid sign-in request."}, status_code=400)
+    username = str(payload.get("username", ""))[:256]
+    password = str(payload.get("password", ""))[:1024]
+    client_ip = request.client.host if request.client else "unknown"
+    if not authenticate_dashboard_user(username, password, client_ip):
+        return JSONResponse({"detail": "Invalid credentials or sign-in temporarily limited."}, status_code=401)
+    token, csrf_token, ttl = create_dashboard_session()
+    response = JSONResponse({"status": "authenticated", "expires_in": ttl})
+    response.set_cookie(
+        SESSION_COOKIE_NAME, token, max_age=ttl, httponly=True,
+        secure=request.url.scheme == "https", samesite="strict", path="/",
+    )
+    return response
+
+
+@app.get("/auth/session")
+def dashboard_session(request: Request):
+    session = read_dashboard_session(request.cookies.get(SESSION_COOKIE_NAME))
+    if session is None:
+        return JSONResponse({"authenticated": False}, status_code=200)
+    return {"authenticated": True, "csrf_token": session["csrf"]}
+
+
+@app.post("/auth/logout")
+def dashboard_logout():
+    response = JSONResponse({"status": "logged_out"})
+    response.delete_cookie(SESSION_COOKIE_NAME, path="/", httponly=True, samesite="strict")
+    return response
+
 
 
 STATIC_DIR = Path(__file__).parent / "static"
