@@ -422,29 +422,14 @@ def read_profile_broker(profile_id: str = DEFAULT_PROFILE_ID):
 
 @router.put("/profiles/{profile_id}/broker")
 def select_profile_broker(profile_id: str, payload: BrokerBindingRequest):
-    try:
-        binding = bind_profile_broker(
-            profile_id=profile_id,
-            broker=payload.broker,
-            account_id=payload.account_id,
-            replace_existing=payload.replace_existing,
-            server_name=payload.server_name,
-        )
-        connected = binding.get("connected") is True
-        return {
-            "status": "success",
-            "binding": binding,
-            "connected": connected,
-            "bridge_status": binding.get("bridge_status", "NOT_PAIRED"),
-            "order_submission_enabled": False,
-            "message": (
-                "Broker selection saved and the matching authenticated MT5 bridge is connected."
-                if connected else
-                "Broker account and MT5 server selected. Authenticate the matching local MT5 terminal to pair the bridge."
-            ),
-        }
-    except ValueError as error:
-        raise HTTPException(status_code=409, detail=str(error))
+    # Account identity must originate from the authenticated MT5 terminal.
+    # Keep this legacy route fail-closed rather than allowing manual binding
+    # to bypass terminal discovery and explicit local approval.
+    raise HTTPException(
+        status_code=409,
+        detail="Manual broker binding is disabled. Log in through MT5 and approve its signed terminal discovery in the local KITT dashboard.",
+    )
+
 
 @router.delete("/profiles/{profile_id}/broker")
 def clear_profile_broker(profile_id: str):
