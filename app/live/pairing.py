@@ -162,7 +162,10 @@ def approve_terminal_discovery(profile_id: str, request_id: str) -> dict[str, An
     same_account = (
         current.get("broker") == discovery["broker"]
         and str(current.get("account_id") or "") == discovery["account_id"]
-        and str(current.get("server_name") or "").casefold() == discovery["server_name"].casefold()
+        and (
+            not str(current.get("server_name") or "").strip()
+            or str(current.get("server_name")).casefold() == discovery["server_name"].casefold()
+        )
     )
     pinned_terminal = str(current.get("terminal_id") or "").strip()
     if current.get("broker") and (
