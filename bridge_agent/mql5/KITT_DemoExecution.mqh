@@ -322,6 +322,14 @@ bool KITT_ManageDemoPosition(const string json,const string action)
          "Position-management outcome uncertain; broker reconciliation required.");
       return false;
    }
+   if(action=="CLOSE" && result.retcode==TRADE_RETCODE_DONE_PARTIAL)
+   {
+      // A partial close does not satisfy the requested close volume. Keep the
+      // command unresolved until deal history proves the full requested amount.
+      KITT_SendExecutionAck(id,"UNKNOWN",ticket_text,result.price,result.volume,result.retcode,
+         "Partial close confirmed; requested close volume is not yet proven complete; reconcile broker deals before retry.");
+      return false;
+   }
    if(result.retcode==TRADE_RETCODE_DONE||result.retcode==TRADE_RETCODE_DONE_PARTIAL)
    {
       KITT_SendExecutionAck(id,"EXECUTED",ticket_text,
@@ -329,6 +337,8 @@ bool KITT_ManageDemoPosition(const string json,const string action)
          (action=="CLOSE"?result.volume:current_volume),result.retcode,result.comment);
       return true;
    }
+   // PLACED, timeout, cancellation and all other non-final/uncertain results
+   // remain quarantined. Only complete broker evidence may resolve them.
    KITT_SendExecutionAck(id,"UNKNOWN",ticket_text,result.price,result.volume,result.retcode,
       "Non-final management response; reconcile before retry.");
    return false;

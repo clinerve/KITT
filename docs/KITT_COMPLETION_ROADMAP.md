@@ -269,3 +269,12 @@ Continue source review, deterministic regression tests, documentation, and GitHu
 - Extended the broker-side duplicate check to inspect executed deal comments in addition to current positions, active orders and historical orders. This improves detection when a prior order has already filled and is no longer active.
 - Added source-contract tests for marker persistence ordering and deal-history duplicate detection.
 - This is a source-level safeguard; actual MetaEditor compilation and broker-terminal behavior still require local MT5 acceptance. LIVE order submission remains disabled.
+
+
+### Integration branch update — 2026-12-13 (partial-close outcome handling)
+
+- Corrected the MT5 EA acknowledgement path for partial position closes. A TRADE_RETCODE_DONE_PARTIAL response for a CLOSE command is now acknowledged as UNKNOWN, not EXECUTED, because the broker-confirmed fill may be smaller than the requested close volume.
+- The command remains quarantined until broker deal-history reconciliation aggregates fills for the exact command suffix, stable position identity and ownership magic/comment, and proves the requested close volume was completed. Insufficient or ambiguous evidence leaves it UNKNOWN and blocks an unsafe retry.
+- Full position-management completion remains acknowledged only for a final DONE response; non-final/uncertain broker results remain UNKNOWN.
+- Added EA source-contract tests for partial-close quarantine and non-final response handling. Existing backend tests already verify that multiple partial close deals can aggregate to the requested volume, while insufficient volume and mixed position identities remain unresolved.
+- This is source/test validation only. MetaEditor compilation and MT5 broker-runtime acceptance remain pending PC availability. LIVE order submission remains disabled.

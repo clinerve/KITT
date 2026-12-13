@@ -595,3 +595,28 @@ def test_mql5_duplicate_order_guard_checks_broker_deal_history():
     assert "HistoryDealsTotal()" in guard
     assert "HistoryDealGetTicket(i)" in guard
     assert "HistoryDealGetString(ticket,DEAL_COMMENT)" in guard
+
+
+
+def test_mql5_partial_position_close_stays_unknown_until_requested_volume_is_reconciled():
+    module = (SOURCE.parent / "KITT_DemoExecution.mqh").read_text(encoding="utf-8")
+    start = module.index("bool KITT_ManageDemoPosition")
+    end = module.index("bool KITT_ExecuteDemoCommand", start)
+    manage = module[start:end]
+    partial = manage.index('if(action=="CLOSE" && result.retcode==TRADE_RETCODE_DONE_PARTIAL)')
+    partial_ack = manage.index('KITT_SendExecutionAck(id,"UNKNOWN",ticket_text', partial)
+    partial_return = manage.index("return false;", partial_ack)
+    generic_done = manage.index("if(result.retcode==TRADE_RETCODE_DONE||result.retcode==TRADE_RETCODE_DONE_PARTIAL)", partial_return)
+    assert partial < partial_ack < partial_return < generic_done
+    assert "requested close volume is not yet proven complete" in manage
+    assert "reconcile broker deals before retry" in manage
+
+
+def test_mql5_nonfinal_order_send_results_are_never_reported_as_rejected_or_retried():
+    module = (SOURCE.parent / "KITT_DemoExecution.mqh").read_text(encoding="utf-8")
+    manage = module[module.index("bool KITT_ManageDemoPosition"):module.index("bool KITT_ExecuteDemoCommand")]
+    execute = module[module.index("bool KITT_ExecuteDemoCommand"):module.index("bool KITT_PollDemoExecution")]
+    assert 'KITT_SendExecutionAck(id,"UNKNOWN",ticket_text,result.price,result.volume,result.retcode' in manage
+    assert 'KITT_SendExecutionAck(id,"UNKNOWN","",result.price,result.volume,result.retcode' in execute
+    assert 'KITT_SendExecutionAck(id,"REJECTED",ticket_text,result.price' not in manage
+    assert 'KITT_SendExecutionAck(id,"REJECTED","",result.price' not in execute
