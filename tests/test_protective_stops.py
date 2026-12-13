@@ -23,6 +23,7 @@ def monitor_db(monkeypatch):
         CREATE TABLE mt5_execution_commands (
             command_id TEXT, profile_id TEXT, broker TEXT, account_id TEXT,
             server_name TEXT, command_type TEXT, owner_strategy TEXT,
+            long_account_id TEXT, quick_session_id TEXT,
             position_magic INTEGER, position_comment TEXT, symbol TEXT,
             direction TEXT, state TEXT, stop_loss REAL, take_profit REAL,
             created_at TEXT
@@ -75,7 +76,7 @@ def _add_quick_owner_and_open(db, *, stop_loss=1.0990, comment="KQABCDEF1234:123
     db.execute("""
         INSERT INTO mt5_execution_commands
         VALUES ('command-1','profile-a','HEADWAY','12345','Headway-Demo',
-                'OPEN','QUICK',123456,?,'EURUSD','BUY','EXECUTED',?,1.1030,
+                'OPEN','QUICK',NULL,'session-1',123456,?,'EURUSD','BUY','EXECUTED',?,1.1030,
                 '2026-12-13T00:00:00+00:00')
     """, (comment, stop_loss))
 
@@ -216,7 +217,7 @@ def test_long_owned_position_uses_long_management_path(monitor_db, monkeypatch):
     monitor_db.execute("""
         INSERT INTO mt5_execution_commands
         VALUES ('command-long','profile-a','HEADWAY','12345','Headway-Demo',
-                'OPEN','LONG',7654321,?,'EURUSD','BUY','EXECUTED',1.0990,1.1030,
+                'OPEN','LONG','KL0123456789',NULL,7654321,?,'EURUSD','BUY','EXECUTED',1.0990,1.1030,
                 '2026-12-13T00:00:00+00:00')
     """, (comment,))
     queued = []
