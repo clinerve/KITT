@@ -101,8 +101,12 @@ def get_profile_broker(profile_id: str = DEFAULT_PROFILE_ID) -> dict:
         return binding
 
     # Import lazily: bridge ingestion depends on the raw binding lookup above.
-    from app.live.bridge import get_bridge_status
+    from app.live.bridge import get_bridge_status, initialise_live_bridge_schema
 
+    # The broker profile API is also used before the full application lifespan
+    # in tests and maintenance commands. Ensure the authoritative heartbeat
+    # store exists before reading it; schema initialisation is idempotent.
+    initialise_live_bridge_schema()
     bridge = get_bridge_status(profile_id)
     bridge_status = str(bridge.get("status") or "NOT_PAIRED")
     connected = bridge.get("connected") is True and bridge.get("authenticated") is True
