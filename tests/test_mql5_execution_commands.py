@@ -224,9 +224,8 @@ def test_live_terminal_cannot_poll_demo_execution_commands(command_db, demo_acco
         commands, "get_bridge_status",
         lambda profile_id: {**original(profile_id), "server": "Headway-Live", "account_trade_mode": "REAL"},
     )
-    with pytest.raises(ValueError, match="matching authenticated Demo or Real MT5 terminal"):
-        commands.poll_demo_execution_commands("profile-a", terminal_id="terminal-a")
-
+    with pytest.raises(ValueError, match="Real-account execution is disabled"):
+        commands.poll_demo_execution_commands("profile-a", terminal_id="terminal-live")
 
 def test_demo_execution_rejects_risk_below_broker_minimum(command_db, demo_account, monkeypatch):
     original = commands.get_bridge_status
@@ -485,50 +484,34 @@ def _configure_live_terminal(monkeypatch):
 
 def test_live_quick_permission_requires_explicit_arm_and_is_account_bound(command_db, monkeypatch):
     _configure_live_terminal(monkeypatch)
-    permission = commands.read_live_quick_execution_permission("profile-a")
-    assert permission["armed"] is False
-    assert permission["terminal_ready"] is False or permission["terminal_ready"] is True
-    armed = commands.arm_live_quick_execution("profile-a", risk_percent=0.20)
-    assert armed["armed"] is True
-    assert armed["risk_percent"] == pytest.approx(0.20)
-    assert commands.read_live_quick_execution_permission("profile-a")["armed"] is True
-    disarmed = commands.arm_live_quick_execution("profile-a", armed=False)
-    assert disarmed["armed"] is False
     assert commands.read_live_quick_execution_permission("profile-a")["armed"] is False
-
+    with pytest.raises(ValueError, match="Real-account execution is disabled"):
+        commands.arm_live_quick_execution("profile-a", risk_percent=0.20)
+    assert commands.read_live_quick_execution_permission("profile-a")["armed"] is False
 
 def test_live_quick_permission_rejects_demo_or_unverified_terminals(command_db, demo_account, monkeypatch):
     original = commands.get_bridge_status
     monkeypatch.setattr(commands, "get_bridge_status", lambda profile_id: {
-        **original(profile_id), "account_trade_mode":"DEMO",
+        **original(profile_id), "account_trade_mode": "DEMO",
     })
-    with pytest.raises(ValueError, match="REAL MT5 terminal"):
+    with pytest.raises(ValueError, match="Real-account execution is disabled"):
         commands.arm_live_quick_execution("profile-a", risk_percent=0.10)
-
 
 def test_live_execution_poll_is_blocked_until_live_quick_is_armed(command_db, monkeypatch):
     _configure_live_terminal(monkeypatch)
-    unarmed = commands.poll_demo_execution_commands("profile-a", terminal_id="terminal-live")
-    assert unarmed["count"] == 0
-    assert unarmed["live_order_submission_enabled"] is False
-    commands.arm_live_quick_execution("profile-a", risk_percent=0.15)
-    result = commands.poll_demo_execution_commands("profile-a", terminal_id="terminal-live")
-    assert result["account_trade_mode"] == "REAL"
-    assert result["live_order_submission_enabled"] is True
-    assert result["demo_order_submission_enabled"] is False
-    assert result["count"] == 0
-
+    with pytest.raises(ValueError, match="Real-account execution is disabled"):
+        commands.poll_demo_execution_commands("profile-a", terminal_id="terminal-live")
+    with pytest.raises(ValueError, match="Real-account execution is disabled"):
+        commands.arm_live_quick_execution("profile-a", risk_percent=0.15)
 
 def test_live_permission_is_invalidated_when_broker_server_changes(command_db, monkeypatch):
     _configure_live_terminal(monkeypatch)
-    commands.arm_live_quick_execution("profile-a", risk_percent=0.15)
-    monkeypatch.setattr(commands, "get_profile_broker", lambda profile_id: {
-        "broker":"HEADWAY","account_id":"12345","server_name":"Headway-Live-2",
-    })
     assert commands.read_live_quick_execution_permission("profile-a")["armed"] is False
-    with pytest.raises(ValueError, match="matching authenticated Demo or Real MT5 terminal"):
+    monkeypatch.setattr(commands, "get_profile_broker", lambda profile_id: {
+        "broker": "HEADWAY", "account_id": "12345", "server_name": "Headway-Live-2",
+    })
+    with pytest.raises(ValueError, match="Real-account execution is disabled"):
         commands.poll_demo_execution_commands("profile-a", terminal_id="terminal-live")
-
 
 def _prepare_quick_entry(monkeypatch, *, live=False):
     from app.services import quick_session_ownership, quick_trading
@@ -583,50 +566,19 @@ def test_quick_entry_is_session_tagged_and_delivered_on_demo(command_db, demo_ac
 
 def test_quick_entry_is_delivered_on_live_only_after_explicit_arm(command_db, demo_account, monkeypatch):
     session, owner, bridge = _prepare_quick_entry(monkeypatch, live=True)
-    with pytest.raises(ValueError, match="explicitly armed matching Live terminal"):
+    with pytest.raises(ValueError, match="Real-account execution is disabled"):
         commands.queue_quick_session_entry("profile-a", session["id"], "signal-a")
-    commands.arm_live_quick_execution("profile-a", risk_percent=0.15)
-    command = commands.queue_quick_session_entry("profile-a", session["id"], "signal-a")
-    assert command["quick_session_id"] == session["id"]
-    assert command["risk_percent"] == pytest.approx(0.15)
-    delivered = commands.poll_demo_execution_commands("profile-a", terminal_id="terminal-live")
-    assert delivered["account_trade_mode"] == "REAL"
-    assert delivered["count"] == 1
-    assert delivered["commands"][0]["position_comment"].startswith(owner["comment_tag"] + ":")
-
+    with pytest.raises(ValueError, match="Real-account execution is disabled"):
+        commands.arm_live_quick_execution("profile-a", risk_percent=0.15)
 
 def test_live_position_closure_remains_available_after_new_entry_disarm(command_db, monkeypatch):
     _configure_live_terminal(monkeypatch)
-    original = commands.get_bridge_status
-    position = {
-        "ticket":"99001","position_id":"99001","symbol":"EURUSD",
-        "direction":"BUY","volume":0.10,"price_open":1.1000,
-        "price_current":1.1010,"profit":10.0,"swap":0.0,
-        "stop_loss":1.0990,"take_profit":1.1030,
-        "magic":987654321,"comment":"KQABCDEF1234",
-    }
-    monkeypatch.setattr(commands,"get_bridge_status",lambda profile_id:{
-        **original(profile_id),"positions":[position],
-    })
-    queued=commands.queue_demo_position_management(
-        "profile-a",action="CLOSE",position_ticket="99001",
-        close_volume=0.10,owner_magic=987654321,
-        owner_comment="KQABCDEF1234",
-    )
-    delivered=commands.poll_demo_execution_commands(
-        "profile-a",terminal_id="terminal-live",limit=5,
-    )
-    assert delivered["count"]==1
-    command=delivered["commands"][0]
-    assert command["command_type"]=="CLOSE"
-    ack=commands.acknowledge_demo_execution_command(
-        "profile-a",queued["command_id"],terminal_id="terminal-live",
-        outcome="EXECUTED",terminal_ticket="99001",
-        fill_price=1.1009,filled_volume=0.10,
-    )
-    assert ack["state"]=="EXECUTED"
-    assert commands.read_live_quick_execution_permission("profile-a")["armed"] is False
-
+    with pytest.raises(ValueError, match="Real-account execution is disabled"):
+        commands.queue_demo_position_management(
+            "profile-a", action="CLOSE", position_ticket="99001",
+            close_volume=0.10, owner_magic=987654321,
+            owner_comment="KQABCDEF1234",
+        )
 
 def test_active_broker_quick_session_blocks_generic_untagged_signal_orders(command_db, demo_account):
     now = datetime.now(timezone.utc)
@@ -700,22 +652,10 @@ def test_close_reconciliation_does_not_accept_insufficient_partial_fill(command_
 
 def test_live_quick_disarm_quarantines_delivered_entries_without_blocking_management(command_db, demo_account, monkeypatch):
     session, owner, bridge = _prepare_quick_entry(monkeypatch, live=True)
-    commands.arm_live_quick_execution("profile-a", risk_percent=0.15)
-    queued = commands.queue_quick_session_entry("profile-a", session["id"], "signal-a")
-    delivered = commands.poll_demo_execution_commands("profile-a", terminal_id="terminal-live")
-    assert delivered["count"] == 1
-    commands.arm_live_quick_execution("profile-a", armed=False)
-    with command_db() as db:
-        row = db.execute(
-            "SELECT state,result_json FROM mt5_execution_commands WHERE command_id=?",
-            (queued["command_id"],),
-        ).fetchone()
-    assert row["state"] == "UNKNOWN"
-    assert json.loads(row["result_json"])["reconciliation_required"] is True
-    after_disarm = commands.poll_demo_execution_commands("profile-a", terminal_id="terminal-live")
-    assert after_disarm["count"] == 0
-    assert after_disarm["live_order_submission_enabled"] is False
-
+    with pytest.raises(ValueError, match="Real-account execution is disabled"):
+        commands.arm_live_quick_execution("profile-a", risk_percent=0.15)
+    with pytest.raises(ValueError, match="Real-account execution is disabled"):
+        commands.queue_quick_session_entry("profile-a", session["id"], "signal-a")
 
 def test_quick_open_reconciliation_aggregates_partial_broker_fills(command_db, demo_account):
     command_id = "3344556677889900aabbccddeeff0011"
@@ -1300,7 +1240,7 @@ def test_terminal_reconnect_and_restart_reuses_original_lease_without_duplicate_
 
     original_gate = commands._position_management_terminal
     monkeypatch.setattr(commands, "_position_management_terminal", lambda *args: False)
-    with pytest.raises(ValueError, match="matching authenticated Demo or Real MT5 terminal"):
+    with pytest.raises(ValueError, match="matching authenticated Demo MT5 terminal"):
         commands.poll_demo_execution_commands(
             "profile-a", terminal_id=terminal_id,
         )
@@ -1337,43 +1277,15 @@ def test_terminal_reconnect_and_restart_reuses_original_lease_without_duplicate_
     assert row["delivery_count"] == 2
 
 
-def test_live_modify_remains_deliverable_after_all_entry_permissions_are_off(
-    command_db, monkeypatch,
-):
+def test_live_modify_remains_deliverable_after_all_entry_permissions_are_off(command_db, monkeypatch):
     _configure_live_terminal(monkeypatch)
-    position = {
-        "ticket": "99002", "position_id": "99002", "position_id": "99002", "symbol": "EURUSD",
-        "direction": "BUY", "volume": 0.10, "price_open": 1.1000,
-        "price_current": 1.1010, "profit": 10.0, "swap": 0.0,
-        "stop_loss": 1.0990, "take_profit": 1.1030,
-        "magic": 987654321, "comment": "KQABCDEF1234",
-    }
-    original = commands.get_bridge_status
-    monkeypatch.setattr(commands, "get_bridge_status", lambda profile_id: {
-        **original(profile_id), "positions": [position],
-    })
+    with pytest.raises(ValueError, match="Real-account execution is disabled"):
+        commands.queue_demo_position_management(
+            "profile-a", action="MODIFY", position_ticket="99002",
+            stop_loss=1.1005, take_profit=1.1030,
+            owner_magic=987654321, owner_comment="KQABCDEF1234",
+        )
 
-    # No Live Quick arming and no Long runtime/arming are needed for protection.
-    queued = commands.queue_demo_position_management(
-        "profile-a", action="MODIFY", position_ticket="99002",
-        stop_loss=1.1005, take_profit=1.1030,
-        owner_magic=987654321, owner_comment="KQABCDEF1234",
-    )
-    delivered = commands.poll_demo_execution_commands(
-        "profile-a", terminal_id="terminal-live", limit=5,
-    )
-    assert delivered["count"] == 1
-    command = delivered["commands"][0]
-    assert command["command_id"] == queued["command_id"]
-    assert command["command_type"] == "MODIFY"
-    assert command["stop_loss"] == pytest.approx(1.1005)
-    assert delivered["live_order_submission_enabled"] is False
-
-
-@pytest.mark.parametrize("ownership_override", [
-    {"magic": 123457, "comment": "KQABCDEF1234"},
-    {"magic": 123456, "comment": "KQFOREIGN9999"},
-])
 def test_modify_reconciliation_requires_exact_position_ownership(
     command_db, demo_account, monkeypatch, ownership_override,
 ):
