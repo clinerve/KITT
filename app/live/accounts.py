@@ -8,6 +8,7 @@ not imply that a broker session is connected.
 from __future__ import annotations
 
 from datetime import datetime, timezone
+import secrets
 
 from app.db.database import get_connection
 
@@ -310,8 +311,27 @@ def unbind_profile_broker(profile_id: str) -> dict:
     if bridge.get("trading_allowed") is not False:
         raise ValueError("Account switch blocked: disable MT5 Algo Trading first, then wait for KITT to receive the updated terminal heartbeat.")
 
+    from app.live.pairing import initialise_terminal_pairing_schema
+    initialise_terminal_pairing_schema()
     now = _now()
+    release_audit_id = secrets.token_hex(24)
     with get_connection() as db:
+        # Expire stale rediscovery requests for the account being released,
+        # but preserve a pending request for a newly logged-in MT5 account.
+        db.execute(
+            """UPDATE live_terminal_discoveries SET state='EXPIRED'
+               WHERE profile_id=? AND state='PENDING' AND broker=? AND account_id=?
+                 AND terminal_id=? AND lower(server_name)=lower(?)""",
+            (profile_id, binding["broker"], str(binding["account_id"]),
+             str(binding["terminal_id"]), str(binding["server_name"] or "")),
+        )
+        db.execute(
+            """INSERT INTO live_terminal_pairing_audit
+               (profile_id,request_id,event,broker,account_id,terminal_id,server_name,created_at)
+               VALUES (?,?, 'ACCOUNT_RELEASED',?,?,?,?,?)""",
+            (profile_id, release_audit_id, binding["broker"], str(binding["account_id"]),
+             str(binding["terminal_id"]), str(binding["server_name"] or ""), now),
+        )
         command_table = db.execute(
             "SELECT 1 FROM sqlite_master WHERE type='table' AND name='mt5_execution_commands'"
         ).fetchone()
