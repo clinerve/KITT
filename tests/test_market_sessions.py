@@ -470,3 +470,23 @@ def test_market_director_does_not_require_ticks_or_candles_during_daily_break(mo
     assert result["ready"] is False
     assert "FRESH_BROKER_QUOTES_REQUIRED" not in result["policy"]["resume_blockers"]
     assert "FRESH_CLOSED_CANDLES_REQUIRED" not in result["policy"]["resume_blockers"]
+
+
+def test_legacy_bridge_without_quote_tied_session_evidence_fails_closed():
+    now = _utc("2026-12-14T12:00:00Z")
+    from app.services.market_sessions import get_market_session_from_bridge
+
+    session = get_market_session_from_bridge(
+        "EURUSD",
+        {
+            "connected": True,
+            "authenticated": True,
+            "instruments": [],
+            "market_sessions": [],
+            "market_session_telemetry_present": False,
+        },
+        now=now,
+    )
+    assert session["state"] == "UNKNOWN"
+    assert session["reason"] == "MT5_BROKER_SESSION_EVIDENCE_UNAVAILABLE"
+    assert session["new_positions_allowed"] is False
