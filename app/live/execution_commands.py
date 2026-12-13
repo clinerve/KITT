@@ -14,7 +14,8 @@ from typing import Any
 
 from app.db.database import get_connection
 from app.live.accounts import get_profile_broker
-from app.live.bridge import get_bridge_status
+from app.live.bridge import get_bridge_deal_history, get_bridge_status
+from app.live.account_risk import evaluate_account_wide_risk
 from app.live.signal_delivery import _matching_terminal
 from app.services.setup_lifecycle import get_setup as get_setup_lifecycle
 from app.services.market_director import assess_market_entry_readiness
@@ -411,6 +412,7 @@ def _create_for_signal(profile_id: str, signal: dict[str, Any], risk_percent: fl
     if (signal["direction"] == "BUY" and target <= ask) or (signal["direction"] == "SELL" and target >= bid):
         raise ValueError("First take-profit target is no longer on the correct side of market.")
     sizing = _size_from_snapshot(signal, bridge, instrument, risk_percent)
+    history = get_bridge_deal_history(profile_id, limit=10_000)
     session_id = None
     session_magic = None
     session_comment = None
@@ -440,6 +442,22 @@ def _create_for_signal(profile_id: str, signal: dict[str, Any], risk_percent: fl
     now = _now().isoformat()
     command_id = uuid.uuid4().hex
     with get_connection() as db:
+        db.execute("BEGIN IMMEDIATE")
+        existing = db.execute(
+            "SELECT * FROM mt5_execution_commands WHERE profile_id=? AND signal_id=?",
+            (profile_id, signal["signal_id"]),
+        ).fetchone()
+        if existing:
+            return dict(existing)
+        account_risk = evaluate_account_wide_risk(
+            profile_id, bridge, history,
+            candidate_risk_cash=sizing["risk_cash"], connection=db,
+        )
+        if account_risk.get("new_positions_allowed") is not True:
+            raise ValueError(
+                "Account-wide risk guard is holding this entry: "
+                + ", ".join(account_risk.get("blockers", []))
+            )
         db.execute("""
             INSERT OR IGNORE INTO mt5_execution_commands (
                 command_id, profile_id, signal_id, broker, account_id, server_name,
@@ -549,6 +567,7 @@ def queue_quick_session_entry(profile_id: str, session_id: str, signal_id: str) 
     sizing = _size_from_snapshot(
         signal, bridge, instrument, _execution_risk_percent(profile_id, bridge)
     )
+    history = get_bridge_deal_history(profile_id, limit=10_000)
     now = _now()
     signal_expiry = datetime.fromisoformat(str(signal["expires_at"]).replace("Z","+00:00"))
     session_deadline = datetime.fromisoformat(str(session["deadline_at"]).replace("Z","+00:00"))
@@ -569,6 +588,16 @@ def queue_quick_session_entry(profile_id: str, session_id: str, signal_id: str) 
             if existing["quick_session_id"] != session_id:
                 raise ValueError("This signal is already assigned to another execution workflow.")
             return dict(existing)
+
+        account_risk = evaluate_account_wide_risk(
+            profile_id, bridge, history,
+            candidate_risk_cash=sizing["risk_cash"], connection=db,
+        )
+        if account_risk.get("new_positions_allowed") is not True:
+            raise ValueError(
+                "Account-wide risk guard is holding this Quick entry: "
+                + ", ".join(account_risk.get("blockers", []))
+            )
 
         pending = db.execute("""
             SELECT COUNT(*) AS count FROM mt5_execution_commands
@@ -1409,6 +1438,7 @@ def queue_long_trading_entry(profile_id: str, signal_id: str) -> dict[str, Any]:
     if risk_percent > float(limits["risk_percent"]):
         raise ValueError("Live Long risk exceeds the configured Long per-position risk limit.")
     sizing = _size_from_snapshot(signal, bridge, instrument, risk_percent)
+    history = get_bridge_deal_history(profile_id, limit=10_000)
     owned = identify_long_positions(profile_id, bridge)["owned_positions"]
     from app.services.long_trading_risk import position_stop_risk_cash
     open_risk_cash = 0.0
@@ -1430,6 +1460,15 @@ def queue_long_trading_entry(profile_id: str, signal_id: str) -> dict[str, Any]:
             if existing["owner_strategy"] != "LONG" or existing["long_account_id"] != ownership["comment_tag"]:
                 raise ValueError("This signal is already assigned to another execution workflow.")
             return dict(existing)
+        account_risk = evaluate_account_wide_risk(
+            profile_id, bridge, history,
+            candidate_risk_cash=sizing["risk_cash"], connection=db,
+        )
+        if account_risk.get("new_positions_allowed") is not True:
+            raise ValueError(
+                "Account-wide risk guard is holding this Long entry: "
+                + ", ".join(account_risk.get("blockers", []))
+            )
         pending = db.execute("""SELECT COUNT(*) AS n,
                 COALESCE(SUM(risk_cash),0) AS risk,
                 COALESCE(SUM(estimated_margin),0) AS margin,
