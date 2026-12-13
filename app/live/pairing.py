@@ -159,17 +159,20 @@ def approve_terminal_discovery(profile_id: str, request_id: str) -> dict[str, An
             raise ValueError("Discovery request is missing, expired, or already decided.")
         discovery = dict(row)
     current = get_profile_broker_binding(profile_id)
-    same_binding = (
+    same_account = (
         current.get("broker") == discovery["broker"]
         and str(current.get("account_id") or "") == discovery["account_id"]
         and str(current.get("server_name") or "").casefold() == discovery["server_name"].casefold()
-        and str(current.get("terminal_id") or "") == discovery["terminal_id"]
     )
-    if current.get("broker") and not same_binding:
+    pinned_terminal = str(current.get("terminal_id") or "").strip()
+    if current.get("broker") and (
+        not same_account or (pinned_terminal and pinned_terminal != discovery["terminal_id"])
+    ):
         raise ValueError("A different broker account or terminal is already paired. Explicitly unbind/replace it before approving this discovery.")
     bind_profile_broker(
         profile_id, discovery["broker"], discovery["account_id"],
         replace_existing=False, server_name=discovery["server_name"],
+        terminal_id=discovery["terminal_id"],
     )
     with get_connection() as db:
         changed = db.execute("""
@@ -178,11 +181,6 @@ def approve_terminal_discovery(profile_id: str, request_id: str) -> dict[str, An
         """, (now_iso, request_id, profile_id, now_iso)).rowcount
         if changed != 1:
             raise ValueError("Discovery request expired or was decided concurrently; review the pending list.")
-        db.execute("""
-            UPDATE live_broker_profiles SET terminal_id=?,updated_at=?
-            WHERE profile_id=? AND broker=? AND account_id=? AND server_name=?
-        """, (discovery["terminal_id"], now_iso, profile_id, discovery["broker"],
-              discovery["account_id"], discovery["server_name"]))
         db.execute("""
             INSERT INTO live_terminal_pairing_audit
             (profile_id,request_id,event,broker,account_id,terminal_id,server_name,created_at)
