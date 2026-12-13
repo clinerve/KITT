@@ -288,7 +288,7 @@ def test_market_director_entry_readiness_requires_all_recovery_evidence(monkeypa
             "checked_at": now.isoformat(), "resume_ready": True,
             "new_positions_allowed": True, "market_state": "OPEN",
             "broker": "HEADWAY", "account_id": "account-1",
-            "server": "Headway-Demo",
+            "account_trade_mode": "DEMO", "server": "Headway-Demo",
             "bridge_last_seen_at": "2026-12-14T12:00:00+00:00",
         }}]},
     )
@@ -331,7 +331,7 @@ def test_market_director_entry_readiness_blocks_without_complete_positions(monke
             "checked_at": now.isoformat(), "resume_ready": True,
             "new_positions_allowed": True, "market_state": "OPEN",
             "broker": "HEADWAY", "account_id": "account-1",
-            "server": "Headway-Demo",
+            "account_trade_mode": "DEMO", "server": "Headway-Demo",
             "bridge_last_seen_at": "2026-12-14T12:00:00+00:00",
         }}]},
     )
@@ -432,7 +432,7 @@ def test_market_director_blocks_close_only_symbol_mode(monkeypatch):
             "checked_at": now.isoformat(), "resume_ready": True,
             "new_positions_allowed": True, "market_state": "OPEN",
             "broker": "HEADWAY", "account_id": "account-1",
-            "server": "Headway-Demo",
+            "account_trade_mode": "DEMO", "server": "Headway-Demo",
             "bridge_last_seen_at": "2026-12-14T12:00:00+00:00",
         }}]},
     )
@@ -525,7 +525,7 @@ def test_market_director_rejects_direction_blocked_by_long_only_symbol(monkeypat
             "checked_at": now.isoformat(), "resume_ready": True,
             "new_positions_allowed": True, "market_state": "OPEN",
             "broker": "HEADWAY", "account_id": "account-1",
-            "server": "Headway-Demo",
+            "account_trade_mode": "DEMO", "server": "Headway-Demo",
             "bridge_last_seen_at": "2026-12-14T12:00:00+00:00",
         }}]},
     )
