@@ -169,7 +169,7 @@ Acceptance:
 - API schema: `/docs`.
 - Runtime diagnostics: `/runtime-api/health`.
 - Activity records: `/activity-api/events`.
-- Broker execution: not implemented; LIVE remains a required future integration milestone under the target architecture above.
+- Broker execution: authenticated MT5 command transport and guarded EA-side DEMO/Live code paths exist, but end-to-end broker runtime acceptance is still pending. LIVE order submission remains disabled and unarmed.
 
 ## Definition of complete
 
@@ -197,3 +197,13 @@ This update supersedes any earlier 2026-12-10 statements below where they descri
 ### Remote work permitted while the PC is unavailable
 
 Continue source review, deterministic regression tests, documentation, and GitHub Actions validation on `batch-11-integration`. Do not claim MT5 runtime validation, do not enable live order submission, and do not ask the user for routine local checks that can be performed by remote CI.
+
+
+### Integration branch update — 2026-12-13 (position continuity)
+
+- Added a persistent `position_identifier` to MT5 MODIFY/CLOSE command records and command payloads. The mutable position ticket remains recorded for audit and compatibility.
+- The MT5 EA now resolves the current broker ticket from `POSITION_IDENTIFIER` immediately before position management, then rechecks symbol, magic number and exact comment ownership before mutation.
+- Broker reconciliation for MODIFY/CLOSE now uses the stable identifier when available. Existing legacy commands without it are not silently redelivered: queued commands expire, while delivered commands are quarantined as UNKNOWN for broker-history reconciliation.
+- Retry deduplication is keyed by stable position identity, with a narrow compatibility fallback for pre-migration rows that have no stable identifier.
+- GitHub Actions run 1139 passed: Python compilation, full test suite (1,030 passed), dashboard JavaScript validation and patch-whitespace validation.
+- The EA source change has not yet been compiled in MetaEditor or exercised against a live MT5 terminal. Local runtime acceptance remains pending PC availability. Keep live order submission disabled.
