@@ -166,9 +166,19 @@ def get_market_session_from_bridge(
         return session
 
     sessions = bridge_snapshot.get("market_sessions")
+    telemetry_present = bridge_snapshot.get("market_session_telemetry_present") is True
+    if telemetry_present and not sessions:
+        session = get_market_session(canonical, now=current)
+        session.update(
+            state="UNKNOWN", reason="MT5_SESSION_TELEMETRY_MISSING",
+            schedule_source="MT5_SYMBOL_SESSIONS_MISSING",
+            new_positions_allowed=False,
+            existing_positions_policy="PRESERVE_AND_RECONCILE",
+        )
+        return session
     if sessions is None or sessions == []:
-        # Backward compatibility for old EAs. This is explicitly not broker
-        # authority and cannot bypass quote/candle/reconciliation gates.
+        # Backward compatibility for old EAs only. A current EA explicitly
+        # sending an empty schedule is UNKNOWN, never a weekly-estimate OPEN.
         instrument = next(
             (item for item in bridge_snapshot.get("instruments", [])
              if item.get("symbol") == canonical), {},
