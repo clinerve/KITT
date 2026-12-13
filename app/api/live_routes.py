@@ -16,6 +16,10 @@ from app.live.bridge import (
 from app.services.market_sessions import (get_market_session, get_market_session_from_bridge, record_market_session_state, record_market_recovery_evidence)
 from app.live.accounts import (DEFAULT_PROFILE_ID, bind_profile_broker, get_profile_broker,
                                list_broker_options, unbind_profile_broker)
+from app.live.pairing import (
+    create_terminal_discovery, list_pending_terminal_discoveries,
+    approve_terminal_discovery, reject_terminal_discovery,
+)
 from app.services.mt5_candle_sync import sync_mt5_candle_batches
 from app.services.market_data import get_market_data
 from app.services.setup_engine import market_data_freshness
@@ -31,6 +35,21 @@ from app.live.execution_commands import (
 )
 
 router = APIRouter(prefix="/live-api", tags=["KITT LIVE Integration"])
+
+class TerminalDiscoveryRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    broker: Literal["EXNESS", "HEADWAY"]
+    account_id: str = Field(min_length=1, max_length=120)
+    terminal_id: str = Field(min_length=16, max_length=128)
+    server: str = Field(min_length=1, max_length=120)
+    account_trade_mode: Literal["DEMO", "CONTEST", "REAL", "UNKNOWN"] = "UNKNOWN"
+    platform: Literal["MT5"] = "MT5"
+
+
+class TerminalPairingDecisionRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    request_id: str = Field(min_length=32, max_length=64)
+
 
 class BrokerBindingRequest(BaseModel):
     broker: str
@@ -347,6 +366,47 @@ def live_preflight():
 @router.get("/brokers")
 def broker_options():
     return {"status": "success", **list_broker_options()}
+
+@router.post("/profiles/{profile_id}/bridge/discovery")
+async def discover_mt5_terminal(profile_id: str, payload: TerminalDiscoveryRequest, request: Request):
+    """Accept signed terminal identity without creating or changing a broker binding."""
+    await _authenticate_signal_request(profile_id, request)
+    try:
+        pending = create_terminal_discovery(profile_id, payload.model_dump())
+    except ValueError as error:
+        raise HTTPException(status_code=409, detail=str(error)) from error
+    return {"status": "pending_approval", "discovery": pending, "order_submission_enabled": False}
+
+
+@router.get("/profiles/{profile_id}/bridge/discovery/pending")
+def read_pending_mt5_discoveries(profile_id: str):
+    return {"status": "success", "discoveries": list_pending_terminal_discoveries(profile_id)}
+
+
+@router.post("/profiles/{profile_id}/bridge/discovery/approve")
+def approve_mt5_discovery(profile_id: str, payload: TerminalPairingDecisionRequest, request: Request):
+    # No dashboard-user authentication exists yet. Keep approval loopback-only;
+    # remote phone approval must wait for a real authenticated dashboard session.
+    client_host = request.client.host if request.client else ""
+    if client_host not in {"127.0.0.1", "::1", "testclient"}:
+        raise HTTPException(status_code=403, detail="Pairing approval is restricted to the local dashboard until user authentication is implemented.")
+    try:
+        binding = approve_terminal_discovery(profile_id, payload.request_id)
+    except ValueError as error:
+        raise HTTPException(status_code=409, detail=str(error)) from error
+    return {"status": "success", "binding": binding, "order_submission_enabled": False}
+
+
+@router.post("/profiles/{profile_id}/bridge/discovery/reject")
+def reject_mt5_discovery(profile_id: str, payload: TerminalPairingDecisionRequest, request: Request):
+    client_host = request.client.host if request.client else ""
+    if client_host not in {"127.0.0.1", "::1", "testclient"}:
+        raise HTTPException(status_code=403, detail="Pairing decisions are restricted to the local dashboard until user authentication is implemented.")
+    try:
+        return {"status": "success", **reject_terminal_discovery(profile_id, payload.request_id)}
+    except ValueError as error:
+        raise HTTPException(status_code=409, detail=str(error)) from error
+
 
 @router.get("/profiles/{profile_id}/broker")
 def read_profile_broker(profile_id: str = DEFAULT_PROFILE_ID):

@@ -38,6 +38,8 @@ def initialise_broker_profile_schema() -> None:
         columns = {row["name"] for row in db.execute("PRAGMA table_info(live_broker_profiles)").fetchall()}
         if "server_name" not in columns:
             db.execute("ALTER TABLE live_broker_profiles ADD COLUMN server_name TEXT")
+        if "terminal_id" not in columns:
+            db.execute("ALTER TABLE live_broker_profiles ADD COLUMN terminal_id TEXT")
 
 
 def list_broker_options() -> dict:
@@ -68,7 +70,7 @@ def get_profile_broker_binding(profile_id: str = DEFAULT_PROFILE_ID) -> dict:
     initialise_broker_profile_schema()
     with get_connection() as db:
         row = db.execute(
-            "SELECT profile_id, broker, account_id, server_name, connection_status, created_at, updated_at "
+            "SELECT profile_id, broker, account_id, server_name, terminal_id, connection_status, created_at, updated_at "
             "FROM live_broker_profiles WHERE profile_id = ?",
             (profile_id,),
         ).fetchone()

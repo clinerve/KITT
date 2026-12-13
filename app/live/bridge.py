@@ -348,6 +348,7 @@ def get_bridge_status(profile_id: str) -> dict[str, Any]:
         and str(binding.get("account_id") or "") == str(result["account_id"] or "")
         and bool(observed_server)
         and (not expected_server or observed_server.casefold() == expected_server.casefold())
+        and (not binding.get("terminal_id") or str(binding.get("terminal_id")) == str(result.get("terminal_id") or ""))
     )
     last_seen = datetime.fromisoformat(result["last_seen_at"])
     age = max(0.0, (datetime.now(timezone.utc) - last_seen).total_seconds())
