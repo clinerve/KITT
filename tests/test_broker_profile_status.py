@@ -118,7 +118,7 @@ def _switch_ready_bridge(**overrides):
     status = _bridge_status(
         broker="HEADWAY", account_id="6475712", server="Headway-Demo",
         terminal_id="terminal-instance-123456789", positions=[],
-        positions_truncated=False, trading_allowed=False,
+        positions_snapshot_present=True, positions_truncated=False, trading_allowed=False,
     )
     status.update(overrides)
     return status
