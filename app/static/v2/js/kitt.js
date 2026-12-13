@@ -246,6 +246,12 @@
       } else if (marketState === "REOPENING") {
         phase = "REOPENING · WAITING FOR CONFIRMATION";
         tone = "amber";
+      } else if (policy.demo_account_ready === false) {
+        phase = "DEMO ACCOUNT REQUIRED · REAL ENTRY PATH DISABLED";
+        tone = "amber";
+      } else if (policy.symbol_entry_allowed === false) {
+        phase = "BROKER SYMBOL RESTRICTS NEW ENTRIES";
+        tone = "amber";
       } else if (!recoveryAvailable) {
         phase = "WAITING FOR SIGNED MT5 HEARTBEAT";
         tone = "amber";
