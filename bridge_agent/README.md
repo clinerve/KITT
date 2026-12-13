@@ -34,7 +34,7 @@ Run this launcher after signing in to Windows/MT5. Attach the EA to one EURUSD o
 
 ## Market Director session telemetry
 
-The current EA sends a separate authenticated `market_sessions` heartbeat array for EURUSD and XAUUSD. It is built from MT5 `SymbolInfoSessionTrade` and broker server time; it does not depend on `SymbolInfoTick`, so the recurring broker schedule remains observable during daily breaks and weekends when no quote is arriving.
+The current EA sends a separate authenticated `market_sessions` heartbeat array for EURUSD and XAUUSD. It is built from MT5 `SymbolInfoSessionTrade`, broker server time and `SYMBOL_TRADE_MODE`; it does not depend on `SymbolInfoTick`, so the recurring broker schedule remains observable during daily breaks and weekends when no quote is arriving. Symbol-level disabled and close-only modes are kept separate from the session clock, and long-only/short-only restrictions are checked against each proposed direction.
 
 KITT keeps session state separate from quote, candle, account and position evidence:
 
