@@ -1,5 +1,6 @@
 from datetime import datetime, timezone
 import sqlite3
+from datetime import timedelta
 
 import pytest
 
@@ -22,7 +23,8 @@ def risk_db(tmp_path):
             risk_cash REAL,
             estimated_margin REAL,
             state TEXT NOT NULL,
-            expires_at TEXT NOT NULL
+            expires_at TEXT NOT NULL,
+            updated_at TEXT
         )
     """)
     yield db
@@ -197,3 +199,23 @@ def test_account_risk_isolated_by_exact_broker_account_and_server(risk_db):
     )
     assert other["peak_equity"] == pytest.approx(20_000)
     assert other["drawdown_percent"] == pytest.approx(0.0)
+
+
+
+def test_executed_fill_stays_reserved_until_a_newer_mt5_position_snapshot(risk_db):
+    now = datetime.now(timezone.utc)
+    bridge, history = _evidence()
+    bridge["last_seen_at"] = (now - timedelta(seconds=5)).isoformat()
+    risk_db.execute("""
+        INSERT INTO mt5_execution_commands
+        (command_id,profile_id,broker,account_id,server_name,command_type,
+         owner_strategy,risk_cash,estimated_margin,state,expires_at,updated_at)
+        VALUES ('just-filled','profile-a','HEADWAY','12345','Headway-Demo',
+                'OPEN','QUICK',30,100,'EXECUTED','2099-01-01T00:00:00+00:00',?)
+    """, (now.isoformat(),))
+    result = evaluate_account_wide_risk(
+        "profile-a", bridge, history,
+        candidate_risk_cash=25.0, connection=risk_db, now=now,
+    )
+    assert result["pending_entry_risk_cash"] == pytest.approx(30.0)
+    assert result["new_positions_allowed"] is False
