@@ -295,3 +295,11 @@ Continue source review, deterministic regression tests, documentation, and GitHu
 - Long learning observations use original volume and exclude legacy rows where original size cannot be proven. This prevents training features from misrepresenting trade size.
 - Added regression coverage confirming a 0.10-lot opening position remains recorded as 0.10 after a 0.04 partial exit leaves 0.06 open.
 - GitHub Actions validation is pending. LIVE order submission remains disabled.
+
+### Integration branch update — 2026-12-13 (management deal replay protection)
+
+- Close-command reconciliation now requires non-empty broker deal tickets. Repeated copies of the same deal ticket under a command suffix invalidate that command's evidence instead of adding the duplicated volume.
+- This prevents a replayed or duplicated history row from falsely satisfying a requested partial/full close volume.
+- Added regression coverage: a duplicated 0.06-lot close deal cannot be counted twice to confirm a 0.10-lot close; the command remains UNKNOWN pending unambiguous broker evidence.
+- The preceding original-volume migration compiled successfully; its full test run is still in progress. Current duplicate-deal regression validation is pending.
+- LIVE order submission remains disabled.
