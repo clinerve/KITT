@@ -386,15 +386,6 @@ bool KITT_ExecuteDemoCommand(const string json)
       KITT_SendExecutionAck(id,"REJECTED","",0,0,0,"EA entry switch or account-mode permission is disabled.");
       return false;
    }
-   if(AccountInfoInteger(ACCOUNT_TRADE_MODE)==ACCOUNT_TRADE_MODE_REAL)
-   {
-      if((owner_strategy=="QUICK" && !EnableLiveOrderExecution) ||
-         (owner_strategy=="LONG" && !EnableLiveLongExecution))
-      {
-         KITT_SendExecutionAck(id,"REJECTED","",0,0,0,"The EA's separate Live strategy switch is disabled.");
-         return false;
-      }
-   }
    if((owner_strategy!="QUICK" && owner_strategy!="LONG") ||
       broker != BrokerCode || account != ExpectedAccountLogin || server != ExpectedServerName ||
       (symbol != "EURUSD" && symbol != "XAUUSD") || (side != "BUY" && side != "SELL") ||
