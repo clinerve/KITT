@@ -50,8 +50,18 @@ try:
 finally:
     mt5.shutdown()
 '@
-    $mt5Output = & $python -c $mt5Check 2>&1
-    if ($LASTEXITCODE -ne 0 -or ($mt5Output -join " ") -notmatch "MT5_CONNECTED") { throw "KITT Python cannot read the active MT5 terminal. Confirm MT5 is logged in and install bridge_agent\python\requirements.txt. Details: $($mt5Output -join ' ')" }
+    # Passing multiline Python through -c is fragile in Windows PowerShell because
+    # native argument quoting can truncate the script. Write a temporary UTF-8 file
+    # and invoke it by path instead; never include account credentials in output.
+    $mt5CheckPath = Join-Path ([System.IO.Path]::GetTempPath()) ("kitt-mt5-check-" + [guid]::NewGuid().ToString("N") + ".py")
+    try {
+        Set-Content -LiteralPath $mt5CheckPath -Value $mt5Check -Encoding UTF8
+        $mt5Output = & $python $mt5CheckPath 2>&1
+        $mt5ExitCode = $LASTEXITCODE
+    } finally {
+        Remove-Item -LiteralPath $mt5CheckPath -Force -ErrorAction SilentlyContinue
+    }
+    if ($mt5ExitCode -ne 0 -or ($mt5Output -join " ") -notmatch "MT5_CONNECTED") { throw "KITT Python cannot read the active MT5 terminal. Confirm MT5 is logged in and install bridge_agent\python\requirements.txt. Details: $($mt5Output -join ' ')" }
     Write-Host ($mt5Output -join " ")
 }
 $apiUrl = "http://127.0.0.1:$ApiPort/runtime-api/health"
