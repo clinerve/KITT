@@ -6,6 +6,8 @@ from app.live.accounts import (
     bind_profile_broker,
     get_profile_broker,
     initialise_broker_profile_schema,
+    unbind_profile_broker,
+    get_profile_broker_binding,
 )
 
 
@@ -110,3 +112,64 @@ def test_unconfigured_profile_does_not_claim_bridge_connection(tmp_path, monkeyp
     assert binding["connection_status"] == "NOT_CONFIGURED"
     assert binding["connected"] is False
     assert binding["order_submission_enabled"] is False
+
+
+def _switch_ready_bridge(**overrides):
+    status = _bridge_status(
+        broker="HEADWAY", account_id="6475712", server="Headway-Demo",
+        terminal_id="terminal-instance-123456789", positions=[],
+        positions_truncated=False, trading_allowed=False,
+    )
+    status.update(overrides)
+    return status
+
+
+def test_account_switch_requires_fresh_flat_terminal_with_algo_trading_disabled(tmp_path, monkeypatch):
+    monkeypatch.setattr(database, "DATABASE_PATH", tmp_path / "broker-switch-safe.db")
+    initialise_broker_profile_schema()
+    bind_profile_broker(
+        "switch-safe", "HEADWAY", "6475712", server_name="Headway-Demo",
+        terminal_id="terminal-instance-123456789",
+    )
+    monkeypatch.setattr(bridge_module, "get_bridge_status", lambda profile_id: _switch_ready_bridge())
+
+    result = unbind_profile_broker("switch-safe")
+
+    assert result["broker"] is None
+    assert result["connection_status"] == "NOT_CONFIGURED"
+
+
+def test_account_switch_refuses_open_positions_and_preserves_binding(tmp_path, monkeypatch):
+    monkeypatch.setattr(database, "DATABASE_PATH", tmp_path / "broker-switch-open.db")
+    initialise_broker_profile_schema()
+    bind_profile_broker(
+        "switch-open", "HEADWAY", "6475712", server_name="Headway-Demo",
+        terminal_id="terminal-instance-123456789",
+    )
+    monkeypatch.setattr(
+        bridge_module, "get_bridge_status",
+        lambda profile_id: _switch_ready_bridge(positions=[{"ticket": "12345"}]),
+    )
+
+    import pytest
+    with pytest.raises(ValueError, match="close or safely manage every open broker position"):
+        unbind_profile_broker("switch-open")
+    assert get_profile_broker_binding("switch-open")["account_id"] == "6475712"
+
+
+def test_account_switch_requires_algo_trading_disabled(tmp_path, monkeypatch):
+    monkeypatch.setattr(database, "DATABASE_PATH", tmp_path / "broker-switch-algo.db")
+    initialise_broker_profile_schema()
+    bind_profile_broker(
+        "switch-algo", "HEADWAY", "6475712", server_name="Headway-Demo",
+        terminal_id="terminal-instance-123456789",
+    )
+    monkeypatch.setattr(
+        bridge_module, "get_bridge_status",
+        lambda profile_id: _switch_ready_bridge(trading_allowed=True),
+    )
+
+    import pytest
+    with pytest.raises(ValueError, match="disable MT5 Algo Trading first"):
+        unbind_profile_broker("switch-algo")
+    assert get_profile_broker_binding_for_test("switch-algo")["account_id"] == "6475712"
