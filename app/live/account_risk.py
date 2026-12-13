@@ -63,6 +63,15 @@ def _validate_complete_evidence(bridge: dict[str, Any], history: dict[str, Any])
         or bridge.get("positions_snapshot_present") is not True
     ):
         raise ValueError("Account-wide risk requires a fresh authenticated MT5 account and complete position snapshot.")
+    last_seen_at = bridge.get("last_seen_at")
+    if not isinstance(last_seen_at, str) or not last_seen_at.strip():
+        raise ValueError("Account-wide risk requires a timestamped MT5 account snapshot.")
+    try:
+        heartbeat_time = datetime.fromisoformat(last_seen_at.replace("Z", "+00:00"))
+    except ValueError as error:
+        raise ValueError("MT5 account snapshot timestamp is invalid.") from error
+    if heartbeat_time.tzinfo is None:
+        raise ValueError("MT5 account snapshot timestamp must include a timezone.")
     if history.get("connected") is not True:
         raise ValueError("Account-wide risk requires authenticated MT5 deal history.")
     for source, record in (("bridge", bridge), ("history", history)):
@@ -212,8 +221,12 @@ def evaluate_account_wide_risk(
               AND (
                   state IN ('DELIVERED','ACCEPTED','UNKNOWN')
                   OR (state='QUEUED' AND expires_at>?)
+                  OR (state='EXECUTED' AND updated_at>?)
               )
-        """, (profile_id, broker, account_id, server, timestamp)).fetchall()
+        """, (
+            profile_id, broker, account_id, server, timestamp,
+            heartbeat_time.astimezone(timezone.utc).isoformat(),
+        )).fetchall()
         pending_risk_cash = 0.0
         for row in pending_rows:
             reserved = _finite(row["risk_cash"], "pending command risk", positive=True)
@@ -257,6 +270,9 @@ def evaluate_account_wide_risk(
             "pending_entry_count": len(pending_rows),
             "deal_history_count": len(deals),
             "deal_history_audit_lookback_hours": REQUIRED_AUDIT_HOURS,
+            "peak_tracking_scope": "since_first_verified_KITT_account_snapshot",
+            "daily_pnl_basis": "UTC_day_realised_deals_plus_current_floating_pnl",
+            "risk_unit_percent": ACCOUNT_RISK_UNIT_PERCENT,
             "new_positions_allowed": not blockers,
             "blockers": blockers,
             "order_submission_enabled": False,
