@@ -1,0 +1,91 @@
+[CmdletBinding()]
+param([int]$ApiPort = 8000, [int]$SignerPort = 8765, [switch]$SkipTerminalCheck)
+$ErrorActionPreference = "Stop"
+$root = (Resolve-Path (Join-Path $PSScriptRoot "..")).Path
+$python = Join-Path $root ".venv\Scripts\python.exe"
+$signer = Join-Path $root "bridge_agent\python\kitt_local_signer.py"
+$logDir = Join-Path $root "logs\local-bridge"
+if (-not (Test-Path -LiteralPath $python -PathType Leaf)) { throw "KITT virtual-environment Python is missing: $python" }
+if (-not (Test-Path -LiteralPath $signer -PathType Leaf)) { throw "KITT local signer is missing: $signer" }
+New-Item -ItemType Directory -Path $logDir -Force | Out-Null
+function Get-ListeningProcess([int]$Port) {
+    $connection = Get-NetTCPConnection -LocalPort $Port -State Listen -ErrorAction SilentlyContinue | Select-Object -First 1
+    if ($connection) { return Get-CimInstance Win32_Process -Filter "ProcessId = $($connection.OwningProcess)" }
+    return $null
+}
+function Wait-HttpReady([string]$Url, [int]$Seconds, [string]$Component) {
+    $deadline = (Get-Date).AddSeconds($Seconds)
+    do {
+        try {
+            $response = Invoke-RestMethod -Uri $Url -TimeoutSec 3
+            if ($response.system -eq "KITT" -or $response.status -in @("online", "ok", "healthy")) { return $response }
+        } catch { Start-Sleep -Seconds 2 }
+    } while ((Get-Date) -lt $deadline)
+    throw "$Component did not become ready at $Url. Inspect logs in $logDir."
+}
+if (-not $SkipTerminalCheck) {
+    $terminal = Get-Process -Name terminal64 -ErrorAction SilentlyContinue | Select-Object -First 1
+    if (-not $terminal) {
+        $programFilesX86 = [Environment]::GetFolderPath("ProgramFilesX86")
+        $terminalCandidates = @((Join-Path $env:ProgramFiles "MetaTrader 5\terminal64.exe"),(Join-Path $programFilesX86 "MetaTrader 5\terminal64.exe")) | Where-Object { $_ -and (Test-Path -LiteralPath $_ -PathType Leaf) }
+        if (-not $terminalCandidates) {
+            $terminalRoot = Join-Path $env:APPDATA "MetaQuotes\Terminal"
+            if (Test-Path $terminalRoot) { $terminalCandidates = @(Get-ChildItem $terminalRoot -Filter terminal64.exe -File -Recurse -ErrorAction SilentlyContinue | Select-Object -ExpandProperty FullName) }
+        }
+        if ($terminalCandidates.Count -gt 0) { Start-Process -FilePath $terminalCandidates[0] | Out-Null; Start-Sleep -Seconds 5 }
+        else { throw "MetaTrader 5 terminal64.exe was not found. Install or open MT5, then rerun this launcher." }
+    }
+    $mt5Check = @'
+import MetaTrader5 as mt5
+if not mt5.initialize():
+    raise SystemExit("MT5 initialize failed: " + str(mt5.last_error()))
+try:
+    account = mt5.account_info()
+    if account is None:
+        raise SystemExit("MT5 account information is unavailable: " + str(mt5.last_error()))
+    print("MT5_CONNECTED")
+    print("BROKER_COMPANY=" + str(account.company))
+    print("BROKER_SERVER=" + str(account.server))
+    print("ACCOUNT_MODE=" + ("DEMO" if account.trade_mode == mt5.ACCOUNT_TRADE_MODE_DEMO else "REAL" if account.trade_mode == mt5.ACCOUNT_TRADE_MODE_REAL else "CONTEST"))
+finally:
+    mt5.shutdown()
+'@
+    $mt5Output = & $python -c $mt5Check 2>&1
+    if ($LASTEXITCODE -ne 0 -or ($mt5Output -join " ") -notmatch "MT5_CONNECTED") { throw "KITT Python cannot read the active MT5 terminal. Confirm MT5 is logged in and install bridge_agent\python\requirements.txt. Details: $($mt5Output -join ' ')" }
+    Write-Host ($mt5Output -join " ")
+}
+$apiUrl = "http://127.0.0.1:$ApiPort/runtime-api/health"
+$apiListener = Get-ListeningProcess -Port $ApiPort
+if ($apiListener) {
+    try {
+        $health = Invoke-RestMethod -Uri $apiUrl -TimeoutSec 5
+        if ($health.system -ne "KITT") { throw "A different service owns port $ApiPort." }
+        Write-Host "KITT API already running; reusing it (PID $($apiListener.ProcessId))."
+    } catch { throw "Port $ApiPort is occupied by a process that did not identify itself as KITT. No process was stopped. $($_.Exception.Message)" }
+} else {
+    $apiOut = Join-Path $logDir "api.stdout.log"; $apiErr = Join-Path $logDir "api.stderr.log"
+    $apiCommand = "& '$python' -m uvicorn app.main:app --host 127.0.0.1 --port $ApiPort"
+    Start-Process -FilePath "powershell.exe" -ArgumentList @("-NoProfile","-ExecutionPolicy","Bypass","-Command",$apiCommand) -WorkingDirectory $root -WindowStyle Hidden -RedirectStandardOutput $apiOut -RedirectStandardError $apiErr | Out-Null
+    $null = Wait-HttpReady -Url $apiUrl -Seconds 45 -Component "KITT API"
+    Write-Host "KITT API started on loopback port $ApiPort."
+}
+$signerListener = Get-ListeningProcess -Port $SignerPort
+if ($signerListener) {
+    if ([string]$signerListener.CommandLine -notmatch [regex]::Escape("kitt_local_signer.py")) { throw "Port $SignerPort is occupied by an unknown process. No process was stopped." }
+    Write-Host "KITT local signer already running; reusing it (PID $($signerListener.ProcessId))."
+} else {
+    $signerOut = Join-Path $logDir "signer.stdout.log"; $signerErr = Join-Path $logDir "signer.stderr.log"
+    $signerCommand = "& '$python' '$signer'"
+    Start-Process -FilePath "powershell.exe" -ArgumentList @("-NoProfile","-ExecutionPolicy","Bypass","-Command",$signerCommand) -WorkingDirectory $root -WindowStyle Hidden -RedirectStandardOutput $signerOut -RedirectStandardError $signerErr | Out-Null
+    $deadline = (Get-Date).AddSeconds(30)
+    do { Start-Sleep -Milliseconds 500; $signerListener = Get-ListeningProcess -Port $SignerPort } while (-not $signerListener -and (Get-Date) -lt $deadline)
+    if (-not $signerListener -or [string]$signerListener.CommandLine -notmatch [regex]::Escape("kitt_local_signer.py")) { throw "KITT local signer did not bind to port $SignerPort. Inspect $signerErr and confirm the secret is configured in .env (do not share it)." }
+    Write-Host "KITT local signer started on loopback port $SignerPort."
+}
+Write-Host ""
+Write-Host "KITT local services are ready."
+Write-Host "API:    $apiUrl"
+Write-Host "Signer: http://127.0.0.1:$SignerPort (loopback only)"
+Write-Host "Logs:   $logDir"
+Write-Host "Broker order execution remains disabled by the EA default switches."
+Write-Host "Attach the KITT EA to one EURUSD or XAUUSD chart once, then save that MT5 chart profile/template for restoration after restart."
