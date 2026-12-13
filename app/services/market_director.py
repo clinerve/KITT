@@ -120,8 +120,16 @@ def assess_market_entry_readiness(
                 recovery_fresh = -5 <= recovery_age <= 90
         except (TypeError, ValueError, OverflowError):
             recovery_fresh = False
+    recovery_binding_matches = (
+        recovery.get("broker") == bridge_snapshot.get("broker")
+        and str(recovery.get("account_id") or "") == str(bridge_snapshot.get("account_id") or "")
+        and str(recovery.get("server") or "").casefold()
+        == str(bridge_snapshot.get("server") or "").casefold()
+        and recovery.get("bridge_last_seen_at") == bridge_snapshot.get("last_seen_at")
+    )
     recovery_ready = (
         recovery_fresh
+        and recovery_binding_matches
         and recovery.get("resume_ready") is True
         and recovery.get("new_positions_allowed") is True
         and recovery.get("market_state") == "OPEN"
@@ -149,6 +157,7 @@ def assess_market_entry_readiness(
         "policy": policy,
         "market_recovery_evidence": {
             "fresh": recovery_fresh,
+            "binding_matches": recovery_binding_matches,
             "ready": recovery_ready,
             "checked_at": checked_at,
             "lookup_error": recovery_lookup_error,
