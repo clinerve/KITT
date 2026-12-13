@@ -172,4 +172,4 @@ def test_account_switch_requires_algo_trading_disabled(tmp_path, monkeypatch):
     import pytest
     with pytest.raises(ValueError, match="disable MT5 Algo Trading first"):
         unbind_profile_broker("switch-algo")
-    assert get_profile_broker_binding_for_test("switch-algo")["account_id"] == "6475712"
+    assert get_profile_broker_binding("switch-algo")["account_id"] == "6475712"
