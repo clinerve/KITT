@@ -685,16 +685,20 @@ def poll_demo_execution_commands(profile_id: str, *, terminal_id: str, limit: in
                     int(not is_live and long_runtime_enabled), int(not is_live), int(is_live),
                     int(is_live and live_armed), int(live_long_armed), limit)
         ).fetchall()
-        commands = []
-        for row in rows:
-            item = dict(row)
-            if item.get("command_type") == "OPEN":
-                try:
-                    if assess_market_entry_readiness(str(item.get("symbol") or ""), bridge).get("ready") is not True:
-                        continue
-                except (ValueError, RuntimeError):
+
+    # Readiness assessment touches market/recovery stores. Do it outside the
+    # command-table read transaction, then lease each approved command atomically.
+    commands = []
+    for row in rows:
+        item = dict(row)
+        if item.get("command_type") == "OPEN":
+            try:
+                if assess_market_entry_readiness(str(item.get("symbol") or ""), bridge).get("ready") is not True:
                     continue
-            updated = db.execute("""
+            except (ValueError, RuntimeError):
+                continue
+        with get_connection() as update_db:
+            updated = update_db.execute("""
                 UPDATE mt5_execution_commands
                 SET state='DELIVERED', terminal_id=COALESCE(terminal_id, ?),
                     delivery_count=delivery_count+1, updated_at=?
@@ -704,35 +708,35 @@ def poll_demo_execution_commands(profile_id: str, *, terminal_id: str, limit: in
                   AND (terminal_id IS NULL OR terminal_id=?)
             """, (terminal_id, now, item["command_id"], profile_id, binding["broker"],
                   str(binding["account_id"]), str(bridge["server"]), now, terminal_id)).rowcount
-            if updated:
-                item["state"] = "DELIVERED"
-                item["delivery_count"] += 1
-                commands.append({
-                    "command_id": item["command_id"],
-                    "command_type": item["command_type"],
-                    "position_ticket": item["position_ticket"],
-                    "position_identifier": item.get("position_identifier"),
-                    "close_volume": item["close_volume"],
-                    "position_magic": item["position_magic"],
-                    "position_comment": item["position_comment"],
-                    "quick_session_id": item["quick_session_id"],
-                    "owner_strategy": item.get("owner_strategy") or "QUICK",
-                    "long_account_id": item.get("long_account_id"),
-                    "signal_id": item["signal_id"],
-                    "broker": item["broker"],
-                    "account_id": item["account_id"],
-                    "server_name": item["server_name"],
-                    "symbol": item["symbol"],
-                    "direction": item["direction"],
-                    "volume": item["volume"],
-                    "entry_price": item["entry_price"],
-                    "max_entry_deviation": item["max_entry_deviation"],
-                    "stop_loss": item["stop_loss"],
-                    "take_profit": item["take_profit"],
-                    "risk_percent": item["risk_percent"],
-                    "risk_cash": item["risk_cash"],
-                    "expires_at": item["expires_at"],
-                })
+        if updated:
+            item["state"] = "DELIVERED"
+            item["delivery_count"] += 1
+            commands.append({
+                "command_id": item["command_id"],
+                "command_type": item["command_type"],
+                "position_ticket": item["position_ticket"],
+                "position_identifier": item.get("position_identifier"),
+                "close_volume": item["close_volume"],
+                "position_magic": item["position_magic"],
+                "position_comment": item["position_comment"],
+                "quick_session_id": item["quick_session_id"],
+                "owner_strategy": item.get("owner_strategy") or "QUICK",
+                "long_account_id": item.get("long_account_id"),
+                "signal_id": item["signal_id"],
+                "broker": item["broker"],
+                "account_id": item["account_id"],
+                "server_name": item["server_name"],
+                "symbol": item["symbol"],
+                "direction": item["direction"],
+                "volume": item["volume"],
+                "entry_price": item["entry_price"],
+                "max_entry_deviation": item["max_entry_deviation"],
+                "stop_loss": item["stop_loss"],
+                "take_profit": item["take_profit"],
+                "risk_percent": item["risk_percent"],
+                "risk_cash": item["risk_cash"],
+                "expires_at": item["expires_at"],
+            })
     return {
         "status": "success",
         "account_trade_mode": bridge.get("account_trade_mode", "UNKNOWN"),
