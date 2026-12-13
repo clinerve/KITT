@@ -12,6 +12,7 @@
         quickSession: null,
         quickCountdownTimer: null,
         quickRefreshTimer: null,
+        brokerRefreshTimer: null,
         loading: false
     };
 
@@ -200,9 +201,84 @@
         }
     }
 
-    function accountSetupView() {
+    async function brokerConnectionView() {
+        const [bindingResult, bridgeResult, discoveryResult] = await Promise.allSettled([
+            api("/live-api/profiles/default/broker"),
+            api("/live-api/profiles/default/bridge/status"),
+            api("/live-api/profiles/default/bridge/discovery/pending")
+        ]);
+        const binding = bindingResult.status === "fulfilled"
+            ? (bindingResult.value.binding || null) : null;
+        const bridge = bridgeResult.status === "fulfilled"
+            ? (bridgeResult.value.bridge || null) : null;
+        const discoveries = discoveryResult.status === "fulfilled"
+            ? (discoveryResult.value.discoveries || []) : [];
+        const paired = Boolean(binding?.broker && binding?.account_id);
+        const connected = bridge?.connected === true && bridge?.authenticated === true;
+        const mode = String(bridge?.account_trade_mode || "UNKNOWN").toUpperCase();
+        const modeLabel = mode === "DEMO" ? "BROKER DEMO"
+            : mode === "REAL" ? "REAL ACCOUNT"
+            : mode === "CONTEST" ? "CONTEST ACCOUNT" : "MODE UNKNOWN";
+        const status = !paired ? "NOT PAIRED"
+            : connected ? "CONNECTED" : bridge?.status === "PROFILE_BINDING_MISMATCH"
+                ? "IDENTITY MISMATCH" : "MT5 OFFLINE / HEARTBEAT STALE";
+        const sameBinding = item => paired &&
+            String(binding.broker || "") === String(item.broker || "") &&
+            String(binding.account_id || "") === String(item.account_id || "") &&
+            String(binding.server_name || "").toLowerCase() === String(item.server_name || "").toLowerCase() &&
+            String(binding.terminal_id || "") === String(item.terminal_id || "");
+        const pendingCards = discoveries.length ? discoveries.map(item => {
+            const alreadyCurrent = sameBinding(item);
+            const approvalBlocked = paired && !alreadyCurrent;
+            return `
+                <div class="kitt-zone-card">
+                    <div class="kitt-risk-row"><span>Discovered account</span><strong>${escapeHTML(item.broker)} · ${escapeHTML(item.account_id)}</strong></div>
+                    <div class="kitt-risk-row"><span>MT5 server</span><strong>${escapeHTML(item.server_name)}</strong></div>
+                    <div class="kitt-risk-row"><span>Account mode reported by MT5</span><strong>${escapeHTML(item.account_trade_mode || "UNKNOWN")}</strong></div>
+                    <p class="kitt-small-note">${approvalBlocked
+                        ? "A different account or terminal is currently paired. Safely release that binding after its positions and commands are reconciled, then approve this discovery."
+                        : alreadyCurrent ? "This terminal identity is already paired." : "Approve only if this is the MT5 terminal and account you intend KITT to monitor."}</p>
+                    <div class="kitt-zone-actions">
+                        <button type="button" data-kitt-approve-discovery="${escapeHTML(item.request_id)}" ${approvalBlocked || alreadyCurrent ? "disabled" : ""}>Approve this MT5 account</button>
+                        <button type="button" class="btn btn-secondary" data-kitt-reject-discovery="${escapeHTML(item.request_id)}">Reject</button>
+                    </div>
+                </div>`;
+        }).join("") : `<p class="kitt-small-note">${discoveryResult.status === "fulfilled"
+            ? "No pending MT5 account discovery. Log in to Headway or Exness inside MT5; KITT will request approval when the EA reports the terminal identity."
+            : "Pending discovery status is temporarily unavailable. Refresh the Account Setup tab after the dashboard API recovers."}</p>`;
+        const accountDetails = paired ? `
+            <div class="kitt-risk-row"><span>Broker</span><strong>${escapeHTML(binding.broker)}</strong></div>
+            <div class="kitt-risk-row"><span>MT5 account</span><strong>${escapeHTML(binding.account_id)}</strong></div>
+            <div class="kitt-risk-row"><span>Server</span><strong>${escapeHTML(binding.server_name || "Not recorded")}</strong></div>
+            <div class="kitt-risk-row"><span>Terminal link</span><strong>${escapeHTML(status)}</strong></div>
+            <div class="kitt-risk-row"><span>Account type</span><strong>${escapeHTML(modeLabel)}${connected ? "" : " · last reported"}</strong></div>
+            <div class="kitt-risk-row"><span>Trading permission in MT5</span><strong>${bridge?.trading_allowed === true ? "Enabled" : "Disabled / unavailable"}</strong></div>
+            <p class="kitt-small-note">${connected
+                ? "The signed MT5 heartbeat currently matches the approved broker, account, server and terminal identity. This confirms telemetry only; it does not authorize broker orders."
+                : escapeHTML(bridge?.blocked_reason || "The account binding is saved, but a fresh authenticated MT5 heartbeat is not available. New entries remain blocked; existing positions must be reconciled after reconnect.")}</p>
+        ` : `
+            <div class="kitt-risk-row"><span>Broker account</span><strong>Not paired</strong></div>
+            <div class="kitt-risk-row"><span>Connection source</span><strong>Authenticated MT5 EA discovery</strong></div>
+            <p class="kitt-small-note">Open MT5, sign in to Headway or Exness, attach the KITT EA and allow its signed discovery request. KITT does not collect or store your broker password.</p>
+        `;
+        return `
+            <section class="kitt-zone-card" id="kittBrokerAccountPanel">
+                <h3>MT5 broker account</h3>
+                <p>One approved MT5 account per KITT profile. Broker identity and Demo/Real mode are read from the authenticated terminal, not typed into this dashboard.</p>
+                ${accountDetails}
+                ${paired ? `<div class="kitt-zone-actions"><button type="button" class="btn btn-secondary" data-kitt-release-account>Release this account for switching</button></div>
+                    <p class="kitt-small-note">Release is permitted only after MT5 reports a fresh complete flat-position snapshot, Algo Trading is disabled and all execution commands are reconciled. A blocked release protects open positions and unresolved orders.</p>` : ""}
+                <h4>Pending MT5 account approvals</h4>
+                ${pendingCards}
+                <p class="kitt-small-note">DEMO here means the broker's MT5 Demo account. It is separate from the internal Virtual Demo ledger shown above. REAL account detection never arms Live execution.</p>
+            </section>`;
+    }
+
+    async function accountSetupView() {
+        const brokerPanel = await brokerConnectionView();
         if (!state.account) {
             return `
+                ${brokerPanel}
                 <div class="kitt-zone-card">
                     <h3>Create a virtual demo account</h3>
                     <p>
@@ -272,7 +348,7 @@
         );
 
         return `
-           
+            ${brokerPanel}
 <div class="kitt-account-summary">
     <div>
         <span>Virtual balance</span>
@@ -830,6 +906,10 @@ async function historyView() {
             window.clearInterval(state.quickRefreshTimer);
             state.quickRefreshTimer = null;
         }
+        if (state.brokerRefreshTimer) {
+            window.clearInterval(state.brokerRefreshTimer);
+            state.brokerRefreshTimer = null;
+        }
         content.innerHTML = "<p>Loading workspace...</p>";
 
         try {
@@ -837,7 +917,7 @@ async function historyView() {
 
             switch (state.tab) {
                 case "account":
-                    html = accountSetupView();
+                    html = await accountSetupView();
                     break;
 
                 case "quick":
@@ -882,6 +962,62 @@ async function historyView() {
     }
 
     function attachFormEvents() {
+        if (state.tab === "account") {
+            state.brokerRefreshTimer = window.setInterval(() => {
+                if (state.tab === "account" && !state.loading) renderTab();
+            }, 15000);
+        }
+
+        document.querySelectorAll("[data-kitt-approve-discovery]").forEach(button => {
+            button.addEventListener("click", async () => {
+                const requestId = button.dataset.kittApproveDiscovery;
+                button.disabled = true;
+                try {
+                    await api("/live-api/profiles/default/bridge/discovery/approve", {
+                        method: "POST", body: JSON.stringify({ request_id: requestId })
+                    });
+                    showMessage("MT5 account approved and paired. Waiting for its next authenticated heartbeat.");
+                    await renderTab();
+                } catch (error) {
+                    showMessage(error.message || "MT5 account approval failed.", true);
+                    button.disabled = false;
+                }
+            });
+        });
+
+        document.querySelectorAll("[data-kitt-reject-discovery]").forEach(button => {
+            button.addEventListener("click", async () => {
+                const requestId = button.dataset.kittRejectDiscovery;
+                button.disabled = true;
+                try {
+                    await api("/live-api/profiles/default/bridge/discovery/reject", {
+                        method: "POST", body: JSON.stringify({ request_id: requestId })
+                    });
+                    showMessage("MT5 account discovery rejected.");
+                    await renderTab();
+                } catch (error) {
+                    showMessage(error.message || "MT5 account rejection failed.", true);
+                    button.disabled = false;
+                }
+            });
+        });
+
+        const releaseAccount = document.querySelector("[data-kitt-release-account]");
+        if (releaseAccount) {
+            releaseAccount.addEventListener("click", async () => {
+                if (!window.confirm("Release this MT5 account binding? KITT will block the switch unless the terminal is freshly reconciled, flat, Algo Trading is disabled and no execution commands remain unresolved.")) return;
+                releaseAccount.disabled = true;
+                try {
+                    await api("/live-api/profiles/default/broker", { method: "DELETE" });
+                    showMessage("MT5 account binding released. Log in to the new account in MT5 and approve its signed discovery.");
+                    await renderTab();
+                } catch (error) {
+                    showMessage(error.message || "Account release was blocked by a safety check.", true);
+                    releaseAccount.disabled = false;
+                }
+            });
+        }
+
         const quickRemaining = $("kittQuickRemaining");
         if (quickRemaining) {
             let remaining = Math.max(0, Number(quickRemaining.dataset.remaining || 0));
