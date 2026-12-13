@@ -186,6 +186,8 @@ def market_session(symbol: str, profile_id: str = "default"):
         )
         recovery_current = (
             bool(recovery)
+            and bridge.get("connected") is True
+            and bridge.get("authenticated") is True
             and recovery.get("bridge_last_seen_at") == bridge.get("last_seen_at")
             and recovery.get("broker") == bridge.get("broker")
             and str(recovery.get("account_id") or "") == str(bridge.get("account_id") or "")
