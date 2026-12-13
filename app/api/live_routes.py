@@ -655,12 +655,17 @@ async def bridge_heartbeat(profile_id: str, payload: BridgeHeartbeatRequest, req
             )
             quotes_fresh = instrument.get("quote_fresh") is True and instrument.get("quote_usable") is True
             candles_fresh = freshness.get("status") == "fresh"
+            session = next((item for item in market_sessions if item.get("symbol") == symbol), {})
+            market_open = session.get("state") == "OPEN"
             blockers = []
             if not account_snapshot_complete:
                 blockers.append("COMPLETE_AUTHENTICATED_POSITION_SNAPSHOT_REQUIRED")
-            if not quotes_fresh:
+            # No new quote or candle is expected during a confirmed closed
+            # session. Freshness becomes a recovery requirement only after
+            # MT5 reports the symbol session OPEN again.
+            if market_open and not quotes_fresh:
                 blockers.append("FRESH_BROKER_QUOTES_REQUIRED")
-            if not candles_fresh:
+            if market_open and not candles_fresh:
                 blockers.append("FRESH_CLOSED_CANDLES_REQUIRED")
             if execution_status.get("unresolved_count", 0):
                 blockers.append("QUICK_LONG_EXECUTION_COMMANDS_UNRESOLVED")
@@ -673,8 +678,6 @@ async def bridge_heartbeat(profile_id: str, payload: BridgeHeartbeatRequest, req
                 blockers.append("QUICK_POSITION_RECONCILIATION_REQUIRED")
             elif owner_requirements["active_strategy_owner"] == "LONG" and not long_ready:
                 blockers.append("LONG_POSITION_LEDGER_RECONCILIATION_REQUIRED")
-            session = next((item for item in market_sessions if item.get("symbol") == symbol), {})
-            market_open = session.get("state") == "OPEN"
             if not market_open:
                 blockers.append("MARKET_SESSION_NOT_OPEN")
             evidence = {
@@ -689,6 +692,8 @@ async def bridge_heartbeat(profile_id: str, payload: BridgeHeartbeatRequest, req
                 "quotes_fresh": quotes_fresh,
                 "candle_freshness": freshness,
                 "candles_fresh": candles_fresh,
+                "candles_expected": market_open,
+                "quotes_expected": market_open,
                 "execution_command_reconciliation": execution_status,
                 "quick_position_reconciliation": quick_position_reconciliation,
                 "long_trading_required": long_required,
