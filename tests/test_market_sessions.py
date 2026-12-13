@@ -297,7 +297,7 @@ def test_market_director_entry_readiness_requires_all_recovery_evidence(monkeypa
         "last_seen_at": "2026-12-14T12:00:00+00:00",
         "connected": True, "authenticated": True,
         "broker": "HEADWAY", "account_id": "account-1",
-        "account_trade_mode": "DEMO",
+        "account_trade_mode": "DEMO", "server": "Headway-Demo",
         "account_snapshot_usable": True, "positions_truncated": False,
         "instruments": [{"symbol": "EURUSD", "quote_fresh": True, "quote_usable": True, "trade_mode": 4}],
     }
