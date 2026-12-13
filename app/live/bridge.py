@@ -156,6 +156,21 @@ def record_bridge_heartbeat(profile_id: str, payload: Any) -> dict[str, Any]:
         value = getattr(payload, field)
         if value is not None and (not math.isfinite(value) or value < 0):
             raise ValueError(f"Bridge {field} must be a finite non-negative number.")
+    market_sessions = []
+    for item in getattr(payload, "market_sessions", []):
+        if item.symbol not in SUPPORTED_MARKET_SYMBOLS:
+            raise ValueError("Bridge market-session telemetry may contain only EURUSD and XAUUSD.")
+        if not item.broker_symbol or len(item.broker_symbol) > 40 or item.server_time_msc <= 0:
+            raise ValueError("Broker market-session identity and server timestamp are required.")
+        if item.schedule_known and item.session_open is None:
+            raise ValueError("Known broker sessions must explicitly report open or closed.")
+        if not item.schedule_known and item.session_open is not None:
+            raise ValueError("Unknown broker sessions cannot claim open or closed.")
+        market_sessions.append(item.model_dump())
+    if len({item["symbol"] for item in market_sessions}) != len(market_sessions):
+        raise ValueError("Bridge payload contains duplicate broker market-session symbols.")
+    if market_sessions and not (payload.authenticated and payload.terminal_connected):
+        raise ValueError("Disconnected or unauthenticated bridge heartbeats cannot report market sessions.")
     instruments = []
     for item in payload.instruments:
         if item.symbol not in SUPPORTED_MARKET_SYMBOLS:
@@ -259,8 +274,8 @@ def record_bridge_heartbeat(profile_id: str, payload: Any) -> dict[str, Any]:
              int(payload.authenticated), int(payload.trading_allowed), payload.account_currency,
              payload.balance, payload.equity, payload.leverage, payload.used_margin, payload.free_margin,
              payload.account_trade_mode, payload.server, payload.platform, seen_at,
-             json.dumps({"instruments": instruments, "errors": payload.instrument_errors,
-                         "positions": positions,
+             json.dumps({"instruments": instruments, "market_sessions": market_sessions,
+                         "errors": payload.instrument_errors, "positions": positions,
                          "positions_truncated": payload.positions_truncated,
                          "deal_history_truncated": payload.deal_history_truncated,
                          "deal_history_audit_truncated": payload.deal_history_audit_truncated,
@@ -299,6 +314,7 @@ def get_bridge_status(profile_id: str) -> dict[str, Any]:
     result = dict(row)
     market_snapshot = json.loads(result.pop("instruments_json", "{}") or "{}")
     result["instruments"] = market_snapshot.get("instruments", [])
+    result["market_sessions"] = market_snapshot.get("market_sessions", [])
     result["instrument_errors"] = market_snapshot.get("errors", {})
     result["positions"] = market_snapshot.get("positions", [])
     result["positions_truncated"] = bool(market_snapshot.get("positions_truncated", False))
@@ -437,6 +453,7 @@ def get_bridge_market_status(profile_id: str) -> dict[str, Any]:
         "bridge_status": bridge.get("status"),
         "connected": bridge.get("connected", False),
         "instruments": instruments,
+        "market_sessions": bridge.get("market_sessions", []),
         "instrument_errors": bridge.get("instrument_errors", {}),
         "positions": bridge.get("positions", []),
         "leverage": bridge.get("leverage"),
