@@ -223,6 +223,26 @@ def get_market_session_from_bridge(
         )
         return session
 
+    symbol_trade_mode = snapshot.get("symbol_trade_mode")
+    if isinstance(symbol_trade_mode, bool) or not isinstance(symbol_trade_mode, int) or symbol_trade_mode not in {0, 1, 2, 3, 4}:
+        session = get_market_session(canonical, now=broker_now)
+        session.update(
+            state="UNKNOWN", reason="MT5_SYMBOL_TRADE_MODE_UNKNOWN",
+            schedule_source="MT5_SYMBOL_SESSIONS_INCOMPLETE",
+            new_positions_allowed=False,
+            existing_positions_policy="PRESERVE_AND_RECONCILE",
+        )
+        return session
+    if symbol_trade_mode == 0:
+        session = get_market_session(canonical, now=broker_now)
+        session.update(
+            state="UNKNOWN", reason="BROKER_SYMBOL_TRADING_DISABLED",
+            schedule_source="MT5_SYMBOL_SESSIONS",
+            new_positions_allowed=False,
+            existing_positions_policy="PRESERVE_AND_RECONCILE",
+        )
+        return session
+
     is_open = snapshot.get("session_open")
     if not isinstance(is_open, bool):
         session = get_market_session(canonical, now=broker_now)
