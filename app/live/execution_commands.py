@@ -799,17 +799,26 @@ def acknowledge_demo_execution_command(
             raise ValueError("Execution command must be delivered before acknowledgement.")
         if outcome == "EXECUTED" and (not terminal_ticket or fill_price is None or filled_volume is None):
             raise ValueError("Executed acknowledgement requires broker ticket, fill price and filled volume.")
+        effective_outcome = outcome
+        if outcome == "EXECUTED" and row["command_type"] in {"OPEN", "CLOSE"}:
+            required_volume = float(
+                row["close_volume"] if row["command_type"] == "CLOSE" else row["volume"]
+            )
+            if float(filled_volume) + 1e-8 < required_volume:
+                effective_outcome = "UNKNOWN"
+                reason = (reason + "; " if reason else "") + "Partial fill; broker reconciliation required."
         db.execute("""
             UPDATE mt5_execution_commands
             SET state=?, terminal_ticket=?, fill_price=?, filled_volume=?,
                 retcode=?, result_json=?, updated_at=?
             WHERE command_id=? AND profile_id=? AND state IN ('DELIVERED','UNKNOWN')
         """, (
-            outcome, terminal_ticket or None, fill_price, filled_volume, retcode,
-            json.dumps({"reason": reason, "outcome": outcome}, sort_keys=True),
+            effective_outcome, terminal_ticket or None, fill_price, filled_volume, retcode,
+            json.dumps({"reason": reason, "outcome": effective_outcome,
+                        "reported_outcome": outcome}, sort_keys=True),
             now, command_id, profile_id,
         ))
-    return {"command_id": command_id, "state": outcome, "idempotent": False}
+    return {"command_id": command_id, "state": effective_outcome, "idempotent": False}
 
 
 def reconcile_demo_execution_commands(
@@ -1028,6 +1037,12 @@ def reconcile_demo_execution_commands(
                 item = evidence.get(str(row["command_id"])[:16])
             if item is None:
                 continue
+            if row["command_type"] == "OPEN":
+                try:
+                    if float(item["volume"]) + 1e-8 < float(row["volume"]):
+                        continue
+                except (TypeError, ValueError, OverflowError):
+                    continue
             if row["command_type"] == "CLOSE":
                 if (
                     item.get("magic") != row["position_magic"]
