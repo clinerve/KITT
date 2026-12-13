@@ -13,7 +13,7 @@ from app.services.live_market_feed import ingest_market_data
 from app.services.market_snapshot import build_market_snapshot
 from app.services.live_market_monitor import scan_live_market
 from app.services.scan_deduplication import list_research_scans
-from app.services.market_sessions import (get_market_session, build_market_session_policy, record_market_session_state, get_market_session_state, get_market_recovery_evidence)
+from app.services.market_sessions import (get_market_session_from_bridge, build_market_session_policy, record_market_session_state, get_market_session_state, get_market_recovery_evidence)
 from app.services.market_data import get_market_data
 from app.services.setup_engine import market_data_freshness
 from app.live.bridge import get_bridge_status
@@ -158,23 +158,19 @@ def market_session(symbol: str, profile_id: str = "default"):
         if not profile_id or len(profile_id) > 120:
             raise ValueError("A valid broker profile ID is required.")
         bridge = get_bridge_status(profile_id)
+        session = get_market_session_from_bridge(symbol, bridge)
+        record_market_session_state(session)
         instrument = next(
-            (item for item in bridge.get("instruments", []) if item.get("symbol") == symbol.strip().upper()),
+            (item for item in bridge.get("instruments", [])
+             if item.get("symbol") == session["symbol"]),
             {},
         )
-        broker_session_open = (
-            instrument.get("trade_session_open")
-            if (
-                bridge.get("connected") is True
-                and bridge.get("authenticated") is True
-                and instrument.get("trade_session_known") is True
-            )
-            else None
-        )
-        session = get_market_session(symbol, broker_session_open=broker_session_open)
-        record_market_session_state(session)
         latest_candles = get_market_data(
             symbol=session["symbol"], timeframe="M1", limit=1, closed_only=True,
+            source=(
+                f"mt5_ea:{str(bridge.get('broker') or '').lower()}:{bridge.get('account_id')}"
+                if bridge.get("broker") and bridge.get("account_id") else None
+            ),
         )
         candle_freshness = (
             market_data_freshness(latest_candles[-1].get("timestamp"), "M1")
@@ -207,22 +203,26 @@ def market_session(symbol: str, profile_id: str = "default"):
         long_reconciled = (
             recovery_current and recovery.get("long_reconciliation_ready") is True
         )
-        # Only the currently active broker strategy owns the resume gate.
-        # Requiring an inactive strategy's ledger to be ready can deadlock a
-        # profile that has intentionally selected Quick or Long exclusively.
         from app.services.long_trading_ownership import read_long_trading_activation
         long_activation = read_long_trading_activation(profile_id)
         active_owner, owner_reconciled = _active_recovery_owner(
             long_activation, recovery, quick_reconciled, long_reconciled,
         )
+        market_open = session.get("state") == "OPEN"
         policy = build_market_session_policy(
             session,
-            quotes_fresh=instrument.get("quote_fresh") is True and instrument.get("quote_usable") is True,
+            quotes_fresh=(
+                instrument.get("quote_fresh") is True and instrument.get("quote_usable") is True
+                if market_open else True
+            ),
             positions_reconciled=snapshot_complete and owner_reconciled and command_clear,
+            # A closed market is not expected to produce new ticks or candles.
+            # Fresh M1 candles become mandatory again after MT5 reports OPEN.
             candles_fresh=(
                 candle_freshness.get("status") == "fresh"
                 and recovery_current
                 and recovery.get("candles_fresh") is True
+                if market_open else True
             ),
         )
         policy["active_strategy_owner"] = active_owner
@@ -246,7 +246,6 @@ def market_session(symbol: str, profile_id: str = "default"):
         }
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc))
-
 
 
 @router.get("/market-session")
