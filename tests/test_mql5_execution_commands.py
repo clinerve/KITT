@@ -1774,3 +1774,39 @@ def test_duplicate_management_deal_ticket_cannot_confirm_close_volume(command_db
             "SELECT state FROM mt5_execution_commands WHERE command_id=?", (close_id,)
         ).fetchone()
     assert row["state"] == "UNKNOWN"
+
+
+def test_partial_open_fill_remains_unknown_and_risk_reserved_until_full_volume(command_db, demo_account):
+    command = commands.poll_demo_execution_commands(
+        "profile-a", terminal_id="terminal-partial",
+    )["commands"][0]
+    partial_volume = float(command["volume"]) / 2
+    acknowledgement = commands.acknowledge_demo_execution_command(
+        "profile-a", command["command_id"], terminal_id="terminal-partial",
+        outcome="EXECUTED", terminal_ticket="deal-partial",
+        fill_price=1.1001, filled_volume=partial_volume, retcode=10010,
+    )
+    assert acknowledgement["state"] == "UNKNOWN"
+    with command_db() as db:
+        row = db.execute(
+            "SELECT state,filled_volume FROM mt5_execution_commands WHERE command_id=?",
+            (command["command_id"],),
+        ).fetchone()
+    assert row["state"] == "UNKNOWN"
+    assert row["filled_volume"] == pytest.approx(partial_volume)
+
+    reconciliation = commands.reconcile_demo_execution_commands(
+        "profile-a", broker="HEADWAY", account_id="12345",
+        server_name="Headway-Demo", positions=[],
+        deals=[{
+            "ticket": "deal-partial", "comment": "KITT:" + command["command_id"][:16],
+            "entry": "IN", "price": 1.1001, "volume": partial_volume,
+        }],
+    )
+    assert reconciliation == {"matched": 0, "updated": 0}
+    with command_db() as db:
+        state = db.execute(
+            "SELECT state FROM mt5_execution_commands WHERE command_id=?",
+            (command["command_id"],),
+        ).fetchone()["state"]
+    assert state == "UNKNOWN"
