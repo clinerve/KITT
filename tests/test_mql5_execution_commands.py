@@ -1570,7 +1570,7 @@ def test_legacy_management_commands_without_stable_identifier_are_quarantined(
              command_type,position_ticket,close_volume,position_magic,position_comment,
              symbol,direction,volume,entry_price,max_entry_deviation,stop_loss,take_profit,
              risk_percent,risk_cash,estimated_margin,state,expires_at,created_at,updated_at)
-            VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)""",
+            VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)""",
             (
                 "legacy-management-command", "profile-a", "legacy-management-signal",
                 "HEADWAY", "12345", "Headway-Demo", "CLOSE", "90031", 0.10,
