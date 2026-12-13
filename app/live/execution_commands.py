@@ -796,7 +796,8 @@ def acknowledge_demo_execution_command(
             if not late_result:
                 raise ValueError("Unknown command can only be resolved by its originally leased terminal.")
         elif row["state"] != "DELIVERED":
-            raise ValueError("Execution command must be delivered before acknowledgement.")        if outcome == "EXECUTED" and (not terminal_ticket or fill_price is None or filled_volume is None):
+            raise ValueError("Execution command must be delivered before acknowledgement.")
+        if outcome == "EXECUTED" and (not terminal_ticket or fill_price is None or filled_volume is None):
             raise ValueError("Executed acknowledgement requires broker ticket, fill price and filled volume.")
         db.execute("""
             UPDATE mt5_execution_commands
