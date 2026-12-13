@@ -2078,3 +2078,25 @@ def test_protective_stop_audit_blocks_new_entries_but_delivers_stop_repairs(
         ).fetchall()
     assert not any(row["command_type"] == "OPEN" for row in rows)
     assert next(row["state"] for row in rows if row["command_type"] == "MODIFY") == "DELIVERED"
+
+
+
+def test_demo_position_management_rejects_off_tick_stop_prices(
+    command_db, demo_account, monkeypatch,
+):
+    original = commands.get_bridge_status
+    monkeypatch.setattr(commands, "get_bridge_status", lambda profile_id: {
+        **original(profile_id),
+        "positions": [{
+            "ticket": "90001", "position_id": "90001", "symbol": "EURUSD",
+            "direction": "BUY", "volume": 0.25, "price_open": 1.1000,
+            "price_current": 1.1010, "stop_loss": 1.0990,
+            "take_profit": 1.1030, "magic": 123456,
+            "comment": "KITT:abcdef0123456789",
+        }],
+    })
+    with pytest.raises(ValueError, match="broker tick size"):
+        commands.queue_demo_position_management(
+            "profile-a", action="MODIFY", position_ticket="90001",
+            stop_loss=1.100505, take_profit=1.1030,
+        )
