@@ -290,27 +290,69 @@ def _size_from_snapshot(
     signal: dict[str, Any], bridge: dict[str, Any], instrument: dict[str, Any],
     risk_percent: float,
 ) -> dict[str, float]:
+    """Size from the executable MT5 quote and verified broker contract metadata."""
+    if isinstance(risk_percent, bool) or not isinstance(risk_percent, (int, float)):
+        raise ValueError("Execution risk must be a finite number between 0.01% and 0.50%.")
     if not math.isfinite(risk_percent) or not 0.01 <= risk_percent <= MAX_RISK_PERCENT:
         raise ValueError("Execution risk must be between 0.01% and 0.50%.")
-    equity = float(bridge.get("equity") or 0)
-    free_margin = float(bridge.get("free_margin") or 0)
-    tick_size = float(instrument.get("trade_tick_size") or 0)
-    tick_value = float(instrument.get("trade_tick_value_loss") or instrument.get("trade_tick_value") or 0)
-    volume_min = float(instrument.get("volume_min") or 0)
-    volume_max = float(instrument.get("volume_max") or 0)
-    volume_step = float(instrument.get("volume_step") or 0)
-    margin_per_lot = float(
-        instrument.get("margin_per_lot_buy" if signal["direction"] == "BUY" else "margin_per_lot_sell") or 0
+    if not isinstance(signal, dict) or not isinstance(bridge, dict) or not isinstance(instrument, dict):
+        raise ValueError("Signal, account snapshot and broker instrument metadata are required.")
+
+    symbol = str(signal.get("symbol") or "").upper()
+    direction = str(signal.get("direction") or "").upper()
+    if symbol not in {"EURUSD", "XAUUSD"} or instrument.get("symbol") != symbol:
+        raise ValueError("Sizing instrument does not match the approved EURUSD/XAUUSD signal.")
+    if direction not in {"BUY", "SELL"}:
+        raise ValueError("A valid BUY or SELL direction is required for risk sizing.")
+    if instrument.get("quote_usable") is not True:
+        raise ValueError("A fresh usable MT5 quote is required for risk sizing.")
+
+    def positive_number(value: Any, field: str) -> float:
+        if isinstance(value, bool):
+            raise ValueError(f"Broker {field} must be a finite positive number.")
+        try:
+            number = float(value)
+        except (TypeError, ValueError, OverflowError) as error:
+            raise ValueError(f"Broker {field} must be a finite positive number.") from error
+        if not math.isfinite(number) or number <= 0:
+            raise ValueError(f"Broker {field} must be a finite positive number.")
+        return number
+
+    equity = positive_number(bridge.get("equity"), "equity")
+    free_margin = positive_number(bridge.get("free_margin"), "free margin")
+    tick_size = positive_number(instrument.get("trade_tick_size"), "trade tick size")
+    tick_value = positive_number(
+        instrument.get("trade_tick_value_loss") or instrument.get("trade_tick_value"),
+        "loss tick value",
     )
-    entry = float(signal["entry_price"])
-    stop = float(signal["stop_loss"])
-    values = (equity, free_margin, tick_size, tick_value, volume_min, volume_max, volume_step, margin_per_lot, entry, stop)
-    if not all(math.isfinite(v) and v > 0 for v in values):
-        raise ValueError("Fresh account and broker contract values are required for MT5 sizing.")
-    distance = abs(entry - stop)
-    if distance <= 0:
-        raise ValueError("A non-zero stop distance is mandatory.")
-    risk_cash = equity * risk_percent / 100.0
+    volume_min = positive_number(instrument.get("volume_min"), "minimum volume")
+    volume_max = positive_number(instrument.get("volume_max"), "maximum volume")
+    volume_step = positive_number(instrument.get("volume_step"), "volume step")
+    margin_per_lot = positive_number(
+        instrument.get("margin_per_lot_buy" if direction == "BUY" else "margin_per_lot_sell"),
+        "estimated margin per lot",
+    )
+    signal_entry = positive_number(signal.get("entry_price"), "approved signal entry")
+    stop = positive_number(signal.get("stop_loss"), "stop loss")
+    bid = positive_number(instrument.get("bid"), "bid quote")
+    ask = positive_number(instrument.get("ask"), "ask quote")
+    if ask < bid:
+        raise ValueError("MT5 ask quote cannot be below bid quote.")
+    if volume_max < volume_min:
+        raise ValueError("Broker maximum volume cannot be below minimum volume.")
+
+    # A BUY is opened at Ask and a SELL at Bid. Using the strategy's midpoint/
+    # planned entry would understate the stop distance and can oversize volume.
+    sizing_entry = ask if direction == "BUY" else bid
+    if direction == "BUY" and stop >= sizing_entry:
+        raise ValueError("BUY stop loss must remain below the executable Ask quote.")
+    if direction == "SELL" and stop <= sizing_entry:
+        raise ValueError("SELL stop loss must remain above the executable Bid quote.")
+    distance = sizing_entry - stop if direction == "BUY" else stop - sizing_entry
+    if not math.isfinite(distance) or distance <= 0:
+        raise ValueError("A positive executable-quote-to-stop distance is mandatory.")
+
+    risk_cash = equity * float(risk_percent) / 100.0
     loss_per_lot = (distance / tick_size) * tick_value
     if not math.isfinite(loss_per_lot) or loss_per_lot <= 0:
         raise ValueError("Broker tick-value risk calculation is invalid.")
@@ -318,17 +360,23 @@ def _size_from_snapshot(
     steps = math.floor((raw_volume + 1e-12) / volume_step)
     volume = round(steps * volume_step, 8)
     if volume < volume_min:
-        raise ValueError("Minimum broker volume would exceed the configured Demo risk budget.")
+        raise ValueError("Minimum broker volume would exceed the configured risk budget.")
     if volume > volume_max:
         raise ValueError("Risk-sized volume exceeds the broker maximum; command rejected rather than capped.")
+    estimated_risk = loss_per_lot * volume
+    if not math.isfinite(estimated_risk) or estimated_risk > risk_cash + max(1e-8, risk_cash * 1e-9):
+        raise ValueError("Rounded broker volume would exceed the configured stop-risk budget.")
     estimated_margin = margin_per_lot * volume
-    if estimated_margin > free_margin * MAX_MARGIN_FRACTION:
+    if not math.isfinite(estimated_margin) or estimated_margin > free_margin * MAX_MARGIN_FRACTION:
         raise ValueError("Estimated margin exceeds 50% of available free margin.")
     return {
         "volume": volume,
         "risk_cash": risk_cash,
+        "estimated_risk": estimated_risk,
         "estimated_margin": estimated_margin,
-        "risk_percent": risk_percent,
+        "risk_percent": float(risk_percent),
+        "sizing_entry_price": sizing_entry,
+        "signal_entry_price": signal_entry,
     }
 
 
