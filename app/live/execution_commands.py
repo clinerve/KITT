@@ -872,10 +872,17 @@ def reconcile_demo_execution_commands(
         except (TypeError, ValueError, OverflowError):
             continue
         position_id = str(deal.get("position_id") or deal.get("position_ticket") or "")
-        if not position_id:
+        deal_ticket = str(deal.get("ticket") or "")
+        if not position_id or not deal_ticket:
             continue
         existing_deal = management_deals.get(command_suffix)
         if existing_deal is not None:
+            # A repeated deal-history row must never inflate confirmed close
+            # volume. Duplicate ticket evidence makes this command ambiguous.
+            if deal_ticket in existing_deal["deal_tickets"]:
+                existing_deal["position_id"] = None
+                continue
+            existing_deal["deal_tickets"].add(deal_ticket)
             if existing_deal.get("magic") != deal.get("magic"):
                 continue
             if existing_deal.get("position_id") != position_id:
@@ -894,7 +901,8 @@ def reconcile_demo_execution_commands(
             existing_deal["ticket"] = str(deal.get("ticket") or existing_deal["ticket"])
         else:
             management_deals[command_suffix] = {
-                "ticket": str(deal.get("ticket") or ""),
+                "ticket": deal_ticket,
+                "deal_tickets": {deal_ticket},
                 "position_id": position_id,
                 "price": deal_price,
                 "volume": deal_volume,
