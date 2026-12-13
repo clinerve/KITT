@@ -36,6 +36,19 @@ def assess_market_entry_readiness(
         instrument.get("quote_fresh") is True
         and instrument.get("quote_usable") is True
     )
+    session_snapshot = next(
+        (item for item in bridge_snapshot.get("market_sessions", [])
+         if isinstance(item, dict) and item.get("symbol") == canonical),
+        {},
+    )
+    symbol_trade_mode = session_snapshot.get("symbol_trade_mode")
+    if symbol_trade_mode is None:
+        symbol_trade_mode = instrument.get("trade_mode")
+    symbol_entry_allowed = (
+        isinstance(symbol_trade_mode, int)
+        and not isinstance(symbol_trade_mode, bool)
+        and symbol_trade_mode in {1, 2, 4}
+    )
     positions_reconciled = (
         bridge_snapshot.get("connected") is True
         and bridge_snapshot.get("authenticated") is True
@@ -105,11 +118,16 @@ def assess_market_entry_readiness(
     if not recovery_ready:
         policy["resume_blockers"].append("FRESH_MARKET_RECOVERY_EVIDENCE_REQUIRED")
         policy["resume_ready"] = False
+    if not symbol_entry_allowed:
+        policy["resume_blockers"].append("BROKER_SYMBOL_NOT_ACCEPTING_NEW_ENTRIES")
+        policy["resume_ready"] = False
     return {
         "symbol": canonical,
         "ready": policy["allow_new_positions"] is True and recovery_ready,
         "market_session": session,
         "quote_fresh": quotes_fresh,
+        "symbol_trade_mode": symbol_trade_mode,
+        "symbol_entry_allowed": symbol_entry_allowed,
         "positions_reconciled": positions_reconciled,
         "candle_freshness": freshness,
         "market_data_error": market_data_error,
