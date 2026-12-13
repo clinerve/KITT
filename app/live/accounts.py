@@ -63,7 +63,8 @@ def list_broker_options() -> dict:
     }
 
 
-def get_profile_broker(profile_id: str = DEFAULT_PROFILE_ID) -> dict:
+def get_profile_broker_binding(profile_id: str = DEFAULT_PROFILE_ID) -> dict:
+    """Return the persisted account selection without inferring connection state."""
     initialise_broker_profile_schema()
     with get_connection() as db:
         row = db.execute(
@@ -79,12 +80,54 @@ def get_profile_broker(profile_id: str = DEFAULT_PROFILE_ID) -> dict:
             "connection_status": "NOT_CONFIGURED",
             "connected": False,
             "order_submission_enabled": False,
+            "adapter_status": "NOT_IMPLEMENTED",
         }
     result = dict(row)
     result["connected"] = False
     result["order_submission_enabled"] = False
     result["adapter_status"] = "NOT_IMPLEMENTED"
     return result
+
+
+def get_profile_broker(profile_id: str = DEFAULT_PROFILE_ID) -> dict:
+    """Return account selection enriched with the authoritative MT5 bridge state.
+
+    The broker selector is not itself a broker adapter. Connection is established
+    only by a fresh, authenticated heartbeat whose broker/account/server identity
+    matches the persisted profile binding.
+    """
+    binding = get_profile_broker_binding(profile_id)
+    if not binding.get("broker") or not binding.get("account_id"):
+        return binding
+
+    # Import lazily: bridge ingestion depends on the raw binding lookup above.
+    from app.live.bridge import get_bridge_status
+
+    bridge = get_bridge_status(profile_id)
+    bridge_status = str(bridge.get("status") or "NOT_PAIRED")
+    connected = bridge.get("connected") is True and bridge.get("authenticated") is True
+    if connected:
+        connection_status = "CONNECTED"
+    elif bridge_status == "PROFILE_BINDING_MISMATCH":
+        connection_status = "ERROR"
+    else:
+        connection_status = "NOT_CONNECTED"
+
+    binding.update({
+        "connection_status": connection_status,
+        "connected": connected,
+        "authenticated": bridge.get("authenticated") is True,
+        "bridge_status": bridge_status,
+        "bridge_transport": "MT5",
+        "heartbeat_age_seconds": bridge.get("heartbeat_age_seconds"),
+        "account_snapshot_usable": bridge.get("account_snapshot_usable") is True,
+        "account_trade_mode": bridge.get("account_trade_mode", "UNKNOWN"),
+        "provider_adapter_status": "NOT_IMPLEMENTED",
+        "adapter_status": "NOT_IMPLEMENTED",
+        # Telemetry pairing must never implicitly arm execution.
+        "order_submission_enabled": False,
+    })
+    return binding
 
 
 
