@@ -455,7 +455,7 @@ def _create_for_signal(profile_id: str, signal: dict[str, Any], risk_percent: fl
         )
         if account_risk.get("new_positions_allowed") is not True:
             raise ValueError(
-                "Account-wide risk guard is holding this entry: "
+                "Account-wide aggregate risk limit guard is holding this entry: "
                 + ", ".join(account_risk.get("blockers", []))
             )
         db.execute("""
@@ -595,7 +595,7 @@ def queue_quick_session_entry(profile_id: str, session_id: str, signal_id: str) 
         )
         if account_risk.get("new_positions_allowed") is not True:
             raise ValueError(
-                "Account-wide risk guard is holding this Quick entry: "
+                "Account-wide aggregate risk limit guard is holding this Quick entry: "
                 + ", ".join(account_risk.get("blockers", []))
             )
 
@@ -1460,15 +1460,6 @@ def queue_long_trading_entry(profile_id: str, signal_id: str) -> dict[str, Any]:
             if existing["owner_strategy"] != "LONG" or existing["long_account_id"] != ownership["comment_tag"]:
                 raise ValueError("This signal is already assigned to another execution workflow.")
             return dict(existing)
-        account_risk = evaluate_account_wide_risk(
-            profile_id, bridge, history,
-            candidate_risk_cash=sizing["risk_cash"], connection=db,
-        )
-        if account_risk.get("new_positions_allowed") is not True:
-            raise ValueError(
-                "Account-wide risk guard is holding this Long entry: "
-                + ", ".join(account_risk.get("blockers", []))
-            )
         pending = db.execute("""SELECT COUNT(*) AS n,
                 COALESCE(SUM(risk_cash),0) AS risk,
                 COALESCE(SUM(estimated_margin),0) AS margin,
@@ -1503,6 +1494,15 @@ def queue_long_trading_entry(profile_id: str, signal_id: str) -> dict[str, Any]:
         if (not math.isfinite(free_margin) or free_margin <= 0
                 or aggregate_pending_margin > free_margin * MAX_MARGIN_FRACTION):
             raise ValueError("Long entry would exceed the aggregate pending margin limit.")
+        account_risk = evaluate_account_wide_risk(
+            profile_id, bridge, history,
+            candidate_risk_cash=sizing["risk_cash"], connection=db,
+        )
+        if account_risk.get("new_positions_allowed") is not True:
+            raise ValueError(
+                "Account-wide aggregate risk limit guard is holding this Long entry: "
+                + ", ".join(account_risk.get("blockers", []))
+            )
         duplicate = db.execute("""SELECT 1 FROM mt5_execution_commands
             WHERE profile_id=? AND long_account_id=? AND owner_strategy='LONG'
             AND command_type='OPEN' AND symbol=?
