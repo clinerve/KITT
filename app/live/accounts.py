@@ -231,7 +231,10 @@ def bind_profile_broker(
         if current is not None:
             same_account = (
                 current["broker"] == broker and current["account_id"] == account_id
-                and str(current["server_name"] or "").casefold() == str(server_name or "").casefold()
+                and (
+                    not str(current["server_name"] or "").strip()
+                    or str(current["server_name"]).casefold() == str(server_name or "").casefold()
+                )
             )
             current_terminal = str(current["terminal_id"] or "").strip()
             terminal_matches = terminal_id is None or not current_terminal or current_terminal == terminal_id
@@ -244,10 +247,12 @@ def bind_profile_broker(
             if same_binding:
                 db.execute(
                     """UPDATE live_broker_profiles
-                       SET terminal_id=CASE WHEN terminal_id IS NULL OR trim(terminal_id)=''
-                                             THEN ? ELSE terminal_id END, updated_at=?
+                       SET server_name=CASE WHEN server_name IS NULL OR trim(server_name)=''
+                                             THEN ? ELSE server_name END,
+                           terminal_id=CASE WHEN terminal_id IS NULL OR trim(terminal_id)=''
+                                            THEN ? ELSE terminal_id END, updated_at=?
                        WHERE profile_id=?""",
-                    (terminal_id, now, profile_id),
+                    (server_name, terminal_id, now, profile_id),
                 )
             else:
                 db.execute(
