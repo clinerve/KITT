@@ -115,3 +115,30 @@ def test_long_demo_runtime_pauses_during_disconnect_and_resumes_after_same_accou
     assert resumed["enabled"] is True
     assert resumed["configured_enabled"] is True
     assert resumed["broker_account_id"] == "demo-100"
+
+
+
+def test_stored_real_long_permission_is_revoked(long_db):
+    binding, bridge = long_db
+    binding.update({"account_id": "live-100", "server_name": "Headway-Live"})
+    bridge.update({
+        "account_id": "live-100",
+        "server": "Headway-Live",
+        "account_trade_mode": "REAL",
+    })
+    with ownership.get_connection() as db:
+        db.execute(
+            """INSERT INTO live_long_execution_permissions
+               (profile_id,broker,account_id,server_name,armed,risk_percent,armed_at,updated_at)
+               VALUES (?,?,?,?,1,0.20,'now','now')""",
+            ("profile-a", "HEADWAY", "live-100", "Headway-Live"),
+        )
+
+    permission = ownership.read_live_long_execution_permission("profile-a")
+    assert permission["armed"] is False
+    assert permission["configured_armed"] is False
+    with ownership.get_connection() as db:
+        row = db.execute(
+            "SELECT armed FROM live_long_execution_permissions WHERE profile_id='profile-a'"
+        ).fetchone()
+    assert row["armed"] == 0
