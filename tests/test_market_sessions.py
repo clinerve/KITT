@@ -364,7 +364,6 @@ def test_market_director_requires_recent_profile_recovery_evidence(monkeypatch):
     )
     bridge = {
         "profile_id": "profile-a",
-        "profile_id": "profile-a",
         "connected": True, "authenticated": True,
         "broker": "HEADWAY", "account_id": "account-1",
         "account_snapshot_usable": True, "positions_truncated": False,
