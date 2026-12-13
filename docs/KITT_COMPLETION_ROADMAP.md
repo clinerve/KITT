@@ -217,3 +217,15 @@ Continue source review, deterministic regression tests, documentation, and GitHu
 - Regression coverage added for expired UNKNOWN exposure reservations and truncated position snapshots.
 - GitHub Actions run 1147 passed, including Python compilation, full test suite, dashboard JavaScript validation and patch-whitespace validation. Test summary: 2026-12-13T08:10:57.4803242Z 1034 passed in 82.49s (0:01:22).
 - Live order submission remains disabled; EA/MT5 runtime acceptance is still pending local terminal availability.
+
+
+
+### Integration branch update — 2026-12-13 (aggregate risk and margin enforcement)
+
+- Long entry risk aggregation now validates every unresolved OPEN command's stored risk-cash and estimated-margin reservation. Missing, zero, negative or non-finite reservation data blocks new entries instead of reducing the aggregate.
+- Aggregate margin now includes every still-pending Long OPEN command in addition to broker-reported free margin, which already reflects current open positions. New entries are rejected if pending plus proposed margin exceeds 50% of the current free-margin snapshot.
+- UNKNOWN Long OPEN commands remain reserved after command expiry until broker reconciliation resolves them; queued/delivered commands are counted while unexpired.
+- Long entry sizing requires a complete, non-truncated position snapshot so the open-risk total cannot omit positions.
+- Regression coverage added for expired UNKNOWN risk reservations, aggregate pending margin overcommit, malformed reservations, and incomplete position snapshots.
+- GitHub Actions run 1150 passed: 1,036 tests passed, plus Python compilation, dashboard JavaScript validation and patch-whitespace validation.
+- LIVE order submission remains disabled; EA/MT5 runtime acceptance remains pending local terminal availability.
