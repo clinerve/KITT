@@ -294,7 +294,7 @@ def test_market_director_entry_readiness_requires_all_recovery_evidence(monkeypa
         "connected": True, "authenticated": True,
         "broker": "HEADWAY", "account_id": "account-1",
         "account_snapshot_usable": True, "positions_truncated": False,
-        "instruments": [{"symbol": "EURUSD", "quote_fresh": True, "quote_usable": True}],
+        "instruments": [{"symbol": "EURUSD", "quote_fresh": True, "quote_usable": True, "trade_mode": 4}],
     }
     result = market_director.assess_market_entry_readiness("EURUSD", bridge, now=now)
     assert result["ready"] is True
@@ -333,7 +333,7 @@ def test_market_director_entry_readiness_blocks_without_complete_positions(monke
         "connected": True, "authenticated": True,
         "broker": "HEADWAY", "account_id": "account-1",
         "account_snapshot_usable": True, "positions_truncated": True,
-        "instruments": [{"symbol": "EURUSD", "quote_fresh": True, "quote_usable": True}],
+        "instruments": [{"symbol": "EURUSD", "quote_fresh": True, "quote_usable": True, "trade_mode": 4}],
     }
     result = market_director.assess_market_entry_readiness("EURUSD", bridge, now=now)
     assert result["ready"] is False
@@ -368,7 +368,7 @@ def test_market_director_requires_recent_profile_recovery_evidence(monkeypatch):
         "connected": True, "authenticated": True,
         "broker": "HEADWAY", "account_id": "account-1",
         "account_snapshot_usable": True, "positions_truncated": False,
-        "instruments": [{"symbol": "EURUSD", "quote_fresh": True, "quote_usable": True}],
+        "instruments": [{"symbol": "EURUSD", "quote_fresh": True, "quote_usable": True, "trade_mode": 4}],
     }
     result = market_director.assess_market_entry_readiness("EURUSD", bridge, now=now)
     assert result["ready"] is False
