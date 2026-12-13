@@ -191,7 +191,7 @@ def test_truncated_position_snapshot_never_marks_missing_long_ticket_closed(ledg
     result = ownership.reconcile_long_position_ledger(
         "profile-ledger", bridge,
         [_owned_deal(owner, "7001", "OUT", profit=2.0)],
-        positions_complete=False,
+        deals_complete=True, positions_complete=False,
     )
     with connect() as db:
         row = db.execute(
@@ -211,7 +211,7 @@ def test_complete_snapshot_can_reconcile_confirmed_long_closure_with_costs(ledge
                     swap=-0.05, fee=-0.02),
     ]
     result = ownership.reconcile_long_position_ledger(
-        "profile-ledger", bridge, deals, positions_complete=True,
+        "profile-ledger", bridge, deals, deals_complete=True, positions_complete=True,
     )
     with connect() as db:
         row = db.execute(
@@ -242,7 +242,7 @@ def test_open_long_position_reconciles_partial_exit_and_floating_pnl(ledger_env)
                     commission=-0.08, fee=-0.01),
     ]
     result = ownership.reconcile_long_position_ledger(
-        "profile-ledger", bridge, deals, positions_complete=True,
+        "profile-ledger", bridge, deals, deals_complete=True, positions_complete=True,
     )
     with ownership.get_connection() as db:
         row = db.execute(
@@ -263,7 +263,7 @@ def test_missing_exit_deal_keeps_ledger_open_even_with_complete_position_snapsho
     owner, bridge, connect = ledger_env
     _insert_open_ledger(connect, owner, "7004")
     result = ownership.reconcile_long_position_ledger(
-        "profile-ledger", bridge, [], positions_complete=True,
+        "profile-ledger", bridge, [], deals_complete=True, positions_complete=True,
     )
     with connect() as db:
         row = db.execute(
@@ -290,7 +290,7 @@ def test_open_long_position_includes_realised_and_floating_swap(ledger_env):
                     commission=-0.08, swap=-0.02, fee=-0.01),
     ]
     ownership.reconcile_long_position_ledger(
-        "profile-ledger", bridge, deals, positions_complete=True,
+        "profile-ledger", bridge, deals, deals_complete=True, positions_complete=True,
     )
     with ownership.get_connection() as db:
         row = db.execute(
@@ -306,7 +306,7 @@ def test_owned_long_deal_rejects_invalid_volume(ledger_env, bad_volume):
     deal = _owned_deal(owner, "7006", "OUT", volume=bad_volume, profit=1.0)
     with pytest.raises(ValueError, match="volume must be finite and positive"):
         ownership.reconcile_long_position_ledger(
-            "profile-ledger", bridge, [deal], positions_complete=True,
+            "profile-ledger", bridge, [deal], deals_complete=True, positions_complete=True,
         )
 
 
@@ -315,7 +315,7 @@ def test_owned_long_deal_history_rejects_duplicate_deal_ticket(ledger_env):
     deal = _owned_deal(owner, "7007", "OUT", profit=1.0)
     with pytest.raises(ValueError, match="missing or duplicate deal ticket"):
         ownership.reconcile_long_position_ledger(
-            "profile-ledger", bridge, [deal, dict(deal)], positions_complete=True,
+            "profile-ledger", bridge, [deal, dict(deal)], deals_complete=True, positions_complete=True,
         )
 
 
@@ -330,7 +330,7 @@ def test_owned_long_open_position_rejects_non_finite_floating_pnl(ledger_env):
     bridge = {**bridge, "positions": [position]}
     with pytest.raises(ValueError, match="finite P/L"):
         ownership.reconcile_long_position_ledger(
-            "profile-ledger", bridge, [], positions_complete=True,
+            "profile-ledger", bridge, [], deals_complete=True, positions_complete=True,
         )
 
 
@@ -344,7 +344,7 @@ def test_partial_exit_volume_cannot_mark_long_ledger_closed(ledger_env):
             _owned_deal(owner, "7010", "IN", volume=0.10),
             _owned_deal(owner, "7010", "OUT", volume=0.04, profit=1.0),
         ],
-        positions_complete=True,
+        deals_complete=True, positions_complete=True,
     )
     with connect() as db:
         row = db.execute(
@@ -369,7 +369,7 @@ def test_cumulative_partial_exits_can_confirm_full_close_against_remaining_volum
     final_exit["ticket"] = "deal-7011-OUT-final"
     result = ownership.reconcile_long_position_ledger(
         "profile-ledger", bridge, [opening, partial, final_exit],
-        positions_complete=True,
+        deals_complete=True, positions_complete=True,
     )
     with connect() as db:
         row = db.execute(
@@ -395,14 +395,14 @@ def test_cumulative_partial_exits_do_not_close_against_remaining_volume(ledger_e
     ]
     ownership.reconcile_long_position_ledger(
         "profile-ledger", {**bridge, "positions": [first_position]},
-        first_history, positions_complete=True,
+        first_history, deals_complete=True, positions_complete=True,
     )
 
     second_exit = _owned_deal(owner, "7012", "OUT", volume=0.02, profit=0.2)
     second_exit["ticket"] = "deal-7012-OUT-second"
     result = ownership.reconcile_long_position_ledger(
         "profile-ledger", bridge, first_history + [second_exit],
-        positions_complete=True,
+        deals_complete=True, positions_complete=True,
     )
     with connect() as db:
         row = db.execute(
@@ -421,7 +421,7 @@ def test_late_broker_deal_revision_reconciles_already_closed_pnl(ledger_env):
     opening = _owned_deal(owner, "7022", "IN", commission=-0.10)
     closing = _owned_deal(owner, "7022", "OUT", profit=1.50, commission=-0.15)
     first = ownership.reconcile_long_position_ledger(
-        "profile-ledger", bridge, [opening, closing], positions_complete=True,
+        "profile-ledger", bridge, [opening, closing], deals_complete=True, positions_complete=True,
     )
     assert first["closure_accounting_status"] == "complete"
     with connect() as db:
@@ -434,7 +434,7 @@ def test_late_broker_deal_revision_reconciles_already_closed_pnl(ledger_env):
     # The broker later enriches the same deal ticket with its final commission.
     corrected_closing = {**closing, "commission": -0.30}
     second = ownership.reconcile_long_position_ledger(
-        "profile-ledger", bridge, [opening, corrected_closing], positions_complete=True,
+        "profile-ledger", bridge, [opening, corrected_closing], deals_complete=True, positions_complete=True,
     )
     with connect() as db:
         after = db.execute(
@@ -452,7 +452,7 @@ def test_closed_ledger_flags_late_history_that_no_longer_proves_flat(ledger_env)
     opening = _owned_deal(owner, "7023", "IN", volume=0.10)
     closing = _owned_deal(owner, "7023", "OUT", volume=0.10, profit=1.0)
     ownership.reconcile_long_position_ledger(
-        "profile-ledger", bridge, [opening, closing], positions_complete=True,
+        "profile-ledger", bridge, [opening, closing], deals_complete=True, positions_complete=True,
     )
     late_reversal = _owned_deal(
         owner, "7023", "INOUT", volume=0.20, direction="SELL",
@@ -460,7 +460,7 @@ def test_closed_ledger_flags_late_history_that_no_longer_proves_flat(ledger_env)
     late_reversal["ticket"] = "deal-7023-late-reversal"
     result = ownership.reconcile_long_position_ledger(
         "profile-ledger", bridge, [opening, closing, late_reversal],
-        positions_complete=True,
+        deals_complete=True, positions_complete=True,
     )
     with connect() as db:
         row = db.execute(
@@ -483,7 +483,7 @@ def test_netting_reversal_replays_directional_residual_and_confirms_close(ledger
         _owned_deal(owner, "7020", "OUT", volume=0.05, profit=0.40, direction="BUY"),
     ]
     result = ownership.reconcile_long_position_ledger(
-        "profile-ledger", bridge, deals, positions_complete=True,
+        "profile-ledger", bridge, deals, deals_complete=True, positions_complete=True,
     )
     with connect() as db:
         row = db.execute(
@@ -502,7 +502,7 @@ def test_netting_reversal_with_residual_opposite_exposure_stays_open(ledger_env)
         _owned_deal(owner, "7021", "INOUT", volume=0.15, direction="SELL"),
     ]
     result = ownership.reconcile_long_position_ledger(
-        "profile-ledger", bridge, deals, positions_complete=True,
+        "profile-ledger", bridge, deals, deals_complete=True, positions_complete=True,
     )
     with connect() as db:
         row = db.execute(
@@ -534,10 +534,10 @@ def test_long_ledger_reconciliation_is_order_independent_and_replay_safe(ledger_
 
     # The ledger uses broker deal facts, not the order in which pages arrived.
     first = ownership.reconcile_long_position_ledger(
-        "profile-ledger", bridge, deals, positions_complete=True,
+        "profile-ledger", bridge, deals, deals_complete=True, positions_complete=True,
     )
     reordered = ownership.reconcile_long_position_ledger(
-        "profile-ledger", bridge, list(reversed(deals)), positions_complete=True,
+        "profile-ledger", bridge, list(reversed(deals)), deals_complete=True, positions_complete=True,
     )
     with connect() as db:
         row = db.execute(
@@ -553,7 +553,7 @@ def test_long_ledger_reconciliation_is_order_independent_and_replay_safe(ledger_
 
     # Replaying an identical broker history must not double-count P/L or costs.
     ownership.reconcile_long_position_ledger(
-        "profile-ledger", bridge, deals, positions_complete=True,
+        "profile-ledger", bridge, deals, deals_complete=True, positions_complete=True,
     )
     with connect() as db:
         replayed = db.execute(
@@ -582,7 +582,7 @@ def test_netting_reversal_position_snapshot_tracks_opposite_residual(ledger_env)
     ]
     result = ownership.reconcile_long_position_ledger(
         "profile-ledger", {**bridge, "positions": [residual_position]},
-        deals, positions_complete=True,
+        deals, deals_complete=True, positions_complete=True,
     )
     with connect() as db:
         row = db.execute(
@@ -630,7 +630,7 @@ def test_hedging_close_by_reconciles_both_position_legs_independently(ledger_env
     result = ownership.reconcile_long_position_ledger(
         "profile-ledger", bridge,
         [sell_close_by, buy_open, buy_close_by, sell_open],
-        positions_complete=True,
+        deals_complete=True, positions_complete=True,
     )
     with connect() as db:
         rows = db.execute(
@@ -688,3 +688,12 @@ def test_long_ownership_treats_mt5_server_name_case_insensitively(ledger_env):
     )
     assert result["ownership_verified"] is True
     assert result["ownership"]["server_name"] == "Headway-Demo"
+
+
+
+def test_long_ledger_rejects_unverified_deal_history_by_default(ledger_env):
+    owner, bridge, _ = ledger_env
+    with pytest.raises(ValueError, match="explicitly complete broker deal history"):
+        ownership.reconcile_long_position_ledger(
+            "profile-ledger", bridge, [], positions_complete=True,
+        )
