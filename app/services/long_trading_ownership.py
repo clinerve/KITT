@@ -328,7 +328,6 @@ def read_live_long_execution_permission(profile_id: str) -> dict[str, Any]:
     identity_ok = bool(binding and row and row["broker"] == binding.get("broker")
         and str(row["account_id"]) == str(binding.get("account_id") or "")
         and str(row["server_name"]).casefold() == str(binding.get("server_name") or "").casefold())
-    server_text = str(bridge.get("server") or "").casefold()
     # Real-account order execution is disabled. MT5 remains the only account
     # gateway, but REAL terminals are telemetry-only and never command-enabled.
     real_terminal = False
