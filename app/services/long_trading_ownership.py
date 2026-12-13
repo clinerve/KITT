@@ -353,35 +353,15 @@ def arm_live_long_execution(profile_id: str, *, armed: bool, risk_percent: float
             table = db.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='mt5_execution_commands'").fetchone()
             if table:
                 db.execute("""UPDATE mt5_execution_commands SET state='EXPIRED',updated_at=?,
-                    result_json='{"reason":"Long Live permission disarmed before delivery"}'
+                    result_json='{"reason":"Long Real permission is disabled"}'
                     WHERE profile_id=? AND long_account_id IS NOT NULL AND owner_strategy='LONG'
                     AND command_type='OPEN' AND state='QUEUED'""", (_now(), profile_id))
                 db.execute("""UPDATE mt5_execution_commands SET state='UNKNOWN',updated_at=?,
-                    result_json='{"reason":"Long Live permission disarmed after delivery","reconciliation_required":true}'
+                    result_json='{"reason":"Long Real permission is disabled","reconciliation_required":true}'
                     WHERE profile_id=? AND long_account_id IS NOT NULL AND owner_strategy='LONG'
                     AND command_type='OPEN' AND state='DELIVERED'""", (_now(), profile_id))
         return read_live_long_execution_permission(profile_id)
-    if isinstance(risk_percent, bool) or not math.isfinite(float(risk_percent)) or not 0.01 <= float(risk_percent) <= 0.25:
-        raise ValueError("Live Long risk must be between 0.01% and 0.25% per position.")
-    binding = get_profile_broker(profile_id)
-    bridge = get_bridge_status(profile_id)
-    ownership = get_long_trading_ownership(profile_id)
-    server_text = str(bridge.get("server") or "").casefold()
-    if (not ownership or bridge.get("account_trade_mode") != "REAL" or "demo" in server_text or "trial" in server_text
-        or bridge.get("connected") is not True or bridge.get("authenticated") is not True
-        or bridge.get("account_snapshot_usable") is not True or bridge.get("trading_allowed") is not True):
-        raise ValueError("Real-account execution is disabled; only verified Demo MT5 accounts can authorize Long Trading orders.")
-    identity = _identity(profile_id, binding, bridge)
-    now = _now()
-    with get_connection() as db:
-        db.execute("""INSERT INTO live_long_execution_permissions
-            (profile_id,broker,account_id,server_name,armed,risk_percent,armed_at,updated_at)
-            VALUES (?,?,?,?,1,?,?,?) ON CONFLICT(profile_id) DO UPDATE SET
-            broker=excluded.broker,account_id=excluded.account_id,server_name=excluded.server_name,
-            armed=1,risk_percent=excluded.risk_percent,armed_at=excluded.armed_at,updated_at=excluded.updated_at""",
-            (profile_id, identity["broker"], identity["broker_account_id"], identity["server_name"],
-             float(risk_percent), now, now))
-    return read_live_long_execution_permission(profile_id)
+    raise ValueError("Real-account execution is disabled; Live Long permissions cannot be armed.")
 
 
 def identify_long_positions(profile_id: str, bridge_snapshot: dict[str, Any]) -> dict[str, Any]:
