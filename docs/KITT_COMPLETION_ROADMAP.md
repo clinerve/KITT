@@ -228,4 +228,6 @@ Continue source review, deterministic regression tests, documentation, and GitHu
 - Long entry sizing requires a complete, non-truncated position snapshot so the open-risk total cannot omit positions.
 - Regression coverage added for expired UNKNOWN risk reservations, aggregate pending margin overcommit, malformed reservations, and incomplete position snapshots.
 - GitHub Actions run 1150 passed: 1,036 tests passed, plus Python compilation, dashboard JavaScript validation and patch-whitespace validation.
+- Long ledger reconciliation now has a service-level fail-closed contract: callers must explicitly pass verified deal-history completeness, independently of the complete-position-snapshot flag. The heartbeat route passes this only after the forward history and independent 90-day audit-lane checks succeed; direct callers default to blocked.
+- The Long broker position ledger is currently a separate accounting store. Its verified closed outcomes are not yet ingested into the internal DEMO learning records or virtual-demo performance reports. Keep broker Long results separately labelled; do not mix them into virtual DEMO or generic historical execution statistics until a dedicated account-scoped outcome pipeline is implemented and tested.
 - LIVE order submission remains disabled; EA/MT5 runtime acceptance remains pending local terminal availability.
