@@ -136,7 +136,7 @@ def test_tighter_stop_is_preserved_even_if_different_from_original(monitor_db, m
     )
     assert result["status"] == "clear"
     assert result["protected_count"] == 1
-    assert result["findings"][0]["status"] == "PROTECTED"
+    assert result["findings"][0]["status"] == "PROTECTED_TIGHTER_THAN_ORIGINAL"
     assert queued == []
 
 
