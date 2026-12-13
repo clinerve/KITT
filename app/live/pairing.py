@@ -131,6 +131,8 @@ def approve_terminal_discovery(profile_id: str, request_id: str) -> dict[str, An
     from app.live.accounts import bind_profile_broker, get_profile_broker_binding
     initialise_terminal_pairing_schema()
     now_iso = _now().isoformat()
+    # Read and validate before opening the write transaction. Account binding
+    # uses its own transaction and must not be nested under this SQLite write.
     with get_connection() as db:
         _expire_pending(db, now_iso)
         row = db.execute("""
@@ -139,32 +141,38 @@ def approve_terminal_discovery(profile_id: str, request_id: str) -> dict[str, An
         """, (request_id, profile_id, now_iso)).fetchone()
         if row is None:
             raise ValueError("Discovery request is missing, expired, or already decided.")
-        current = get_profile_broker_binding(profile_id)
-        same_binding = (
-            current.get("broker") == row["broker"]
-            and str(current.get("account_id") or "") == row["account_id"]
-            and str(current.get("server_name") or "").casefold() == row["server_name"].casefold()
-            and str(current.get("terminal_id") or "") == row["terminal_id"]
-        )
-        if current.get("broker") and not same_binding:
-            raise ValueError("A different broker account or terminal is already paired. Explicitly unbind/replace it before approving this discovery.")
-        bind_profile_broker(
-            profile_id, row["broker"], row["account_id"],
-            replace_existing=False, server_name=row["server_name"],
-        )
+        discovery = dict(row)
+    current = get_profile_broker_binding(profile_id)
+    same_binding = (
+        current.get("broker") == discovery["broker"]
+        and str(current.get("account_id") or "") == discovery["account_id"]
+        and str(current.get("server_name") or "").casefold() == discovery["server_name"].casefold()
+        and str(current.get("terminal_id") or "") == discovery["terminal_id"]
+    )
+    if current.get("broker") and not same_binding:
+        raise ValueError("A different broker account or terminal is already paired. Explicitly unbind/replace it before approving this discovery.")
+    bind_profile_broker(
+        profile_id, discovery["broker"], discovery["account_id"],
+        replace_existing=False, server_name=discovery["server_name"],
+    )
+    with get_connection() as db:
+        changed = db.execute("""
+            UPDATE live_terminal_discoveries SET state='APPROVED',decided_at=?
+            WHERE request_id=? AND profile_id=? AND state='PENDING' AND expires_at>?
+        """, (now_iso, request_id, profile_id, now_iso)).rowcount
+        if changed != 1:
+            raise ValueError("Discovery request expired or was decided concurrently; review the pending list.")
         db.execute("""
             UPDATE live_broker_profiles SET terminal_id=?,updated_at=?
-            WHERE profile_id=? AND broker=? AND account_id=?
-        """, (row["terminal_id"], now_iso, profile_id, row["broker"], row["account_id"]))
-        db.execute("""
-            UPDATE live_terminal_discoveries SET state='APPROVED',decided_at=?
-            WHERE request_id=? AND profile_id=? AND state='PENDING'
-        """, (now_iso, request_id, profile_id))
+            WHERE profile_id=? AND broker=? AND account_id=? AND server_name=?
+        """, (discovery["terminal_id"], now_iso, profile_id, discovery["broker"],
+              discovery["account_id"], discovery["server_name"]))
         db.execute("""
             INSERT INTO live_terminal_pairing_audit
             (profile_id,request_id,event,broker,account_id,terminal_id,server_name,created_at)
             VALUES (?,?, 'APPROVED',?,?,?,?,?)
-        """, (profile_id, request_id, row["broker"], row["account_id"], row["terminal_id"], row["server_name"], now_iso))
+        """, (profile_id, request_id, discovery["broker"], discovery["account_id"],
+              discovery["terminal_id"], discovery["server_name"], now_iso))
     return get_profile_broker_binding(profile_id)
 
 
