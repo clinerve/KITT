@@ -109,7 +109,7 @@ def read_live_quick_execution_permission(
         and str(result["server_name"]).casefold() == str(binding.get("server_name") or "").casefold()
     )
     mode_mismatch = bridge.get("account_trade_mode") in {"DEMO", "CONTEST"}
-    if result["armed"] and (not identity_matches or mode_mismatch):
+    if result["armed"] and (not identity_matches or mode_mismatch or bridge.get("account_trade_mode") == "REAL"):
         with get_connection() as db:
             db.execute(
                 "UPDATE live_quick_execution_permissions SET armed=0, updated_at=? WHERE profile_id=?",
@@ -117,7 +117,7 @@ def read_live_quick_execution_permission(
             )
         result["armed"] = 0
         _invalidate_pending_live_quick_entries(
-            profile_id, "Live account identity or trade mode changed; pending Quick entries were stopped."
+            profile_id, "Real-account execution is disabled or the selected account identity changed; pending Quick entries were stopped."
         )
     result["configured_armed"] = bool(result["armed"] and identity_matches)
     result["armed"] = bool(result["configured_armed"] and terminal_ready)
