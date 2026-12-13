@@ -254,10 +254,10 @@ class BrokerMarketSessionSnapshot(BaseModel):
     model_config = ConfigDict(extra="forbid")
     symbol: Literal["EURUSD", "XAUUSD"]
     broker_symbol: str = Field(min_length=1, max_length=40)
-    schedule_known: bool
-    session_open: bool | None = None
-    server_time_msc: int = Field(gt=0)
-    symbol_trade_mode: int | None = Field(default=None, ge=0, le=4)
+    schedule_known: bool = Field(strict=True)
+    session_open: bool | None = Field(default=None, strict=True)
+    server_time_msc: int = Field(gt=0, strict=True)
+    symbol_trade_mode: int | None = Field(default=None, ge=0, le=4, strict=True)
     schedule_source: Literal["MT5_SYMBOL_SESSIONS"] = "MT5_SYMBOL_SESSIONS"
 
     @model_validator(mode="after")
