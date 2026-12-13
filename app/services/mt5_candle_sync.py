@@ -16,7 +16,7 @@ from app.services.demo_pending_queue import dispatch_research_setup_to_demo_if_e
 from app.services.quick_demo_runtime import process_active_quick_demo_sessions
 from app.services.demo_position_monitor import monitor_current_demo_account_positions
 from app.services.learning import record_unobserved_demo_positions
-from app.services.market_sessions import get_market_session, build_market_session_policy, record_market_session_state
+from app.services.market_sessions import get_market_session_from_bridge, build_market_session_policy, record_market_session_state
 from app.services.setup_engine import market_data_freshness
 from app.live.bridge import get_bridge_status
 
@@ -167,17 +167,8 @@ def sync_mt5_candle_batches(
                              if item.get("symbol") == symbol),
                             {},
                         )
-                        broker_session_open = (
-                            symbol_snapshot.get("trade_session_open")
-                            if (
-                                bridge_snapshot.get("connected") is True
-                                and bridge_snapshot.get("authenticated") is True
-                                and symbol_snapshot.get("trade_session_known") is True
-                            )
-                            else None
-                        )
-                        market_session = get_market_session(
-                            symbol, broker_session_open=broker_session_open,
+                        market_session = get_market_session_from_bridge(
+                            symbol, bridge_snapshot,
                         )
                         record_market_session_state(market_session)
                         quotes_fresh = (
@@ -200,7 +191,7 @@ def sync_mt5_candle_batches(
                         research_scan["market_session"] = market_session
                         research_scan["candle_freshness"] = candle_freshness
                         research_scan["session_policy"] = session_policy
-                        if market_session["state"] == "OPEN" and candle_freshness.get("status") == "fresh":
+                        if session_policy["allow_new_positions"] and candle_freshness.get("status") == "fresh":
                             research_scan["demo_dispatch"] = dispatch_research_setup_to_demo_if_enabled(
                                 research_scan.get("setup"), source=source,
                             )
