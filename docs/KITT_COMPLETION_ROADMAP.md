@@ -278,3 +278,12 @@ Continue source review, deterministic regression tests, documentation, and GitHu
 - Full position-management completion remains acknowledged only for a final DONE response; non-final/uncertain broker results remain UNKNOWN.
 - Added EA source-contract tests for partial-close quarantine and non-final response handling. Existing backend tests already verify that multiple partial close deals can aggregate to the requested volume, while insufficient volume and mixed position identities remain unresolved.
 - This is source/test validation only. MetaEditor compilation and MT5 broker-runtime acceptance remain pending PC availability. LIVE order submission remains disabled.
+
+### Integration branch update — 2026-12-13 (verified Long outcome learning)
+
+- Added a dedicated `long_learning_records` store. It is scoped by profile, broker, account ID, server and stable MT5 position identifier; it is not merged into virtual DEMO learning or generic historical execution.
+- Only CLOSED rows from the Long position ledger are eligible, and ingestion runs only when the current broker reconciliation reports complete closure accounting. Open, partial, ambiguous and unresolved outcomes are excluded.
+- Ingestion is idempotent for an unchanged outcome fingerprint. If broker history later corrects P/L or costs, a new version is recorded and the previous version is retained with `is_current=0`; the corrected version becomes current.
+- DEMO and REAL broker-origin outcomes carry an explicit account mode. This is an observation/audit pipeline, not permission to submit orders or an automatic strategy mutation mechanism.
+- Added regression tests for idempotency, account isolation, corrected-outcome versioning and rejection of unknown account modes.
+- GitHub Actions validation is pending for this change. LIVE order submission remains disabled; MT5 runtime acceptance remains pending local terminal availability.
