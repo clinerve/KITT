@@ -78,11 +78,15 @@ def assess_market_entry_readiness(
         freshness = {"status": "unavailable", "reason": "MARKET_DATA_READ_FAILED"}
         market_data_error = type(error).__name__
     candles_fresh = freshness.get("status") == "fresh"
+    market_open = session.get("state") == "OPEN"
     policy = build_market_session_policy(
         session,
-        quotes_fresh=quotes_fresh,
+        # Closed/disconnected sessions do not generate expected quote or
+        # candle updates. Their market state blocks entries without creating
+        # misleading stale-feed blockers; freshness is required again on OPEN.
+        quotes_fresh=quotes_fresh if market_open else True,
         positions_reconciled=positions_reconciled,
-        candles_fresh=candles_fresh,
+        candles_fresh=candles_fresh if market_open else True,
     )
     profile_id = str(bridge_snapshot.get("profile_id") or "").strip()
     recovery_lookup_error = None
