@@ -1,5 +1,7 @@
 # Private Windows-to-phone dashboard access
 
+Official setup references: [Tailscale for Windows](https://tailscale.com/docs/install/windows), [Tailscale Serve CLI](https://tailscale.com/docs/reference/tailscale-cli/serve), and [enabling HTTPS certificates](https://tailscale.com/docs/how-to/set-up-https-certificates).
+
 This guide exposes KITT to your own phone through a private Tailscale network. It does not publish KITT to the public internet and does not require router port-forwarding.
 
 ## What must remain online
