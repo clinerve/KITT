@@ -244,6 +244,12 @@ def market_session(symbol: str, profile_id: str = "default"):
             policy["allow_live_scanning"] = False
             policy["resume_ready"] = False
             policy["resume_blockers"].append("BROKER_SYMBOL_NOT_ACCEPTING_NEW_ENTRIES")
+        if bridge.get("account_trade_mode") != "DEMO":
+            policy["allow_new_positions"] = False
+            policy["allow_live_scanning"] = False
+            policy["resume_ready"] = False
+            policy["resume_blockers"].append("DEMO_ACCOUNT_REQUIRED_FOR_BROKER_ENTRY")
+        policy["demo_account_ready"] = bridge.get("account_trade_mode") == "DEMO"
         policy["symbol_trade_mode"] = symbol_trade_mode
         policy["symbol_entry_allowed"] = symbol_entry_allowed
         policy["active_strategy_owner"] = active_owner
