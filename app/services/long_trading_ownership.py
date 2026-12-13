@@ -532,35 +532,40 @@ def reconcile_long_position_ledger(profile_id: str, bridge_snapshot: dict[str, A
                  str(p.get("time") or now),now))
         # An absent ticket is evidence of closure only when MT5 confirms the
         # position snapshot was not truncated. Otherwise it may simply be omitted.
-        closed_tickets = sorted(ticket for ticket, values in totals.items()
-                                if positions_complete and ticket not in open_tickets
-                                and values.get("exit_volume", 0) > 0)
+        open_ledger_rows = db.execute("""SELECT position_ticket
+            FROM long_trading_position_ledger
+            WHERE profile_id=? AND broker=? AND broker_account_id=?
+            AND lower(server_name)=lower(?) AND status='OPEN'""",
+            (profile_id, ownership["broker"], ownership["broker_account_id"],
+             ownership["server_name"])).fetchall()
+        existing_open_tickets = {str(row["position_ticket"]) for row in open_ledger_rows}
+        # Every previously-open ledger position absent from a complete broker
+        # snapshot needs positive closure evidence. It may have aged out of the
+        # retained history window; absence alone is never proof of a close.
+        closed_tickets = sorted(existing_open_tickets - open_tickets) if positions_complete else []
         held_partial_closures = 0
+        held_missing_closure_evidence = 0
         for ticket in closed_tickets:
             # Compare cumulative exits with the original cumulative entry volume,
             # not the ledger's latest remaining volume. Comparing against remaining
             # volume misclassifies a second partial exit as a full close because the
             # history contains every earlier OUT deal as well.
-            prior = db.execute("""SELECT 1 FROM long_trading_position_ledger
-                WHERE profile_id=? AND broker=? AND broker_account_id=?
-                AND lower(server_name)=lower(?) AND position_ticket=? AND status='OPEN'""",
-                (profile_id, ownership["broker"], ownership["broker_account_id"],
-                 ownership["server_name"], ticket)).fetchone()
-            if prior is None:
+            values = totals.get(ticket, {})
+            entry_volume = float(values.get("entry_volume", 0.0))
+            exit_volume = float(values.get("exit_volume", 0.0))
+            signed_volume = float(values.get("signed_volume", 0.0))
+            if entry_volume <= 0 or exit_volume <= 0:
+                held_missing_closure_evidence += 1
                 continue
-            entry_volume = float(totals[ticket].get("entry_volume", 0.0))
-            exit_volume = float(totals[ticket].get("exit_volume", 0.0))
-            signed_volume = float(totals[ticket].get("signed_volume", 0.0))
             tolerance = max(1e-8, entry_volume * 1e-6)
             # MT5 deal direction is the transaction side. Summing signed deal
             # volume reconstructs residual net exposure, including INOUT
             # reversals: the reversal deal closes the old side and opens only
             # its excess volume on the opposite side.
-            if (entry_volume <= 0 or exit_volume + tolerance < entry_volume
+            if (exit_volume + tolerance < entry_volume
                     or abs(signed_volume) > tolerance):
                 held_partial_closures += 1
                 continue
-            values = totals[ticket]
             gross = float(values["gross"])
             commission = float(values["commission"])
             swap = float(values["swap"])
@@ -614,6 +619,7 @@ def reconcile_long_position_ledger(profile_id: str, bridge_snapshot: dict[str, A
             (profile_id,ownership["broker"],ownership["broker_account_id"],ownership["server_name"])).fetchall()
     closure_status = (
         "held_open_incomplete_position_snapshot" if not positions_complete else
+        "held_open_missing_closure_evidence" if held_missing_closure_evidence else
         "held_open_netting_reversal_requires_review"
         if any(values.get("has_inout") for values in totals.values()) and held_partial_closures else
         "held_open_insufficient_exit_volume" if held_partial_closures else
@@ -622,6 +628,7 @@ def reconcile_long_position_ledger(profile_id: str, bridge_snapshot: dict[str, A
     return {"ownership_verified": True, "open_position_count": len(open_tickets),
             "positions_complete": positions_complete,
             "held_partial_closure_count": held_partial_closures,
+            "held_missing_closure_evidence_count": held_missing_closure_evidence,
             "held_closed_late_update_count": held_closed_late_updates,
             "reconciled_closed_late_update_count": reconciled_closed_late_updates,
             "closure_accounting_status": closure_status,
