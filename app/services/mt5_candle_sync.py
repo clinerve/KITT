@@ -97,7 +97,7 @@ def sync_mt5_candle_batches(
                     f"(latest is {timestamp_diagnostics['maximum_future_seconds']} seconds ahead)."
                 )
 
-            quality = inspect_candles(candles, timeframe)
+            quality = inspect_candles(candles, timeframe, check_staleness=False)
             if quality["status"] == "failed":
                 raise ValueError("Candle integrity validation failed: " + "; ".join(quality["errors"][:5]))
 
@@ -108,6 +108,10 @@ def sync_mt5_candle_batches(
                 source=source,
             )
             latest_timestamp = candles[-1]["timestamp"]
+            # Feed integrity and market freshness are different dimensions.
+            # Historical MT5 bars remain valid during a broker-confirmed closure;
+            # freshness is still enforced independently before any live scan.
+            candle_freshness = market_data_freshness(latest_timestamp, timeframe)
             feed_status = "warning" if quality["warnings"] else "healthy"
             record_feed_result(
                 provider="mt5_ea",
@@ -117,7 +121,7 @@ def sync_mt5_candle_batches(
                 received_count=len(candles),
                 latest_timestamp=latest_timestamp,
                 message="Closed MT5 candles synchronized into KITT market data.",
-                details={"source": source, "quality": quality, "timestamp_diagnostics": timestamp_diagnostics},
+                details={\n                    "source": source,\n                    "quality": quality,\n                    "freshness": candle_freshness,\n                    "timestamp_diagnostics": timestamp_diagnostics,\n                },
             )
             demo_runtime = {
                 "source": source,
@@ -144,7 +148,7 @@ def sync_mt5_candle_batches(
                 # stale broker batch must never trigger a "live" research scan.
                 # This also keeps weekend/daily-break history from being
                 # reprocessed as if a new market event had arrived.
-                batch_freshness = market_data_freshness(latest_timestamp, timeframe)
+                batch_freshness = candle_freshness
                 if batch_freshness.get("status") != "fresh":
                     research_scan = {
                         "status": "held_stale_market_batch",
