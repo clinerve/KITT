@@ -338,7 +338,8 @@ def get_bridge_status(profile_id: str) -> dict[str, Any]:
     result["deal_history_truncated"] = bool(market_snapshot.get("deal_history_truncated", False))
     result["deal_history_audit_truncated"] = bool(market_snapshot.get("deal_history_audit_truncated", True))
     result["deal_history_audit_lookback_hours"] = int(market_snapshot.get("deal_history_audit_lookback_hours", 0) or 0)
-    result["account_trade_mode"] = market_snapshot.get("account_trade_mode", "UNKNOWN")
+    # account_trade_mode is a first-class heartbeat column; preserve the value
+    # authenticated from MT5 rather than defaulting from the market snapshot.
     binding = get_profile_broker(profile_id)
     with get_connection() as db:
         deal_summary = db.execute(

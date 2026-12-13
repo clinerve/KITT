@@ -215,3 +215,34 @@ def test_account_switch_refuses_unresolved_execution_commands(tmp_path, monkeypa
     with pytest.raises(ValueError, match="outstanding or uncertain MT5 commands"):
         unbind_profile_broker("switch-command")
     assert get_profile_broker_binding("switch-command")["account_id"] == "6475712"
+
+
+def test_bridge_status_preserves_authenticated_account_trade_mode(tmp_path, monkeypatch):
+    from datetime import datetime, timezone
+    from app.live.bridge import initialise_live_bridge_schema
+
+    monkeypatch.setattr(database, "DATABASE_PATH", tmp_path / "broker-mode.db")
+    initialise_broker_profile_schema()
+    initialise_live_bridge_schema()
+    bind_profile_broker(
+        "mode-status", "HEADWAY", "6475712", server_name="Headway-Demo",
+        terminal_id="terminal-instance-123456789",
+    )
+    with database.get_connection() as db:
+        db.execute(
+            """INSERT INTO live_bridge_heartbeats (
+                profile_id, broker, account_id, terminal_id, terminal_connected,
+                authenticated, trading_allowed, account_currency, balance, equity,
+                leverage, used_margin, free_margin, account_trade_mode, server,
+                platform, last_seen_at, instruments_json
+            ) VALUES (?, ?, ?, ?, 1, 1, 0, 'USD', 1000, 1000, 100, 0, 1000,
+                      'REAL', 'Headway-Demo', 'MT5', ?, '{}')""",
+            ("mode-status", "HEADWAY", "6475712", "terminal-instance-123456789",
+             datetime.now(timezone.utc).isoformat()),
+        )
+
+    status = bridge_module.get_bridge_status("mode-status")
+
+    assert status["connected"] is True
+    assert status["account_trade_mode"] == "REAL"
+    assert status["order_submission_enabled"] is False
