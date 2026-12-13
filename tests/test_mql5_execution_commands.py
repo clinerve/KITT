@@ -156,7 +156,7 @@ def test_recovery_status_reports_unresolved_commands_until_broker_reconciliation
 def test_execution_schema_persists_distinct_strategy_ownership_columns(command_db):
     with command_db() as db:
         columns = {row["name"] for row in db.execute("PRAGMA table_info(mt5_execution_commands)")}
-    assert {"owner_strategy", "long_account_id", "quick_session_id"}.issubset(columns)
+    assert {"owner_strategy", "long_account_id", "quick_session_id", "position_identifier"}.issubset(columns)
 
 
 
@@ -304,7 +304,7 @@ def test_demo_position_management_queues_tightening_stop_and_partial_close(comma
     monkeypatch.setattr(commands, "get_bridge_status", lambda profile_id: {
         **original(profile_id),
         "positions": [{
-            "ticket": "90001", "symbol": "EURUSD", "direction": "BUY",
+            "ticket": "90001", "position_id": "90001", "symbol": "EURUSD", "direction": "BUY",
             "volume": 0.25, "price_open": 1.1000, "price_current": 1.1010,
             "stop_loss": 1.0990, "take_profit": 1.1030, "magic": 123456, "comment": "KITT:abcdef0123456789",
         }],
@@ -331,7 +331,7 @@ def test_demo_position_management_refuses_looser_stop_and_oversized_close(comman
     monkeypatch.setattr(commands, "get_bridge_status", lambda profile_id: {
         **original(profile_id),
         "positions": [{
-            "ticket": "90001", "symbol": "EURUSD", "direction": "BUY",
+            "ticket": "90001", "position_id": "90001", "symbol": "EURUSD", "direction": "BUY",
             "volume": 0.25, "price_open": 1.1000, "price_current": 1.1010,
             "stop_loss": 1.1000, "take_profit": 1.1030, "magic": 123456, "comment": "KITT:abcdef0123456789",
         }],
@@ -349,7 +349,7 @@ def test_demo_position_management_refuses_looser_stop_and_oversized_close(comman
 def test_uncertain_demo_stop_modification_reconciles_from_position_snapshot(command_db, demo_account, monkeypatch):
     original = commands.get_bridge_status
     position = {
-        "ticket": "90001", "symbol": "EURUSD", "direction": "BUY",
+        "ticket": "90001", "position_id": "90001", "symbol": "EURUSD", "direction": "BUY",
         "volume": 0.25, "price_open": 1.1000, "price_current": 1.1010,
         "stop_loss": 1.0990, "take_profit": 1.1030, "magic": 123456, "comment": "KITT:abcdef0123456789",
     }
@@ -398,7 +398,7 @@ def test_uncertain_demo_partial_close_reconciles_from_management_deal(command_db
 def test_session_owned_position_management_preserves_exact_magic_and_comment(command_db, demo_account, monkeypatch):
     original = commands.get_bridge_status
     session_position = {
-        "ticket": "90002", "symbol": "EURUSD", "direction": "BUY",
+        "ticket": "90002", "position_id": "90002", "symbol": "EURUSD", "direction": "BUY",
         "volume": 0.20, "price_open": 1.1000, "price_current": 1.1010,
         "stop_loss": 1.0990, "take_profit": 1.1030,
         "magic": 87654321, "comment": "KQABCDEF0123",
@@ -425,7 +425,7 @@ def test_session_owned_position_management_rejects_identity_mismatch(command_db,
     monkeypatch.setattr(commands, "get_bridge_status", lambda profile_id: {
         **original(profile_id),
         "positions": [{
-            "ticket": "90003", "symbol": "EURUSD", "direction": "BUY",
+            "ticket": "90003", "position_id": "90003", "symbol": "EURUSD", "direction": "BUY",
             "volume": 0.20, "price_open": 1.1000, "price_current": 1.1010,
             "stop_loss": 1.0990, "take_profit": 1.1030,
             "magic": 87654321, "comment": "KQABCDEF0123",
@@ -756,7 +756,7 @@ def test_uncertain_long_close_reconciliation_rejects_other_strategy_comment(comm
 def test_repeated_position_close_request_is_atomic_and_returns_original_volume(command_db, demo_account, monkeypatch):
     original = commands.get_bridge_status
     position = {
-        "ticket": "90011", "symbol": "EURUSD", "direction": "BUY",
+        "ticket": "90011", "position_id": "90011", "symbol": "EURUSD", "direction": "BUY",
         "volume": 0.25, "price_open": 1.1000, "price_current": 1.1010,
         "stop_loss": 1.0990, "take_profit": 1.1030,
         "magic": 123456, "comment": "KITT:abcdef0123456789",
@@ -1158,7 +1158,7 @@ def test_live_modify_remains_deliverable_after_all_entry_permissions_are_off(
 ):
     _configure_live_terminal(monkeypatch)
     position = {
-        "ticket": "99002", "position_id": "99002", "symbol": "EURUSD",
+        "ticket": "99002", "position_id": "99002", "position_id": "99002", "symbol": "EURUSD",
         "direction": "BUY", "volume": 0.10, "price_open": 1.1000,
         "price_current": 1.1010, "profit": 10.0, "swap": 0.0,
         "stop_loss": 1.0990, "take_profit": 1.1030,
@@ -1195,7 +1195,7 @@ def test_modify_reconciliation_requires_exact_position_ownership(
 ):
     command_id = "aabbccddeeff00112233445566778899"
     position = {
-        "ticket": "99021", "symbol": "EURUSD", "direction": "BUY",
+        "ticket": "99021", "position_id": "99021", "symbol": "EURUSD", "direction": "BUY",
         "volume": 0.10, "price_open": 1.1000, "price_current": 1.1010,
         "stop_loss": 1.1005, "take_profit": 1.1030,
         "magic": ownership_override["magic"],
@@ -1242,7 +1242,7 @@ def test_modify_reconciliation_resolves_only_exactly_owned_position(
 ):
     command_id = "bbccddeeff00112233445566778899aa"
     position = {
-        "ticket": "99022", "symbol": "EURUSD", "direction": "BUY",
+        "ticket": "99022", "position_id": "99022", "symbol": "EURUSD", "direction": "BUY",
         "volume": 0.10, "price_open": 1.1000, "price_current": 1.1010,
         "stop_loss": 1.1005, "take_profit": 1.1030,
         "magic": 123456, "comment": "KQABCDEF1234",
@@ -1290,7 +1290,7 @@ def test_expired_unknown_management_command_blocks_duplicate_retry(
 ):
     command_id = "ccddeeff00112233445566778899aabb"
     position = {
-        "ticket": "99031", "symbol": "EURUSD", "direction": "BUY",
+        "ticket": "99031", "position_id": "99031", "symbol": "EURUSD", "direction": "BUY",
         "volume": 0.10, "price_open": 1.1000, "price_current": 1.1010,
         "stop_loss": 1.0990, "take_profit": 1.1030,
         "magic": 123456, "comment": "KQABCDEF1234",
@@ -1432,3 +1432,78 @@ def test_late_ack_from_old_account_is_rejected_after_profile_rebind(command_db, 
     assert row["state"] == "UNKNOWN"
     assert row["account_id"] == "12345"
     assert row["terminal_id"] == "terminal-original-account"
+
+
+def test_position_management_persists_stable_identifier_and_survives_ticket_migration(
+    command_db, demo_account, monkeypatch,
+):
+    original = commands.get_bridge_status
+    position = {
+        "ticket": "90021", "position_id": "70021", "symbol": "EURUSD",
+        "direction": "BUY", "volume": 0.10, "price_open": 1.1000,
+        "price_current": 1.1010, "stop_loss": 1.0990, "take_profit": 1.1030,
+        "magic": 123456, "comment": "KLACCOUNT123456:entrytag",
+    }
+    monkeypatch.setattr(commands, "get_bridge_status", lambda profile_id: {
+        **original(profile_id), "positions": [position],
+    })
+    queued = commands.queue_demo_position_management(
+        "profile-a", action="CLOSE", position_ticket="90021",
+        close_volume=0.10, owner_magic=123456,
+        owner_comment="KLACCOUNT123456:entrytag",
+        owner_strategy="LONG", long_account_id="KLACCOUNT123456",
+    )
+    assert queued["position_identifier"] == "70021"
+    delivered = commands.poll_demo_execution_commands(
+        "profile-a", terminal_id="terminal-stable-id",
+    )
+    assert delivered["count"] == 1
+    assert delivered["commands"][0]["position_identifier"] == "70021"
+    with command_db() as db:
+        row = db.execute(
+            "SELECT position_ticket,position_identifier FROM mt5_execution_commands WHERE command_id=?",
+            (queued["command_id"],),
+        ).fetchone()
+    assert row["position_ticket"] == "90021"
+    assert row["position_identifier"] == "70021"
+
+
+def test_close_reconciliation_matches_stable_identifier_after_ticket_migration(
+    command_db, demo_account,
+):
+    command_id = "556677889900aabbccddeeff00112233"
+    with command_db() as db:
+        db.execute(
+            """INSERT INTO mt5_execution_commands
+            (command_id,profile_id,signal_id,broker,account_id,server_name,
+             command_type,position_ticket,position_identifier,close_volume,
+             position_magic,position_comment,symbol,direction,volume,entry_price,
+             max_entry_deviation,stop_loss,take_profit,risk_percent,risk_cash,
+             estimated_margin,state,expires_at,created_at,updated_at)
+            VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)""",
+            (
+                command_id, "profile-a", "position:90022:"+command_id,
+                "HEADWAY", "12345", "Headway-Demo", "CLOSE", "90022", "70022",
+                0.10, 123456, "KLACCOUNT123456:entrytag", "EURUSD", "BUY",
+                0.10, 1.1010, 0.0, 1.0990, 1.1030, 0.0, 0.0, 0.0,
+                "UNKNOWN", (datetime.now(timezone.utc)+timedelta(minutes=1)).isoformat(),
+                datetime.now(timezone.utc).isoformat(), datetime.now(timezone.utc).isoformat(),
+            ),
+        )
+    result = commands.reconcile_demo_execution_commands(
+        "profile-a", broker="HEADWAY", account_id="12345",
+        server_name="Headway-Demo", positions=[], deals=[{
+            "ticket": "close-deal-70022", "position_id": "70022",
+            "comment": "KLACCOUNT123456:" + command_id[:12],
+            "entry": "OUT", "price": 1.1012, "volume": 0.10, "magic": 123456,
+        }],
+    )
+    assert result == {"matched": 1, "updated": 1}
+    with command_db() as db:
+        row = db.execute(
+            "SELECT state,terminal_ticket,filled_volume FROM mt5_execution_commands WHERE command_id=?",
+            (command_id,),
+        ).fetchone()
+    assert row["state"] == "EXECUTED"
+    assert row["terminal_ticket"] == "close-deal-70022"
+    assert row["filled_volume"] == pytest.approx(0.10)
