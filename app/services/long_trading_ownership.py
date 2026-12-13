@@ -98,6 +98,16 @@ def initialise_long_trading_schema() -> None:
         """)
 
 
+def _same_identity(left: dict[str, Any], right: dict[str, Any]) -> bool:
+    """Compare account identity while treating MT5 server names case-insensitively."""
+    return (
+        str(left.get("profile_id") or "") == str(right.get("profile_id") or "")
+        and str(left.get("broker") or "").upper() == str(right.get("broker") or "").upper()
+        and str(left.get("broker_account_id") or "") == str(right.get("broker_account_id") or "")
+        and str(left.get("server_name") or "").casefold() == str(right.get("server_name") or "").casefold()
+    )
+
+
 def _identity(profile_id: str, binding: dict[str, Any], bridge: dict[str, Any]) -> dict[str, str]:
     if not profile_id or not isinstance(binding, dict) or not isinstance(bridge, dict):
         raise ValueError("A broker profile and authenticated bridge identity are required.")
@@ -236,7 +246,7 @@ def set_long_trading_activation(profile_id: str, *, enabled: bool) -> dict[str, 
     bridge = get_bridge_status(profile_id)
     identity = _identity(profile_id, binding, bridge)
     ownership = get_long_trading_ownership(profile_id)
-    if ownership is None or any(str(ownership.get(key)) != str(identity.get(key)) for key in identity):
+    if ownership is None or not _same_identity(ownership, identity):
         raise ValueError("Bind persistent Long Trading account ownership before activation.")
     if bridge.get("account_snapshot_usable") is not True or bridge.get("trading_allowed") is not True:
         raise ValueError("Long activation requires a usable broker account snapshot and trading permission.")
@@ -372,7 +382,7 @@ def identify_long_positions(profile_id: str, bridge_snapshot: dict[str, Any]) ->
     if ownership is None:
         raise ValueError("Long Trading has no persisted MT5 ownership binding.")
     identity = _identity(profile_id, get_profile_broker(profile_id), bridge_snapshot)
-    if any(str(identity[k]) != str(ownership[k]) for k in identity):
+    if not _same_identity(identity, ownership):
         raise ValueError("Bridge identity does not match Long Trading ownership.")
     positions = bridge_snapshot.get("positions")
     if not isinstance(positions, list):
