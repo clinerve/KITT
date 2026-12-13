@@ -448,11 +448,18 @@ def get_bridge_deal_history(
 def get_bridge_market_status(profile_id: str) -> dict[str, Any]:
     bridge = get_bridge_status(profile_id)
     instruments = bridge.get("instruments", [])
+    from app.services.market_sessions import get_market_session_from_bridge
+    market_director = [
+        get_market_session_from_bridge(symbol, bridge)
+        for symbol in sorted(SUPPORTED_MARKET_SYMBOLS)
+    ]
     return {
         "profile_id": profile_id,
         "bridge_status": bridge.get("status"),
         "connected": bridge.get("connected", False),
         "instruments": instruments,
+        "market_sessions": bridge.get("market_sessions", []),
+        "market_director": market_director,
         "market_sessions": bridge.get("market_sessions", []),
         "instrument_errors": bridge.get("instrument_errors", {}),
         "positions": bridge.get("positions", []),
