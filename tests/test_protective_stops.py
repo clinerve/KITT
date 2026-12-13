@@ -237,3 +237,18 @@ def test_account_binding_mismatch_blocks_stop_audit(monitor_db):
     result = protective_stops.audit_protective_stops("profile-a", bridge=bridge)
     assert result["status"] == "blocked"
     assert result["blockers"] == ["MT5_ACCOUNT_BINDING_MISMATCH"]
+
+
+
+def test_stop_repair_preserves_a_more_protective_existing_take_profit(monitor_db, monkeypatch):
+    _add_quick_owner_and_open(monitor_db)
+    position = _position(stop_loss=1.0980)
+    position["take_profit"] = 1.1040
+    queued = []
+    monkeypatch.setattr(protective_stops, "queue_demo_position_management",
+                        lambda *args, **kwargs: queued.append(kwargs) or {"command_id": "repair-tp"})
+    result = protective_stops.audit_protective_stops(
+        "profile-a", bridge=_bridge([position]),
+    )
+    assert result["repair_queued_count"] == 1
+    assert queued[0]["take_profit"] == pytest.approx(1.1040)
