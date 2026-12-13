@@ -576,7 +576,17 @@
       ]);
       const binding = bindingData.binding || {};
       const pendingHost = document.getElementById("terminalPairingRequests");
+      const switchHost = document.getElementById("accountSwitchControls");
       const pending = pendingData.discoveries || [];
+      if (switchHost) {
+        switchHost.innerHTML = binding.broker ? `
+          <div class="notice" style="margin-top:12px">
+            <strong>Currently paired: ${escapeHtml(binding.broker)} · ${escapeHtml(binding.account_trade_mode || "mode pending")}</strong>
+            <div class="metric-note">Account ${escapeHtml(binding.account_id)} · ${escapeHtml(binding.server_name || "server pending")}</div>
+            <p class="form-help">To switch accounts safely: close all positions, reconcile outstanding commands, disable MT5 Algo Trading, and wait for a fresh heartbeat before continuing.</p>
+            <button class="btn btn-secondary" data-account-switch>Release this account for switching</button>
+          </div>` : "";
+      }
       if (pendingHost) {
         pendingHost.innerHTML = pending.length ? pending.map(item => `
           <div class="notice" style="margin-top:10px">
@@ -630,6 +640,7 @@ function renderTrading() {
             <div class="card-header"><h3>MT5 account discovery</h3><span class="pill amber">Approval required</span></div>
             <p class="card-subtitle">Log in to Headway or Exness inside MT5, attach the KITT Telemetry Bridge once, and enable Algo Trading. KITT reads the authenticated terminal identity; no broker password or manual account entry is needed.</p>
             <div class="notice" id="liveBrokerFeedback" role="status" aria-live="polite">Waiting for the MT5 terminal to report its account identity…</div>
+            <div id="accountSwitchControls"></div>
             <div id="terminalPairingRequests" style="margin-top:14px">
               <p class="form-help">No pending terminal approval requests.</p>
             </div>
@@ -700,6 +711,26 @@ function renderTrading() {
       } catch (_) {
         const feedback = document.getElementById("liveBrokerFeedback");
         if (feedback) feedback.textContent = "Clipboard access unavailable. Select and copy the commands manually.";
+      }
+      return;
+    }
+
+    const switchAccount = event.target.closest("[data-account-switch]");
+    if (switchAccount) {
+      const feedback = document.getElementById("liveBrokerFeedback");
+      switchAccount.disabled = true;
+      if (feedback) feedback.textContent = "Checking the current MT5 account is flat, fully reconciled and execution-disabled…";
+      try {
+        const response = await fetch("/live-api/profiles/default/broker", {
+          method: "DELETE", headers: { "Accept": "application/json" }
+        });
+        const result = await response.json();
+        if (!response.ok) throw new Error(result.detail || `HTTP ${response.status}`);
+        if (feedback) feedback.textContent = result.message || "Account released. Approve the newly discovered MT5 account when it appears.";
+        await loadLiveTradingStatus();
+      } catch (error) {
+        if (feedback) feedback.textContent = `Account switch blocked: ${error.message}`;
+        switchAccount.disabled = false;
       }
       return;
     }
