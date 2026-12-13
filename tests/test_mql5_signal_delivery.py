@@ -10,6 +10,10 @@ from app.live import signal_delivery as delivery
 
 @pytest.fixture
 def signal_db(tmp_path, monkeypatch):
+    monkeypatch.setattr(
+        delivery, "assess_market_entry_readiness",
+        lambda symbol, bridge: {"ready": True, "policy": {"resume_blockers": []}},
+    )
     path = tmp_path / "signals.db"
 
     @contextmanager
