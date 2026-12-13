@@ -2008,3 +2008,26 @@ def test_daily_loss_halts_queued_open_delivery_but_keeps_close_management_availa
         }
     assert states["queued-open-loss"] == "QUEUED"
     assert states["queued-close-loss"] == "DELIVERED"
+
+
+
+def test_demo_position_management_can_replace_wrong_side_stop_with_safe_restoration(
+    command_db, demo_account, monkeypatch,
+):
+    original = commands.get_bridge_status
+    monkeypatch.setattr(commands, "get_bridge_status", lambda profile_id: {
+        **original(profile_id),
+        "positions": [{
+            "ticket": "90001", "position_id": "90001", "symbol": "EURUSD",
+            "direction": "BUY", "volume": 0.25, "price_open": 1.1000,
+            "price_current": 1.1010, "stop_loss": 1.1020,
+            "take_profit": 1.1030, "magic": 123456,
+            "comment": "KITT:abcdef0123456789",
+        }],
+    })
+    command = commands.queue_demo_position_management(
+        "profile-a", action="MODIFY", position_ticket="90001",
+        stop_loss=1.0990, take_profit=1.1030,
+    )
+    assert command["command_type"] == "MODIFY"
+    assert command["state"] == "QUEUED"
