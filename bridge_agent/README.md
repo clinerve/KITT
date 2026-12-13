@@ -30,3 +30,22 @@ From the KITT repository root, run:
 The launcher checks the active MT5 terminal through the repository virtual environment, reuses a healthy KITT API already listening on loopback, starts the API only when it is absent, and starts the local signer only when it is absent. It does not terminate unknown processes or expose either service beyond localhost. Logs are written to `logs\local-bridge`.
 
 Run this launcher after signing in to Windows/MT5. Attach the EA to one EURUSD or XAUUSD chart once and save the MT5 profile/template; MT5 can then restore the chart and EA on subsequent terminal starts. The launcher cannot silently attach an EA to a chart because the MetaTrader5 Python API does not provide a supported chart-EA attachment operation. All EA broker-order switches must remain disabled during telemetry validation.
+
+
+## Market Director session telemetry
+
+The current EA sends a separate authenticated `market_sessions` heartbeat array for EURUSD and XAUUSD. It is built from MT5 `SymbolInfoSessionTrade` and broker server time; it does not depend on `SymbolInfoTick`, so the recurring broker schedule remains observable during daily breaks and weekends when no quote is arriving.
+
+KITT keeps session state separate from quote, candle, account and position evidence:
+
+- `OPEN`: broker session schedule reports open.
+- `DAILY_BREAK`: broker schedule reports a weekday interval outside trading hours.
+- `WEEKEND_CLOSED`: broker schedule and the FX weekly baseline identify weekend closure.
+- `PRE_CLOSE` / `REOPENING`: conservative entry buffers.
+- `DISCONNECTED` / `UNKNOWN`: no trusted market-state claim; new entries fail closed.
+
+A recurring MT5 weekly session schedule is not a date-specific holiday calendar. KITT does not invent holiday certainty from a missing tick. If the broker does not provide a trustworthy session snapshot, the state is UNKNOWN and new entries remain blocked. Fresh quotes, account/position reconciliation, current account-bound M1 candles and fresh per-profile recovery evidence are required before Quick or Long entry delivery resumes.
+
+Closed-session quote/candle silence is normal: it is not recorded as a feed failure merely because no new tick or candle arrived. Existing broker positions remain tracked and owned; disconnection or missing telemetry is never treated as proof that a position closed.
+
+After updating the EA, compile the current `KITT_Telemetry_Bridge.mq5` in MetaEditor and replace the installed EA files in the MT5 Experts\KITT folder. Keep all three execution switches OFF. The EA's local compile is a required verification step because GitHub CI cannot compile MetaTrader MQL5 binaries.
