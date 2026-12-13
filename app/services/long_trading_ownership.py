@@ -592,10 +592,11 @@ def reconcile_long_position_ledger(profile_id: str, bridge_snapshot: dict[str, A
             swap = float(values["swap"])
             fees = float(values["fees"])
             db.execute("""UPDATE long_trading_position_ledger SET status='CLOSED',closed_at=?,
+                original_volume=CASE WHEN original_volume<=0 THEN ? ELSE original_volume END,
                 gross_pnl=?,commission=?,swap=?,fees=?,net_pnl=?,last_reconciled_at=?
                 WHERE profile_id=? AND broker=? AND broker_account_id=? AND lower(server_name)=lower(?)
                 AND position_ticket=? AND status='OPEN'""",
-                (now,gross,commission,swap,fees,gross+commission+swap+fees,now,
+                (now,entry_volume,gross,commission,swap,fees,gross+commission+swap+fees,now,
                  profile_id,ownership["broker"],ownership["broker_account_id"],ownership["server_name"],ticket))
         # Broker history can be corrected or enriched after a position was first
         # closed. Reconcile the P/L of already-closed rows whenever the currently
