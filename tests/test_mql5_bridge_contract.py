@@ -531,3 +531,33 @@ def test_mql5_heartbeat_clears_stale_pending_cursors_before_identity_checks():
     payload = source[start:end]
     assert payload.index("g_pending_deal_cursor_valid = false;") < payload.index("bool identity_matches")
     assert payload.index("g_pending_audit_cursor_valid = false;") < payload.index("bool identity_matches")
+
+
+
+def test_mql5_order_submission_has_durable_write_ahead_and_broker_evidence_guards():
+    module = (SOURCE.parent / "KITT_DemoExecution.mqh").read_text(encoding="utf-8")
+    execute_start = module.index("bool KITT_ExecuteDemoCommand")
+    execute = module[execute_start:]
+    marker_guard = execute.index("if(GlobalVariableCheck(marker)||KITT_BrokerOrderAlreadySeen(comment_tag))")
+    marker_write = execute.index("GlobalVariableSet(marker", marker_guard)
+    marker_flush = execute.index("GlobalVariablesFlush()", marker_write)
+    order_send = execute.index("bool sent=OrderSend(request,result)", marker_flush)
+    uncertain_ack = execute.index('KITT_SendExecutionAck(id,"UNKNOWN"', order_send)
+    assert marker_guard < marker_write < marker_flush < order_send < uncertain_ack
+
+    seen_start = module.index("bool KITT_BrokerOrderAlreadySeen")
+    seen_end = module.index("bool KITT_ManageDemoPosition", seen_start)
+    seen = module[seen_start:seen_end]
+    assert "PositionsTotal()" in seen
+    assert "OrdersTotal()" in seen
+    assert "HistoryOrdersTotal()" in seen
+    assert "HistorySelect(to_time-90*86400,to_time)" in seen
+
+    manage_start = module.index("bool KITT_ManageDemoPosition")
+    manage_end = module.index("bool KITT_ExecuteDemoCommand", manage_start)
+    manage = module[manage_start:manage_end]
+    assert "PositionGetInteger(POSITION_IDENTIFIER)==position_identifier" in manage
+    management_guard = manage.index("if(GlobalVariableCheck(marker))")
+    management_write = manage.index("GlobalVariableSet(marker", management_guard)
+    management_send = manage.index("bool sent=OrderSend(request,result)", management_write)
+    assert management_guard < management_write < management_send

@@ -1706,3 +1706,45 @@ def test_legacy_management_commands_without_stable_identifier_are_quarantined(
         ).fetchone()
     assert row["state"] == expected_state
     assert json.loads(row["result_json"]).get("reconciliation_required", False) is requires_reconciliation
+
+
+
+def test_expired_unknown_command_cannot_be_taken_over_by_another_terminal(
+    command_db, demo_account, monkeypatch,
+):
+    command = commands.poll_demo_execution_commands(
+        "profile-a", terminal_id="original-terminal",
+    )["commands"][0]
+    future = datetime.now(timezone.utc) + timedelta(minutes=15)
+    monkeypatch.setattr(commands, "_now", lambda: future)
+
+    # A delivered command whose response was lost is quarantined, not released.
+    commands.poll_demo_execution_commands(
+        "profile-a", terminal_id="original-terminal",
+    )
+    replacement = commands.poll_demo_execution_commands(
+        "profile-a", terminal_id="replacement-terminal",
+    )
+    assert replacement["count"] == 0
+
+    with pytest.raises(ValueError, match="leased to a different MT5 terminal"):
+        commands.acknowledge_demo_execution_command(
+            "profile-a", command["command_id"],
+            terminal_id="replacement-terminal", outcome="UNKNOWN",
+            reason="Replacement terminal must not resolve another terminal's lease.",
+        )
+
+    with command_db() as db:
+        row = db.execute(
+            "SELECT state,terminal_id,delivery_count FROM mt5_execution_commands WHERE command_id=?",
+            (command["command_id"],),
+        ).fetchone()
+    assert row["state"] == "UNKNOWN"
+    assert row["terminal_id"] == "original-terminal"
+    assert row["delivery_count"] == 1
+    status = commands.get_execution_command_reconciliation_status(
+        "profile-a", broker="HEADWAY", account_id="12345",
+        server_name="Headway-Demo",
+    )
+    assert status["status"] == "pending"
+    assert status["unresolved_count"] == 1

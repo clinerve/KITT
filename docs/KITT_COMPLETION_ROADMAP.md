@@ -250,3 +250,14 @@ Continue source review, deterministic regression tests, documentation, and GitHu
 - Added regression coverage for a legacy ticket-keyed open row when MT5 now reports a different current ticket and stable position identifier. The old row must remain OPEN without verified exit evidence, and the unresolved record must keep closure accounting non-complete. This deliberately blocks recovery rather than silently migrating or closing an ambiguous position.
 - Legacy ticket-only records that cannot be linked by verified broker evidence require explicit review; do not auto-merge them based on symbol, direction, volume, entry price or proximity.
 - LIVE order submission remains disabled; MT5 runtime acceptance remains pending local terminal availability.
+
+
+### Integration branch update — 2026-12-13 (execution disconnect recovery audit)
+
+- Audited the full command lifecycle across backend polling, terminal leasing, EA execution, acknowledgements and broker-history reconciliation.
+- A delivered command remains leased to the original terminal instance. Re-polling from that same installation returns the same command identity; the EA's terminal-persistent write-ahead marker and broker position/order/history-comment checks prevent a second order submission after a lost response or terminal restart.
+- Once delivery times out, the backend transitions the command to UNKNOWN. UNKNOWN commands are not included in the delivery poll and cannot be taken over or acknowledged by a different terminal. They remain unresolved until the original terminal reports a late result or broker-side evidence resolves the command.
+- The EA writes and flushes its idempotency marker before OrderSend. A marker hit or existing broker order/position/history match returns UNKNOWN for reconciliation instead of submitting again. Position-management commands use the same write-ahead pattern after stable POSITION_IDENTIFIER and ownership checks.
+- Added regression tests proving that an expired UNKNOWN command cannot be leased to a replacement terminal and that MQL5 write-ahead/broker-evidence guards execute before OrderSend.
+- This is a source-contract and deterministic test audit only. MetaEditor compilation and MT5 broker-runtime acceptance still require the user's PC; no broker execution was performed.
+- LIVE order submission remains disabled. Do not clear terminal markers or manually reset UNKNOWN commands to QUEUED; reconcile or explicitly review the broker evidence first.
