@@ -562,6 +562,7 @@ async def bridge_heartbeat(profile_id: str, payload: BridgeHeartbeatRequest, req
             position_snapshot = get_bridge_status(profile_id)
             long_reconciliation = reconcile_long_position_ledger(
                 profile_id, position_snapshot, history["deals"],
+                deals_complete=True,
                 positions_complete=(
                     payload.authenticated is True
                     and payload.terminal_connected is True
