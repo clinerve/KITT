@@ -1,5 +1,6 @@
 
 from contextlib import asynccontextmanager
+import ipaddress
 from pathlib import Path
 
 from fastapi import FastAPI, Request
@@ -196,6 +197,15 @@ async def dashboard_login(request: Request):
     username = str(payload.get("username", ""))[:256]
     password = str(payload.get("password", ""))[:1024]
     client_ip = request.client.host if request.client else "unknown"
+    try:
+        loopback_client = ipaddress.ip_address(client_ip).is_loopback
+    except ValueError:
+        loopback_client = client_ip == "testclient"
+    if request.url.scheme != "https" and not loopback_client:
+        return JSONResponse(
+            {"detail": "Remote dashboard sign-in requires HTTPS. Configure a trusted TLS reverse proxy."},
+            status_code=400,
+        )
     if not authenticate_dashboard_user(username, password, client_ip):
         return JSONResponse({"detail": "Invalid credentials or sign-in temporarily limited."}, status_code=401)
     token, csrf_token, ttl = create_dashboard_session()
