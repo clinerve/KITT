@@ -661,6 +661,8 @@ async def bridge_heartbeat(profile_id: str, payload: BridgeHeartbeatRequest, req
             blockers = []
             if not account_snapshot_complete:
                 blockers.append("COMPLETE_AUTHENTICATED_POSITION_SNAPSHOT_REQUIRED")
+            if current_bridge.get("account_trade_mode") != "DEMO":
+                blockers.append("DEMO_ACCOUNT_REQUIRED_FOR_BROKER_ENTRY")
             # No new quote or candle is expected during a confirmed closed
             # session. Freshness becomes a recovery requirement only after
             # MT5 reports the symbol session OPEN again.
