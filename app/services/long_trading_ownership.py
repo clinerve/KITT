@@ -402,13 +402,14 @@ def identify_long_positions(profile_id: str, bridge_snapshot: dict[str, Any]) ->
         comment_match = comment == ownership["comment_tag"] or comment.startswith(ownership["comment_tag"] + ":")
         if magic_match and comment_match:
             # MT5's position ticket can change while POSITION_IDENTIFIER remains
-            # stable. Two simultaneously open broker rows must never collapse
-            # onto the same canonical ledger identity.
+            # stable. Never fall back to the mutable ticket: doing so can create
+            # duplicate ledger rows after a ticket migration or reconnect.
             position_id = str(p.get("position_id") or "")
-            if position_id and position_id in seen_owned_position_ids:
+            if not position_id:
+                raise ValueError("Owned broker position is missing its stable position identifier.")
+            if position_id in seen_owned_position_ids:
                 raise ValueError("Broker position snapshot contains duplicate stable position identifiers.")
-            if position_id:
-                seen_owned_position_ids.add(position_id)
+            seen_owned_position_ids.add(position_id)
             owned.append(p)
         elif magic_match or comment_match:
             ambiguous += 1
@@ -429,7 +430,7 @@ def reconcile_long_position_ledger(profile_id: str, bridge_snapshot: dict[str, A
     matched = identify_long_positions(profile_id, bridge_snapshot)
     ownership = matched["ownership"]
     now = _now()
-    open_tickets = {str(p.get("position_id") or p["ticket"]) for p in matched["owned_positions"]}
+    open_tickets = {str(p["position_id"]) for p in matched["owned_positions"]}
     # Deals must carry both ownership tags; never attribute account-wide P/L by symbol alone.
     totals: dict[str, dict[str, float]] = {}
     seen_deal_tickets: set[str] = set()
