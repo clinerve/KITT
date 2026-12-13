@@ -30,6 +30,9 @@ jobs:
       - name: Run test suite
         run: python -m pytest -q
 
+      - name: Test local MT5 signer security contract
+        run: python -m unittest discover -s bridge_agent/python -p "test_local_signer.py" -v
+
       - name: Check dashboard JavaScript
         run: |
           for file in app/static/v2/js/*.js; do
