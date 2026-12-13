@@ -68,7 +68,7 @@ def record_verified_long_outcomes(
         ON long_learning_records(profile_id, broker, broker_account_id, server_name, is_current);
         """)
         rows = db.execute("""
-            SELECT position_ticket, symbol, direction, volume, entry_price,
+            SELECT position_ticket, symbol, direction, original_volume AS volume, entry_price,
                    gross_pnl, commission, swap, fees, net_pnl, opened_at, closed_at
             FROM long_trading_position_ledger
             WHERE profile_id=? AND broker=? AND broker_account_id=?
