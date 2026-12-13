@@ -303,27 +303,59 @@ def build_market_session_policy(
     """Keep session, quote, candle and reconciliation evidence as separate gates."""
     state = str(session.get("state") or "UNKNOWN").upper()
     allow_new = state == "OPEN" and quotes_fresh and positions_reconciled and candles_fresh
+    normal_closed_states = {
+        "CLOSED", "DAILY_BREAK", "WEEKEND_CLOSED", "HOLIDAY_CLOSED",
+    }
+    normal_no_entry_states = normal_closed_states | {"PRE_CLOSE", "REOPENING"}
+    if state == "OPEN":
+        market_status = "MARKET_OPEN"
+        feed_health = "HEALTHY" if quotes_fresh and candles_fresh else "STALE_OR_INCOMPLETE"
+        updates_expected = True
+    elif state in normal_closed_states:
+        market_status = "MARKET_CLOSED"
+        feed_health = "UPDATES_NOT_EXPECTED"
+        updates_expected = False
+    elif state == "PRE_CLOSE":
+        market_status = "MARKET_PRE_CLOSE"
+        feed_health = "MONITORING"
+        updates_expected = True
+    elif state == "REOPENING":
+        market_status = "MARKET_REOPENING"
+        feed_health = "RECOVERY_PENDING"
+        updates_expected = True
+    elif state == "DISCONNECTED":
+        market_status = "MT5_DISCONNECTED"
+        feed_health = "CONNECTION_FAILURE"
+        updates_expected = False
+    else:
+        market_status = "MARKET_STATE_UNKNOWN"
+        feed_health = "UNVERIFIED"
+        updates_expected = False
+
+    blockers = [
+        reason for condition, reason in (
+            (not quotes_fresh and state == "OPEN", "FRESH_QUOTES_REQUIRED"),
+            (not candles_fresh and state == "OPEN", "FRESH_CANDLES_REQUIRED"),
+            (not positions_reconciled, "POSITION_RECONCILIATION_REQUIRED"),
+            (state != "OPEN", "MARKET_NOT_OPEN"),
+            (state == "DISCONNECTED", "MT5_CONNECTION_REQUIRED"),
+            (state == "UNKNOWN", "MT5_SESSION_STATE_UNVERIFIED"),
+        ) if condition
+    ]
     return {
         "market_state": state,
+        "market_status": market_status,
+        "feed_health": feed_health,
+        "market_updates_expected": updates_expected,
         "allow_new_positions": allow_new,
         "allow_live_scanning": allow_new,
         "existing_positions_policy": session.get(
             "existing_positions_policy", "PRESERVE_AND_RECONCILE"
         ),
-        "treat_stale_quotes_as_market_closed": state in {
-            "CLOSED", "DAILY_BREAK", "WEEKEND_CLOSED", "HOLIDAY_CLOSED", "PRE_CLOSE",
-            "REOPENING", "DISCONNECTED", "UNKNOWN",
-        },
+        "treat_stale_quotes_as_market_closed": state in normal_closed_states,
         "resume_ready": allow_new,
         "candles_fresh": candles_fresh,
-        "resume_blockers": [
-            reason for condition, reason in (
-                (not quotes_fresh, "FRESH_QUOTES_REQUIRED"),
-                (not candles_fresh, "FRESH_CANDLES_REQUIRED"),
-                (not positions_reconciled, "POSITION_RECONCILIATION_REQUIRED"),
-                (state != "OPEN", "MARKET_NOT_OPEN"),
-            ) if condition
-        ],
+        "resume_blockers": blockers,
         "order_submission_enabled": False,
     }
 
