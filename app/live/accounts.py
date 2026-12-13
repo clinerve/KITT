@@ -203,6 +203,7 @@ def bind_profile_broker(
     account_id: str,
     replace_existing: bool = False,
     server_name: str | None = None,
+    terminal_id: str | None = None,
 ) -> dict:
     profile_id = profile_id.strip()
     broker = broker.strip().upper()
@@ -210,6 +211,9 @@ def bind_profile_broker(
     server_name = str(server_name or "").strip() or None
     if server_name is not None and len(server_name) > 120:
         raise ValueError("Broker server name must be 120 characters or fewer.")
+    terminal_id = str(terminal_id or "").strip() or None
+    if terminal_id is not None and not 16 <= len(terminal_id) <= 128:
+        raise ValueError("MT5 terminal ID must contain 16 to 128 characters.")
     if not profile_id or len(profile_id) > 80:
         raise ValueError("Profile ID must contain 1 to 80 characters.")
     if broker not in SUPPORTED_BROKERS:
@@ -221,14 +225,17 @@ def bind_profile_broker(
     now = _now()
     with get_connection() as db:
         current = db.execute(
-            "SELECT broker, account_id, server_name FROM live_broker_profiles WHERE profile_id = ?",
+            "SELECT broker, account_id, server_name, terminal_id FROM live_broker_profiles WHERE profile_id = ?",
             (profile_id,),
         ).fetchone()
         if current is not None:
-            same_binding = (
+            same_account = (
                 current["broker"] == broker and current["account_id"] == account_id
                 and current["server_name"] == server_name
             )
+            current_terminal = str(current["terminal_id"] or "").strip()
+            terminal_matches = terminal_id is None or not current_terminal or current_terminal == terminal_id
+            same_binding = same_account and terminal_matches
             if not same_binding and not replace_existing:
                 raise ValueError(
                     "This profile already has one broker account bound. "
@@ -236,23 +243,26 @@ def bind_profile_broker(
                 )
             if same_binding:
                 db.execute(
-                    "UPDATE live_broker_profiles SET updated_at = ? WHERE profile_id = ?",
-                    (now, profile_id),
+                    """UPDATE live_broker_profiles
+                       SET terminal_id=COALESCE(terminal_id, ?), updated_at=?
+                       WHERE profile_id=?""",
+                    (terminal_id, now, profile_id),
                 )
             else:
                 db.execute(
                     """UPDATE live_broker_profiles
-                       SET broker = ?, account_id = ?, server_name = ?, connection_status = 'NOT_CONNECTED', updated_at = ?
+                       SET broker = ?, account_id = ?, server_name = ?, terminal_id = ?,
+                           connection_status = 'NOT_CONNECTED', updated_at = ?
                        WHERE profile_id = ?""",
-                    (broker, account_id, server_name, now, profile_id),
+                    (broker, account_id, server_name, terminal_id, now, profile_id),
                 )
                 _quarantine_profile_execution_commands(db, profile_id, now)
         else:
             db.execute(
                 """INSERT INTO live_broker_profiles
-                   (profile_id, broker, account_id, server_name, connection_status, created_at, updated_at)
-                   VALUES (?, ?, ?, ?, 'NOT_CONNECTED', ?, ?)""",
-                (profile_id, broker, account_id, server_name, now, now),
+                   (profile_id, broker, account_id, server_name, terminal_id, connection_status, created_at, updated_at)
+                   VALUES (?, ?, ?, ?, ?, 'NOT_CONNECTED', ?, ?)""",
+                (profile_id, broker, account_id, server_name, terminal_id, now, now),
             )
     return get_profile_broker(profile_id)
 
