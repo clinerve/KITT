@@ -89,3 +89,29 @@ def test_staleness_can_be_excluded_from_integrity_assessment():
     assert result["stale"] is False
     assert result["staleness_checked"] is False
     assert result["stale_threshold_seconds"] is None
+
+def test_daily_weekend_closure_is_not_reported_as_missing_candles():
+    rows = []
+    for day in (datetime(2026, 12, 10, 22, tzinfo=timezone.utc),
+                datetime(2026, 12, 11, 22, tzinfo=timezone.utc),
+                datetime(2026, 12, 14, 22, tzinfo=timezone.utc)):
+        rows.append({
+            "timestamp": day.isoformat(), "open": 1.1, "high": 1.2,
+            "low": 1.0, "close": 1.15, "volume": 10,
+        })
+    result = inspect_candles(rows, "D1", check_staleness=False)
+    assert result["possible_gap_count"] == 0
+    assert result["status"] == "healthy"
+
+
+def test_daily_missing_weekday_is_still_reported_as_a_gap():
+    rows = []
+    for day in (datetime(2026, 12, 8, 22, tzinfo=timezone.utc),
+                datetime(2026, 12, 10, 22, tzinfo=timezone.utc)):
+        rows.append({
+            "timestamp": day.isoformat(), "open": 1.1, "high": 1.2,
+            "low": 1.0, "close": 1.15, "volume": 10,
+        })
+    result = inspect_candles(rows, "D1", check_staleness=False)
+    assert result["possible_gap_count"] == 1
+    assert result["status"] == "warning"
