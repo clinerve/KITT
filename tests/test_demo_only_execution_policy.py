@@ -72,3 +72,33 @@ def test_mql5_terminal_boundary_has_no_real_account_order_path():
     assert "ACCOUNT_TRADE_MODE_REAL" not in source
     assert "live_ok" not in source
     assert "return demo_account && account_identity && terminal_ready;" in source
+
+
+
+def test_real_mt5_account_cannot_poll_execution_commands(monkeypatch):
+    binding = {
+        "broker": "HEADWAY",
+        "account_id": "6475712",
+        "server_name": "Headway-Live",
+    }
+    bridge = {
+        "broker": "HEADWAY",
+        "account_id": "6475712",
+        "server": "Headway-Live",
+        "account_trade_mode": "REAL",
+        "account_snapshot_usable": True,
+        "trading_allowed": True,
+        "connected": True,
+        "authenticated": True,
+    }
+    monkeypatch.setattr(execution_commands, "get_profile_broker", lambda *_: binding)
+    monkeypatch.setattr(execution_commands, "get_bridge_status", lambda *_: bridge)
+
+    try:
+        execution_commands.poll_demo_execution_commands(
+            "default", terminal_id="verified-real-terminal"
+        )
+    except ValueError as exc:
+        assert "Real-account execution is disabled" in str(exc)
+    else:
+        raise AssertionError("A REAL MT5 account must never receive execution commands.")
