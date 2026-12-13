@@ -1286,6 +1286,10 @@ def test_live_modify_remains_deliverable_after_all_entry_permissions_are_off(com
             owner_magic=987654321, owner_comment="KQABCDEF1234",
         )
 
+@pytest.mark.parametrize("ownership_override", [
+    {"magic": 123457, "comment": "KQABCDEF1234"},
+    {"magic": 123456, "comment": "KQFOREIGN9999"},
+])
 def test_modify_reconciliation_requires_exact_position_ownership(
     command_db, demo_account, monkeypatch, ownership_override,
 ):
