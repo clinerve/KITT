@@ -107,6 +107,7 @@ def test_market_session_route_uses_only_fresh_broker_session_state(
                 "bridge_last_seen_at": "2026-12-14T15:00:00+00:00",
                 "broker": "HEADWAY",
                 "account_id": "6475712",
+                "account_trade_mode": "DEMO",
                 "server": "Headway-Demo",
                 "execution_command_reconciliation": {"unresolved_count": 0},
                 "quick_reconciliation_ready": True,
