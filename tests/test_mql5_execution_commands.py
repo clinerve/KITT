@@ -71,6 +71,7 @@ def demo_account(monkeypatch):
             "deal_history_audit_lookback_hours": 2160,
             "broker": "HEADWAY", "account_id": "12345",
             "server": "Headway-Demo", "account_trade_mode": "DEMO",
+            "last_seen_at": datetime.now(timezone.utc).isoformat(),
             "balance": 10000.0, "equity": 10000.0, "free_margin": 5000.0,
             "instruments": [{
                 "symbol": "EURUSD", "quote_usable": True, "bid": 1.0999, "ask": 1.1001,
