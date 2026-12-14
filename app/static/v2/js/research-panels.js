@@ -373,6 +373,10 @@
     );
 
     bind(document.getElementById(ROOT));
+    if (isAnalysis) {
+      loadMultiTimeframe();
+      loadQuality();
+    }
   }
 
   function start() {
