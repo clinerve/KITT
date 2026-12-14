@@ -161,6 +161,8 @@ def dashboard_market_analysis(
         broker = str(binding.get("broker") or "").strip().lower()
         account_id = str(binding.get("account_id") or "").strip()
         paired_source = f"mt5_ea:{broker}:{account_id}" if broker in {"headway", "exness"} and account_id else None
+        if not paired_source:
+            raise HTTPException(status_code=409, detail="Authenticated paired MT5 market source is unavailable.")
         if source and source != paired_source:
             raise HTTPException(status_code=409, detail="Requested analysis source is not the paired MT5 account.")
         result = run_market_analysis(
