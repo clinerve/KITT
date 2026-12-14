@@ -1,5 +1,3 @@
-import sqlite3
-
 from app.db import database
 from app.intelligence.research_schema import initialize_research_schema
 from app.intelligence.backtest_schema import initialize_backtest_schema
@@ -47,6 +45,17 @@ def test_research_candidate_foreign_keys_are_valid_and_legacy_rows_are_backfille
             "SELECT id, candidate_id FROM strategy_candidates"
         ).fetchone()
         assert candidate["candidate_id"] == str(candidate["id"])
+
+        connection.execute("""
+            INSERT INTO strategy_candidates (
+                name, base_version, symbol, timeframe, parameters_json,
+                created_at, updated_at
+            ) VALUES ('new', '1.0', 'EURUSD', 'M5', '{}', 'now', 'now')
+        """)
+        created = connection.execute(
+            "SELECT id, candidate_id FROM strategy_candidates WHERE name = 'new'"
+        ).fetchone()
+        assert created["candidate_id"] == str(created["id"])
 
         # SQLite raises "foreign key mismatch" here if any referenced parent
         # key is missing or is not UNIQUE/PRIMARY KEY.
