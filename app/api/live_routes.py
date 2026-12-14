@@ -371,7 +371,7 @@ def broker_options():
 
 @router.post("/profiles/{profile_id}/bridge/discovery")
 async def discover_mt5_terminal(profile_id: str, payload: TerminalDiscoveryRequest, request: Request):
-    """Accept signed terminal identity without creating or changing a broker binding."""
+    """Accept signed MT5 identity and automatically pair telemetry without enabling execution."""
     await _authenticate_signal_request(profile_id, request)
     try:
         pending = create_terminal_discovery(profile_id, payload.model_dump())
@@ -613,7 +613,7 @@ async def bridge_heartbeat(profile_id: str, payload: BridgeHeartbeatRequest, req
     if not binding.get("terminal_id"):
         raise HTTPException(
             status_code=409,
-            detail="MT5 terminal pairing approval is required before heartbeat telemetry is accepted.",
+            detail="MT5 terminal identity has not been paired. Reconnect the EA so authenticated discovery can pair it automatically.",
         )
     try:
         bridge = record_bridge_heartbeat(profile_id, payload)
