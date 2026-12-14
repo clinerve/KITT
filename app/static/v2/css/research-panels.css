@@ -630,3 +630,17 @@
     color: var(--text-muted, #718096);
     font-size: .86rem;
 }
+
+/* Free Setups: directional plans are the primary page content. */
+.kitt-free-direction-grid { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:16px; }
+.kitt-free-direction-grid > section { min-width:0; padding:14px; border:1px solid var(--border,#e4e8ef); border-radius:12px; background:var(--surface,#fff); }
+.kitt-free-direction-grid h4 { margin:0 0 12px; font-size:.9rem; }
+.kitt-free-direction-list { min-width:0; }
+.kitt-free-qualified { margin-top:12px; }
+.kitt-free-setup-detail { margin-top:18px; padding:18px; border:1px solid var(--border,#e4e8ef); border-radius:12px; background:var(--surface,#fff); }
+.kitt-free-detail-grid { display:grid; grid-template-columns:repeat(auto-fit,minmax(140px,1fr)); gap:10px; margin:16px 0; }
+.kitt-free-detail-grid article { padding:13px; border:1px solid var(--border,#e4e8ef); border-radius:9px; background:var(--surface-subtle,#f8faff); }
+.kitt-free-detail-grid article span,.kitt-free-detail-grid article strong { display:block; }
+.kitt-free-detail-grid article span { color:var(--text-muted,#718096); font-size:.75rem; }
+.kitt-free-detail-grid article strong { margin-top:7px; font-size:1.05rem; font-variant-numeric:tabular-nums; }
+@media(max-width:760px){.kitt-free-direction-grid{grid-template-columns:1fr;}}
