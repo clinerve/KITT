@@ -56,8 +56,10 @@ def validate(data: dict, secret: str, profile: str, account: dict, now: int | No
     if not isinstance(path, str) or not isinstance(body_text, str):
         raise ValueError("path and body are required")
     route = ROUTE.fullmatch(path)
-    if not route or route.group("profile") != profile:
-        raise ValueError("route/profile not allowed")
+    if not route:
+        raise ValueError("route path is not in the permitted route set")
+    if route.group("profile") != profile:
+        raise ValueError("KITT profile does not match the local signer profile")
     if not timestamp.isdigit() or abs(int(time.time() if now is None else now) - int(timestamp)) > 60:
         raise ValueError("timestamp outside allowed clock window")
     if not NONCE.fullmatch(nonce):
