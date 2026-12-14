@@ -488,6 +488,18 @@ def build_setup(
 
 
 def persist_setup(setup: dict[str, Any]) -> dict[str, Any]:
+    # WAIT is an internal research outcome, never a published setup.
+    # Only complete directional plans enter the catalogue and lifecycle.
+    if (
+        str(setup.get("direction") or "").upper() not in {"BUY", "SELL"}
+        or str(setup.get("status") or "").upper() not in {"PENDING", "ACTIVE"}
+        or any(
+            safe_float(setup.get(key)) is None or safe_float(setup.get(key)) <= 0
+            for key in ("entry_price", "stop_loss", "target_1")
+        )
+    ):
+        return {**setup, "id": None, "status": "NO_SETUP", "published": False}
+
     created = utc_now()
     expires = created + expiry_timeframe(setup["timeframe"])
 
@@ -577,7 +589,7 @@ def persist_setup(setup: dict[str, Any]) -> dict[str, Any]:
         setup_data=result,
     )
 
-    return result
+    return {**result, "published": True}
 
 
 def row_to_dict(row: sqlite3.Row | None) -> dict[str, Any] | None:
