@@ -46,11 +46,11 @@ router = APIRouter(prefix="/feed-api", tags=["Market Data Feed"])
 def _active_recovery_owner(
     long_activation: dict, recovery: dict, quick_ready: bool, long_ready: bool,
 ) -> tuple[str, bool]:
-    """Select the strategy that still owns positions and needs reconciliation.
+    """Require independent Quick and Long ledgers before market recovery.
 
-    A configured Long runtime remains the owner while temporarily paused. A
-    disabled Long runtime may also retain broker positions that still require
-    management, so its persisted heartbeat requirement must be respected.
+    The active owner remains useful for dashboard context, but Quick and Long
+    can both retain broker positions. One strategy passing reconciliation
+    must never mask unresolved positions owned by the other strategy.
     """
     long_required = (
         long_activation.get("enabled") is True
@@ -58,7 +58,7 @@ def _active_recovery_owner(
         or recovery.get("long_trading_required") is True
     )
     owner = "LONG" if long_required else "QUICK"
-    return owner, long_ready if owner == "LONG" else quick_ready
+    return owner, bool(quick_ready and long_ready)
 
 
 class FeedIngestionRequest(BaseModel):
@@ -284,12 +284,13 @@ def market_session(symbol: str, profile_id: str = "default"):
         policy["active_owner_reconciliation_ready"] = owner_reconciled
         policy["recovery_evidence_available"] = recovery_current
         policy.setdefault("resume_blockers", [])
-        if not owner_reconciled:
-            policy["resume_blockers"].append(
-                "LONG_POSITION_LEDGER_RECONCILIATION_REQUIRED"
-                if active_owner == "LONG"
-                else "QUICK_POSITION_RECONCILIATION_REQUIRED"
-            )
+        # Quick and Long have independent position ownership. Require both
+        # ledgers when applicable; never let the preferred dashboard owner
+        # hide unresolved exposure belonging to the other strategy.
+        if not quick_reconciled:
+            policy["resume_blockers"].append("QUICK_POSITION_RECONCILIATION_REQUIRED")
+        if not long_reconciled:
+            policy["resume_blockers"].append("LONG_POSITION_LEDGER_RECONCILIATION_REQUIRED")
         if not recovery_current:
             policy["resume_blockers"].append("CURRENT_SIGNED_HEARTBEAT_RECOVERY_EVIDENCE_REQUIRED")
         return {
