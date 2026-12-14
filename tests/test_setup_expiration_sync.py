@@ -72,7 +72,7 @@ def register_lifecycle_records():
     )
 
 
-def test_expiration_updates_both_tables_and_records_events(tmp_path):
+def test_expiration_purges_both_catalogues_and_records_events(tmp_path):
     database = tmp_path / "expiration.db"
 
     prepare_database(database)
