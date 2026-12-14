@@ -154,3 +154,21 @@ def test_unsupported_instrument_is_rejected(lifecycle_database):
             setup_data={},
         )
         
+
+def test_expired_and_wait_records_are_deleted_immediately(lifecycle_database):
+    from datetime import datetime, timedelta, timezone
+    import sqlite3
+
+    register_setup(setup_id="expired-setup")
+    register_setup(setup_id="wait-setup", direction="WAIT")
+    now = datetime.now(timezone.utc)
+    with sqlite3.connect(lifecycle_database) as conn:
+        conn.execute("CREATE TABLE kitt_research_setups (id TEXT PRIMARY KEY, status TEXT, expires_at TEXT)")
+        conn.execute("INSERT INTO kitt_research_setups VALUES (?, ?, ?)", ("expired-setup", "PENDING", (now - timedelta(seconds=1)).isoformat()))
+        conn.execute("INSERT INTO kitt_research_setups VALUES (?, ?, ?)", ("wait-setup", "WAIT", (now + timedelta(hours=1)).isoformat()))
+    removed = setup_lifecycle.expire_generated_setups(now.isoformat())
+    assert removed == 2
+    assert setup_lifecycle.get_setup("expired-setup") is None
+    assert setup_lifecycle.get_setup("wait-setup") is None
+    assert setup_lifecycle.setup_events("expired-setup") == []
+    assert setup_lifecycle.setup_events("wait-setup") == []
