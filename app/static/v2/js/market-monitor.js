@@ -1022,6 +1022,8 @@
         page.innerHTML = createMarkup();
 
         attachEvents();
+        // Re-entering this workspace creates a fresh panel; scan its latest stored candle again.
+        state.lastScannedCandle = null;
         // Start read-only chart refresh and scan newly closed MT5 candles on entry.
         // This never calls an order-submission route; the operator can stop polling.
         const liveStart = $("kittMarketLiveStart");
