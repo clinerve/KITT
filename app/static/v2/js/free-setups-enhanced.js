@@ -391,210 +391,21 @@
             </table>`;
     }
 
-        function detailMarkup(item, events = []) {
-        const reasoning = Array.isArray(item.reasoning)
-            ? item.reasoning
-            : [];
-
-        const levels = [
-            ["Entry reference", item.entry_price],
-            ["Stop reference", item.stop_loss],
-            ["Target 1", item.target_1],
-            ["Target 2", item.target_2],
-            ["Target 3", item.target_3],
-            ["Risk/reward 1", item.risk_reward_1],
-            ["Risk/reward 2", item.risk_reward_2],
-            ["Risk/reward 3", item.risk_reward_3],
-            ["ATR", item.atr],
-            ["RSI", item.rsi],
-            ["EMA fast", item.ema_fast],
-            ["EMA slow", item.ema_slow]
-        ];
-
-        const currentStatus = String(item.status || "").toUpperCase();
-
-        const transitions = {
-            PENDING: ["ACTIVE", "INVALIDATED", "EXPIRED"],
-            ACTIVE: ["COMPLETED", "INVALIDATED", "EXPIRED"],
-            WAIT: ["INVALIDATED", "EXPIRED"]
-        };
-
-        const allowed = transitions[currentStatus] || [];
-
-        const statusActions = allowed.length ? `
-            <div class="kitt-free-detail-section">
-                <h4>Research lifecycle controls</h4>
-                <p>
-                    These actions update the research record only.
-                    They do not open or manage a position.
-                </p>
-
-                <label class="kitt-free-transition-reason">
-                    Transition reason
-                    <input
-                        id="freeSetupTransitionReason"
-                        type="text"
-                        maxlength="500"
-                        placeholder="Enter a clear reason for this change"
-                    >
-                </label>
-
-                <div class="kitt-free-transition-actions">
-                    ${allowed.map(status => `
-                        <button
-                            type="button"
-                            data-free-transition="${status}"
-                        >
-                            ${status === "ACTIVE"
-                                ? "Mark research active"
-                                : status === "COMPLETED"
-                                ? "Mark completed"
-                                : status === "INVALIDATED"
-                                ? "Invalidate setup"
-                                : "Expire setup"}
-                        </button>
-                    `).join("")}
-                </div>
-            </div>
-        ` : `
-            <div class="kitt-free-detail-section">
-                <h4>Research lifecycle</h4>
-                <p>
-                    This record is terminal or has no available
-                    status transitions.
-                </p>
-            </div>
-        `;
-
-        const eventMarkup = events.length ? `
-            <ol class="kitt-free-event-list">
-                ${events.map(event => `
-                    <li>
-                        <div>
-                            <strong>
-                                ${escapeHTML(event.previous_status || "CREATED")}
-                                → ${escapeHTML(event.new_status)}
-                            </strong>
-                            <time>${escapeHTML(event.created_at)}</time>
-                        </div>
-                        <p>${escapeHTML(event.reason || "No reason recorded.")}</p>
-                    </li>
-                `).join("")}
-            </ol>
-        ` : `
-            <p>No lifecycle events have been recorded.</p>
-        `;
-
+        function detailMarkup(item) {
+        const direction = String(item.direction || "").toUpperCase();
+        const levels = [["Entry", item.entry_price], ["Stop loss", item.stop_loss], ["Take profit 1", item.target_1], ["Take profit 2", item.target_2], ["Take profit 3", item.target_3]];
+        const reasoning = Array.isArray(item.reasoning) ? item.reasoning : [];
         return `
-            <div class="kitt-free-detail-heading">
-                <div>
-                    <span class="kitt-zone-eyebrow">
-                        SETUP INSPECTION
-                    </span>
-                    <h3>
-                        ${escapeHTML(item.symbol)}
-                        · ${escapeHTML(item.timeframe)}
-                        · ${escapeHTML(item.direction)}
-                    </h3>
-                    <span class="kitt-free-setup-status"
-                        data-status="${escapeHTML(currentStatus)}">
-                        ${escapeHTML(currentStatus)}
-                    </span>
-                </div>
-
-                <button
-                    type="button"
-                    data-free-action="close-detail"
-                >
-                    Close details
-                </button>
-            </div>
-
-            <div class="kitt-free-detail-grid">
-                ${levels.map(([label, value]) => `
-                    <article>
-                        <span>${escapeHTML(label)}</span>
-                        <strong>
-                            ${
-                                value == null
-                                ? "—"
-                                : escapeHTML(
-                                    typeof value === "number"
-                                        ? number(value)
-                                        : value
-                                )
-                            }
-                        </strong>
-                    </article>
-                `).join("")}
-            </div>
-
-            <div class="kitt-free-detail-section">
-                <h4>Research reasoning</h4>
-                ${
-                    reasoning.length
-                    ? `
-                        <ul>
-                            ${reasoning.map(reason => `
-                                <li>${escapeHTML(reason)}</li>
-                            `).join("")}
-                        </ul>
-                    `
-                    : "<p>No reasoning records were supplied.</p>"
-                }
-            </div>
-
-            <div class="kitt-free-detail-section">
-                <h4>Invalidation conditions</h4>
-                <p>
-                    ${escapeHTML(
-                        item.invalidation ||
-                        "No invalidation description recorded."
-                    )}
-                </p>
-            </div>
-
-            ${statusActions}
-
-            <div class="kitt-free-detail-section">
-                <h4>Lifecycle event history</h4>
-                ${eventMarkup}
-            </div>
-
-            <div class="kitt-free-detail-section">
-                <h4>Research provenance</h4>
-                <dl>
-                    <dt>Strategy</dt>
-                    <dd>${escapeHTML(item.strategy_name || "—")}</dd>
-
-                    <dt>Version</dt>
-                    <dd>${escapeHTML(item.strategy_version || "—")}</dd>
-
-                    <dt>Data source</dt>
-                    <dd>${escapeHTML(item.source || "Unknown")}</dd>
-
-                    <dt>Source candle time</dt>
-                    <dd>${escapeHTML(item.candle_timestamp || "—")}</dd>
-
-                    <dt>Created</dt>
-                    <dd>${escapeHTML(item.created_at || "—")}</dd>
-
-                    <dt>Expires</dt>
-                    <dd>${escapeHTML(item.expires_at || "—")}</dd>
-
-                    <dt>Record ID</dt>
-                    <dd>${escapeHTML(item.id || item.setup_id || "—")}</dd>
-                </dl>
-            </div>
-
-            <p class="kitt-free-setup-disclaimer">
-                This is a historical research record with hypothetical
-                price references. The score is rule alignment, not a
-                probability of success. It is not an instruction to trade.
-            </p>
+            <div class="kitt-free-detail-heading"><div><span class="kitt-zone-eyebrow">TRADE PLAN</span>
+                <h3>${escapeHTML(item.symbol)} · ${escapeHTML(direction)} · ${escapeHTML(item.timeframe)}</h3>
+                <p>Qualified research plan</p></div>
+                <button type="button" data-free-action="close-detail">Close</button></div>
+            <div class="kitt-free-detail-grid">${levels.map(([label,value]) => `<article><span>${label}</span><strong>${number(value)}</strong></article>`).join("")}</div>
+            <div class="kitt-free-detail-section"><h4>Why this setup qualified</h4>
+                ${reasoning.length ? `<ul>${reasoning.map(reason => `<li>${escapeHTML(reason)}</li>`).join("")}</ul>` : "<p>Validated strategy confluence.</p>"}</div>
+            <p class="kitt-free-setup-disclaimer">Research information only. Order execution remains separately controlled.</p>
         `;
     }
-
        async function loadSetups() {
         if (state.loading) return;
 
@@ -718,21 +529,13 @@
         detail.innerHTML = "Loading setup details and history...";
 
         try {
-            const [setupResult, eventResult] = await Promise.all([
-                window.KITTApi.getResearchSetup(id, {
-                    noCache: true
-                }),
-                window.KITTApi.getResearchSetupEvents(id, {
-                    noCache: true
-                })
-            ]);
-
-            state.selected = setupResult.setup;
-
-            detail.innerHTML = detailMarkup(
-                state.selected,
-                eventResult.events || []
-            );
+            const setupResult = await window.KITTApi.getResearchSetup(id, { noCache: true });
+            const record = setupResult.setup;
+            state.selected = record && record.setup ? record.setup : record;
+            if (!hasCompleteTradePlan(state.selected)) {
+                throw new Error("This record is no longer an active qualified BUY or SELL setup.");
+            }
+            detail.innerHTML = detailMarkup(state.selected);
 
             detail.scrollIntoView({
                 behavior: "smooth",
