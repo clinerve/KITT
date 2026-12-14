@@ -287,7 +287,7 @@ def evaluate_historical_partitions(
             "trades": trades,
         }
 
-    return {
+    report = {
         "status": "completed" if all(
             item["status"] == "completed" for item in partitions.values()
         ) else "partial",
@@ -348,3 +348,10 @@ def evaluate_historical_partitions(
             "used to tune strategy parameters."
         ),
     }
+    from app.services.research_dataset_lineage import validate_experiment_dataset_lineage
+
+    report["lineage_verification"] = validate_experiment_dataset_lineage(report)
+    report["controls"]["dataset_lineage_verified"] = (
+        report["lineage_verification"]["status"] == "verified"
+    )
+    return report
