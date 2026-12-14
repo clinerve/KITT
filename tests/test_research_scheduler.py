@@ -48,7 +48,7 @@ def test_due_schedule_is_claimed_before_research(tmp_path, monkeypatch):
     calls = []
     monkeypatch.setattr(
         research_scheduler, "run_research_cycle",
-        lambda **kwargs: calls.append(kwargs) or {"status": "completed"},
+        lambda **kwargs: calls.append(kwargs) or {"status": "completed", "setup_monitor": {"status": "completed"}},
     )
     monkeypatch.setattr(
         "app.services.setup_engine.monitor_and_refresh_setups",
@@ -291,6 +291,7 @@ def test_worker_dispatches_only_persisted_replacement_after_session_guard(monkey
         lambda *_args, **_kwargs: events.append("research") or {
             "status": "completed",
             "setup_monitor": {
+                "status": "completed",
                 "replacement": {
                     "id": "setup-3", "status": "PENDING",
                     "source": "mt5_bridge:headway:6475712",
@@ -383,6 +384,7 @@ def test_worker_blocks_replacement_dispatch_when_session_guard_fails(monkeypatch
         lambda *_args, **_kwargs: {
             "status": "completed",
             "setup_monitor": {
+                "status": "completed",
                 "replacement": {"id": "setup-4", "status": "PENDING"},
             },
         },
