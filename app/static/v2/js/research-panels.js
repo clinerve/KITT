@@ -302,18 +302,39 @@
         return;
       }
 
-      result.innerHTML = data.items.map(item => `
+      const activeItems = data.items.filter(item =>
+        ["BUY", "SELL"].includes(String(item.direction || "").toUpperCase()) &&
+        !["WAIT", "EXPIRED"].includes(String(item.status || "").toUpperCase())
+      );
+      if (!activeItems.length) {
+        result.innerHTML = message("No current BUY or SELL setups. Expired and WAIT records are not retained in this catalogue.");
+        return;
+      }
+      result.innerHTML = activeItems.map(item => {
+        const setup = item.setup || {};
+        const fmt = value => value == null || !Number.isFinite(Number(value)) || Number(value) <= 0
+          ? "—" : Number(value).toFixed(5);
+        const reasons = Array.isArray(setup.reasoning) ? setup.reasoning : [];
+        return `
         <details class="kr-setup">
           <summary>
             <strong>${escapeHTML(item.symbol)} · ${escapeHTML(item.direction)}</strong>
             <span>${escapeHTML(item.status)} · ${escapeHTML(item.timeframe)}</span>
           </summary>
-          <p>Created: ${escapeHTML(item.created_at)}</p>
-          <p>Updated: ${escapeHTML(item.updated_at)}</p>
-          <pre>${escapeHTML(JSON.stringify(item.setup, null, 2))}</pre>
+          <div class="kr-result-grid">
+            <article class="kr-stat"><small>Entry</small><strong>${fmt(setup.entry_price)}</strong></article>
+            <article class="kr-stat"><small>Stop loss</small><strong>${fmt(setup.stop_loss)}</strong></article>
+            <article class="kr-stat"><small>Take profit 1</small><strong>${fmt(setup.target_1)}</strong></article>
+            <article class="kr-stat"><small>Take profit 2</small><strong>${fmt(setup.target_2)}</strong></article>
+            <article class="kr-stat"><small>Take profit 3</small><strong>${fmt(setup.target_3)}</strong></article>
+            <article class="kr-stat"><small>Rule score</small><strong>${setup.score == null ? "—" : escapeHTML(setup.score) + "/100"}</strong></article>
+          </div>
+          <p class="kr-note">Created ${escapeHTML(new Date(item.created_at).toLocaleString())} · Updated ${escapeHTML(new Date(item.updated_at).toLocaleString())}</p>
+          ${reasons.length ? '<h4>Research evidence</h4><ul class="kr-findings">' + reasons.map(reason => '<li>' + escapeHTML(reason) + '</li>').join("") + '</ul>' : ''}
           <button data-setup-events="${escapeHTML(item.setup_id)}">View status history</button>
           <div id="krEvents-${escapeHTML(item.setup_id)}"></div>
-        </details>`).join("");
+        </details>`;
+      }).join("");
     } catch (error) {
       result.innerHTML = message(error.message, "error");
     }
