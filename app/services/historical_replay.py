@@ -300,6 +300,7 @@ def evaluate_historical_partitions(
         "source": resolved_source,
         "dataset_fingerprint": manifest["dataset_fingerprint"],
         "dataset_provenance": manifest["provenance"],
+        "dataset_version": dataset_version,
         "dataset_quality": dataset_quality,
         "dataset": manifest["dataset"],
         "split": manifest["split"],
