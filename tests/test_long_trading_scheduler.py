@@ -1,4 +1,5 @@
 from contextlib import contextmanager
+from datetime import datetime
 
 from app.services import research_schedule_worker as worker
 
@@ -89,7 +90,7 @@ def test_scheduler_queues_only_acknowledged_signals_without_existing_commands(mo
             assert "c.command_id IS NULL" in query
             assert params[0] == "default"
             assert len(params) == 2
-            assert params[1]
+            assert datetime.fromisoformat(params[1]).tzinfo is not None
             return Rows()
 
     monkeypatch.setattr(
