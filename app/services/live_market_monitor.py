@@ -236,7 +236,7 @@ def scan_live_market(
                 ["Selected-source candle history failed freshness or continuity checks."],
             )
 
-    if snapshot.get("provider_status") != "healthy":
+    if snapshot.get("provider_status") != "healthy" and not _provider_warning_is_gap_only(snapshot):
         return _blocked(
             symbol, timeframe, snapshot,
             [f"Provider status is {snapshot.get('provider_status', 'unknown')}; a healthy recent provider check is required."],
