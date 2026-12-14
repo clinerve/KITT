@@ -83,6 +83,11 @@
                     </div>
                 </section>
 
+                <section
+                    id="freeSetupDetail"
+                    class="kitt-free-setup-detail"
+                    hidden
+                ></section>
                 <div class="kitt-free-setup-filters">
                     <label>
                         Instrument
@@ -120,20 +125,12 @@
 
 
 
-                <section class="kitt-free-history">
-                    <div class="kitt-free-history-heading">
-                        <div><h3>Research history</h3>
-                        <p>Chronological audit trail. Scroll down to reach the newest research record.</p></div>
-                        <span id="freeSetupHistoryCount">0 records</span>
-                    </div>
+                <details class="kitt-free-history">
+                    <summary>Research history <span id="freeSetupHistoryCount">0 records</span></summary>
+                    <p>Older qualified research records and their current lifecycle status.</p>
                     <div id="freeSetupList" class="kitt-free-table-scroll" tabindex="0">Loading research history...</div>
-                </section>
+                </details>
 
-                <section
-                    id="freeSetupDetail"
-                    class="kitt-free-setup-detail"
-                    hidden
-                ></section>
                 <details class="kitt-free-diagnostics">
                     <summary>Research statistics and diagnostics</summary>
                     <div
@@ -343,7 +340,7 @@
 
     function setupTableRow(item) {
         const id = item.id || item.setup_id;
-        const direction = String(item.direction || "WAIT").toUpperCase();
+        const direction = String(item.direction || "").toUpperCase();
         const created = item.created_at || item.candle_timestamp || "";
         const createdLabel = created && !Number.isNaN(new Date(created).getTime())
             ? new Date(created).toLocaleString()
@@ -481,7 +478,7 @@
             const sellContainer = $("freeSetupSell");
             if (buyContainer) buyContainer.innerHTML = setupTable(buys.sort(newest), "No qualified BUY setups right now.");
             if (sellContainer) sellContainer.innerHTML = setupTable(sells.sort(newest), "No qualified SELL setups right now.");
-            const chronological = state.setups.filter(item => ["BUY", "SELL"].includes(String(item.direction || "").toUpperCase()) && !["WAIT", "EXPIRED"].includes(String(item.status || "").toUpperCase())).sort((a, b) =>
+            const chronological = state.setups.filter(item => ["BUY", "SELL"].includes(String(item.direction || "").toUpperCase()) && !["EXPIRED", "NO_SETUP"].includes(String(item.status || "").toUpperCase())).sort((a, b) =>
                 String(a.created_at || a.candle_timestamp || "").localeCompare(
                     String(b.created_at || b.candle_timestamp || "")
                 )
