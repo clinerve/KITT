@@ -58,7 +58,7 @@ def _active_recovery_owner(
         or recovery.get("long_trading_required") is True
     )
     owner = "LONG" if long_required else "QUICK"
-    return owner, bool(quick_ready and long_ready)
+    return owner, bool(quick_ready and (long_ready if long_required else True))
 
 
 class FeedIngestionRequest(BaseModel):
@@ -289,7 +289,11 @@ def market_session(symbol: str, profile_id: str = "default"):
         # hide unresolved exposure belonging to the other strategy.
         if not quick_reconciled:
             policy["resume_blockers"].append("QUICK_POSITION_RECONCILIATION_REQUIRED")
-        if not long_reconciled:
+        if (
+            long_activation.get("enabled") is True
+            or long_activation.get("configured_enabled") is True
+            or recovery.get("long_trading_required") is True
+        ) and not long_reconciled:
             policy["resume_blockers"].append("LONG_POSITION_LEDGER_RECONCILIATION_REQUIRED")
         if not recovery_current:
             policy["resume_blockers"].append("CURRENT_SIGNED_HEARTBEAT_RECOVERY_EVIDENCE_REQUIRED")
