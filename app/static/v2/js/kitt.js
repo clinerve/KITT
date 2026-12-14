@@ -489,9 +489,20 @@
           <div class="eyebrow">MARKET INTELLIGENCE MODULE</div>
           <h2 class="detail-title">${escapeHtml(state.analysisModule[0])}</h2>
           <p class="detail-description">${escapeHtml(state.analysisModule[1])}</p>
-          ${emptyState("Analysis data not available",
-            "This module is ready to display timestamped results from KITT's analysis services. No indicator values or market conclusions are being fabricated.", "◈")}
+          <div class="toolbar" style="margin:16px 0">
+            <label>Instrument <select id="analysisSymbol"><option>EURUSD</option><option>XAUUSD</option></select></label>
+            <label>Timeframe <select id="analysisTimeframe">
+              <option>M15</option><option>H1</option><option>H4</option><option>M5</option><option>M30</option><option>D1</option><option>M1</option><option>W1</option>
+            </select></label>
+            <button class="btn btn-primary" id="runModuleAnalysis" type="button">Run analysis</button>
+          </div>
+          <div id="analysisModuleResult" class="notice" role="status">Loading verified stored market data and calculating this module…</div>
         </div>`;
+      const symbol = document.getElementById("analysisSymbol");
+      const timeframe = document.getElementById("analysisTimeframe");
+      if (symbol) symbol.value = state.symbol;
+      if (timeframe) timeframe.value = state.timeframe;
+      loadAnalysisModule();
       return;
     }
 
@@ -505,6 +516,46 @@
             <span class="arrow">›</span>
           </button>`).join("")}
       </div>`;
+  }
+
+  async function loadAnalysisModule() {
+    const target = document.getElementById("analysisModuleResult");
+    const symbol = document.getElementById("analysisSymbol")?.value || state.symbol;
+    const timeframe = document.getElementById("analysisTimeframe")?.value || state.timeframe;
+    if (!target) return;
+    target.textContent = "Analysing verified stored candles…";
+    try {
+      const response = await fetch(`/intelligence/${encodeURIComponent(symbol)}/${encodeURIComponent(timeframe)}?limit=500`, {
+        headers: { "Accept": "application/json" }, cache: "no-store"
+      });
+      const data = await response.json().catch(() => ({}));
+      if (!response.ok) throw new Error(data.detail || `Analysis request failed (HTTP ${response.status}).`);
+      if (data.status !== "analyzed") {
+        target.textContent = data.message || `Analysis status: ${data.status || "unavailable"}. ${data.available_candles != null ? data.available_candles + " candles available; 100 required." : ""}`;
+        return;
+      }
+      const groups = [
+        ["Trend", data.trend], ["Market structure", data.market_structure],
+        ["Market regime", data.market_regime], ["Indicators", data.indicators]
+      ];
+      const metrics = [];
+      const flatten = (label, value, depth = 0) => {
+        if (value == null || depth > 2 || metrics.length >= 32) return;
+        if (typeof value === "object" && !Array.isArray(value)) {
+          Object.entries(value).forEach(([key, child]) => flatten(label ? label + " · " + key.replaceAll("_", " ") : key.replaceAll("_", " "), child, depth + 1));
+        } else if (typeof value !== "object") {
+          metrics.push(`<article class="metric-card"><span>${escapeHtml(label)}</span><strong>${escapeHtml(typeof value === "number" ? Number(value).toFixed(5) : value)}</strong></article>`);
+        }
+      };
+      groups.forEach(([label, value]) => flatten(label, value));
+      target.innerHTML = `
+        <div class="card-header"><strong>${escapeHtml(symbol)} · ${escapeHtml(timeframe)} · Analysis complete</strong><span class="pill green">Measured</span></div>
+        <p class="form-help">Calculated from ${escapeHtml(data.candles_analyzed)} stored candles · Latest candle: ${escapeHtml(data.latest_timestamp || "Unavailable")} · Source: ${escapeHtml(data.source || "stored market data")}</p>
+        <div class="grid grid-3">${metrics.join("") || '<p>No displayable indicator values were returned.</p>'}</div>
+        <p class="form-help">Research output only. Indicator alignment is not a probability of profit or an instruction to trade.</p>`;
+    } catch (error) {
+      target.textContent = error.message || "Market analysis failed.";
+    }
   }
 
   const tradingTabs = [
@@ -759,6 +810,11 @@ function renderTrading() {
         Number(analysis.dataset.analysis)
       ];
       return renderAnalysis();
+    }
+
+    if (event.target.closest("#runModuleAnalysis")) {
+      loadAnalysisModule();
+      return;
     }
 
     const tradingTab = event.target.closest("[data-trading-tab]");
