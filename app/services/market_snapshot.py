@@ -7,6 +7,7 @@ from typing import Any
 from app.services.data_quality import inspect_candles
 from app.services.feed_monitor import get_latest_feed_status
 from app.services.market_data import get_market_data
+from app.live.bridge import get_bridge_status
 
 
 SUPPORTED_SYMBOLS = {"EURUSD", "XAUUSD"}
@@ -61,6 +62,58 @@ def _latest_source(candles: list[dict]) -> str | None:
         return None
 
     return candles[-1].get("source")
+
+
+def _paired_live_quote(source: str | None, symbol: str) -> dict[str, Any] | None:
+    """Return only the quote from the currently paired bridge matching this exact source."""
+    if not source or not source.startswith("mt5_ea:"):
+        return None
+    try:
+        bridge = get_bridge_status("default")
+    except Exception:
+        return None
+    expected_source = (
+        f"mt5_ea:{str(bridge.get('broker') or '').lower()}:{bridge.get('account_id')}"
+        if bridge.get("broker") and bridge.get("account_id") else None
+    )
+    if not expected_source or source != expected_source:
+        return None
+    instrument = next(
+        (item for item in bridge.get("instruments", []) if item.get("symbol") == symbol),
+        None,
+    )
+    if not instrument:
+        return None
+    bid = instrument.get("bid")
+    ask = instrument.get("ask")
+    point = instrument.get("point")
+    tick_time_msc = instrument.get("tick_time_msc")
+    if (
+        not isinstance(bid, (int, float)) or isinstance(bid, bool)
+        or not isinstance(ask, (int, float)) or isinstance(ask, bool)
+        or bid <= 0 or ask < bid
+    ):
+        return None
+    connected = bridge.get("connected") is True
+    fresh = instrument.get("quote_fresh") is True
+    return {
+        "bid": bid,
+        "ask": ask,
+        "spread": ask - bid,
+        "spread_points": (
+            (ask - bid) / point
+            if isinstance(point, (int, float)) and not isinstance(point, bool) and point > 0
+            else None
+        ),
+        "tick_time_msc": tick_time_msc,
+        "quote_age_seconds": instrument.get("quote_age_seconds"),
+        "quote_fresh": fresh,
+        "quote_usable": bool(connected and fresh and instrument.get("quote_usable") is True),
+        "broker_symbol": instrument.get("broker_symbol"),
+        "provider": "mt5_ea",
+        "source": source,
+        "availability": "live" if connected and fresh else "stale",
+    }
 
 
 def build_market_snapshot(
@@ -247,14 +300,29 @@ def build_market_snapshot(
             "errors": quality.get("errors", []),
         },
 
-        # Candle data cannot supply quote-level information.
+        # Quotes come only from the authenticated paired MT5 heartbeat.
+        # Tick volume is the provider's latest candle volume, never an estimate.
         "quote": {
-            "bid": None,
-            "ask": None,
-            "spread": None,
-            "tick_volume": None,
+            **(_paired_live_quote(source, symbol) or {
+                "bid": None,
+                "ask": None,
+                "spread": None,
+                "spread_points": None,
+                "tick_time_msc": None,
+                "quote_age_seconds": None,
+                "quote_fresh": False,
+                "quote_usable": False,
+                "broker_symbol": None,
+                "provider": None,
+                "source": None,
+                "availability": "not_supplied",
+            }),
+            "tick_volume": (
+                latest_candle.get("volume") if latest_candle else None
+            ),
+            "tick_volume_time": candle_timestamp,
             "order_book": None,
-            "availability": "not_supplied_by_candle_data",
+            "order_book_availability": "not_supplied_by_mt5_bridge",
         },
 
         "generated_at": datetime.now(
