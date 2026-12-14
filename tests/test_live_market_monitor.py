@@ -201,7 +201,7 @@ def test_live_scan_blocks_candle_gaps_and_future_timestamps(monkeypatch):
     result = live_market_monitor.scan_live_market("XAUUSD", "M15")
 
     assert result["status"] == "blocked"
-    assert any("candle gaps" in item for item in result["blockers"])
+    assert not any("candle gaps" in item for item in result["blockers"])
     assert any("Future-dated" in item for item in result["blockers"])
 
 
@@ -443,3 +443,31 @@ def test_live_scan_rejects_non_mt5_source_before_market_research():
         live_market_monitor.scan_live_market(
             "EURUSD", "H1", source="provider:http_json",
         )
+
+
+def test_live_scan_researches_when_only_provider_warning_is_candle_gaps(monkeypatch):
+    source = 'mt5_ea:headway:test-account'
+    monkeypatch.setattr(live_market_monitor, 'build_market_snapshot', lambda *args, **kwargs: {
+        'snapshot_status': 'available', 'provider_status': 'warning',
+        'provider_details': {'quality': {'warnings': ['3 possible candle gaps detected.'], 'errors': []}},
+        'latest_candle_is_closed': True,
+        'latest_candle': {'timestamp': '2026-12-10T12:00:00+00:00', 'is_closed': True},
+        'data_source': source,
+        'quality': {'status': 'warning', 'errors': [], 'warnings': ['3 possible candle gaps detected.'],
+                    'possible_gap_count': 3, 'duplicate_count': 0, 'out_of_order': False,
+                    'future_timestamp_count': 0, 'stale': False},
+    })
+    monkeypatch.setattr(live_market_monitor, 'run_research_cycle', lambda **kwargs: {'status': 'completed'})
+    monkeypatch.setattr(live_market_monitor, 'generate_setup', lambda **kwargs: {'status': 'WAIT'})
+    monkeypatch.setattr(live_market_monitor, 'get_market_data', lambda **kwargs: [
+        {'timestamp': f'2026-01-{i // 24 + 1:02d}T{i % 24:02d}:00:00+00:00',
+         'open': 1.1, 'high': 1.2, 'low': 1.0, 'close': 1.15, 'is_closed': True}
+        for i in range(120)
+    ])
+    monkeypatch.setattr(live_market_monitor, 'analyse_live_price_action', lambda *args, **kwargs: {'status': 'ready', 'price_gaps': []})
+    monkeypatch.setattr(live_market_monitor, 'assess_setup_context', lambda *args, **kwargs: {'status': 'no_candidate', 'execution_enabled': False})
+    result = live_market_monitor.scan_live_market('EURUSD', 'H1', source=source)
+    assert result['status'] == 'completed_with_warnings'
+    assert result['research']['status'] == 'completed'
+    assert result['blockers'] == []
+    assert result['execution_policy']['broker_orders_enabled'] is False
