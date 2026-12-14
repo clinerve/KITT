@@ -19,7 +19,8 @@
         liveTimer: null,
         liveActive: false,
         scanning: false,
-        lastScannedCandle: null
+        lastScannedCandle: null,
+        pendingRefresh: null
     };
 
     const $ = id => document.getElementById(id);
@@ -759,7 +760,11 @@
     }
 
     async function loadMarket(options = {}) {
-        if (state.loading || !window.KITTApi) return;
+        if (!window.KITTApi) return;
+        if (state.loading) {
+            if (options.forceScan || options.scanIfNew) state.pendingRefresh = options;
+            return;
+        }
 
         const requestId = ++state.lastRequest;
 
@@ -922,6 +927,9 @@
                     refresh.disabled = false;
                     refresh.textContent = "Refresh";
                 }
+                const pending = state.pendingRefresh;
+                state.pendingRefresh = null;
+                if (pending) window.setTimeout(() => loadMarket(pending), 0);
             }
         }
     }
