@@ -112,10 +112,11 @@ def test_snapshot_reports_stale_candle(monkeypatch):
 
 
 def test_snapshot_without_paired_bridge_keeps_quotes_unavailable_but_reports_candle_volume(monkeypatch):
+    candles = sample_candles()
     monkeypatch.setattr(
         market_snapshot,
         "get_market_data",
-        lambda *args, **kwargs: sample_candles(),
+        lambda *args, **kwargs: candles,
     )
     monkeypatch.setattr(
         market_snapshot,
@@ -132,7 +133,7 @@ def test_snapshot_without_paired_bridge_keeps_quotes_unavailable_but_reports_can
     assert result["quote"]["ask"] is None
     assert result["quote"]["spread"] is None
     assert result["quote"]["tick_volume"] == 100
-    assert result["quote"]["tick_volume_time"] == sample_candles()[-1]["timestamp"]
+    assert result["quote"]["tick_volume_time"] == candles[-1]["timestamp"]
 
 
 def test_snapshot_marks_old_provider_check_as_stale(monkeypatch):
