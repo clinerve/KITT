@@ -459,6 +459,7 @@ def build_setup(
         "strategy_name": STRATEGY_NAME,
         "strategy_version": SETUP_VERSION,
         "score": score,
+        "structure_confirmation": breakout_confirmed,
         "entry_price": entry,
         "stop_loss": stop,
         "target_1": target_1,
@@ -818,7 +819,7 @@ def apply_strategy_confluence(
         "momentum": rsi is not None and (
             50 <= rsi <= 68 if direction == "BUY" else 32 <= rsi <= 50
         ),
-        "structure": bool(setup.get("entry_price") and setup.get("score", 0) >= MIN_SETUP_SCORE),
+        "structure": setup.get("structure_confirmation") is True and setup.get("score", 0) >= MIN_SETUP_SCORE,
         "volatility": volatility_pct is not None and 0 < volatility_pct <= 2.0,
     }
     frames = list(context.values())
