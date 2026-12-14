@@ -344,7 +344,10 @@
     function setupTableRow(item) {
         const id = item.id || item.setup_id;
         const direction = String(item.direction || "WAIT").toUpperCase();
-        const created = item.created_at || item.candle_timestamp || "—";
+        const created = item.created_at || item.candle_timestamp || "";
+        const createdLabel = created && !Number.isNaN(new Date(created).getTime())
+            ? new Date(created).toLocaleString()
+            : "—";
         return `
             <tr data-free-setup-row="${escapeHTML(id)}">
                 <td>${escapeHTML(item.symbol || "—")}</td>
@@ -356,7 +359,7 @@
                 <td>${item.risk_reward_1 == null ? "—" : escapeHTML(item.risk_reward_1) + ":1"}</td>
                 <td>${Number.isFinite(Number(item.score)) ? escapeHTML(item.score) + "/100" : "—"}</td>
                 <td><span class="kitt-free-setup-status" data-status="${escapeHTML(item.status || "UNKNOWN")}">${escapeHTML(item.status || "UNKNOWN")}</span></td>
-                <td>${escapeHTML(created)}</td>
+                <td>${escapeHTML(createdLabel)}</td>
                 <td><button type="button" data-free-setup-id="${escapeHTML(id)}">Inspect</button></td>
             </tr>`;
     }
