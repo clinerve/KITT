@@ -31,7 +31,7 @@ def test_gaps_and_mixed_sources_are_reported():
     result = inspect_candles(rows, "M1")
     assert result["possible_gap_count"] >= 1
     assert result["source_count"] == 2
-    assert result["quality_score"] == 90
+    assert result["quality_score"] == 85
 
 
 def test_invalid_ohlc_is_failed():
@@ -153,3 +153,13 @@ def test_daily_missing_weekday_is_still_reported_as_a_gap():
     assert result["possible_gap_count"] == 1
     assert result["market_observations"][0]["type"] == "candle_time_discontinuity"
     assert result["status"] == "healthy"
+
+
+def test_time_discontinuity_does_not_reduce_integrity_score():
+    rows = series()
+    rows[2]['timestamp'] = (datetime.fromisoformat(rows[1]['timestamp']) + timedelta(minutes=5)).isoformat()
+    result = inspect_candles(rows, 'M1', check_staleness=False)
+    assert result['possible_gap_count'] == 1
+    assert result['market_observations'][0]['type'] == 'candle_time_discontinuity'
+    assert result['status'] == 'healthy'
+    assert result['quality_score'] == 100
