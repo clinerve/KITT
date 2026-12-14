@@ -569,11 +569,13 @@ def recovery_owner_requirements(
 ) -> dict[str, Any]:
     """Return the strategy whose ledger must pass before market recovery."""
     owner = "LONG" if long_required else "QUICK"
-    owner_ready = long_ready if long_required else quick_ready
+    # Quick and Long can own positions concurrently. The selected owner is
+    # descriptive only; recovery is ready only when both independent ledgers
+    # have reconciled (an inactive strategy reports ready when it has no work).
     return {
         "active_strategy_owner": owner,
-        "active_owner_reconciliation_ready": owner_ready,
-        "quick_reconciliation_required": not long_required,
+        "active_owner_reconciliation_ready": bool(quick_ready and long_ready),
+        "quick_reconciliation_required": True,
         "long_reconciliation_required": long_required,
     }
 
@@ -832,9 +834,9 @@ async def bridge_heartbeat(profile_id: str, payload: BridgeHeartbeatRequest, req
             )
             if not long_activation_known:
                 blockers.append("LONG_ACTIVATION_STATE_UNAVAILABLE")
-            elif owner_requirements["active_strategy_owner"] == "QUICK" and not quick_position_ready:
+            if not quick_position_ready:
                 blockers.append("QUICK_POSITION_RECONCILIATION_REQUIRED")
-            elif owner_requirements["active_strategy_owner"] == "LONG" and not long_ready:
+            if long_required and not long_ready:
                 blockers.append("LONG_POSITION_LEDGER_RECONCILIATION_REQUIRED")
             if not market_open:
                 blockers.append("MARKET_SESSION_NOT_OPEN")
