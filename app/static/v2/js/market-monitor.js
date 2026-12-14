@@ -11,6 +11,7 @@
         limit: 300,
         candles: [],
         snapshot: null,
+        bridgeMarket: null,
         loading: false,
         detailsOpen: false,
         lastRequest: 0,
@@ -178,6 +179,25 @@
 
                 <div class="kitt-market-notice" id="kittMarketLiveStatus">
                     Live polling is stopped. Connect the authenticated KITT MT5 bridge to receive verified market candles.
+                </div>
+
+                <div class="kitt-market-chart-card" id="kittBridgeQuotePanel">
+                    <div class="kitt-market-chart-heading">
+                        <div>
+                            <h3>Authenticated MT5 live quote</h3>
+                            <span id="kittBridgeQuoteSource">Waiting for bridge telemetry</span>
+                        </div>
+                        <span id="kittBridgeQuoteState">Not connected</span>
+                    </div>
+                    <div class="kitt-market-metrics">
+                        <article><span>Bid</span><strong id="kittBridgeBid">—</strong></article>
+                        <article><span>Ask</span><strong id="kittBridgeAsk">—</strong></article>
+                        <article><span>Spread</span><strong id="kittBridgeSpread">—</strong></article>
+                        <article><span>Quote age</span><strong id="kittBridgeQuoteAge">—</strong></article>
+                    </div>
+                    <p class="kitt-market-detail-note" id="kittBridgeQuoteNote">
+                        Live bid/ask values are read directly from the authenticated MT5 heartbeat. They are separate from stored chart candles.
+                    </p>
                 </div>
 
                 <div class="kitt-market-chart-card" id="kittMarketResearchPanel">
@@ -513,6 +533,43 @@
         }
     }
 
+    function renderBridgeQuote() {
+        const bridge = state.bridgeMarket || {};
+        const instrument = (bridge.instruments || []).find(
+            item => item.symbol === state.symbol
+        );
+        const connected = bridge.connected === true;
+        const usable = connected && instrument?.quote_usable === true;
+        const bid = Number(instrument?.bid);
+        const ask = Number(instrument?.ask);
+        const point = Number(instrument?.point);
+        const quotePresent = Number.isFinite(bid) && Number.isFinite(ask) && bid > 0 && ask >= bid;
+        const quoteAge = instrument?.quote_age_seconds;
+
+        setText("kittBridgeQuoteSource",
+            instrument?.broker_symbol
+                ? `MT5 symbol ${instrument.broker_symbol} · authenticated bridge`
+                : "Authenticated MT5 bridge");
+        setText("kittBridgeQuoteState",
+            usable ? "LIVE · FRESH" : quotePresent ? "LAST REPORTED · NOT FRESH" : connected ? "WAITING FOR SYMBOL QUOTE" : "BRIDGE DISCONNECTED");
+        setText("kittBridgeBid", quotePresent ? price(bid) : "Unavailable");
+        setText("kittBridgeAsk", quotePresent ? price(ask) : "Unavailable");
+        setText("kittBridgeSpread",
+            quotePresent && Number.isFinite(point) && point > 0
+                ? `${((ask - bid) / point).toFixed(1)} points`
+                : quotePresent ? price(ask - bid) : "Unavailable");
+        setText("kittBridgeQuoteAge",
+            quoteAge == null ? "Unavailable" : age(quoteAge));
+        setText("kittBridgeQuoteNote",
+            usable
+                ? "Fresh bid/ask received from the paired MT5 terminal. This is a live quote, not a completed candle and not an order instruction."
+                : quotePresent
+                    ? "The last broker quote is shown for diagnostics only. It is stale or the bridge identity is not currently verified; do not use it for a new setup."
+                    : connected
+                        ? (bridge.instrument_errors?.[state.symbol] || "The bridge is connected, but this symbol has not supplied a usable quote yet.")
+                        : "No authenticated MT5 heartbeat is currently available. The panel will populate when the paired terminal reports its next heartbeat.");
+    }
+
     function drawChart() {
         const canvas = $("kittMarketCanvas");
         const empty = $("kittMarketEmpty");
@@ -747,6 +804,8 @@
                 ? (bridgeResult.value.market || {})
                 : null;
             const bridgeConnected = bridgeMarket?.connected === true;
+            state.bridgeMarket = bridgeMarket;
+            renderBridgeQuote();
 
             if (marketResult.status === "rejected") {
                 throw marketResult.reason;
@@ -831,12 +890,10 @@
             }
 
             if (!state.candles.length) {
-                setBadge("No valid candle data", "warning");
-                if (!bridgeConnected) {
-                    setText("kittMarketNotice",
-                        "No candles are stored yet. Pair the selected Headway/Exness demo account and start the KITT read-only MT5 bridge to import verified closed candles."
-                    );
-                }
+                setBadge(bridgeConnected ? "Live quote · Awaiting candles" : "No valid candle data", "warning");
+                setText("kittMarketNotice", bridgeConnected
+                    ? `The MT5 bridge is connected and quote telemetry is available independently. No stored closed candles were found for ${state.symbol} · ${state.timeframe}. KITT needs an MT5 candle batch for this symbol/timeframe before it can draw the chart or run candle-based research.`
+                    : "No candles are stored yet. Connect the paired MT5 terminal and allow it to send closed candle batches.");
             }
 
         } catch (error) {
