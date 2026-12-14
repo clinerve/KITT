@@ -567,17 +567,15 @@
     };
     const feedback = document.getElementById("liveBrokerFeedback");
     try {
-      const [bindingData, integration, bridgeData, quickPermission, pendingData] = await Promise.all([
+      const [bindingData, integration, bridgeData, quickPermission] = await Promise.all([
         getJson("/live-api/profiles/default/broker"),
         getJson("/live-api/status"),
         getJson("/live-api/profiles/default/bridge/status"),
-        getJson("/live-api/profiles/default/quick-execution/permission"),
-        getJson("/live-api/profiles/default/bridge/discovery/pending")
+        getJson("/live-api/profiles/default/quick-execution/permission")
       ]);
       const binding = bindingData.binding || {};
       const pendingHost = document.getElementById("terminalPairingRequests");
       const switchHost = document.getElementById("accountSwitchControls");
-      const pending = pendingData.discoveries || [];
       if (switchHost) {
         switchHost.innerHTML = binding.broker ? `
           <div class="notice" style="margin-top:12px">
@@ -588,17 +586,7 @@
           </div>` : "";
       }
       if (pendingHost) {
-        pendingHost.innerHTML = pending.length ? pending.map(item => `
-          <div class="notice" style="margin-top:10px">
-            <strong>${escapeHtml(item.broker)} · ${escapeHtml(item.account_trade_mode)} account</strong>
-            <div class="metric-note">Login ${escapeHtml(item.account_id)} · ${escapeHtml(item.server_name)}</div>
-            <div class="metric-note">Terminal ${escapeHtml(item.terminal_id)}</div>
-            <div class="metric-note">Expires ${escapeHtml(new Date(item.expires_at).toLocaleString())}</div>
-            <div style="display:flex;gap:8px;margin-top:10px">
-              <button class="btn btn-primary" data-pairing-approve="${escapeHtml(item.request_id)}">Approve this MT5 account</button>
-              <button class="btn btn-secondary" data-pairing-reject="${escapeHtml(item.request_id)}">Reject</button>
-            </div>
-          </div>`).join("") : '<p class="form-help">No pending terminal approval requests. Keep MT5 and the KITT EA running; discovery refreshes automatically.</p>';
+        pendingHost.innerHTML = '<p class="form-help">MT5 terminal identity is paired automatically after authenticated discovery. Telemetry does not require manual approval.</p>';
       }
       updateBridgeSetupCommands();
       setText("liveEnvironmentStatus", "LIVE mode enabled and selectable");
@@ -637,12 +625,12 @@ function renderTrading() {
         )}
         <div class="grid grid-2">
           <section class="card">
-            <div class="card-header"><h3>MT5 account discovery</h3><span class="pill amber">Approval required</span></div>
-            <p class="card-subtitle">Log in to Headway or Exness inside MT5, attach the KITT Telemetry Bridge once, and enable Algo Trading. KITT reads the authenticated terminal identity; no broker password or manual account entry is needed.</p>
+            <div class="card-header"><h3>MT5 account discovery</h3><span class="pill green">Automatic pairing</span></div>
+            <p class="card-subtitle">Log in to your selected Headway or Exness account in MT5 and attach the KITT Telemetry Bridge. KITT automatically verifies and pairs that terminal for telemetry; no dashboard approval, broker password, or manual account entry is needed. Order execution remains separately controlled.</p>
             <div class="notice" id="liveBrokerFeedback" role="status" aria-live="polite">Waiting for the MT5 terminal to report its account identity…</div>
             <div id="accountSwitchControls"></div>
             <div id="terminalPairingRequests" style="margin-top:14px">
-              <p class="form-help">No pending terminal approval requests.</p>
+              <p class="form-help">MT5 telemetry pairs automatically after the EA authenticates the selected broker account. No approval step is required.</p>
             </div>
           </section>
           <section class="card">
@@ -726,38 +714,11 @@ function renderTrading() {
         });
         const result = await response.json();
         if (!response.ok) throw new Error(result.detail || `HTTP ${response.status}`);
-        if (feedback) feedback.textContent = result.message || "Account released. Approve the newly discovered MT5 account when it appears.";
+        if (feedback) feedback.textContent = result.message || "Account released. Log in to the intended MT5 account; KITT will automatically pair its authenticated telemetry.";
         await loadLiveTradingStatus();
       } catch (error) {
         if (feedback) feedback.textContent = `Account switch blocked: ${error.message}`;
         switchAccount.disabled = false;
-      }
-      return;
-    }
-
-    const approvePairing = event.target.closest("[data-pairing-approve]");
-    const rejectPairing = event.target.closest("[data-pairing-reject]");
-    if (approvePairing || rejectPairing) {
-      const button = approvePairing || rejectPairing;
-      const requestId = button.dataset.pairingApprove || button.dataset.pairingReject;
-      const decision = approvePairing ? "approve" : "reject";
-      button.disabled = true;
-      const feedback = document.getElementById("liveBrokerFeedback");
-      try {
-        const response = await fetch(`/live-api/profiles/default/bridge/discovery/${decision}`, {
-          method: "POST",
-          headers: { "Content-Type": "application/json", "Accept": "application/json" },
-          body: JSON.stringify({ request_id: requestId })
-        });
-        const result = await response.json();
-        if (!response.ok) throw new Error(result.detail || `HTTP ${response.status}`);
-        if (feedback) feedback.textContent = decision === "approve"
-          ? "MT5 terminal pairing approved. Waiting for its next authenticated heartbeat."
-          : "MT5 terminal discovery rejected.";
-        await loadLiveTradingStatus();
-      } catch (error) {
-        if (feedback) feedback.textContent = `Pairing decision failed: ${error.message}`;
-        button.disabled = false;
       }
       return;
     }
