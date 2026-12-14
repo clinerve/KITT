@@ -1094,19 +1094,6 @@ def backtest_history_endpoint(
     }
 
 
-@router.get("/research/backtests/{backtest_id}")
-def backtest_details_endpoint(backtest_id: str):
-    result = get_backtest_details(backtest_id)
-
-    if result is None:
-        raise HTTPException(
-            status_code=404,
-            detail="Backtest run not found.",
-        )
-
-    return result
-
-
 # --------------------------------------------------
 # RESEARCH-BACKTEST INTEGRATION
 # --------------------------------------------------
@@ -1164,6 +1151,19 @@ def research_backtest_detail_endpoint(research_run_id: str):
         raise HTTPException(
             status_code=404,
             detail="Research backtest run not found.",
+        )
+
+    return result
+
+
+@router.get("/research/backtests/{backtest_id}")
+def backtest_details_endpoint(backtest_id: str):
+    result = get_backtest_details(backtest_id)
+
+    if result is None:
+        raise HTTPException(
+            status_code=404,
+            detail="Backtest run not found.",
         )
 
     return result
