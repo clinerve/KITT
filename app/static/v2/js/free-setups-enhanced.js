@@ -25,10 +25,9 @@
         })[char]);
 
     const number = value => {
+        if (value === null || value === undefined || value === "") return "—";
         const parsed = Number(value);
-        return Number.isFinite(parsed)
-            ? parsed.toFixed(5)
-            : "—";
+        return Number.isFinite(parsed) && parsed > 0 ? parsed.toFixed(5) : "—";
     };
 
         async function request(url, options = {}) {
@@ -143,12 +142,22 @@
                     hidden
                 ></div>
 
-                <div
-                    id="freeSetupList"
-                    class="kitt-free-setup-list"
-                >
-                    Loading research setups...
-                </div>
+                <section class="kitt-free-qualified">
+                    <div class="kitt-free-history-heading">
+                        <div><h3>Qualified trade plans</h3>
+                        <p>Only fully priced, validated research candidates appear here. WAIT and incomplete records are excluded.</p></div>
+                    </div>
+                    <div id="freeSetupQualified" class="kitt-free-table-scroll">Loading qualified plans...</div>
+                </section>
+
+                <section class="kitt-free-history">
+                    <div class="kitt-free-history-heading">
+                        <div><h3>Research history</h3>
+                        <p>Chronological audit trail. Scroll down to reach the newest research record.</p></div>
+                        <span id="freeSetupHistoryCount">0 records</span>
+                    </div>
+                    <div id="freeSetupList" class="kitt-free-table-scroll" tabindex="0">Loading research history...</div>
+                </section>
 
                 <section
                     id="freeSetupDetail"
@@ -338,70 +347,47 @@
         `;
     }
 
-    function setupCard(item) {
+    function hasCompleteTradePlan(item) {
+        const direction = String(item.direction || "").toUpperCase();
+        const status = String(item.status || "").toUpperCase();
+        const levels = [item.entry_price, item.stop_loss, item.target_1];
+        return ["BUY", "SELL"].includes(direction)
+            && ["PENDING", "ACTIVE"].includes(status)
+            && levels.every(value => value !== null && value !== undefined
+                && value !== "" && Number.isFinite(Number(value)) && Number(value) > 0);
+    }
+
+    function setupTableRow(item) {
         const id = item.id || item.setup_id;
-        const direction = String(
-            item.direction || "WAIT"
-        ).toUpperCase();
-
-        const score = Number(item.score);
-
+        const direction = String(item.direction || "WAIT").toUpperCase();
+        const created = item.created_at || item.candle_timestamp || "—";
         return `
-            <article class="kitt-free-setup-card">
-                <div class="kitt-free-setup-card-top">
-                    <div>
-                        <strong>
-                            ${escapeHTML(item.symbol)}
-                        </strong>
-                        <span>
-                            ${escapeHTML(item.timeframe)}
-                        </span>
-                    </div>
+            <tr data-free-setup-row="${escapeHTML(id)}">
+                <td>${escapeHTML(item.symbol || "—")}</td>
+                <td><strong>${escapeHTML(direction)}</strong></td>
+                <td>${escapeHTML(item.timeframe || "—")}</td>
+                <td>${number(item.entry_price)}</td>
+                <td>${number(item.stop_loss)}</td>
+                <td>${number(item.target_1)}</td>
+                <td>${item.risk_reward_1 == null ? "—" : escapeHTML(item.risk_reward_1) + ":1"}</td>
+                <td>${Number.isFinite(Number(item.score)) ? escapeHTML(item.score) + "/100" : "—"}</td>
+                <td><span class="kitt-free-setup-status" data-status="${escapeHTML(item.status || "UNKNOWN")}">${escapeHTML(item.status || "UNKNOWN")}</span></td>
+                <td>${escapeHTML(created)}</td>
+                <td><button type="button" data-free-setup-id="${escapeHTML(id)}">Inspect</button></td>
+            </tr>`;
+    }
 
-                    <span class="kitt-free-setup-status"
-                        data-status="${escapeHTML(item.status)}">
-                        ${escapeHTML(item.status)}
-                    </span>
-                </div>
-
-                <div class="kitt-free-setup-direction"
-                    data-direction="${escapeHTML(direction)}">
-                    ${escapeHTML(direction)}
-                </div>
-
-                <div class="kitt-free-setup-card-stats">
-                    <div>
-                        <span>Rule score</span>
-                        <strong>
-                            ${Number.isFinite(score)
-                                ? `${score}/100`
-                                : "—"}
-                        </strong>
-                    </div>
-
-                    <div>
-                        <span>Entry reference</span>
-                        <strong>
-                            ${number(item.entry_price)}
-                        </strong>
-                    </div>
-
-                    <div>
-                        <span>Strategy</span>
-                        <strong>
-                            ${escapeHTML(item.strategy_version || "—")}
-                        </strong>
-                    </div>
-                </div>
-
-                <button
-                    type="button"
-                    data-free-setup-id="${escapeHTML(id)}"
-                >
-                    Inspect full setup
-                </button>
-            </article>
-        `;
+    function setupTable(items, emptyText) {
+        if (!items.length) return `<div class="kitt-free-setup-empty">${escapeHTML(emptyText)}</div>`;
+        return `
+            <table class="kitt-free-history-table">
+                <thead><tr>
+                    <th>Instrument</th><th>Direction</th><th>Timeframe</th>
+                    <th>Entry</th><th>Stop loss</th><th>Take profit</th>
+                    <th>R:R</th><th>Score</th><th>Status</th><th>Created</th><th></th>
+                </tr></thead>
+                <tbody>${items.map(setupTableRow).join("")}</tbody>
+            </table>`;
     }
 
         function detailMarkup(item, events = []) {
@@ -688,10 +674,27 @@
                 summary.innerHTML = summaryMarkup(state.setups);
             }
 
+            const qualified = state.setups.filter(hasCompleteTradePlan);
+            const qualifiedContainer = $("freeSetupQualified");
+            if (qualifiedContainer) {
+                qualifiedContainer.innerHTML = setupTable(
+                    [...qualified].sort((a, b) => String(b.created_at || "").localeCompare(String(a.created_at || ""))),
+                    "No fully qualified trade plans are available. KITT will keep analysing rather than publish incomplete entry, stop or target levels."
+                );
+            }
+
+            const chronological = [...state.setups].sort((a, b) =>
+                String(a.created_at || a.candle_timestamp || "").localeCompare(
+                    String(b.created_at || b.candle_timestamp || "")
+                )
+            );
+            const historyCount = $("freeSetupHistoryCount");
+            if (historyCount) historyCount.textContent = chronological.length + " records";
             if (list) {
-                list.innerHTML = state.setups.length
-                    ? state.setups.map(setupCard).join("")
-                    : '<div class="kitt-free-setup-empty">No research setups match these filters.</div>';
+                list.innerHTML = setupTable(
+                    chronological,
+                    "No research history matches these filters."
+                );
             }
 
             showMessage("");
@@ -815,9 +818,10 @@
             const setupButton = event.target.closest(
                 "[data-free-setup-id]"
             );
-
-            if (setupButton) {
-                openDetail(setupButton.dataset.freeSetupId);
+            const setupRow = event.target.closest("[data-free-setup-row]");
+            const setupId = setupButton?.dataset.freeSetupId || setupRow?.dataset.freeSetupRow;
+            if (setupId) {
+                openDetail(setupId);
                 return;
             }
 
