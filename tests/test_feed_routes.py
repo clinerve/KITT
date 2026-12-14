@@ -102,3 +102,25 @@ def test_live_recovery_requires_long_ledger_when_quick_is_ready():
         long_ready=False,
     )
     assert requirements["active_owner_reconciliation_ready"] is False
+
+
+def test_quick_only_recovery_does_not_require_inactive_long_ledger():
+    owner, ready = feed_routes._active_recovery_owner(
+        {"enabled": False, "configured_enabled": False},
+        {"long_trading_required": False},
+        quick_ready=True,
+        long_ready=False,
+    )
+    assert owner == "QUICK"
+    assert ready is True
+
+
+def test_live_quick_only_recovery_does_not_require_inactive_long_ledger():
+    requirements = live_routes.recovery_owner_requirements(
+        long_required=False,
+        quick_ready=True,
+        long_ready=False,
+    )
+    assert requirements["active_owner_reconciliation_ready"] is True
+    assert requirements["quick_reconciliation_required"] is True
+    assert requirements["long_reconciliation_required"] is False
