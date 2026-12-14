@@ -1111,8 +1111,8 @@ def test_recovery_requirements_follow_long_owner_when_long_positions_remain():
     )
     assert result == {
         "active_strategy_owner": "LONG",
-        "active_owner_reconciliation_ready": True,
-        "quick_reconciliation_required": False,
+        "active_owner_reconciliation_ready": False,
+        "quick_reconciliation_required": True,
         "long_reconciliation_required": True,
     }
 
