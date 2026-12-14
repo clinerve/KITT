@@ -25,6 +25,8 @@ input int ExecutionPollSeconds = 1;
 input int MaxExecutionSlippagePoints = 20;
 input long KittMagicNumber = 6121101;
 input int CandleHistoryBars = 300;
+input int CandleBackfillPageBars = 500;
+input int CandleBackfillMaxBars = 20000;
 input int DealHistoryLookbackHours = 2160; // 90-day bootstrap; subsequent recovery uses a durable account cursor.
 input int HttpTimeoutMilliseconds = 10000;
 
@@ -38,6 +40,9 @@ long g_pending_audit_page_time_msc = 0;
 long g_pending_audit_page_ticket = 0;
 bool g_pending_audit_cursor_valid = false;
 datetime g_last_candle_sync = 0;
+int g_candle_backfill_next_shift[2] = {0, 0};
+int g_pending_candle_backfill_next_shift[2] = {0, 0};
+bool g_pending_candle_backfill_valid[2] = {false, false};
 datetime g_last_signal_poll = 0;
 datetime g_last_execution_poll = 0;
 datetime g_last_heartbeat_success = 0;
@@ -283,17 +288,80 @@ string BuildInstrumentSnapshot(const string canonical_symbol, const string broke
       "}";
 }
 
+string DealHistoryCursorPrefix();
+
+int CandleBackfillMaximumShift()
+{
+   int latest_bars = MathMax(30, MathMin(CandleHistoryBars, 500));
+   int maximum_history = MathMax(500, MathMin(CandleBackfillMaxBars, 50000));
+   return latest_bars + maximum_history + 1;
+}
+
+int LoadCandleBackfillCursor(const int symbol_index)
+{
+   if(symbol_index < 0 || symbol_index > 1)
+      return -1;
+   if(g_candle_backfill_next_shift[symbol_index] > 0)
+      return g_candle_backfill_next_shift[symbol_index];
+
+   int first_shift = MathMax(30, MathMin(CandleHistoryBars, 500)) + 1;
+   string prefix = DealHistoryCursorPrefix();
+   if(prefix == "")
+      return first_shift;
+   string key = prefix + (symbol_index == 0 ? "_CB_EU" : "_CB_XA");
+   if(GlobalVariableCheck(key))
+   {
+      int saved_shift = (int)GlobalVariableGet(key);
+      if(saved_shift == -1)
+         g_candle_backfill_next_shift[symbol_index] = -1;
+      else if(saved_shift >= first_shift && saved_shift <= CandleBackfillMaximumShift())
+         g_candle_backfill_next_shift[symbol_index] = saved_shift;
+   }
+   if(g_candle_backfill_next_shift[symbol_index] == 0)
+      g_candle_backfill_next_shift[symbol_index] = first_shift;
+   return g_candle_backfill_next_shift[symbol_index];
+}
+
+void PersistCandleBackfillCursors()
+{
+   string prefix = DealHistoryCursorPrefix();
+   if(prefix == "")
+      return;
+   for(int i = 0; i < 2; i++)
+   {
+      if(!g_pending_candle_backfill_valid[i])
+         continue;
+      int next_shift = g_pending_candle_backfill_next_shift[i];
+      if(next_shift > CandleBackfillMaximumShift())
+         next_shift = -1;
+      string key = prefix + (i == 0 ? "_CB_EU" : "_CB_XA");
+      if(GlobalVariableSet(key, (double)next_shift) == 0)
+      {
+         Print("KITT bridge: historical candle cursor was not persisted; page will be replayed.");
+         continue;
+      }
+      GlobalVariablesFlush();
+      g_candle_backfill_next_shift[i] = next_shift;
+      g_pending_candle_backfill_valid[i] = false;
+   }
+}
+
 string BuildCandleBatch(const string canonical_symbol,
                         const string broker_symbol,
                         const ENUM_TIMEFRAMES timeframe,
-                        const string timeframe_name)
+                        const string timeframe_name,
+                        const int start_position = 1,
+                        const int requested_count = 0,
+                        const int backfill_symbol_index = -1)
 {
    if(broker_symbol == "" || !SymbolSelect(broker_symbol, true))
       return "";
 
+   int bars_to_copy = (requested_count > 0 ? requested_count : CandleHistoryBars);
+   bars_to_copy = MathMax(30, MathMin(bars_to_copy, 500));
    MqlRates rates[];
    ArraySetAsSeries(rates, false);
-   int copied = CopyRates(broker_symbol, timeframe, 1, CandleHistoryBars, rates);
+   int copied = CopyRates(broker_symbol, timeframe, start_position, bars_to_copy, rates);
    if(copied < 30)
       return "";
 
@@ -304,6 +372,7 @@ string BuildCandleBatch(const string canonical_symbol,
    if(utc_now <= 0)
       return "";
 
+   bool page_integrity = true;
    for(int i = 0; i < copied; i++)
    {
       // MT5 history can contain a malformed bar with a far-future server
@@ -319,7 +388,10 @@ string BuildCandleBatch(const string canonical_symbol,
          !MathIsValidNumber((double)rates[i].tick_volume) ||
          rates[i].high < MathMax(MathMax(rates[i].open, rates[i].close), rates[i].low) ||
          rates[i].low > MathMin(MathMin(rates[i].open, rates[i].close), rates[i].high))
+      {
+         page_integrity = false;
          continue;
+      }
 
       previous_timestamp = utc_timestamp;
       if(emitted > 0)
@@ -338,6 +410,13 @@ string BuildCandleBatch(const string canonical_symbol,
 
    if(emitted < 30)
       return "";
+
+   if(backfill_symbol_index >= 0 && backfill_symbol_index < 2 &&
+      copied == bars_to_copy && page_integrity)
+   {
+      g_pending_candle_backfill_next_shift[backfill_symbol_index] = start_position + copied;
+      g_pending_candle_backfill_valid[backfill_symbol_index] = true;
+   }
 
    return "{" +
       "\"symbol\":\"" + canonical_symbol + "\"," +
@@ -1018,6 +1097,8 @@ string BuildHeartbeatPayload(const bool include_candles)
    // checkpoint prepared by a previous failed heartbeat.
    g_pending_deal_cursor_valid = false;
    g_pending_audit_cursor_valid = false;
+   for(int cursor_index = 0; cursor_index < 2; cursor_index++)
+      g_pending_candle_backfill_valid[cursor_index] = false;
 
    bool terminal_connected = (bool)TerminalInfoInteger(TERMINAL_CONNECTED);
    long actual_login = AccountInfoInteger(ACCOUNT_LOGIN);
@@ -1061,6 +1142,19 @@ string BuildHeartbeatPayload(const bool include_candles)
          {
             string batch = BuildCandleBatch(canonical, broker_symbol, timeframes[tf], timeframe_names[tf]);
             AppendJsonItem(candle_batches, batch, candle_count);
+         }
+         // Backfill M5 independently from the latest 300-bar window. Each
+         // accepted heartbeat advances one bounded 500-bar page per symbol.
+         // A short/partial MT5 history response is replayed, never skipped.
+         int backfill_shift = LoadCandleBackfillCursor(symbol_index);
+         if(backfill_shift > 0)
+         {
+            int page_size = MathMax(30, MathMin(CandleBackfillPageBars, 500));
+            string history_page = BuildCandleBatch(
+               canonical, broker_symbol, PERIOD_M5, "M5",
+               backfill_shift, page_size, symbol_index
+            );
+            AppendJsonItem(candle_batches, history_page, candle_count);
          }
       }
    }
@@ -1269,6 +1363,7 @@ bool SendHeartbeat()
 
    // Advance only after the server accepted and persisted this exact batch.
    // A crash before this point causes an idempotent replay on the next heartbeat.
+   PersistCandleBackfillCursors();
    PersistDealHistoryCursor();
    // Audit progress is independent and advances only after this same accepted heartbeat.
    PersistDealHistoryAuditCursor();
