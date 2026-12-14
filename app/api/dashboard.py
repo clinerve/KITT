@@ -14,6 +14,7 @@ from app.services.market_data import (
 )
 from app.services.intelligence import run_market_analysis
 from app.live.accounts import get_profile_broker
+from app.live.bridge import get_bridge_status
 
 
 router = APIRouter(
@@ -55,6 +56,11 @@ def dashboard_overview():
         database = get_database_health()
         datasets = get_market_data_summary()
         database_summary = get_database_summary()
+        bridge = get_bridge_status("default")
+        bridge_authenticated = (
+            bridge.get("connected") is True
+            and bridge.get("authenticated") is True
+        )
 
         return {
             "status": "success",
@@ -68,7 +74,12 @@ def dashboard_overview():
             "environment": {
                 "mode": "demo",
                 "live_execution_enabled": False,
-                "market_feed_connected": False,
+                "market_feed_connected": bridge_authenticated,
+                "market_feed_provider": "mt5_ea" if bridge_authenticated else None,
+                "market_feed_account": (
+                    f"{bridge.get('broker')} · {bridge.get('server')}"
+                    if bridge_authenticated else None
+                ),
             },
         }
 
@@ -144,11 +155,15 @@ def dashboard_market_analysis(
     )
 
     try:
+        binding = get_profile_broker("default")
+        broker = str(binding.get("broker") or "").strip().lower()
+        account_id = str(binding.get("account_id") or "").strip()
+        paired_source = f"mt5_ea:{broker}:{account_id}" if broker in {"headway", "exness"} and account_id else None
+        if source and source != paired_source:
+            raise HTTPException(status_code=409, detail="Requested analysis source is not the paired MT5 account.")
         result = run_market_analysis(
-            symbol=symbol,
-            timeframe=timeframe,
-            limit=limit,
-            source=source,
+            symbol=symbol, timeframe=timeframe, limit=limit,
+            source=paired_source,
         )
 
         return {
