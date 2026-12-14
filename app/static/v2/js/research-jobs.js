@@ -68,6 +68,13 @@
       }
     });
     refresh(root).catch(error => { root.querySelector("[data-jobs-message]").textContent = error.message; });
+    if (root.dataset.polling !== "true") {
+      root.dataset.polling = "true";
+      window.setInterval(() => {
+        if (!document.body.contains(root)) return;
+        refresh(root).catch(() => {});
+      }, 7000);
+    }
   }
 
   async function refresh(root) {
@@ -87,14 +94,61 @@
       '</td></tr>').join("") + '</tbody></table></div>';
   }
 
+  const phaseLabels = {
+    market_data: "Market data",
+    data_quality: "Data quality",
+    market_analysis: "Market analysis",
+    multi_timeframe: "Multi-timeframe context",
+    feed_status: "Feed status",
+    dataset_summary: "Dataset summary",
+    evidence_assessment: "Evidence assessment",
+    finalize: "Final report"
+  };
+  const statusLabel = value => ({
+    queued: "Queued", retry_wait: "Waiting to retry", running: "In progress",
+    completed: "Completed", failed: "Failed", cancelled: "Cancelled"
+  }[String(value || "").toLowerCase()] || "Unknown");
+  const dateLabel = value => {
+    if (!value) return "—";
+    const date = new Date(value);
+    return Number.isNaN(date.getTime()) ? "—" : date.toLocaleString();
+  };
+  const shortId = value => String(value || "").split("-")[0] || "—";
+
   async function showDetail(root, id) {
     const job = await request("/" + encodeURIComponent(id));
+    const checkpoint = job.checkpoint && typeof job.checkpoint === "object" ? job.checkpoint : {};
+    const completed = Array.isArray(checkpoint.completed_phases) ? checkpoint.completed_phases : [];
+    const current = phaseLabels[checkpoint.phase] || (job.status === "completed" ? "Research finished" : "Awaiting worker");
+    const phases = Object.entries(phaseLabels).map(([key, label]) =>
+      '<li class="' + (completed.includes(key) ? "complete" : key === checkpoint.phase ? "current" : "") + '">' +
+      '<span>' + esc(label) + '</span><strong>' + (completed.includes(key) ? "Done" : key === checkpoint.phase ? "Current" : "Pending") + '</strong></li>'
+    ).join("");
+    const result = job.result && typeof job.result === "object" ? job.result : {};
+    const resultSummary = [
+      ["Research result", result.status || (job.status === "completed" ? "Completed" : "Not available")],
+      ["Candles analysed", result.candles_analyzed ?? result.candles_count],
+      ["Evidence score", result.evidence_score],
+      ["Setup", result.setup?.side || result.setup_candidate?.side]
+    ].filter(([, value]) => value !== undefined && value !== null && value !== "");
     root.querySelector("[data-jobs-detail]").innerHTML =
-      '<details open class="notice"><summary>Job ' + esc(job.job_id) + ' · ' + esc(job.status) +
-      '</summary><p>Created: ' + esc(job.created_at) + '</p><p>Updated: ' + esc(job.updated_at) +
-      '</p><p>Checkpoint: ' + esc(JSON.stringify(job.checkpoint)) + '</p><p>Error: ' +
-      esc(job.error || "None") + '</p><p>Attempts recorded: ' + esc(job.attempt_history.length) +
-      '</p><p>Research only · Broker orders disabled.</p></details>';
+      '<section class="notice research-job-detail"><div class="card-header"><div><strong>' +
+      esc(job.symbol) + ' · ' + esc(job.timeframe) + ' research</strong><p class="card-subtitle">Job ' +
+      esc(shortId(job.job_id)) + ' · ' + esc(statusLabel(job.status)) + '</p></div><span class="pill">' +
+      esc(statusLabel(job.status)) + '</span></div>' +
+      '<div class="grid grid-3"><article class="metric-card"><span>Attempt</span><strong>' +
+      esc(job.attempts) + ' / ' + esc(job.max_attempts) + '</strong></article><article class="metric-card"><span>Current stage</span><strong>' +
+      esc(current) + '</strong></article><article class="metric-card"><span>Stages completed</span><strong>' +
+      esc(completed.length) + ' / 8</strong></article></div>' +
+      '<div class="research-job-section"><strong>Research progress</strong><ol class="research-phase-list">' + phases + '</ol></div>' +
+      '<div class="research-job-section"><strong>Job information</strong><p>Created: ' + esc(dateLabel(job.created_at)) +
+      '</p><p>Last updated: ' + esc(dateLabel(job.updated_at)) + '</p><p>Worker: ' +
+      esc(job.worker_id || "Awaiting worker") + '</p></div>' +
+      (resultSummary.length ? '<div class="research-job-section"><strong>Result summary</strong><div class="grid grid-2">' +
+        resultSummary.map(([label, value]) => '<article class="metric-card"><span>' + esc(label) + '</span><strong>' + esc(value) + '</strong></article>').join("") +
+        '</div></div>' : '') +
+      (job.error ? '<p class="notice danger"><strong>Issue:</strong> ' + esc(job.error) + '</p>' : '') +
+      '<p class="form-help">Research only · Broker orders disabled. Internal checkpoint data is intentionally hidden.</p></section>';
   }
 
   const observer = new MutationObserver(mount);
