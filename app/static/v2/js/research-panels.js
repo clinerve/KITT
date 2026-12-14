@@ -348,12 +348,14 @@
       const data = await request(
         `/research-api/setups/${encodeURIComponent(setupId)}/events`
       );
-      target.innerHTML = `<ul class="kr-findings">
+      target.innerHTML = `<div class="kr-event-list">
         ${(data.items || []).map(event => `
-          <li>${escapeHTML(event.previous_status || "Created")}
-          → ${escapeHTML(event.new_status)} — ${escapeHTML(event.reason)}
-          <small>${escapeHTML(event.created_at)}</small></li>`).join("")}
-      </ul>`;
+          <article class="kr-event">
+            <strong>${escapeHTML(event.new_status || "Status updated")}</strong>
+            <p>${escapeHTML(event.reason || "Research lifecycle event")}</p>
+            <small>${event.created_at ? escapeHTML(new Date(event.created_at).toLocaleString()) : "Time unavailable"}</small>
+          </article>`).join("")}
+      </div>`;
     } catch (error) {
       target.innerHTML = message(error.message, "error");
     }
@@ -381,23 +383,19 @@
 
     const text = page.innerText.toLowerCase();
     const isAnalysis = text.includes("market analysis");
-    const isSetups = text.includes("free setups");
-
-    if (!isAnalysis && !isSetups) return;
+    if (!isAnalysis) return;
 
     const existing = document.getElementById(ROOT);
     if (existing) return;
 
     page.insertAdjacentHTML(
       "beforeend",
-      isAnalysis ? marketAnalysisMarkup() : setupsMarkup()
+      marketAnalysisMarkup()
     );
 
     bind(document.getElementById(ROOT));
-    if (isAnalysis) {
-      loadMultiTimeframe();
-      loadQuality();
-    }
+    loadMultiTimeframe();
+    loadQuality();
   }
 
   function start() {
