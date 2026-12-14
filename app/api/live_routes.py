@@ -418,10 +418,10 @@ def read_profile_broker(profile_id: str = DEFAULT_PROFILE_ID):
 def select_profile_broker(profile_id: str, payload: BrokerBindingRequest):
     # Account identity must originate from the authenticated MT5 terminal.
     # Keep this legacy route fail-closed rather than allowing manual binding
-    # to bypass terminal discovery and explicit local approval.
+    # to bypass signed terminal discovery and automatic identity pairing.
     raise HTTPException(
         status_code=409,
-        detail="Manual broker binding is disabled. Log in through MT5 and approve its signed terminal discovery in the local KITT dashboard.",
+        detail="Manual broker binding is disabled. Log in through MT5 and allow its signed terminal discovery; KITT automatically pairs the verified account for telemetry.",
     )
 
 
@@ -433,7 +433,7 @@ def clear_profile_broker(profile_id: str):
     except ValueError as error:
         raise HTTPException(status_code=409, detail=str(error)) from error
     return {"status": "success", "binding": binding,
-            "message": "Broker binding released. Approve the newly discovered MT5 account to pair it."}
+            "message": "Broker binding released. Log in to the intended MT5 account; KITT will automatically pair its authenticated terminal discovery for telemetry."}
 
 
 @router.get("/profiles/{profile_id}/quick-execution/permission")
