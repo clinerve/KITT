@@ -245,7 +245,7 @@ getBridgeMarketStatus(profileId = "default", options = {}) {
             );
 
             return request(
-                `/analysis/${symbol}/${timeframe}?limit=${safeLimit}`,
+                `/intelligence/${symbol}/${timeframe}?limit=${safeLimit}`,
                 options
             );
         },
