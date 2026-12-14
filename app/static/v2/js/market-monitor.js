@@ -179,7 +179,7 @@
                 </div>
 
                 <div class="kitt-market-notice" id="kittMarketLiveStatus">
-                    Live polling is stopped. Connect the authenticated KITT MT5 bridge to receive verified market candles.
+                    Starting the read-only market monitor…
                 </div>
 
                 <div class="kitt-market-chart-card" id="kittBridgeQuotePanel">
@@ -762,7 +762,10 @@
     async function loadMarket(options = {}) {
         if (!window.KITTApi) return;
         if (state.loading) {
-            if (options.forceScan || options.scanIfNew) state.pendingRefresh = options;
+            if (options.forceScan || options.scanIfNew) {
+                state.pendingRefresh = options;
+                setText("kittMarketLiveStatus", "Live monitor active · finishing the current refresh before running the latest candle scan...");
+            }
             return;
         }
 
@@ -781,7 +784,7 @@
 
         try {
             if (options.monitor) {
-                setText("kittMarketLiveStatus", "Polling KITT's stored market feed and authenticated MT5 bridge...");
+                setText("kittMarketLiveStatus", "Live polling active · checking stored candles and authenticated MT5 telemetry...");
             }
 
             const results = await Promise.allSettled([
@@ -884,14 +887,14 @@
                 if (bridgeConnected) {
                     const quote = (bridgeMarket.instruments || []).find(item => item.symbol === state.symbol);
                     setText("kittMarketLiveStatus",
-                        `MT5 bridge connected · ${state.symbol} · ${quote?.quote_usable ? "live quote verified" : "waiting for fresh quote"} · refreshed ${new Date().toLocaleTimeString()}`
+                        `Live polling active · MT5 bridge connected · ${state.symbol} · ${quote?.quote_usable ? "live quote verified" : "waiting for fresh quote"} · refreshed ${new Date().toLocaleTimeString()}`
                     );
                 } else {
                     const reason = bridgeMarket?.instrument_errors?.[state.symbol]
                         || bridgeMarket?.blocked_reason
                         || "No authenticated MT5 bridge heartbeat has been received.";
                     setText("kittMarketLiveStatus",
-                        `MT5 bridge not connected · ${reason} · Stored candles are shown when available.`
+                        `Live polling active · MT5 bridge telemetry unavailable: ${reason} · KITT continues refreshing verified stored candles; live quotes remain unavailable.`
                     );
                 }
             }
@@ -982,7 +985,7 @@
                 if (!document.hidden) {
                     loadMarket({ monitor: true, scanIfNew: true });
                 }
-            }, 60000);
+            }, 15000);
         });
 
         liveStop?.addEventListener("click", () => {
