@@ -68,6 +68,29 @@ def _levels(swings: dict[str, Any], close: float, atr: float | None) -> dict[str
     }
 
 
+def _price_gap_events(candles: list[dict[str, Any]], atr: float | None) -> list[dict[str, Any]]:
+    events = []
+    for index in range(1, len(candles)):
+        previous, current = candles[index - 1], candles[index]
+        previous_close, opening = float(previous['close']), float(current['open'])
+        displacement = opening - previous_close
+        if displacement == 0:
+            continue
+        size = abs(displacement)
+        size_atr = size / atr if atr and atr > 0 else None
+        direction = 'bullish' if displacement > 0 else 'bearish'
+        lower, upper = sorted((previous_close, opening))
+        later = candles[index + 1:]
+        if direction == 'bullish':
+            extreme = min((float(item['low']) for item in later), default=None)
+            fill_state = 'untouched' if extreme is None or extreme >= upper else 'partially_filled' if extreme > lower else 'fully_filled'
+        else:
+            extreme = max((float(item['high']) for item in later), default=None)
+            fill_state = 'untouched' if extreme is None or extreme <= lower else 'partially_filled' if extreme < upper else 'fully_filled'
+        events.append({'timestamp': current.get('timestamp'), 'direction': direction, 'previous_close': previous_close, 'next_open': opening, 'zone_low': lower, 'zone_high': upper, 'size': size, 'size_atr': round(size_atr, 4) if size_atr is not None else None, 'magnitude': 'large' if size_atr is not None and size_atr >= 0.5 else 'moderate' if size_atr is not None and size_atr >= 0.1 else 'small_or_unscaled', 'fill_state': fill_state, 'interpretation': 'Observed close-to-open displacement; no synthetic candle or interpolated price was added.'})
+    return events[-20:]
+
+
 def analyse_live_price_action(
     candles: list[dict[str, Any]],
     swing_window: int = 3,
@@ -113,6 +136,7 @@ def analyse_live_price_action(
         regime = {"status": "invalid_data", "regime": "unknown", "error": str(exc)[:200]}
 
     levels = _levels(swings, close, atr)
+    price_gaps = _price_gap_events(confirmed, atr)
     sweep_analysis = analyse_liquidity_sweeps(
         confirmed,
         start_index=max(0, len(confirmed) - 30),
@@ -127,6 +151,8 @@ def analyse_live_price_action(
         "regime": regime,
         "atr": atr,
         "levels": levels,
+        "price_gaps": price_gaps,
+        "price_gap_count": len(price_gaps),
         "recent_sweeps": recent_sweeps,
         "sweep_context": {
             "status": sweep_analysis.get("status"),
