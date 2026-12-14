@@ -1290,6 +1290,52 @@ def test_terminal_reconnect_and_restart_reuses_original_lease_without_duplicate_
     assert row["delivery_count"] == 2
 
 
+def test_long_close_management_remains_deliverable_after_runtime_is_disabled(
+    command_db, demo_account, monkeypatch,
+):
+    from app.services import long_trading_ownership as long_owner
+
+    monkeypatch.setattr(
+        long_owner, "read_long_trading_activation",
+        lambda profile_id: {"enabled": False, "configured_enabled": False},
+    )
+    monkeypatch.setattr(
+        "app.live.protective_stops.audit_protective_stops",
+        lambda *args, **kwargs: {"status": "clear", "complete": True, "blockers": []},
+    )
+    monkeypatch.setattr(
+        commands, "evaluate_account_wide_risk",
+        lambda *args, **kwargs: {"status": "clear", "new_positions_allowed": True, "blockers": []},
+    )
+    command_id = "c0ffee00112233445566778899aabbcc"
+    with command_db() as db:
+        db.execute(
+            """INSERT INTO mt5_execution_commands
+            (command_id,profile_id,signal_id,broker,account_id,server_name,
+             command_type,position_ticket,position_identifier,close_volume,
+             position_magic,position_comment,owner_strategy,long_account_id,
+             symbol,direction,volume,entry_price,max_entry_deviation,stop_loss,
+             take_profit,risk_percent,risk_cash,estimated_margin,state,
+             expires_at,created_at,updated_at)
+            VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)""",
+            (
+                command_id,"profile-a","position:99031:"+command_id,
+                "HEADWAY","12345","Headway-Demo","CLOSE","99031","99031",0.05,
+                7654321,"KL0123456789:abcdef123456","LONG","KL0123456789",
+                "EURUSD","BUY",0.10,1.1010,0.0,1.0990,1.1030,0.0,0.0,0.0,
+                "QUEUED",(datetime.now(timezone.utc)+timedelta(minutes=1)).isoformat(),
+                datetime.now(timezone.utc).isoformat(),datetime.now(timezone.utc).isoformat(),
+            ),
+        )
+
+    result = commands.poll_demo_execution_commands("profile-a", terminal_id="terminal-long")
+    assert result["count"] == 1
+    assert result["commands"][0]["command_id"] == command_id
+    assert result["commands"][0]["command_type"] == "CLOSE"
+    assert result["commands"][0]["owner_strategy"] == "LONG"
+    assert result["commands"][0]["close_volume"] == pytest.approx(0.05)
+
+
 def test_live_modify_remains_deliverable_after_all_entry_permissions_are_off(command_db, monkeypatch):
     _configure_live_terminal(monkeypatch)
     with pytest.raises(ValueError, match="Real-account execution is disabled"):
