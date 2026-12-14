@@ -111,7 +111,7 @@ def test_snapshot_reports_stale_candle(monkeypatch):
     assert result["latest_candle_age_seconds"] > 3600
 
 
-def test_snapshot_keeps_quote_fields_unavailable(monkeypatch):
+def test_snapshot_without_paired_bridge_keeps_quotes_unavailable_but_reports_candle_volume(monkeypatch):
     monkeypatch.setattr(
         market_snapshot,
         "get_market_data",
@@ -131,7 +131,8 @@ def test_snapshot_keeps_quote_fields_unavailable(monkeypatch):
     assert result["quote"]["bid"] is None
     assert result["quote"]["ask"] is None
     assert result["quote"]["spread"] is None
-    assert result["quote"]["tick_volume"] is None
+    assert result["quote"]["tick_volume"] == 100
+    assert result["quote"]["tick_volume_time"] == result["latest_candle_timestamp"]
 
 
 def test_snapshot_marks_old_provider_check_as_stale(monkeypatch):
