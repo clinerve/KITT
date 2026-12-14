@@ -212,6 +212,7 @@ def build_market_snapshot(
         "provider_checked_at": provider_checked_at,
         "provider_age_seconds": provider_age,
         "provider_stale_threshold_seconds": provider_threshold,
+        "provider_details": (latest_feed.get("details") or {} if latest_feed else {}),
         "provider_message": (
             latest_feed.get("message")
             if latest_feed
