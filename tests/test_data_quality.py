@@ -92,6 +92,39 @@ def test_staleness_can_be_excluded_from_integrity_assessment():
     assert result["staleness_checked"] is False
     assert result["stale_threshold_seconds"] is None
 
+
+def test_intraday_weekend_closure_is_not_reported_as_missing_candles():
+    rows = []
+    for stamp in (
+        datetime(2026, 12, 4, 21, 59, tzinfo=timezone.utc),
+        datetime(2026, 12, 6, 22, 0, tzinfo=timezone.utc),
+        datetime(2026, 12, 6, 22, 1, tzinfo=timezone.utc),
+    ):
+        rows.append({
+            "timestamp": stamp.isoformat(), "open": 1.1, "high": 1.2,
+            "low": 1.0, "close": 1.15, "volume": 10,
+        })
+    result = inspect_candles(rows, "M1", check_staleness=False)
+    assert result["possible_gap_count"] == 0
+    assert result["status"] == "healthy"
+
+
+def test_intraday_active_session_gap_is_still_reported():
+    rows = [
+        {
+            "timestamp": stamp.isoformat(), "open": 1.1, "high": 1.2,
+            "low": 1.0, "close": 1.15, "volume": 10,
+        }
+        for stamp in (
+            datetime(2026, 12, 7, 10, 0, tzinfo=timezone.utc),
+            datetime(2026, 12, 7, 10, 1, tzinfo=timezone.utc),
+            datetime(2026, 12, 7, 10, 6, tzinfo=timezone.utc),
+        )
+    ]
+    result = inspect_candles(rows, "M1", check_staleness=False)
+    assert result["possible_gap_count"] == 1
+    assert result["status"] == "warning"
+
 def test_daily_weekend_closure_is_not_reported_as_missing_candles():
     rows = []
     # Thursday, Friday, then Monday: the weekend is a normal FX closure.
