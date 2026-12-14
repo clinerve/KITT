@@ -1,4 +1,4 @@
-"""Durable, approval-gated MT5 terminal discovery and profile pairing."""
+"""Automatic authenticated MT5 terminal discovery and safe profile pairing."""
 from __future__ import annotations
 
 import json
@@ -76,55 +76,53 @@ def create_terminal_discovery(profile_id: str, identity: dict[str, Any]) -> dict
         raise ValueError("A stable MT5 terminal ID is required.")
     if not server_name or len(server_name) > 120 or mode not in {"DEMO", "CONTEST", "REAL", "UNKNOWN"} or platform != "MT5":
         raise ValueError("MT5 server, account mode and platform identity are invalid.")
-    # Repeated startup discovery from the already pinned terminal is idempotent.
-    from app.live.accounts import get_profile_broker_binding
+    # MT5 is the source of truth for terminal identity. Automatically pin the
+    # authenticated terminal on first connection, or complete an existing
+    # manually selected broker/account binding when its terminal ID is absent.
+    # Never replace a different account or an already pinned terminal here.
+    from app.live.accounts import bind_profile_broker, get_profile_broker_binding
     binding = get_profile_broker_binding(profile_id)
-    if (
-        binding.get("broker") == broker
-        and str(binding.get("account_id") or "") == account_id
-        and str(binding.get("server_name") or "").casefold() == server_name.casefold()
-        and str(binding.get("terminal_id") or "") == terminal_id
-    ):
-        return {
-            "request_id": "", "profile_id": profile_id, "broker": broker,
-            "account_id": account_id, "terminal_id": terminal_id,
-            "server_name": server_name, "account_trade_mode": mode,
-            "platform": platform, "state": "APPROVED",
-            "already_paired": True,
-        }
-    now = _now()
-    now_iso = now.isoformat()
-    expires = (now + timedelta(minutes=DISCOVERY_TTL_MINUTES)).isoformat()
-    request_id = secrets.token_hex(24)
+    if binding.get("broker"):
+        same_account = (
+            binding.get("broker") == broker
+            and str(binding.get("account_id") or "") == account_id
+            and (
+                not str(binding.get("server_name") or "").strip()
+                or str(binding.get("server_name")).casefold() == server_name.casefold()
+            )
+        )
+        pinned_terminal = str(binding.get("terminal_id") or "").strip()
+        if not same_account:
+            raise ValueError(
+                "The authenticated MT5 account differs from the account selected in KITT. "
+                "Telemetry is blocked until the account is deliberately switched."
+            )
+        if pinned_terminal and pinned_terminal != terminal_id:
+            raise ValueError(
+                "The authenticated MT5 terminal differs from the terminal already paired "
+                "to this KITT profile. Account-switch safeguards must be completed first."
+            )
+
+    paired = bind_profile_broker(
+        profile_id, broker, account_id, replace_existing=False,
+        server_name=server_name, terminal_id=terminal_id,
+    )
+    now_iso = _now().isoformat()
+    audit_id = secrets.token_hex(24)
     with get_connection() as db:
-        _expire_pending(db, now_iso)
-        existing = db.execute("""
-            SELECT request_id, profile_id, broker, account_id, terminal_id, server_name,
-                   account_trade_mode, state, expires_at
-            FROM live_terminal_discoveries
-            WHERE profile_id=? AND broker=? AND account_id=? AND terminal_id=?
-              AND server_name=? AND state='PENDING' AND expires_at>?
-            ORDER BY created_at DESC LIMIT 1
-        """, (profile_id, broker, account_id, terminal_id, server_name, now_iso)).fetchone()
-        if existing:
-            return dict(existing)
-        db.execute("""
-            INSERT INTO live_terminal_discoveries
-            (request_id,profile_id,broker,account_id,terminal_id,server_name,
-             account_trade_mode,platform,state,created_at,expires_at)
-            VALUES (?,?,?,?,?,?,?,?,'PENDING',?,?)
-        """, (request_id, profile_id, broker, account_id, terminal_id, server_name,
-              mode, platform, now_iso, expires))
         db.execute("""
             INSERT INTO live_terminal_pairing_audit
             (profile_id,request_id,event,broker,account_id,terminal_id,server_name,created_at)
-            VALUES (?,?, 'DISCOVERED',?,?,?,?,?)
-        """, (profile_id, request_id, broker, account_id, terminal_id, server_name, now_iso))
+            VALUES (?,?, 'AUTO_PAIRED',?,?,?,?,?)
+        """, (profile_id, audit_id, broker, account_id, terminal_id, server_name, now_iso))
     return {
-        "request_id": request_id, "profile_id": profile_id, "broker": broker,
+        "request_id": "", "profile_id": profile_id, "broker": broker,
         "account_id": account_id, "terminal_id": terminal_id,
         "server_name": server_name, "account_trade_mode": mode,
-        "platform": platform, "state": "PENDING", "expires_at": expires,
+        "platform": platform, "state": "APPROVED",
+        "already_paired": bool(binding.get("terminal_id")),
+        "auto_paired": True,
+        "binding": paired,
     }
 
 
