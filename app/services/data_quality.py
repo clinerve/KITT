@@ -27,6 +27,35 @@ def _finite(value: Any) -> float:
     return result
 
 
+def _forex_trading_seconds_between(start: datetime, end: datetime) -> float:
+    """Elapsed FX session time, excluding the normal Friday/Saturday/Sunday closure."""
+    cursor = start
+    active_seconds = 0.0
+    while cursor < end:
+        weekday = cursor.weekday()
+        if weekday == 5 or (weekday == 6 and cursor.hour < 22) or (weekday == 4 and cursor.hour >= 22):
+            days_until_sunday = (6 - weekday) % 7
+            reopen = (cursor + timedelta(days=days_until_sunday)).replace(
+                hour=22, minute=0, second=0, microsecond=0
+            )
+            if reopen <= cursor:
+                reopen += timedelta(days=7)
+            cursor = min(end, reopen)
+            continue
+        if weekday == 4:
+            boundary = cursor.replace(hour=22, minute=0, second=0, microsecond=0)
+        else:
+            boundary = (cursor + timedelta(days=1)).replace(
+                hour=0, minute=0, second=0, microsecond=0
+            )
+        step_end = min(end, boundary)
+        if step_end <= cursor:
+            break
+        active_seconds += (step_end - cursor).total_seconds()
+        cursor = step_end
+    return active_seconds
+
+
 def inspect_candles(
     candles: list[dict],
     timeframe: str,
@@ -96,7 +125,11 @@ def inspect_candles(
     gap_count = 0
     for previous, current in zip(unique_ordered, unique_ordered[1:]):
         elapsed = (current - previous).total_seconds()
-        if elapsed <= interval * 1.5:
+        effective_elapsed = (
+            _forex_trading_seconds_between(previous, current)
+            if timeframe not in {"D1", "W1"} else elapsed
+        )
+        if effective_elapsed <= interval * 1.5:
             continue
         if timeframe == "D1":
             # FX daily candles do not print on Saturday or Sunday. Count only
