@@ -79,18 +79,21 @@ def initialize_research_schema() -> None:
                 "ALTER TABLE strategy_candidates ADD COLUMN candidate_id TEXT"
             )
 
-        conn.execute(
-            """
-            UPDATE strategy_candidates
-            SET candidate_id = CAST(id AS TEXT)
-            WHERE candidate_id IS NULL OR candidate_id = ''
-            """
-        )
+        # Establish the parent-key uniqueness before touching the parent
+        # table. Existing child tables may already reference candidate_id;
+        # SQLite rejects parent-row updates until this key is UNIQUE.
         conn.execute(
             """
             CREATE UNIQUE INDEX IF NOT EXISTS
                 idx_strategy_candidates_candidate_id
             ON strategy_candidates(candidate_id)
+            """
+        )
+        conn.execute(
+            """
+            UPDATE strategy_candidates
+            SET candidate_id = CAST(id AS TEXT)
+            WHERE candidate_id IS NULL OR candidate_id = ''
             """
         )
 
