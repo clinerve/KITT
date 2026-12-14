@@ -574,7 +574,9 @@ def recovery_owner_requirements(
     # have reconciled (an inactive strategy reports ready when it has no work).
     return {
         "active_strategy_owner": owner,
-        "active_owner_reconciliation_ready": bool(quick_ready and long_ready),
+        "active_owner_reconciliation_ready": bool(
+            quick_ready and (long_ready if long_required else True)
+        ),
         "quick_reconciliation_required": True,
         "long_reconciliation_required": long_required,
     }
