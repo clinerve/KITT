@@ -107,19 +107,22 @@ def run_research_backtest(
         resolved_source,
     )
 
-    backtest = execute_historical_backtest(
-        symbol=symbol,
-        timeframe=timeframe,
-        source=resolved_source,
-        limit=limit,
-        parameters=parameters,
-        candle_snapshot=candles,
-    )
-
     research_run_id = str(uuid4())
     created_at = datetime.now(timezone.utc).isoformat()
 
+    # Persist the historical result, its trades, and research lineage
+    # through one connection so any failure rolls the entire lifecycle back.
     with get_connection() as connection:
+        backtest = execute_historical_backtest(
+            symbol=symbol,
+            timeframe=timeframe,
+            source=resolved_source,
+            limit=limit,
+            parameters=parameters,
+            candle_snapshot=candles,
+            db_connection=connection,
+        )
+
         connection.execute(
             """
             INSERT INTO research_backtest_runs (
