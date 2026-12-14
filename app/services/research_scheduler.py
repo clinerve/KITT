@@ -46,6 +46,22 @@ def initialise_scheduler():
                 UNIQUE(symbol, timeframe)
             )
         """)
+        # Seed continuous research once on a genuinely empty scheduler. Existing
+        # operator choices are preserved. Setup publication is research-only;
+        # demo/Long dispatch still requires its separate explicit activation.
+        configured = conn.execute("SELECT COUNT(*) FROM kitt_research_schedule").fetchone()[0]
+        if configured == 0:
+            now = datetime.now(timezone.utc).isoformat()
+            defaults = [
+                (symbol, timeframe, 1, interval, now, now)
+                for symbol in sorted(SUPPORTED_SYMBOLS)
+                for timeframe, interval in (("M15", 15), ("H1", 30), ("H4", 60), ("D1", 240))
+            ]
+            conn.executemany("""
+                INSERT INTO kitt_research_schedule (
+                    symbol, timeframe, enabled, interval_minutes, created_at, updated_at
+                ) VALUES (?, ?, ?, ?, ?, ?)
+            """, defaults)
 
 
 def configure_schedule(
