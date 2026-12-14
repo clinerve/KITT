@@ -118,17 +118,12 @@ def market_snapshot(
             source=paired_source,
         )
 
+    except HTTPException:
+        raise
     except ValueError as exc:
-        raise HTTPException(
-            status_code=400,
-            detail=str(exc),
-        )
-
+        raise HTTPException(status_code=400, detail=str(exc))
     except Exception as exc:
-        raise HTTPException(
-            status_code=500,
-            detail=f"Market snapshot failed: {str(exc)[:300]}",
-        )
+        raise HTTPException(status_code=500, detail=f"Market snapshot failed: {str(exc)[:300]}")
 
 
 
@@ -144,13 +139,12 @@ def scan_market(request: FeedIngestionRequest):
             symbol=request.symbol, timeframe=request.timeframe,
             limit=request.limit, source=paired_source,
         )
+    except HTTPException:
+        raise
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc))
     except Exception as exc:
-        raise HTTPException(
-            status_code=500,
-            detail=f"Live market scan failed: {str(exc)[:300]}",
-        )
+        raise HTTPException(status_code=500, detail=f"Live market scan failed: {str(exc)[:300]}")
 
 
 
