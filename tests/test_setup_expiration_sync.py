@@ -84,10 +84,7 @@ def test_expiration_updates_both_tables_and_records_events(tmp_path):
 
     assert count == 2
 
-    assert (
-        setup_lifecycle.get_setup("expired-pending")["status"]
-        == "EXPIRED"
-    )
+    assert setup_lifecycle.get_setup("expired-pending") is None
 
     assert setup_lifecycle.get_setup("expired-wait") is None
 
@@ -116,6 +113,8 @@ def test_expiration_updates_both_tables_and_records_events(tmp_path):
     assert statuses["still-active"] == "ACTIVE"
 
     assert len(events) == 1
+    assert events[0][0] == "expired-pending"
+    assert events[0][2] == "EXPIRED"
 
 
 def test_repeated_expiration_does_not_duplicate_events(tmp_path):
@@ -141,3 +140,4 @@ def test_repeated_expiration_does_not_duplicate_events(tmp_path):
     ]
 
     assert len(expiration_events) == 1
+    assert setup_lifecycle.get_setup("expired-pending") is None
