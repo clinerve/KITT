@@ -7,6 +7,7 @@ def initialize_research_schema() -> None:
             """
             CREATE TABLE IF NOT EXISTS strategy_candidates (
                 id INTEGER PRIMARY KEY AUTOINCREMENT,
+                candidate_id TEXT UNIQUE,
                 name TEXT NOT NULL,
                 description TEXT,
                 base_version TEXT NOT NULL,
@@ -62,5 +63,33 @@ def initialize_research_schema() -> None:
 
             CREATE INDEX IF NOT EXISTS idx_research_comparisons_candidate
             ON strategy_research_comparisons(candidate_id);
+            """
+        )
+
+        # Newer research-backtest tables use a stable string candidate key.
+        # Backfill it from the legacy integer primary key for existing DBs.
+        candidate_columns = {
+            row["name"]
+            for row in conn.execute(
+                "PRAGMA table_info(strategy_candidates)"
+            ).fetchall()
+        }
+        if "candidate_id" not in candidate_columns:
+            conn.execute(
+                "ALTER TABLE strategy_candidates ADD COLUMN candidate_id TEXT"
+            )
+
+        conn.execute(
+            """
+            UPDATE strategy_candidates
+            SET candidate_id = CAST(id AS TEXT)
+            WHERE candidate_id IS NULL OR candidate_id = ''
+            """
+        )
+        conn.execute(
+            """
+            CREATE UNIQUE INDEX IF NOT EXISTS
+                idx_strategy_candidates_candidate_id
+            ON strategy_candidates(candidate_id)
             """
         )
