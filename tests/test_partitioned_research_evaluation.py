@@ -59,6 +59,9 @@ def test_partition_evaluator_returns_fingerprint_and_isolation_controls(monkeypa
         "EURUSD", "M1", "fixture", limit=900
     )
     assert len(report["dataset_fingerprint"]) == 64
+    assert report["dataset_version"]["dataset_fingerprint"] == report["dataset_fingerprint"]
+    assert report["dataset_version"]["immutable"] is True
+    assert report["dataset_version"]["dataset_version_id"]
     assert report["controls"]["signals_scored_only_inside_own_partition"] is True
     assert report["controls"]["positions_closed_within_own_partition"] is True
     assert report["controls"]["test_partition_used_for_parameter_tuning"] is False
