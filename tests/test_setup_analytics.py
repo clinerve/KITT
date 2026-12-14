@@ -4,6 +4,7 @@ import pytest
 
 from app.services import setup_analytics
 from app.services import setup_engine
+from app.services import setup_lifecycle
 
 
 @pytest.fixture
@@ -19,6 +20,11 @@ def analytics_database(tmp_path, monkeypatch):
     monkeypatch.setattr(
         setup_engine,
         "DATABASE_PATH",
+        database,
+    )
+    monkeypatch.setattr(
+        setup_lifecycle,
+        "DB_PATH",
         database,
     )
 
@@ -96,21 +102,15 @@ def test_analytics_calculates_distribution(analytics_database):
 
     result = setup_analytics.setup_analytics()
 
-    assert result["total_setups"] == 3
-    assert result["average_rule_score"] == 60
+    # Legacy WAIT rows are purged before statistics are calculated.
+    assert result["total_setups"] == 2
+    assert result["average_rule_score"] == 70
     assert result["by_status"] == {
         "ACTIVE": 1,
         "PENDING": 1,
-        "WAIT": 1,
     }
-    assert result["by_symbol"] == {
-        "EURUSD": 2,
-        "XAUUSD": 1,
-    }
-    assert result["by_timeframe"] == {
-        "H1": 2,
-        "M15": 1,
-    }
+    assert result["by_symbol"] == {"EURUSD": 2}
+    assert result["by_timeframe"] == {"H1": 2}
 
 
 def test_analytics_applies_symbol_filter(analytics_database):
