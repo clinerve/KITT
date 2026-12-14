@@ -17,6 +17,7 @@ from app.services.market_sessions import (get_market_session_from_bridge, build_
 from app.services.market_data import get_market_data
 from app.services.setup_engine import market_data_freshness
 from app.live.bridge import get_bridge_status
+from app.live.accounts import get_profile_broker
 
 
 router = APIRouter(prefix="/feed-api", tags=["Market Data Feed"])
@@ -115,11 +116,24 @@ def market_snapshot(
 @router.post("/scan")
 def scan_market(request: FeedIngestionRequest):
     try:
+        binding = get_profile_broker("default")
+        broker = str(binding.get("broker") or "").strip().upper()
+        account_id = str(binding.get("account_id") or "").strip()
+        server_name = str(binding.get("server_name") or "").strip()
+        bridge = get_bridge_status("default")
+        paired = (
+            broker in {"HEADWAY", "EXNESS"} and bool(account_id and server_name)
+            and bridge.get("connected") is True and bridge.get("authenticated") is True
+            and str(bridge.get("broker") or "").upper() == broker
+            and str(bridge.get("account_id") or "") == account_id
+            and str(bridge.get("server") or "").strip().casefold() == server_name.casefold()
+        )
+        paired_source = f"mt5_ea:{broker.lower()}:{account_id}" if paired else None
+        if request.source and request.source != paired_source:
+            raise ValueError("Requested research source is not the authenticated paired MT5 account.")
         return scan_live_market(
-            symbol=request.symbol,
-            timeframe=request.timeframe,
-            limit=request.limit,
-            source=request.source,
+            symbol=request.symbol, timeframe=request.timeframe,
+            limit=request.limit, source=paired_source,
         )
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc))
