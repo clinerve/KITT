@@ -1044,10 +1044,14 @@ def setup_summary() -> dict[str, Any]:
             SELECT COUNT(*) AS total
             FROM kitt_research_setups
             WHERE substr(created_at, 1, 10) = ?
+              AND strategy_version = ?
               AND direction IN ('BUY', 'SELL')
-              AND status != 'WAIT'
+              AND status IN ('PENDING', 'ACTIVE')
+              AND entry_price IS NOT NULL
+              AND stop_loss IS NOT NULL
+              AND target_1 IS NOT NULL
             """,
-            (today,),
+            (today, SETUP_VERSION),
         ).fetchone()
 
     counts = {
