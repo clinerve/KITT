@@ -1179,3 +1179,40 @@ def test_bridge_heartbeat_accepts_terminal_instance_identity():
         terminal_connected=True, authenticated=True, server="Headway-Demo",
     )
     assert payload.terminal_id == "mt5-terminal-instance-identity"
+
+
+def test_bridge_accepts_current_and_historical_m5_batches_for_both_symbols():
+    from app.api.live_routes import BridgeHeartbeatRequest
+    from pydantic import ValidationError
+
+    def batch(symbol, timeframe, start):
+        return {
+            "symbol": symbol,
+            "timeframe": timeframe,
+            "candles": [
+                {"timestamp": start + index * 60, "open": 1.1, "high": 1.101,
+                 "low": 1.099, "close": 1.1, "volume": 10}
+                for index in range(30)
+            ],
+        }
+
+    batches = []
+    for symbol_index, symbol in enumerate(("EURUSD", "XAUUSD")):
+        base = 1_800_000_000 + symbol_index * 100_000
+        for timeframe_index, timeframe in enumerate(("M1", "M5", "M15", "M30", "H1", "H4", "D1", "W1")):
+            batches.append(batch(symbol, timeframe, base + timeframe_index * 10_000))
+        batches.append(batch(symbol, "M5", base - 10_000))
+
+    payload = BridgeHeartbeatRequest(
+        broker="HEADWAY", account_id="headway-account",
+        terminal_connected=True, authenticated=True, candle_batches=batches,
+    )
+    assert len(payload.candle_batches) == 18
+
+    overlapping = list(batches)
+    overlapping[-1] = batch("XAUUSD", "M5", 1_800_100_000 + 10_000)
+    with pytest.raises(ValidationError, match="must not overlap"):
+        BridgeHeartbeatRequest(
+            broker="HEADWAY", account_id="headway-account",
+            terminal_connected=True, authenticated=True, candle_batches=overlapping,
+        )
