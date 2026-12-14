@@ -460,24 +460,14 @@
         <div class="card">
           <div class="eyebrow">SETUP DETAILS</div>
           <h2 class="detail-title">${escapeHtml(state.setupDetail)}</h2>
-          <p class="detail-description">This setup detail view is ready for the research engine response. It will show direction, entry area, invalidation, stop and target levels, timeframe, evidence, strategy version and lifecycle status when actual setup records are connected.</p>
-          ${emptyState("No setup record selected from the backend",
-            "KITT has not supplied a verified setup record yet. The interface will not invent an entry, stop-loss, target or confidence score.", "⌁")}
+          <p class="detail-description">Select a qualified research plan or a historical record in the Free Setups workspace to inspect its evidence, entry, stop, targets and lifecycle.</p>
         </div>`;
       return;
     }
 
     content.innerHTML = `
       ${intro("RESEARCH OUTPUT", "Free Setups",
-        "Review all research setups without opening simulated positions. Select a setup to inspect its evidence and conditions.")}
-      <div class="card">
-        <div class="card-header">
-          <h3>Available setups</h3>
-          <span class="pill">Backend data pending</span>
-        </div>
-        ${emptyState("No setups available",
-          "When the strategy engine produces a setup, it will appear here with its symbol, direction, timeframe, status and creation time. Select a row to view its full analysis.", "⌁")}
-      </div>`;
+        "Review qualified trade plans separately from the complete chronological research history. No record represents an executed position.")}`;
   }
 
   const analysisModules = [
