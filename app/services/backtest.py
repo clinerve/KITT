@@ -1,5 +1,6 @@
 
 import json
+from contextlib import nullcontext
 
 from app.db.database import get_connection
 from app.intelligence.data_access import load_candles
@@ -15,6 +16,7 @@ def execute_historical_backtest(
     spread: float | None = None,
     slippage: float | None = None,
     candle_snapshot: list[dict] | None = None,
+    db_connection=None,
 ) -> dict:
     symbol = str(symbol).upper().strip()
     timeframe = str(timeframe).upper().strip()
@@ -78,7 +80,12 @@ def execute_historical_backtest(
         slippage=slippage,
     )
 
-    with get_connection() as connection:
+    connection_context = (
+        nullcontext(db_connection)
+        if db_connection is not None
+        else get_connection()
+    )
+    with connection_context as connection:
         connection.execute(
             """
             INSERT INTO historical_backtests (
