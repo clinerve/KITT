@@ -644,10 +644,23 @@ def test_close_reconciliation_does_not_accept_insufficient_partial_fill(command_
             "entry":"OUT","price":1.1010,"volume":0.05,"magic":123456,
         }],
     )
-    assert result=={"matched":0,"updated":0}
+    assert result=={"matched":1,"updated":1}
     with command_db() as db:
-        row=db.execute("SELECT state FROM mt5_execution_commands WHERE command_id=?",(close_id,)).fetchone()
+        row=db.execute(
+            "SELECT state,filled_volume,fill_price,result_json FROM mt5_execution_commands WHERE command_id=?",
+            (close_id,),
+        ).fetchone()
     assert row["state"]=="UNKNOWN"
+    assert row["filled_volume"]==pytest.approx(0.05)
+    assert row["fill_price"]==pytest.approx(1.1010)
+    assert json.loads(row["result_json"]) == {
+        "source":"BROKER_HEARTBEAT_RECONCILIATION",
+        "status":"PARTIAL_FILL_RECONCILIATION",
+        "requested_volume":0.10,
+        "observed_volume":0.05,
+        "remaining_volume":pytest.approx(0.05),
+        "reconciliation_required":True,
+    }
 
 
 def test_live_quick_disarm_quarantines_delivered_entries_without_blocking_management(command_db, demo_account, monkeypatch):
