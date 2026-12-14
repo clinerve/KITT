@@ -272,7 +272,7 @@ def calculate_score(
 
         if close > previous_high:
             score += 25
-            reasons.append("Latest close exceeded the previous candle high.")
+            reasons.append("Latest close broke above the preceding 20-candle swing high.")
 
         if close > slow_ema:
             score += 10
@@ -293,7 +293,7 @@ def calculate_score(
 
         if close < previous_low:
             score += 25
-            reasons.append("Latest close fell below the previous candle low.")
+            reasons.append("Latest close broke below the preceding 20-candle swing low.")
 
         if close < slow_ema:
             score += 10
@@ -376,20 +376,24 @@ def build_setup(
     elif fast_ema < slow_ema and close < fast_ema and rsi <= 50:
         direction = "SELL"
 
+    structure_window = normalised[-21:-1]
+    structure_high = max(item["high"] for item in structure_window)
+    structure_low = min(item["low"] for item in structure_window)
+
     score, reasoning = calculate_score(
         direction,
         fast_ema,
         slow_ema,
         rsi,
         close,
-        previous["high"],
-        previous["low"],
+        structure_high,
+        structure_low,
     )
 
     breakout_confirmed = (
-        direction == "BUY" and close > previous["high"]
+        direction == "BUY" and close > structure_high
     ) or (
-        direction == "SELL" and close < previous["low"]
+        direction == "SELL" and close < structure_low
     )
     status = (
         "PENDING"
@@ -460,6 +464,7 @@ def build_setup(
         "strategy_version": SETUP_VERSION,
         "score": score,
         "structure_confirmation": breakout_confirmed,
+        "structure_lookback_candles": 20,
         "entry_price": entry,
         "stop_loss": stop,
         "target_1": target_1,
