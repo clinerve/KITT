@@ -88,7 +88,7 @@ def test_schedule_worker_polls_enabled_schedules(monkeypatch):
     monkeypatch.setattr(
         "app.services.research_schedule_worker.run_scheduled_research",
         lambda symbol, timeframe, limit, source=None: calls.append((symbol, timeframe, limit, source))
-        or {"status": "completed"},
+        or {"status": "completed", "setup_monitor": {"status": "completed"}},
     )
     monkeypatch.setattr(
         "app.services.demo_position_monitor.monitor_current_demo_account_positions",
