@@ -494,9 +494,11 @@
 
         setText(
             "kittMarketSpread",
-            data.quote?.spread == null
-                ? "Unavailable"
-                : String(data.quote.spread)
+            data.quote?.spread_points != null
+                ? `${Number(data.quote.spread_points).toFixed(1)} points`
+                : data.quote?.spread == null
+                    ? "Unavailable"
+                    : price(data.quote.spread)
         );
 
         setText(
