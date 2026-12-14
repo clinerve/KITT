@@ -144,3 +144,44 @@ def test_stored_real_long_permission_is_revoked(long_db):
             "SELECT armed FROM live_long_execution_permissions WHERE profile_id='profile-a'"
         ).fetchone()
     assert row["armed"] == 0
+
+
+
+def test_disabling_long_expires_undelivered_entries_but_quarantines_delivered_ones(long_db):
+    binding, bridge = long_db
+    with ownership.get_connection() as db:
+        db.execute("""
+            CREATE TABLE mt5_execution_commands (
+                command_id TEXT PRIMARY KEY, profile_id TEXT, owner_strategy TEXT,
+                command_type TEXT, state TEXT, updated_at TEXT, result_json TEXT
+            )
+        """)
+        db.executemany(
+            """INSERT INTO mt5_execution_commands
+               (command_id,profile_id,owner_strategy,command_type,state,updated_at,result_json)
+               VALUES (?,?,?,?,?,?,?)""",
+            [
+                ("queued-open","profile-a","LONG","OPEN","QUEUED","old","{}"),
+                ("delivered-open","profile-a","LONG","OPEN","DELIVERED","old","{}"),
+                ("queued-close","profile-a","LONG","CLOSE","QUEUED","old","{}"),
+                ("queued-modify","profile-a","LONG","MODIFY","QUEUED","old","{}"),
+            ],
+        )
+
+    disabled = ownership.set_long_trading_activation("profile-a", enabled=False)
+    assert disabled["enabled"] is False
+    with ownership.get_connection() as db:
+        states = {
+            row["command_id"]: (row["state"], row["result_json"])
+            for row in db.execute(
+                "SELECT command_id,state,result_json FROM mt5_execution_commands"
+            ).fetchall()
+        }
+    assert states["queued-open"][0] == "EXPIRED"
+    assert "disabled before broker delivery" in states["queued-open"][1]
+    assert states["delivered-open"][0] == "UNKNOWN"
+    assert "reconciliation_required" in states["delivered-open"][1]
+    # Existing-position protection and closure commands are deliberately not
+    # cancelled when new Long entries are disabled.
+    assert states["queued-close"][0] == "QUEUED"
+    assert states["queued-modify"][0] == "QUEUED"
