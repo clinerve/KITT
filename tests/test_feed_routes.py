@@ -1,4 +1,4 @@
-from app.api import feed_routes
+from app.api import feed_routes, live_routes
 
 
 def test_feed_status_passes_exact_source_filter(monkeypatch):
@@ -32,7 +32,7 @@ def test_recovery_owner_uses_quick_when_long_is_not_configured():
         {"enabled": False, "configured_enabled": False},
         {"long_trading_required": False},
         quick_ready=True,
-        long_ready=False,
+        long_ready=True,
     )
     assert owner == "QUICK"
     assert ready is True
@@ -70,3 +70,35 @@ def test_recovery_owner_preserves_long_when_disabled_positions_still_require_man
     )
     assert owner == "LONG"
     assert ready is False
+
+
+def test_recovery_owner_blocks_when_quick_is_unreconciled_even_if_long_is_ready():
+    owner, ready = feed_routes._active_recovery_owner(
+        {"enabled": True, "configured_enabled": True},
+        {"long_trading_required": True},
+        quick_ready=False,
+        long_ready=True,
+    )
+    assert owner == "LONG"
+    assert ready is False
+
+
+def test_live_recovery_requirements_keep_quick_and_long_ledgers_independent():
+    requirements = live_routes.recovery_owner_requirements(
+        long_required=True,
+        quick_ready=False,
+        long_ready=True,
+    )
+    assert requirements["active_strategy_owner"] == "LONG"
+    assert requirements["active_owner_reconciliation_ready"] is False
+    assert requirements["quick_reconciliation_required"] is True
+    assert requirements["long_reconciliation_required"] is True
+
+
+def test_live_recovery_requires_long_ledger_when_quick_is_ready():
+    requirements = live_routes.recovery_owner_requirements(
+        long_required=True,
+        quick_ready=True,
+        long_ready=False,
+    )
+    assert requirements["active_owner_reconciliation_ready"] is False
