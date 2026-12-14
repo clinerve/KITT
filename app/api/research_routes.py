@@ -44,7 +44,7 @@ def _paired_mt5_source() -> str | None:
         and str(bridge.get("account_id") or "") == account_id
         and str(bridge.get("server") or "").strip().casefold() == server_name.casefold()
     ):
-        return None
+        raise HTTPException(status_code=409, detail="Authenticated paired MT5 market source is unavailable.")
     return f"mt5_ea:{broker}:{account_id}"
 
 
@@ -104,12 +104,13 @@ def research_cycle(
             timeframes=selected_timeframes, source=_paired_mt5_source(),
         )
 
+    except HTTPException:
+        raise
     except ValueError as exc:
         raise HTTPException(
             status_code=400,
             detail=str(exc),
         )
-
     except Exception:
         raise HTTPException(
             status_code=500,
