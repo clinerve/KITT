@@ -6,7 +6,7 @@ from typing import Any
 from fastapi import APIRouter, HTTPException, Query
 from pydantic import BaseModel, Field
 
-from app.services.market_data import get_market_data
+from app.services.market_data import get_market_data, get_market_data_coverage
 from app.services.data_quality import inspect_candles
 from app.services.multi_timeframe import get_multi_timeframe_analysis
 from app.intelligence.confidence import calculate_evidence_score
@@ -157,6 +157,17 @@ def multi_timeframe(
             symbol, selected, limit, source=_paired_mt5_source(),
             closed_only=True,
         )
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc))
+
+
+@router.get("/coverage/{timeframe}")
+def market_data_coverage(
+    timeframe: str,
+    limit_per_source: int = Query(default=20000, ge=100, le=20000),
+):
+    try:
+        return get_market_data_coverage(timeframe, limit_per_source)
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc))
 

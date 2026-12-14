@@ -165,3 +165,92 @@ def get_market_data_summary():
         "datasets": [dict(row) for row in rows],
         "dataset_count": len(rows)
     }
+
+
+def get_market_data_coverage(timeframe: str = "M5", limit_per_source: int = 20000) -> dict:
+    """Report closed-candle coverage independently for each instrument and source."""
+    from app.services.data_quality import inspect_candles
+
+    timeframe = str(timeframe).strip().upper()
+    if timeframe not in {"M1", "M5", "M15", "M30", "H1", "H4", "D1", "W1"}:
+        raise ValueError("Unsupported market-data timeframe.")
+    if isinstance(limit_per_source, bool) or not isinstance(limit_per_source, int) or not 100 <= limit_per_source <= 20000:
+        raise ValueError("limit_per_source must be between 100 and 20000.")
+
+    with get_connection() as connection:
+        groups = connection.execute("""
+            SELECT symbol, timeframe, source, COUNT(*) AS total_closed_candles,
+                   MIN(timestamp) AS first_timestamp, MAX(timestamp) AS last_timestamp
+            FROM market_candles
+            WHERE symbol IN ('XAUUSD', 'EURUSD')
+              AND timeframe = ? AND is_closed = 1
+            GROUP BY symbol, timeframe, source
+            ORDER BY symbol, source
+        """, (timeframe,)).fetchall()
+
+        datasets = []
+        for group in groups:
+            rows = connection.execute("""
+                SELECT symbol, timeframe, timestamp, open, high, low, close,
+                       volume, source, is_closed
+                FROM market_candles
+                WHERE symbol = ? AND timeframe = ? AND source = ? AND is_closed = 1
+                ORDER BY timestamp ASC
+                LIMIT ?
+            """, (group["symbol"], timeframe, group["source"], limit_per_source)).fetchall()
+            candles = [dict(row) for row in rows]
+            version = None
+            version_table = connection.execute("""
+                SELECT 1 FROM sqlite_master
+                WHERE type = 'table' AND name = 'research_dataset_versions'
+            """).fetchone()
+            if version_table:
+                version_row = connection.execute("""
+                    SELECT dataset_version_id, dataset_fingerprint, provenance_fingerprint,
+                           snapshot_fingerprint, row_count, first_timestamp, last_timestamp
+                    FROM research_dataset_versions
+                    WHERE symbol = ? AND timeframe = ? AND source_label = ?
+                    ORDER BY created_at DESC, dataset_version_id DESC LIMIT 1
+                """, (group["symbol"], timeframe, group["source"])).fetchone()
+                version = dict(version_row) if version_row else None
+
+            quality = inspect_candles(candles, timeframe, check_staleness=False)
+            total = int(group["total_closed_candles"])
+            datasets.append({
+                "symbol": group["symbol"],
+                "timeframe": timeframe,
+                "source": group["source"],
+                "total_closed_candles": total,
+                "inspected_candles": len(candles),
+                "truncated": total > len(candles),
+                "first_timestamp": group["first_timestamp"],
+                "last_timestamp": group["last_timestamp"],
+                "dataset_version": version,
+                "quality": quality,
+                "chronological_integrity": (
+                    not quality["out_of_order"]
+                    and quality["duplicate_count"] == 0
+                    and quality["malformed_count"] == 0
+                    and quality["future_timestamp_count"] == 0
+                ),
+            })
+
+    return {
+        "status": "available" if datasets else "no_data",
+        "timeframe": timeframe,
+        "instruments": ["XAUUSD", "EURUSD"],
+        "source_isolation": True,
+        "closed_candles_only": True,
+        "execution_enabled": False,
+        "datasets": datasets,
+        "dataset_count": len(datasets),
+        "missing_instruments": [
+            symbol for symbol in ("XAUUSD", "EURUSD")
+            if not any(item["symbol"] == symbol for item in datasets)
+        ],
+        "note": (
+            "Coverage is reported per instrument, timeframe and exact source. "
+            "Different broker/account sources are never merged. Gap counts are "
+            "diagnostic and must be interpreted against market-session closures."
+        ),
+    }
