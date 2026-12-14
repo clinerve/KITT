@@ -257,6 +257,7 @@ def audit_protective_stops(profile_id: str, *, bridge: dict[str, Any] | None = N
                     else "TAKE_PROFIT_INVALID"
                 ),
                 "stop_loss": actual_sl,
+                "take_profit": actual_tp,
                 "ownership": owner["strategy"] if owner else "UNVERIFIED",
                 "repair": "NOT_ATTEMPTED",
             }
@@ -357,7 +358,7 @@ def audit_protective_stops(profile_id: str, *, bridge: dict[str, Any] | None = N
 
             recent_terminal_repair = _recent_terminal_repair(
                 db, profile_id, binding, snapshot, position, owner,
-                original_sl, restore_tp,
+                restore_sl, restore_tp,
             )
             if recent_terminal_repair is not None:
                 finding["repair"] = (
@@ -396,7 +397,7 @@ def audit_protective_stops(profile_id: str, *, bridge: dict[str, Any] | None = N
 
     blockers = []
     if unprotected:
-        blockers.append("POSITIONS_WITHOUT_VERIFIED_PROTECTIVE_STOPS")
+        blockers.append("POSITIONS_WITHOUT_VERIFIED_PROTECTIVE_LEVELS")
     if repair_queued:
         blockers.append("PROTECTIVE_STOP_REPAIR_PENDING_BROKER_CONFIRMATION")
     return {
