@@ -12,7 +12,6 @@ ROOT = Path(__file__).resolve().parents[2]
 DB_PATH = ROOT / "storage" / "kitt.db"
 
 VALID_STATUSES = {
-    "WAIT",
     "PENDING",
     "ACTIVE",
     "INVALIDATED",
@@ -21,7 +20,6 @@ VALID_STATUSES = {
 }
 
 ALLOWED_TRANSITIONS = {
-    "WAIT": {"INVALIDATED", "EXPIRED"},
     "PENDING": {"ACTIVE", "INVALIDATED", "EXPIRED"},
     "ACTIVE": {"INVALIDATED", "EXPIRED", "COMPLETED"},
     "INVALIDATED": set(),
@@ -116,8 +114,8 @@ def create_setup(
     if symbol not in {"EURUSD", "XAUUSD"}:
         raise ValueError("Unsupported setup instrument.")
 
-    if direction not in {"BUY", "SELL", "WAIT"}:
-        raise ValueError("Direction must be BUY, SELL or WAIT.")
+    if direction not in {"BUY", "SELL"}:
+        raise ValueError("Only actionable BUY or SELL setups may enter the setup catalogue.")
 
     if not isinstance(setup_data, dict):
         raise ValueError("Setup data must be an object.")
@@ -126,9 +124,9 @@ def create_setup(
         setup_data.get("status", "")
     ).upper()
 
-    if direction == "WAIT" or supplied_status == "WAIT":
-        initial_status = "WAIT"
-    elif supplied_status in {"PENDING", "ACTIVE"}:
+    if supplied_status == "WAIT":
+        raise ValueError("WAIT candidates are research outcomes, not published setups.")
+    if supplied_status in {"PENDING", "ACTIVE"}:
         initial_status = supplied_status
     else:
         initial_status = "PENDING"
