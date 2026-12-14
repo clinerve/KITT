@@ -57,14 +57,15 @@ def _bridge(positions):
     }
 
 
-def _position(*, stop_loss=None, comment="KQABCDEF1234:123456789012",
+def _position(*, stop_loss=None, take_profit=1.1030,
+              comment="KQABCDEF1234:123456789012",
               magic=123456, current=1.1010):
     return {
         "ticket": "90001", "position_id": "90001",
         "symbol": "EURUSD", "direction": "BUY",
         "volume": 0.10, "price_open": 1.1000,
         "price_current": current, "stop_loss": stop_loss,
-        "take_profit": 1.1030, "profit": 10.0, "swap": 0.0,
+        "take_profit": take_profit, "profit": 10.0, "swap": 0.0,
         "magic": magic, "comment": comment,
     }
 
@@ -241,6 +242,86 @@ def test_long_owned_position_uses_long_management_path(monitor_db, monkeypatch):
     assert result["repair_queued_count"] == 1
     assert queued[0]["action"] == "MODIFY"
     assert queued[0]["stop_loss"] == pytest.approx(1.0990)
+
+
+
+def test_valid_stop_with_missing_long_take_profit_queues_verified_target_repair(
+    monitor_db, monkeypatch
+):
+    monitor_db.execute("""
+        INSERT INTO long_trading_account_ownership
+        VALUES ('profile-a','HEADWAY','12345','Headway-Demo',7654321,'KL0123456789')
+    """)
+    comment = "KL0123456789:ABCDEF123456"
+    monitor_db.execute("""
+        INSERT INTO mt5_execution_commands (
+            command_id,profile_id,broker,account_id,server_name,command_type,
+            owner_strategy,long_account_id,quick_session_id,position_ticket,
+            position_identifier,position_magic,position_comment,symbol,direction,
+            state,stop_loss,take_profit,result_json,created_at,updated_at
+        ) VALUES ('command-long-tp','profile-a','HEADWAY','12345','Headway-Demo',
+                'OPEN','LONG','KL0123456789',NULL,NULL,NULL,7654321,?,'EURUSD','BUY',
+                'EXECUTED',1.0990,1.1030,'{}','2026-12-13T00:00:00+00:00',
+                '2026-12-13T00:00:00+00:00')
+    """, (comment,))
+    queued = []
+    monkeypatch.setattr(
+        protective_stops, "queue_long_position_management",
+        lambda *args, **kwargs: queued.append(kwargs) or {"command_id": "repair-long-tp"},
+    )
+
+    result = protective_stops.audit_protective_stops(
+        "profile-a",
+        bridge=_bridge([_position(
+            stop_loss=1.0990, take_profit=None,
+            comment=comment, magic=7654321,
+        )]),
+    )
+
+    assert result["repair_queued_count"] == 1
+    assert result["unprotected_count"] == 1
+    assert result["findings"][0]["status"] == "TAKE_PROFIT_MISSING"
+    assert queued[0]["stop_loss"] == pytest.approx(1.0990)
+    assert queued[0]["take_profit"] == pytest.approx(1.1030)
+
+
+def test_weakened_long_take_profit_is_restored_without_loosening_tighter_stop(
+    monitor_db, monkeypatch
+):
+    monitor_db.execute("""
+        INSERT INTO long_trading_account_ownership
+        VALUES ('profile-a','HEADWAY','12345','Headway-Demo',7654321,'KL0123456789')
+    """)
+    comment = "KL0123456789:ABCDEF123456"
+    monitor_db.execute("""
+        INSERT INTO mt5_execution_commands (
+            command_id,profile_id,broker,account_id,server_name,command_type,
+            owner_strategy,long_account_id,quick_session_id,position_ticket,
+            position_identifier,position_magic,position_comment,symbol,direction,
+            state,stop_loss,take_profit,result_json,created_at,updated_at
+        ) VALUES ('command-long-weakened-tp','profile-a','HEADWAY','12345','Headway-Demo',
+                'OPEN','LONG','KL0123456789',NULL,NULL,NULL,7654321,?,'EURUSD','BUY',
+                'EXECUTED',1.0990,1.1030,'{}','2026-12-13T00:00:00+00:00',
+                '2026-12-13T00:00:00+00:00')
+    """, (comment,))
+    queued = []
+    monkeypatch.setattr(
+        protective_stops, "queue_long_position_management",
+        lambda *args, **kwargs: queued.append(kwargs) or {"command_id": "repair-long-tp-weakened"},
+    )
+
+    result = protective_stops.audit_protective_stops(
+        "profile-a",
+        bridge=_bridge([_position(
+            stop_loss=1.1000, take_profit=1.1020,
+            comment=comment, magic=7654321,
+        )]),
+    )
+
+    assert result["repair_queued_count"] == 1
+    assert result["findings"][0]["status"] == "PROTECTIVE_LEVEL_WEAKENED"
+    assert queued[0]["stop_loss"] == pytest.approx(1.1000)
+    assert queued[0]["take_profit"] == pytest.approx(1.1030)
 
 
 def test_account_binding_mismatch_blocks_stop_audit(monitor_db):
