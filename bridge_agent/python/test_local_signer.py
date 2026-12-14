@@ -72,7 +72,7 @@ class SignerTests(unittest.TestCase):
     def test_profile_mismatch_rejected(self):
         request = self.request()
         request["path"] = request["path"].replace("/default/", "/other/")
-        with self.assertRaisesRegex(ValueError, "route/profile"):
+        with self.assertRaisesRegex(ValueError, "KITT profile does not match"):
             validate(request, "x" * 40, "default", self.account, now=123)
 
     def test_real_execution_rejected(self):
@@ -88,7 +88,7 @@ class SignerTests(unittest.TestCase):
     def test_route_allowlist_rejected(self):
         request = self.request()
         request["path"] += "/orders"
-        with self.assertRaisesRegex(ValueError, "route/profile"):
+        with self.assertRaisesRegex(ValueError, "route path is not in the permitted route set"):
             validate(request, "x" * 40, "default", self.account, now=123)
 
 
