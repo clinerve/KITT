@@ -66,12 +66,16 @@ def api_generate_setup(
             "setup": result,
         }
 
+    except HTTPException:
+        raise
     except ValueError as error:
         raise HTTPException(
             status_code=400,
             detail=str(error),
         )
 
+    except HTTPException:
+        raise
     except Exception as error:
         raise HTTPException(
             status_code=500,
@@ -116,6 +120,8 @@ def api_list_setups(
             "setups": results,
         }
 
+    except HTTPException:
+        raise
     except Exception as error:
         raise HTTPException(
             status_code=500,
@@ -139,12 +145,16 @@ def api_setup_analytics(
             ),
         }
 
+    except HTTPException:
+        raise
     except ValueError as error:
         raise HTTPException(
             status_code=400,
             detail=str(error),
         )
 
+    except HTTPException:
+        raise
     except Exception as error:
         raise HTTPException(
             status_code=500,
