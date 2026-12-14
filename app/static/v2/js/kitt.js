@@ -534,10 +534,51 @@
         target.textContent = data.message || `Analysis status: ${data.status || "unavailable"}. ${data.available_candles != null ? data.available_candles + " candles available; 100 required." : ""}`;
         return;
       }
-      const groups = [
-        ["Trend", data.trend], ["Market structure", data.market_structure],
-        ["Market regime", data.market_regime], ["Indicators", data.indicators]
-      ];
+      const moduleName = String(state.analysisModule?.[0] || "");
+      let groups;
+      if (moduleName.includes("Multi-Timeframe")) {
+        const mtfResponse = await fetch(`/intelligence/${encodeURIComponent(symbol)}?timeframes=M15,H1,H4`, {
+          headers: { "Accept": "application/json" }, cache: "no-store"
+        });
+        const mtf = await mtfResponse.json().catch(() => ({}));
+        if (!mtfResponse.ok) throw new Error(mtf.detail || "Multi-timeframe analysis failed.");
+        groups = Object.entries(mtf.analysis || {}).map(([frame, result]) => [
+          frame, { trend: result.trend, structure: result.market_structure, regime: result.market_regime }
+        ]);
+      } else if (moduleName.includes("Strategy")) {
+        const strategyResponse = await fetch(`/strategy/${encodeURIComponent(symbol)}/${encodeURIComponent(timeframe)}?limit=500`, {
+          headers: { "Accept": "application/json" }, cache: "no-store"
+        });
+        data.strategy = await strategyResponse.json().catch(() => ({}));
+        if (!strategyResponse.ok) throw new Error(data.strategy.detail || "Strategy analysis failed.");
+        groups = [["Strategy evaluation", data.strategy]];
+      } else if (moduleName.includes("Liquidity")) {
+        const scanResponse = await fetch("/feed-api/scan", {
+          method: "POST",
+          headers: { "Accept": "application/json", "Content-Type": "application/json" },
+          body: JSON.stringify({ symbol, timeframe, limit: 300 })
+        });
+        const scan = await scanResponse.json().catch(() => ({}));
+        if (!scanResponse.ok) throw new Error(scan.detail || "Liquidity research scan failed.");
+        groups = [["Liquidity and price-action scan", {
+          price_action: scan.price_action, liquidity: scan.liquidity,
+          sweep_context: scan.price_action?.sweep_context, warnings: scan.warnings
+        }]];
+      } else if (moduleName.includes("Volatility")) {
+        groups = [["Volatility regime", data.market_regime], ["ATR and indicator readings", data.indicators]];
+      } else if (moduleName.includes("Market Structure")) {
+        groups = [["Market structure", data.market_structure], ["Swing points", data.swings]];
+      } else if (moduleName.includes("Indicator")) {
+        groups = [["Indicator readings", data.indicators]];
+      } else if (moduleName.includes("Trend")) {
+        groups = [["Directional trend", data.trend], ["Moving-average and momentum indicators", data.indicators]];
+      } else {
+        groups = [
+          ["Trend", data.trend], ["Market structure", data.market_structure],
+          ["Market regime", data.market_regime], ["Indicators", data.indicators],
+          ["Swing points", data.swings]
+        ];
+      }
       const metrics = [];
       const flatten = (label, value, depth = 0) => {
         if (value == null || depth > 2 || metrics.length >= 32) return;
