@@ -107,8 +107,6 @@
                             `).join("")}
                         </select>
                     </label>
-
->
                 </div>
 
 
@@ -218,11 +216,6 @@
             <article>
                 <span>Pending</span>
                 <strong>${counts.PENDING || 0}</strong>
-            </article>
-
-            <article>
-                <span>Waiting</span>
-                <strong>${counts.WAIT || 0}</strong>
             </article>
 
             <article>
