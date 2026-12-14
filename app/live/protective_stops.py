@@ -293,8 +293,11 @@ def audit_protective_stops(profile_id: str, *, bridge: dict[str, Any] | None = N
             unprotected += 1
             if owner is None:
                 finding["status"] = (
-                    "MANUAL_OR_UNVERIFIED_POSITION_WITHOUT_VALID_PROTECTION"
-                    if not (actual_valid and actual_tp_valid) else "PROTECTED"
+                    "MANUAL_OR_UNVERIFIED_POSITION_WITHOUT_VALID_STOP"
+                    if not actual_valid
+                    else "MANUAL_OR_UNVERIFIED_POSITION_WITHOUT_VALID_TAKE_PROFIT"
+                    if not actual_tp_valid
+                    else "PROTECTED"
                 )
                 if actual_valid and actual_tp_valid:
                     unprotected -= 1
