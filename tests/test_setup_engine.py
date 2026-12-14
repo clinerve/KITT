@@ -36,6 +36,25 @@ def test_setup_is_withheld_without_confirmed_breakout():
     assert any("not confirmed a breakout" in reason for reason in result["reasoning"])
 
 
+def test_unqualified_candidate_is_not_persisted_as_a_setup():
+    from app.services.setup_engine import persist_setup
+
+    result = persist_setup({
+        "symbol": "EURUSD",
+        "timeframe": "M5",
+        "direction": "BUY",
+        "status": "WAIT",
+        "entry_price": None,
+        "stop_loss": None,
+        "target_1": None,
+        "reasoning": ["Breakout not confirmed."],
+    })
+
+    assert result["status"] == "NO_SETUP"
+    assert result["id"] is None
+    assert result["published"] is False
+
+
 def test_setup_requires_minimum_historical_candle_count():
     with pytest.raises(ValueError, match="At least 100 candles"):
         build_setup("EURUSD", "M5", candles_with_rising_trend(breakout=True)[:99])
