@@ -86,3 +86,24 @@ def test_verified_closed_bar_mode_rejects_open_latest_candle():
 
     assert result["status"] == "unverified_finality"
     assert result["controls"]["broker_execution"] is False
+
+
+def test_live_price_action_records_price_gaps_without_fabricating_candles():
+    data = candles()
+    for candle in data:
+        candle['is_closed'] = True
+    previous_close = data[-2]['close']
+    data[-1]['open'] = previous_close + 0.01
+    data[-1]['high'] = data[-1]['open'] + 0.001
+    data[-1]['low'] = data[-1]['open'] - 0.001
+    data[-1]['close'] = data[-1]['open'] + 0.0005
+    result = analyse_live_price_action(data, latest_bar_closed_verified=True)
+    event = result['price_gaps'][-1]
+    assert event['direction'] == 'bullish'
+    assert event['previous_close'] == previous_close
+    assert event['next_open'] == data[-1]['open']
+    assert event['zone_low'] == previous_close
+    assert event['zone_high'] == data[-1]['open']
+    assert event['fill_state'] == 'untouched'
+    assert len(data) == 120
+    assert 'no synthetic candle' in event['interpretation']
