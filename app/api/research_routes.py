@@ -26,6 +26,7 @@ from app.services.setup_lifecycle import (
 from app.services.research_pipeline import run_research_cycle
 from app.services.research_history import list_research_cycles, get_research_cycle
 from app.live.accounts import get_profile_broker
+from app.live.bridge import get_bridge_status
 
 router = APIRouter(prefix="/research-api", tags=["Research Intelligence"])
 
@@ -34,7 +35,17 @@ def _paired_mt5_source() -> str | None:
     binding = get_profile_broker("default")
     broker = str(binding.get("broker") or "").strip().lower()
     account_id = str(binding.get("account_id") or "").strip()
-    return f"mt5_ea:{broker}:{account_id}" if broker in {"headway", "exness"} and account_id else None
+    server_name = str(binding.get("server_name") or "").strip()
+    bridge = get_bridge_status("default")
+    if not (
+        broker in {"headway", "exness"} and account_id and server_name
+        and bridge.get("connected") is True and bridge.get("authenticated") is True
+        and str(bridge.get("broker") or "").lower() == broker
+        and str(bridge.get("account_id") or "") == account_id
+        and str(bridge.get("server") or "").strip().casefold() == server_name.casefold()
+    ):
+        return None
+    return f"mt5_ea:{broker}:{account_id}"
 
 
 class StrategyRegistration(BaseModel):
