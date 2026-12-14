@@ -1192,7 +1192,41 @@ def reconcile_demo_execution_commands(
                 elif not observed_comment.startswith("KITT-MGMT:"):
                     continue
                 try:
-                    if float(item["volume"]) + 1e-8 < float(row["close_volume"] or 0):
+                    observed_volume = float(item["volume"])
+                    requested_volume = float(row["close_volume"] or 0)
+                    if not math.isfinite(observed_volume) or observed_volume <= 0 or requested_volume <= 0:
+                        continue
+                    if observed_volume + 1e-8 < requested_volume:
+                        # A broker-confirmed partial close is useful recovery
+                        # evidence, but it is not completion. Keep the command
+                        # UNKNOWN (never redeliver it) and retain the greatest
+                        # cumulative volume observed across reconnect snapshots.
+                        if row["state"] not in {"DELIVERED", "UNKNOWN"}:
+                            continue
+                        prior_volume = float(row["filled_volume"] or 0)
+                        if observed_volume + 1e-8 < prior_volume:
+                            continue
+                        partial_result = {
+                            "source": "BROKER_HEARTBEAT_RECONCILIATION",
+                            "status": "PARTIAL_FILL_RECONCILIATION",
+                            "requested_volume": requested_volume,
+                            "observed_volume": observed_volume,
+                            "remaining_volume": max(0.0, requested_volume - observed_volume),
+                            "reconciliation_required": True,
+                        }
+                        changed = db.execute("""
+                            UPDATE mt5_execution_commands
+                            SET state='UNKNOWN', terminal_ticket=?, fill_price=?,
+                                filled_volume=?, result_json=?, updated_at=?
+                            WHERE command_id=? AND profile_id=?
+                              AND state IN ('DELIVERED','UNKNOWN')
+                        """, (
+                            item["ticket"] or None, float(item["price"]), observed_volume,
+                            json.dumps(partial_result, sort_keys=True), now,
+                            row["command_id"], profile_id,
+                        )).rowcount
+                        matched += 1
+                        updated += int(bool(changed))
                         continue
                 except (TypeError, ValueError, OverflowError):
                     continue
