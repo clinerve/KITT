@@ -175,12 +175,10 @@ def dashboard_market_analysis(
             "analysis": result,
         }
 
+    except HTTPException:
+        raise
     except ValueError as error:
-        raise HTTPException(
-            status_code=400,
-            detail=str(error),
-        )
-
+        raise HTTPException(status_code=400, detail=str(error))
     except Exception as error:
         raise HTTPException(
             status_code=500,
