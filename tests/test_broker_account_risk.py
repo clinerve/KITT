@@ -242,3 +242,27 @@ def test_wrong_side_or_off_tick_position_stop_blocks_account_risk(
         evaluate_account_wide_risk(
             "profile-a", bridge, history, connection=risk_db,
         )
+
+
+def test_quick_and_long_pending_entries_share_one_account_risk_budget(risk_db):
+    now = datetime.now(timezone.utc).isoformat()
+    risk_db.executemany("""
+        INSERT INTO mt5_execution_commands
+        (command_id,profile_id,broker,account_id,server_name,command_type,
+         owner_strategy,risk_cash,estimated_margin,state,expires_at)
+        VALUES (?, 'profile-a', 'HEADWAY', '12345', 'Headway-Demo',
+                'OPEN', ?, ?, 100, 'UNKNOWN', ?)
+    """, [
+        ("quick-reservation", "QUICK", 15.0, now),
+        ("long-reservation", "LONG", 20.0, now),
+    ])
+    bridge, history = _evidence()
+    result = evaluate_account_wide_risk(
+        "profile-a", bridge, history,
+        candidate_risk_cash=20.0, connection=risk_db,
+    )
+    assert result["pending_entry_count"] == 2
+    assert result["pending_entry_risk_cash"] == pytest.approx(35.0)
+    assert result["projected_open_risk_cash"] == pytest.approx(55.0)
+    assert result["new_positions_allowed"] is False
+    assert "ACCOUNT_WIDE_OPEN_RISK_LIMIT_EXCEEDED" in result["blockers"]
