@@ -94,7 +94,7 @@ bool HmacSha256(const string unused_secret, const string canonical, string &hex_
    if(copied<=0) return false; ArrayResize(request_body,copied-1);
    char response_body[]; string response_headers;
    int status=WebRequest("POST",AgentBaseUrl+"/sign","Content-Type: application/json\r\n",HttpTimeoutMilliseconds,request_body,response_body,response_headers);
-   if(status!=200) { PrintFormat("KITT local signer rejected request: HTTP=%d error=%d",status,GetLastError()); return false; }
+   if(status!=200) { string signer_rejection=CharArrayToString(response_body,0,WHOLE_ARRAY,CP_UTF8); if(StringLen(signer_rejection)>500) signer_rejection=StringSubstr(signer_rejection,0,500); PrintFormat("KITT local signer rejected request: HTTP=%d error=%d reason=%s",status,GetLastError(),signer_rejection); return false; }
    hex_digest=CharArrayToString(response_body,0,WHOLE_ARRAY,CP_UTF8);
    StringTrimLeft(hex_digest); StringTrimRight(hex_digest);
    return StringLen(hex_digest)==64;
