@@ -790,6 +790,7 @@ def list_setups(
     timeframe: str | None = None,
     status: str | None = None,
     limit: int = 100,
+    source: str | None = None,
 ) -> list[dict[str, Any]]:
     initialise_setup_schema()
     update_setup_lifecycle()
@@ -808,6 +809,10 @@ def list_setups(
     if status:
         conditions.append("status = ?")
         parameters.append(status.upper())
+
+    if source:
+        conditions.append("source = ?")
+        parameters.append(source.strip())
 
     where_clause = (
         "WHERE " + " AND ".join(conditions)
