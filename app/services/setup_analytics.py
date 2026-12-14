@@ -86,9 +86,15 @@ def setup_analytics(
 ) -> dict[str, Any]:
     # Ensure the table exists even when analytics is the
     # first setup-related request after application startup.
-    from app.services.setup_engine import initialise_setup_schema
+    from app.services.setup_engine import (
+        initialise_setup_schema,
+        update_setup_lifecycle,
+    )
 
     initialise_setup_schema()
+    # Analytics must not expose legacy WAIT rows left by older versions.
+    # Reuse the same expiry/cleanup path as the setup catalogue and summary.
+    update_setup_lifecycle()
 
     where, parameters = _filters(
         symbol,
