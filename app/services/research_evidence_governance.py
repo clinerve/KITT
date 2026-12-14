@@ -6,6 +6,7 @@ import sqlite3
 
 from app.db.database import get_connection
 from app.services.research_experiments import get_research_experiment
+from app.services.research_dataset_lineage import validate_experiment_dataset_lineage
 
 EVIDENCE_CLASSES = {"exploratory", "validation", "holdout"}
 
@@ -55,6 +56,13 @@ def classify_research_experiment(
     holdout_final = classification == "holdout"
     if holdout_final and not isinstance(experiment.get("partitions", {}).get("test"), dict):
         raise ValueError("A final holdout classification requires a recorded test partition.")
+    if holdout_final:
+        lineage = validate_experiment_dataset_lineage(experiment)
+        if not lineage.get("versioned") or lineage.get("status") != "verified":
+            raise ValueError("A final holdout requires verified immutable dataset lineage.")
+        integrity = experiment.get("integrity") or {}
+        if integrity.get("status") != "verified":
+            raise ValueError("A final holdout requires a verified persisted experiment report.")
 
     initialize_evidence_governance_schema()
     now = datetime.now(timezone.utc).isoformat()
