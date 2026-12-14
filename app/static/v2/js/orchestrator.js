@@ -153,95 +153,91 @@
         `;
     }
 
+    const HIDDEN_DETAIL_KEY = /checkpoint|checksum|fingerprint|payload|trace|raw|secret|token|password|credential|stack|schema|sequence|internal|private|debug|worker_id/i;
+
+    function readableLabel(key) {
+        return String(key)
+            .replace(/([a-z0-9])([A-Z])/g, "$1 $2")
+            .replace(/[_-]+/g, " ")
+            .replace(/\\b\\w/g, char => char.toUpperCase());
+    }
+
+    function readableValue(value) {
+        if (value === null || value === undefined || value === "") return "Not reported";
+        if (typeof value === "boolean") return value ? "Yes" : "No";
+        if (typeof value === "number") return Number.isFinite(value) ? String(value) : "Not reported";
+        if (typeof value === "string") return value;
+        if (Array.isArray(value)) {
+            const simple = value.filter(item => ["string", "number", "boolean"].includes(typeof item));
+            if (simple.length) return simple.slice(0, 8).join(", ") + (simple.length > 8 ? "…" : "");
+            return value.length ? value.length + " recorded item(s)" : "None";
+        }
+        if (typeof value === "object") {
+            const count = Object.keys(value).filter(key => !HIDDEN_DETAIL_KEY.test(key)).length;
+            return count ? count + " additional detail(s)" : "Details available";
+        }
+        return String(value);
+    }
+
+    function renderReadableDetails(item) {
+        if (!item || typeof item !== "object" || Array.isArray(item)) {
+            return '<p class="ko-detail-empty">' + esc(readableValue(item)) + '</p>';
+        }
+
+        const rows = Object.entries(item)
+            .filter(([key, value]) =>
+                !HIDDEN_DETAIL_KEY.test(key) &&
+                key.toLowerCase() !== "status" &&
+                value !== undefined &&
+                value !== null &&
+                typeof value !== "function"
+            )
+            .slice(0, 14)
+            .map(([key, value]) => `
+                <div class="ko-detail-row">
+                    <span>${esc(readableLabel(key))}</span>
+                    <strong>${esc(readableValue(value))}</strong>
+                </div>
+            `).join("");
+
+        return rows
+            ? '<div class="ko-readable-details">' + rows + '</div>'
+            : '<p class="ko-detail-empty">No additional user-facing details were reported.</p>';
+    }
+
     function renderRun(data) {
         const modules = data.modules || {};
 
-        const cards = Object.entries(modules).map(
-            ([name, item]) => {
-                const status = item?.status || "reported";
-
-                return `
-                    <details class="ko-module">
-                        <summary>
-                            <strong>
-                                ${esc(name.replaceAll("_", " "))}
-                            </strong>
-
-                            <span class="ko-status">
-                                ${esc(status)}
-                            </span>
-                        </summary>
-
-                        <pre>${esc(
-                            JSON.stringify(item, null, 2)
-                        )}</pre>
-                    </details>
-                `;
-            }
-        ).join("");
+        const cards = Object.entries(modules).map(([name, item]) => {
+            const status = item?.status || "reported";
+            return `
+                <details class="ko-module">
+                    <summary>
+                        <strong>${esc(readableLabel(name))}</strong>
+                        <span class="ko-status">${esc(readableLabel(status))}</span>
+                    </summary>
+                    ${renderReadableDetails(item)}
+                </details>
+            `;
+        }).join("");
 
         return `
             <div class="ko-run-summary">
-                <div>
-                    <small>Overall status</small>
-                    <strong>${esc(data.status || "unknown")}</strong>
-                </div>
-
-                <div>
-                    <small>Instrument</small>
-                    <strong>${esc(data.symbol || "—")}</strong>
-                </div>
-
-                <div>
-                    <small>Timeframe</small>
-                    <strong>${esc(data.timeframe || "—")}</strong>
-                </div>
-
-                <div>
-                    <small>Duration</small>
-                    <strong>
-                        ${esc(data.duration_ms ?? "—")} ms
-                    </strong>
-                </div>
-
-                <div>
-                    <small>Modules</small>
-                    <strong>
-                        ${Object.keys(modules).length}
-                    </strong>
-                </div>
-
-                <div>
-                    <small>Errors</small>
-                    <strong>
-                        ${(data.errors || []).length}
-                    </strong>
-                </div>
+                <div><small>Overall status</small><strong>${esc(readableLabel(data.status || "unknown"))}</strong></div>
+                <div><small>Instrument</small><strong>${esc(data.symbol || "—")}</strong></div>
+                <div><small>Timeframe</small><strong>${esc(data.timeframe || "—")}</strong></div>
+                <div><small>Duration</small><strong>${esc(data.duration_ms ?? "—")} ms</strong></div>
+                <div><small>Modules</small><strong>${Object.keys(modules).length}</strong></div>
+                <div><small>Errors</small><strong>${(data.errors || []).length}</strong></div>
             </div>
-
-            <p class="ko-run-id">
-                Run ID:
-                <code>${esc(data.run_id || "Not supplied")}</code>
-            </p>
-
-            <div class="ko-modules">
-                ${cards || message("No module details were returned.")}
-            </div>
-
+            <p class="ko-run-id">Run ID: <code>${esc(data.run_id || "Not supplied")}</code></p>
+            <div class="ko-modules">${cards || message("No module details were returned.")}</div>
             ${
                 data.errors?.length
-                ? `
-                    <div class="ko-errors">
-                        <strong>Warnings and errors</strong>
-                        <ul>
-                            ${data.errors.map(error =>
-                                `<li>${esc(error)}</li>`
-                            ).join("")}
-                        </ul>
-                    </div>
-                `
+                ? `<div class="ko-errors"><strong>Warnings and errors</strong><ul>${data.errors.map(error => `<li>${esc(typeof error === "object" ? readableValue(error) : error)}</li>`).join("")}</ul></div>`
                 : ""
             }
+            <p class="ko-policy">Internal checkpoints and diagnostic payloads are retained by the backend but are not displayed in this report.</p>
         `;
     }
 
@@ -437,9 +433,7 @@
                                     ${esc(item.status)}
                                 </span>
                             </summary>
-                            <pre>${esc(
-                                JSON.stringify(item, null, 2)
-                            )}</pre>
+                            ${renderReadableDetails(item)}
                         </details>
                     `).join("")}
                 </div>
