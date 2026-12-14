@@ -21,7 +21,8 @@ def test_duplicate_timestamp_is_reported_and_penalised():
     result = inspect_candles(rows, "M1")
     assert result["duplicate_count"] == 1
     assert result["quality_score"] == 90
-    assert result["status"] == "warning"
+    assert result["market_observations"][0]["type"] == "candle_time_discontinuity"
+    assert result["status"] == "healthy"
 
 
 def test_gaps_and_mixed_sources_are_reported():
@@ -31,7 +32,7 @@ def test_gaps_and_mixed_sources_are_reported():
     result = inspect_candles(rows, "M1")
     assert result["possible_gap_count"] >= 1
     assert result["source_count"] == 2
-    assert result["quality_score"] < 100
+    assert result["quality_score"] == 90
 
 
 def test_invalid_ohlc_is_failed():
@@ -123,7 +124,8 @@ def test_intraday_active_session_gap_is_still_reported():
     ]
     result = inspect_candles(rows, "M1", check_staleness=False)
     assert result["possible_gap_count"] == 1
-    assert result["status"] == "warning"
+    assert result["market_observations"][0]["type"] == "candle_time_discontinuity"
+    assert result["status"] == "healthy"
 
 def test_daily_weekend_closure_is_not_reported_as_missing_candles():
     rows = []
