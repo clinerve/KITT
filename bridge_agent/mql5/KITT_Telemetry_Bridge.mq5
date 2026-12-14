@@ -294,7 +294,7 @@ int CandleBackfillMaximumShift()
 {
    int latest_bars = MathMax(30, MathMin(CandleHistoryBars, 500));
    int maximum_history = MathMax(500, MathMin(CandleBackfillMaxBars, 50000));
-   return latest_bars + maximum_history + 1;
+   return latest_bars + maximum_history;
 }
 
 int LoadCandleBackfillCursor(const int symbol_index)
@@ -308,7 +308,7 @@ int LoadCandleBackfillCursor(const int symbol_index)
    string prefix = DealHistoryCursorPrefix();
    if(prefix == "")
       return first_shift;
-   string key = prefix + (symbol_index == 0 ? "_CB_EU" : "_CB_XA");
+   string key = prefix + (symbol_index == 0 ? "_EU" : "_XA");
    if(GlobalVariableCheck(key))
    {
       int saved_shift = (int)GlobalVariableGet(key);
@@ -334,7 +334,7 @@ void PersistCandleBackfillCursors()
       int next_shift = g_pending_candle_backfill_next_shift[i];
       if(next_shift > CandleBackfillMaximumShift())
          next_shift = -1;
-      string key = prefix + (i == 0 ? "_CB_EU" : "_CB_XA");
+      string key = prefix + (i == 0 ? "_EU" : "_XA");
       if(GlobalVariableSet(key, (double)next_shift) == 0)
       {
          Print("KITT bridge: historical candle cursor was not persisted; page will be replayed.");
