@@ -310,7 +310,7 @@ class BridgeHeartbeatRequest(BaseModel):
     # Independent of quotes: MT5 must report scheduled sessions even when no tick exists.
     market_sessions: list[BrokerMarketSessionSnapshot] = Field(default_factory=list, max_length=2)
     instrument_errors: dict[str, str] = Field(default_factory=dict)
-    candle_batches: list[MT5CandleBatch] = Field(default_factory=list, max_length=16)
+    candle_batches: list[MT5CandleBatch] = Field(default_factory=list, max_length=18)
     positions: list[MT5PositionSnapshot] = Field(default_factory=list, max_length=500)
     # Default closed for legacy EAs that do not report snapshot completeness.
     positions_truncated: bool = True
@@ -330,9 +330,20 @@ class BridgeHeartbeatRequest(BaseModel):
             raise ValueError("Heartbeat contains duplicate broker market-session symbols.")
         if self.market_sessions and not (self.authenticated and self.terminal_connected):
             raise ValueError("Disconnected or unauthenticated heartbeats cannot report broker session schedules.")
-        keys = [(item.symbol, item.timeframe) for item in self.candle_batches]
-        if len(keys) != len(set(keys)):
-            raise ValueError("Heartbeat contains duplicate symbol/timeframe candle batches.")
+        candle_groups: dict[tuple[str, str], list[MT5CandleBatch]] = {}
+        for batch in self.candle_batches:
+            candle_groups.setdefault((batch.symbol, batch.timeframe), []).append(batch)
+        for (symbol, timeframe), grouped in candle_groups.items():
+            if len(grouped) > 1:
+                # Current M5 window and historical backfill page are separate batches.
+                if timeframe != "M5" or len(grouped) != 2:
+                    raise ValueError("Only two non-overlapping M5 batches per instrument are allowed.")
+                ranges = sorted(
+                    (batch.candles[0].timestamp, batch.candles[-1].timestamp)
+                    for batch in grouped
+                )
+                if ranges[1][0] <= ranges[0][1]:
+                    raise ValueError(f"{symbol} M5 current and historical candle batches must not overlap.")
         tickets = [item.ticket for item in self.positions]
         if len(tickets) != len(set(tickets)):
             raise ValueError("Heartbeat contains duplicate open-position tickets.")
