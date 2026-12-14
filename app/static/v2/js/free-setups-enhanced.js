@@ -351,7 +351,8 @@
         const direction = String(item.direction || "").toUpperCase();
         const status = String(item.status || "").toUpperCase();
         const levels = [item.entry_price, item.stop_loss, item.target_1];
-        return ["BUY", "SELL"].includes(direction)
+        return item.strategy_version === "1.2.0"
+            && ["BUY", "SELL"].includes(direction)
             && ["PENDING", "ACTIVE"].includes(status)
             && levels.every(value => value !== null && value !== undefined
                 && value !== "" && Number.isFinite(Number(value)) && Number(value) > 0);
