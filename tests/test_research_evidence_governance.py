@@ -1,5 +1,8 @@
+from datetime import datetime, timedelta, timezone
+
 from app.db import database
-from app.services import research_experiments, research_evidence_governance
+from app.intelligence.historical_replay import build_replay_manifest
+from app.services import dataset_versions, research_experiments, research_evidence_governance
 
 
 def setup_db(tmp_path, monkeypatch):
@@ -18,9 +21,53 @@ def report(symbol="EURUSD", timeframe="H1"):
     }
 
 
+
+def versioned_report():
+    start = datetime(2026, 1, 1, tzinfo=timezone.utc)
+    rows = []
+    price = 1.1
+    for index in range(120):
+        close = price + (0.00001 if index % 2 == 0 else -0.000005)
+        rows.append({
+            "timestamp": (start + timedelta(hours=index)).isoformat(),
+            "open": price,
+            "high": max(price, close) + 0.0001,
+            "low": min(price, close) - 0.0001,
+            "close": close,
+            "volume": 100,
+            "source": "fixture",
+        })
+        price = close
+    manifest = build_replay_manifest(
+        rows, "EURUSD", "H1", "fixture", warmup_candles=20
+    )
+    version = dataset_versions.persist_dataset_version(
+        rows, "EURUSD", "H1", "fixture", manifest["provenance"]
+    )
+    return {
+        "dataset_fingerprint": manifest["dataset_fingerprint"],
+        "dataset_provenance": manifest["provenance"],
+        "dataset_version": version,
+        "dataset": manifest["dataset"],
+        "split": manifest["split"],
+        "strategy_version": "1.0",
+        "symbol": "EURUSD",
+        "timeframe": "H1",
+        "source": "fixture",
+        "evaluation_engine_version": "1",
+        "backtest_engine_version": "1",
+        "parameters": {"ema": 20},
+        "cost_assumptions": {"spread": 1},
+        "partitions": {
+            "training": {"trade_count": 4},
+            "validation": {"trade_count": 3},
+            "test": {"trade_count": 12},
+        },
+    }
+
 def test_evidence_classification_is_immutable_and_idempotent(tmp_path, monkeypatch):
     setup_db(tmp_path, monkeypatch)
-    experiment = research_experiments.persist_research_experiment(report())
+    experiment = research_experiments.persist_research_experiment(versioned_report())
     eid = experiment["experiment_id"]
     first = research_evidence_governance.classify_research_experiment(eid, "holdout")
     repeat = research_evidence_governance.classify_research_experiment(eid, "holdout")
@@ -72,7 +119,7 @@ def test_lineage_is_persisted_and_self_parent_rejected(tmp_path, monkeypatch):
 
 def test_holdout_requires_test_partition(tmp_path, monkeypatch):
     setup_db(tmp_path, monkeypatch)
-    data = report()
+    data = versioned_report()
     data["partitions"] = {"training": {}, "validation": {}}
     experiment = research_experiments.persist_research_experiment(data)
     try:
@@ -83,3 +130,15 @@ def test_holdout_requires_test_partition(tmp_path, monkeypatch):
         assert "test partition" in str(exc)
     else:
         raise AssertionError("Missing holdout partition was accepted.")
+
+def test_final_holdout_rejects_legacy_unversioned_experiment(tmp_path, monkeypatch):
+    setup_db(tmp_path, monkeypatch)
+    experiment = research_experiments.persist_research_experiment(report())
+    try:
+        research_evidence_governance.classify_research_experiment(
+            experiment["experiment_id"], "holdout"
+        )
+    except ValueError as exc:
+        assert "verified immutable dataset lineage" in str(exc)
+    else:
+        raise AssertionError("Legacy unversioned experiment was accepted as final holdout.")
