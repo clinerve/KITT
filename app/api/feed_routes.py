@@ -37,6 +37,9 @@ def _paired_mt5_source(profile_id: str = "default") -> str | None:
     return f"mt5_ea:{broker.lower()}:{account_id}"
 
 
+SUPPORTED_SYMBOLS = {"EURUSD", "XAUUSD"}
+SUPPORTED_TIMEFRAMES = {"M1", "M5", "M15", "M30", "H1", "H4", "D1", "W1"}
+
 router = APIRouter(prefix="/feed-api", tags=["Market Data Feed"])
 
 
