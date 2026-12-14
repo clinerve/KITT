@@ -85,8 +85,11 @@ def test_scheduler_queues_only_acknowledged_signals_without_existing_commands(mo
         def execute(self, query, params):
             assert "s.state='ACKNOWLEDGED'" in query
             assert "s.owner_strategy='LONG'" in query
+            assert "s.expires_at>?" in query
             assert "c.command_id IS NULL" in query
-            assert params == ("default",)
+            assert params[0] == "default"
+            assert len(params) == 2
+            assert params[1]
             return Rows()
 
     monkeypatch.setattr(
