@@ -125,6 +125,7 @@ def test_research_fingerprint_and_backtest_share_same_snapshot(
 
     def fake_backtest(**kwargs):
         captured["snapshot"] = kwargs["candle_snapshot"]
+        captured["db_connection"] = kwargs["db_connection"]
 
         return {
             "backtest_id": "backtest-test",
@@ -172,6 +173,7 @@ def test_research_fingerprint_and_backtest_share_same_snapshot(
 
     assert captured["snapshot"] == original_candles
     assert captured["snapshot"] is not original_candles
+    assert captured["db_connection"] is connection
     assert result["dataset_fingerprint"] == expected_fingerprint
     assert len(connection.statements) == 1
 
