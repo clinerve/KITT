@@ -1196,7 +1196,7 @@ bool SendTerminalDiscovery()
       return false;
    if(pairing_state == "PENDING")
    {
-      Print("KITT bridge: MT5 account discovered; waiting for local dashboard approval.");
+      Print("KITT bridge: MT5 discovery returned pending; telemetry remains paused until the server confirms automatic pairing.");
       return false;
    }
    if(pairing_state == "APPROVED")
@@ -1219,8 +1219,8 @@ bool SendHeartbeat()
                   IntegerToString((long)GetTickCount64()) + "-" +
                   IntegerToString(g_nonce_counter);
 
-   // Establish the terminal identity before transmitting account telemetry.
-   // The server withholds approval until the user confirms the discovered account.
+   // Establish and automatically pin the authenticated MT5 terminal identity before telemetry.
+   // This does not grant order-execution permission.
    if(!SendTerminalDiscovery())
       return false;
 
