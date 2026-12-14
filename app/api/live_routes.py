@@ -567,7 +567,7 @@ def read_bridge_deal_history(profile_id: str, limit: int = 500):
 def recovery_owner_requirements(
     long_required: bool, quick_ready: bool, long_ready: bool,
 ) -> dict[str, Any]:
-    """Return the strategy whose ledger must pass before market recovery."""
+    """Report the preferred owner while requiring every applicable ledger."""
     owner = "LONG" if long_required else "QUICK"
     # Quick and Long can own positions concurrently. The selected owner is
     # descriptive only; recovery is ready only when both independent ledgers
