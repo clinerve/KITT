@@ -15,6 +15,7 @@ def test_live_scan_route_returns_research_only_result(monkeypatch):
             "automatic_position_opening": False,
         },
     }
+    monkeypatch.setattr(feed_routes, "_paired_mt5_source", lambda profile_id="default": "mt5_ea:headway:6475712")
     monkeypatch.setattr(feed_routes, "scan_live_market", lambda **kwargs: expected)
 
     result = feed_routes.scan_market(
@@ -32,6 +33,7 @@ def test_live_scan_route_maps_invalid_request_to_bad_request(monkeypatch):
     def fail(**kwargs):
         raise ValueError("Unsupported instrument.")
 
+    monkeypatch.setattr(feed_routes, "_paired_mt5_source", lambda profile_id="default": "mt5_ea:headway:6475712")
     monkeypatch.setattr(feed_routes, "scan_live_market", fail)
 
     with pytest.raises(HTTPException) as error:
@@ -46,6 +48,19 @@ def test_live_scan_route_maps_invalid_request_to_bad_request(monkeypatch):
     assert error.value.status_code == 400
     assert error.value.detail == "Unsupported instrument."
 
+
+
+def test_live_scan_route_fails_closed_without_authenticated_pairing(monkeypatch):
+    monkeypatch.setattr(feed_routes, "_paired_mt5_source", lambda profile_id="default": None)
+    with pytest.raises(HTTPException) as error:
+        feed_routes.scan_market(
+            feed_routes.FeedIngestionRequest(
+                symbol="EURUSD",
+                timeframe="H1",
+                limit=500,
+            )
+        )
+    assert error.value.status_code == 409
 
 @pytest.mark.parametrize(
     "connected, expected_override",
