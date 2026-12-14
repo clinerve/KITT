@@ -259,3 +259,86 @@ def test_snapshot_rejects_explicit_non_mt5_source(monkeypatch):
 
     assert result["snapshot_status"] == "unavailable"
     assert result["data_source"] is None
+
+
+
+def test_snapshot_uses_authenticated_paired_mt5_quote_and_candle_tick_volume(monkeypatch):
+    monkeypatch.setattr(
+        market_snapshot,
+        "get_market_data",
+        lambda *args, **kwargs: sample_candles(),
+    )
+    monkeypatch.setattr(market_snapshot, "get_latest_feed_status", lambda **kwargs: [])
+    monkeypatch.setattr(
+        market_snapshot,
+        "get_bridge_status",
+        lambda profile_id: {
+            "broker": "HEADWAY",
+            "account_id": "6475712",
+            "connected": True,
+            "instruments": [{
+                "symbol": "EURUSD",
+                "broker_symbol": "EURUSD",
+                "bid": 1.07846,
+                "ask": 1.07853,
+                "point": 0.00001,
+                "tick_time_msc": 1797228000000,
+                "quote_age_seconds": 0.4,
+                "quote_fresh": True,
+                "quote_usable": True,
+            }],
+        },
+    )
+
+    result = market_snapshot.build_market_snapshot(
+        "EURUSD",
+        "H1",
+        source="mt5_ea:headway:6475712",
+    )
+
+    quote = result["quote"]
+    assert quote["bid"] == 1.07846
+    assert quote["ask"] == 1.07853
+    assert quote["spread"] == pytest.approx(0.00007)
+    assert quote["spread_points"] == pytest.approx(7.0)
+    assert quote["tick_volume"] == 100
+    assert quote["provider"] == "mt5_ea"
+    assert quote["quote_usable"] is True
+    assert quote["order_book"] is None
+    assert quote["order_book_availability"] == "not_supplied_by_mt5_bridge"
+
+
+def test_snapshot_never_uses_quote_from_a_different_paired_account(monkeypatch):
+    monkeypatch.setattr(
+        market_snapshot,
+        "get_market_data",
+        lambda *args, **kwargs: sample_candles(),
+    )
+    monkeypatch.setattr(market_snapshot, "get_latest_feed_status", lambda **kwargs: [])
+    monkeypatch.setattr(
+        market_snapshot,
+        "get_bridge_status",
+        lambda profile_id: {
+            "broker": "HEADWAY",
+            "account_id": "different-account",
+            "connected": True,
+            "instruments": [{
+                "symbol": "EURUSD",
+                "bid": 1.07846,
+                "ask": 1.07853,
+                "point": 0.00001,
+                "quote_fresh": True,
+                "quote_usable": True,
+            }],
+        },
+    )
+
+    result = market_snapshot.build_market_snapshot(
+        "EURUSD",
+        "H1",
+        source="mt5_ea:headway:6475712",
+    )
+
+    assert result["quote"]["bid"] is None
+    assert result["quote"]["ask"] is None
+    assert result["quote"]["availability"] == "not_supplied"
