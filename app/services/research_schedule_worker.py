@@ -172,15 +172,16 @@ def _queue_acknowledged_long_signals() -> dict:
     activation = read_long_trading_activation("default")
     if activation.get("enabled") is not True:
         return {"status": "inactive", "queued": 0, "reason": activation.get("reason")}
+    now = datetime.now(timezone.utc).isoformat()
     with get_connection() as db:
         rows = db.execute("""
             SELECT s.signal_id FROM live_bridge_signals s
             LEFT JOIN mt5_execution_commands c
               ON c.profile_id=s.profile_id AND c.signal_id=s.signal_id
             WHERE s.profile_id=? AND s.state='ACKNOWLEDGED' AND s.owner_strategy='LONG'
-              AND c.command_id IS NULL
+              AND s.expires_at>? AND c.command_id IS NULL
             ORDER BY s.created_at ASC LIMIT 20
-        """, ("default",)).fetchall()
+        """, ("default", now)).fetchall()
     from app.live.execution_commands import queue_long_trading_entry
     queued, rejected = [], []
     for row in rows:
