@@ -120,6 +120,14 @@
                     </label>
                 </div>
 
+                <section class="kitt-free-qualified">
+                    <div class="kitt-free-history-heading">
+                        <div><h3>Qualified trade plans</h3>
+                        <p>Only fully priced, validated research candidates appear here. WAIT and incomplete records are excluded.</p></div>
+                    </div>
+                    <div id="freeSetupQualified" class="kitt-free-table-scroll">Loading qualified plans...</div>
+                </section>
+
                 <div
                     id="freeSetupSummary"
                     class="kitt-free-setup-summary"
@@ -142,13 +150,7 @@
                     hidden
                 ></div>
 
-                <section class="kitt-free-qualified">
-                    <div class="kitt-free-history-heading">
-                        <div><h3>Qualified trade plans</h3>
-                        <p>Only fully priced, validated research candidates appear here. WAIT and incomplete records are excluded.</p></div>
-                    </div>
-                    <div id="freeSetupQualified" class="kitt-free-table-scroll">Loading qualified plans...</div>
-                </section>
+
 
                 <section class="kitt-free-history">
                     <div class="kitt-free-history-heading">
