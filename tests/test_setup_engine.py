@@ -156,3 +156,96 @@ def test_monitor_invalidates_breached_setup_and_searches_for_replacement(monkeyp
     assert transitions[0][1] == "INVALIDATED"
     assert market_calls[0][1]["closed_only"] is True
     assert generation_calls[0][1]["closed_only"] is True
+
+
+def test_trade_plan_requires_multi_strategy_and_higher_timeframe_confluence():
+    from app.services.setup_engine import apply_strategy_confluence
+
+    setup = {
+        "direction": "BUY",
+        "status": "PENDING",
+        "score": 90,
+        "entry_price": 1.1000,
+        "stop_loss": 1.0980,
+        "target_1": 1.1020,
+        "target_2": 1.1040,
+        "target_3": 1.1060,
+        "risk_reward_1": 1.0,
+        "risk_reward_2": 2.0,
+        "risk_reward_3": 3.0,
+        "atr": 0.0010,
+        "rsi": 60.0,
+        "ema_fast": 1.1010,
+        "ema_slow": 1.1000,
+        "reasoning": [],
+    }
+    result = apply_strategy_confluence(
+        setup,
+        {"H1": "BUY", "H4": "BUY", "D1": "BUY"},
+    )
+    assert result["status"] == "PENDING"
+    assert result["entry_price"] == 1.1000
+    assert result["context_agreement"]["status"] == "AGREED"
+    assert all(value == "PASS" for value in result["strategy_checks"].values())
+
+
+def test_trade_plan_is_withheld_when_higher_timeframes_conflict():
+    from app.services.setup_engine import apply_strategy_confluence
+
+    setup = {
+        "direction": "BUY",
+        "status": "PENDING",
+        "score": 90,
+        "entry_price": 1.1000,
+        "stop_loss": 1.0980,
+        "target_1": 1.1020,
+        "target_2": 1.1040,
+        "target_3": 1.1060,
+        "risk_reward_1": 1.0,
+        "risk_reward_2": 2.0,
+        "risk_reward_3": 3.0,
+        "atr": 0.0010,
+        "rsi": 60.0,
+        "ema_fast": 1.1010,
+        "ema_slow": 1.1000,
+        "reasoning": [],
+    }
+    result = apply_strategy_confluence(
+        setup,
+        {"H1": "BUY", "H4": "SELL", "D1": "BUY"},
+    )
+    assert result["status"] == "WAIT"
+    assert result["entry_price"] is None
+    assert result["stop_loss"] is None
+    assert result["target_1"] is None
+    assert result["context_agreement"]["status"] == "NOT_CONFIRMED"
+
+
+def test_trade_plan_is_withheld_when_context_is_unavailable():
+    from app.services.setup_engine import apply_strategy_confluence
+
+    setup = {
+        "direction": "SELL",
+        "status": "PENDING",
+        "score": 90,
+        "entry_price": 1.1000,
+        "stop_loss": 1.1020,
+        "target_1": 1.0980,
+        "target_2": 1.0960,
+        "target_3": 1.0940,
+        "risk_reward_1": 1.0,
+        "risk_reward_2": 2.0,
+        "risk_reward_3": 3.0,
+        "atr": 0.0010,
+        "rsi": 40.0,
+        "ema_fast": 1.0990,
+        "ema_slow": 1.1000,
+        "reasoning": [],
+    }
+    result = apply_strategy_confluence(
+        setup,
+        {"H1": "UNAVAILABLE", "H4": "NEUTRAL", "D1": "UNAVAILABLE"},
+    )
+    assert result["status"] == "WAIT"
+    assert result["entry_price"] is None
+    assert result["context_agreement"]["aligned"] == 0
