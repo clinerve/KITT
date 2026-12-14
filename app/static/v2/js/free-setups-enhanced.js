@@ -75,6 +75,14 @@
                     </button>
                 </header>
 
+                <section class="kitt-free-qualified">
+                    <div class="kitt-free-history-heading"><div><h3>Current trade setups</h3><p>Only complete, validated BUY and SELL plans appear here.</p></div></div>
+                    <div class="kitt-free-direction-grid">
+                        <section><h4>BUY setups</h4><div id="freeSetupBuy" class="kitt-free-direction-list">Loading BUY setups...</div></section>
+                        <section><h4>SELL setups</h4><div id="freeSetupSell" class="kitt-free-direction-list">Loading SELL setups...</div></section>
+                    </div>
+                </section>
+
                 <div class="kitt-free-setup-filters">
                     <label>
                         Instrument
@@ -103,28 +111,7 @@
 >
                 </div>
 
-                <section class="kitt-free-qualified">
-                    <div class="kitt-free-history-heading"><div><h3>Current trade setups</h3><p>Only complete, validated BUY and SELL plans appear here.</p></div></div>
-                    <div class="kitt-free-direction-grid">
-                        <section><h4>BUY setups</h4><div id="freeSetupBuy" class="kitt-free-direction-list">Loading BUY setups...</div></section>
-                        <section><h4>SELL setups</h4><div id="freeSetupSell" class="kitt-free-direction-list">Loading SELL setups...</div></section>
-                    </div>
-                </section>
 
-                <div
-                    id="freeSetupSummary"
-                    class="kitt-free-setup-summary"
-                ></div>
-                <div
-                    id="freeSetupDailyTarget"
-                    class="kitt-free-setup-message"
-                    role="status"
-                ></div>
-
-                <div
-                    id="freeSetupAnalytics"
-                    class="kitt-free-analytics-container"
-                ></div>
 
                 <div
                     id="freeSetupMessage"
@@ -149,6 +136,24 @@
                     class="kitt-free-setup-detail"
                     hidden
                 ></section>
+                <details class="kitt-free-diagnostics">
+                    <summary>Research statistics and diagnostics</summary>
+                    <div
+                    id="freeSetupSummary"
+                    class="kitt-free-setup-summary"
+                ></div>
+                <div
+                    id="freeSetupDailyTarget"
+                    class="kitt-free-setup-message"
+                    role="status"
+                ></div>
+
+                <div
+                    id="freeSetupAnalytics"
+                    class="kitt-free-analytics-container"
+                ></div>
+                </details>
+
             </section>
         `;
     }
@@ -480,7 +485,7 @@
             const sellContainer = $("freeSetupSell");
             if (buyContainer) buyContainer.innerHTML = setupTable(buys.sort(newest), "No qualified BUY setups right now.");
             if (sellContainer) sellContainer.innerHTML = setupTable(sells.sort(newest), "No qualified SELL setups right now.");
-            const chronological = [...state.setups].sort((a, b) =>
+            const chronological = state.setups.filter(item => ["BUY", "SELL"].includes(String(item.direction || "").toUpperCase()) && !["WAIT", "EXPIRED"].includes(String(item.status || "").toUpperCase())).sort((a, b) =>
                 String(a.created_at || a.candle_timestamp || "").localeCompare(
                     String(b.created_at || b.candle_timestamp || "")
                 )
