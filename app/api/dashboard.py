@@ -135,6 +135,8 @@ def dashboard_market_history(
             "candles": candles, "market_data_authority": "PAIRED_MT5_ONLY",
         }
 
+    except HTTPException:
+        raise
     except Exception as error:
         raise HTTPException(
             status_code=500,
