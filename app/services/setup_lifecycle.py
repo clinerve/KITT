@@ -343,7 +343,7 @@ def setup_events(setup_id: str):
 
 
 def expire_generated_setups(now: str | None = None) -> int:
-    """Immediately purge expired and non-actionable WAIT records from setup catalogues."""
+    """Purge expired and non-actionable WAIT plans while retaining expiry audit events."""
     initialise_setup_lifecycle()
     timestamp = now or _now()
     with _connect() as conn:
@@ -355,20 +355,37 @@ def expire_generated_setups(now: str | None = None) -> int:
             conn.commit()
             return 0
 
-        # Legacy EXPIRED rows must be purged too; expiry is based on expires_at,
-        # not the current status label. WAIT is never a publishable setup.
         rows = conn.execute(
             """
-            SELECT id FROM kitt_research_setups
+            SELECT id, status, expires_at FROM kitt_research_setups
             WHERE status IN ('WAIT', 'EXPIRED')
                OR (expires_at IS NOT NULL AND expires_at <= ?)
             """,
             (timestamp,),
         ).fetchall()
-        setup_ids = [str(row["id"]) for row in rows]
-        for setup_id in setup_ids:
-            conn.execute("DELETE FROM kitt_setup_events WHERE setup_id = ?", (setup_id,))
+        removed = 0
+        for item in rows:
+            setup_id = str(item["id"])
+            status = str(item["status"] or "").upper()
+            lifecycle = conn.execute(
+                "SELECT status FROM kitt_setup_lifecycle WHERE setup_id = ?",
+                (setup_id,),
+            ).fetchone()
+
+            if status == "WAIT":
+                conn.execute("DELETE FROM kitt_setup_events WHERE setup_id = ?", (setup_id,))
+            elif lifecycle and lifecycle["status"] not in {"EXPIRED", "INVALIDATED", "COMPLETED"}:
+                conn.execute(
+                    """
+                    INSERT INTO kitt_setup_events
+                    (setup_id, previous_status, new_status, reason, created_at)
+                    VALUES (?, ?, 'EXPIRED', ?, ?)
+                    """,
+                    (setup_id, lifecycle["status"], "Setup expiry time was reached; removed from active setup catalogue.", timestamp),
+                )
+
             conn.execute("DELETE FROM kitt_setup_lifecycle WHERE setup_id = ?", (setup_id,))
             conn.execute("DELETE FROM kitt_research_setups WHERE id = ?", (setup_id,))
+            removed += 1
         conn.commit()
-    return len(setup_ids)
+    return removed
