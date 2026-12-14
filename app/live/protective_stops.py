@@ -234,6 +234,11 @@ def audit_protective_stops(profile_id: str, *, bridge: dict[str, Any] | None = N
                 and abs(round(actual_sl / tick_size) * tick_size - actual_sl) <= tick_size * 0.01
             )
             actual_valid = actual_side_valid and actual_tick_aligned
+            actual_tp_valid = (
+                actual_tp is not None and actual_tp > 0
+                and (actual_tp > current if direction == "BUY" else actual_tp < current)
+                and abs(round(actual_tp / tick_size) * tick_size - actual_tp) <= tick_size * 0.01
+            )
             owner = _owner_for_position(db, profile_id, binding, snapshot, position)
             original = (
                 _original_open_command(db, profile_id, binding, snapshot, position, owner)
@@ -245,46 +250,52 @@ def audit_protective_stops(profile_id: str, *, bridge: dict[str, Any] | None = N
             finding = {
                 "ticket": ticket, "symbol": symbol,
                 "status": (
-                    "PROTECTED" if actual_valid
-                    else "STOP_MISSING" if actual_sl is None or actual_sl <= 0
-                    else "STOP_INVALID"
+                    "PROTECTED" if actual_valid and actual_tp_valid
+                    else "STOP_MISSING" if not actual_valid and (actual_sl is None or actual_sl <= 0)
+                    else "STOP_INVALID" if not actual_valid
+                    else "TAKE_PROFIT_MISSING" if actual_tp is None or actual_tp <= 0
+                    else "TAKE_PROFIT_INVALID"
                 ),
                 "stop_loss": actual_sl,
                 "ownership": owner["strategy"] if owner else "UNVERIFIED",
                 "repair": "NOT_ATTEMPTED",
             }
 
-            if actual_valid:
-                if original is None or original_sl is None or original_sl <= 0:
+            if actual_valid and actual_tp_valid:
+                if original is None or original_sl is None or original_sl <= 0 or original_tp is None or original_tp <= 0:
                     protected += 1
-                    finding["status"] = "PROTECTED_ORIGINAL_LEVEL_UNVERIFIED" if owner else "PROTECTED"
+                    finding["status"] = "PROTECTED_ORIGINAL_LEVELS_UNVERIFIED" if owner else "PROTECTED"
                     findings.append(finding)
                     continue
-                # A tighter broker stop is preserved. A weaker stop is restored
-                # only when the exact original level remains valid at current price.
-                less_protective = (
+                stop_weaker = (
                     actual_sl < original_sl - tick_size * 0.01
                     if direction == "BUY"
                     else actual_sl > original_sl + tick_size * 0.01
                 )
-                if not less_protective:
+                target_weaker = (
+                    actual_tp < original_tp - tick_size * 0.01
+                    if direction == "BUY"
+                    else actual_tp > original_tp + tick_size * 0.01
+                )
+                if not stop_weaker and not target_weaker:
                     protected += 1
                     finding["status"] = (
                         "PROTECTED_TIGHTER_THAN_ORIGINAL"
                         if abs(actual_sl - original_sl) > tick_size * 0.01
+                        or abs(actual_tp - original_tp) > tick_size * 0.01
                         else "PROTECTED"
                     )
                     findings.append(finding)
                     continue
-                finding["status"] = "STOP_WEAKENED_FROM_ORIGINAL"
+                finding["status"] = "PROTECTIVE_LEVEL_WEAKENED"
 
             unprotected += 1
             if owner is None:
                 finding["status"] = (
-                    "MANUAL_OR_UNVERIFIED_POSITION_WITHOUT_VALID_STOP"
-                    if not actual_valid else "PROTECTED"
+                    "MANUAL_OR_UNVERIFIED_POSITION_WITHOUT_VALID_PROTECTION"
+                    if not (actual_valid and actual_tp_valid) else "PROTECTED"
                 )
-                if actual_valid:
+                if actual_valid and actual_tp_valid:
                     unprotected -= 1
                     protected += 1
                 findings.append(finding)
@@ -303,31 +314,44 @@ def audit_protective_stops(profile_id: str, *, bridge: dict[str, Any] | None = N
             original_stop_safe_now = (
                 original_sl < current if direction == "BUY" else original_sl > current
             )
-            original_tick_aligned = (
-                abs(round(original_sl / tick_size) * tick_size - original_sl)
-                <= tick_size * 0.01
+            stop_weaker = actual_valid and (
+                actual_sl < original_sl - tick_size * 0.01
+                if direction == "BUY"
+                else actual_sl > original_sl + tick_size * 0.01
             )
-            if not original_entry_levels_valid or not original_stop_safe_now or not original_tick_aligned:
+            if not original_entry_levels_valid:
+                finding["status"] = "ORIGINAL_PROTECTIVE_LEVELS_INVALID"
+                findings.append(finding)
+                continue
+            if not actual_valid and not original_stop_safe_now:
                 finding["status"] = "ORIGINAL_STOP_NO_LONGER_SAFE_TO_RESTORE"
                 findings.append(finding)
                 continue
+            restore_sl = original_sl if not actual_valid or (stop_weaker and original_stop_safe_now) else actual_sl
+            if (direction == "BUY" and restore_sl >= current) or (
+                direction == "SELL" and restore_sl <= current
+            ) or abs(round(restore_sl / tick_size) * tick_size - restore_sl) > tick_size * 0.01:
+                finding["status"] = "NO_SAFE_PROTECTIVE_STOP_TO_APPLY"
+                findings.append(finding)
+                continue
 
-            restore_tp = original_tp
-            actual_tp_valid = (
-                actual_tp is not None and actual_tp > 0
-                and (actual_tp > current if direction == "BUY" else actual_tp < current)
-                and abs(round(actual_tp / tick_size) * tick_size - actual_tp) <= tick_size * 0.01
+            original_target_safe_now = (
+                original_tp > current if direction == "BUY" else original_tp < current
             )
-            if actual_tp_valid:
-                restore_tp = (
-                    max(original_tp, actual_tp)
-                    if direction == "BUY"
-                    else min(original_tp, actual_tp)
-                )
+            target_weaker = actual_tp_valid and (
+                actual_tp < original_tp - tick_size * 0.01
+                if direction == "BUY"
+                else actual_tp > original_tp + tick_size * 0.01
+            )
+            if not actual_tp_valid and not original_target_safe_now:
+                finding["status"] = "ORIGINAL_TAKE_PROFIT_NO_LONGER_SAFE_TO_RESTORE"
+                findings.append(finding)
+                continue
+            restore_tp = original_tp if not actual_tp_valid or (target_weaker and original_target_safe_now) else actual_tp
             if (direction == "BUY" and restore_tp <= current) or (
                 direction == "SELL" and restore_tp >= current
-            ):
-                finding["status"] = "ORIGINAL_TAKE_PROFIT_NO_LONGER_SAFE_TO_RESTORE"
+            ) or abs(round(restore_tp / tick_size) * tick_size - restore_tp) > tick_size * 0.01:
+                finding["status"] = "NO_SAFE_PROTECTIVE_TAKE_PROFIT_TO_APPLY"
                 findings.append(finding)
                 continue
 
@@ -350,7 +374,7 @@ def audit_protective_stops(profile_id: str, *, bridge: dict[str, Any] | None = N
                     if owner["strategy"] == "LONG":
                         command = queue_long_position_management(
                             profile_id, action="MODIFY", position_ticket=ticket,
-                            stop_loss=original_sl, take_profit=restore_tp,
+                            stop_loss=restore_sl, take_profit=restore_tp,
                         )
                     else:
                         command = queue_demo_position_management(
