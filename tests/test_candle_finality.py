@@ -32,9 +32,12 @@ def test_invalid_closed_state_is_rejected():
 
 def test_csv_import_accepts_text_and_preserves_closed_state():
     csv_text = (
-        "timestamp,open,high,low,close,volume,is_closed\\n"
-        "2026-01-01T00:00:00Z,1,2,0.5,1.5,10,true\\n"
-        "2026-01-01T01:00:00Z,1,2,0.5,1.6,12,false\\n"
+        "timestamp,open,high,low,close,volume,is_closed
+"
+        "2026-01-01T00:00:00Z,1,2,0.5,1.5,10,true
+"
+        "2026-01-01T01:00:00Z,1,2,0.5,1.6,12,false
+"
     )
     report = read_csv_candles(csv_text, "EURUSD", "H1", "test")
     assert len(report["valid_candles"]) == 2
