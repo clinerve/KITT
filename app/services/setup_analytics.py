@@ -38,6 +38,7 @@ def _filters(
     symbol: str | None,
     timeframe: str | None,
     strategy_version: str | None,
+    source: str | None = None,
 ) -> tuple[str, list[Any]]:
     conditions = []
     parameters: list[Any] = []
@@ -64,6 +65,10 @@ def _filters(
         conditions.append("strategy_version = ?")
         parameters.append(strategy_version.strip())
 
+    if source:
+        conditions.append("source = ?")
+        parameters.append(source.strip())
+
     where = (
         "WHERE " + " AND ".join(conditions)
         if conditions
@@ -77,6 +82,7 @@ def setup_analytics(
     symbol: str | None = None,
     timeframe: str | None = None,
     strategy_version: str | None = None,
+    source: str | None = None,
 ) -> dict[str, Any]:
     # Ensure the table exists even when analytics is the
     # first setup-related request after application startup.
@@ -88,6 +94,7 @@ def setup_analytics(
         symbol,
         timeframe,
         strategy_version,
+        source,
     )
 
     with connect() as connection:
