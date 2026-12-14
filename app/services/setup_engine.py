@@ -869,7 +869,7 @@ def generate_setup(
     symbol: str,
     timeframe: str,
     limit: int = 500,
-    closed_only: bool = False,
+    closed_only: bool = True,
     source: str | None = None,
     through_timestamp: str | None = None,
 ) -> dict[str, Any]:
