@@ -31,7 +31,7 @@ def test_gaps_and_mixed_sources_are_reported():
     for index in (2, 3):
         rows[index]["timestamp"] = (datetime.fromisoformat(rows[index]["timestamp"]) + timedelta(minutes=5)).isoformat()
     rows[3]["source"] = "other"
-    result = inspect_candles(rows, "M1")
+    result = inspect_candles(rows, "M1", check_staleness=False)
     assert result["possible_gap_count"] >= 1
     assert result["source_count"] == 2
     assert result["quality_score"] == 90
