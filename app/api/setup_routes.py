@@ -12,11 +12,31 @@ from app.services.setup_engine import (
     setup_summary,
 )
 from app.services.setup_analytics import setup_analytics
+from app.live.accounts import get_profile_broker
+from app.live.bridge import get_bridge_status
 
 router = APIRouter(
     prefix="/setup-api",
     tags=["Research Setups"],
 )
+
+def _paired_mt5_source() -> str:
+    binding = get_profile_broker("default")
+    broker = str(binding.get("broker") or "").strip().lower()
+    account_id = str(binding.get("account_id") or "").strip()
+    server_name = str(binding.get("server_name") or "").strip()
+    bridge = get_bridge_status("default")
+    if not (
+        broker in {"headway", "exness"} and account_id and server_name
+        and bridge.get("connected") is True
+        and bridge.get("authenticated") is True
+        and str(bridge.get("broker") or "").strip().lower() == broker
+        and str(bridge.get("account_id") or "").strip() == account_id
+        and str(bridge.get("server") or "").strip().casefold() == server_name.casefold()
+    ):
+        raise HTTPException(status_code=409, detail="Authenticated paired MT5 market source is unavailable.")
+    return f"mt5_ea:{broker}:{account_id}"
+
 class SetupTransitionRequest(BaseModel):
     status: str = Field(
         min_length=3,
@@ -38,6 +58,7 @@ def api_generate_setup(
             symbol,
             timeframe,
             limit,
+            source=_paired_mt5_source(),
         )
 
         return {
@@ -86,6 +107,7 @@ def api_list_setups(
             timeframe=timeframe,
             status=status,
             limit=limit,
+            source=_paired_mt5_source(),
         )
 
         return {
@@ -113,6 +135,7 @@ def api_setup_analytics(
                 symbol=symbol,
                 timeframe=timeframe,
                 strategy_version=strategy_version,
+                source=_paired_mt5_source(),
             ),
         }
 
