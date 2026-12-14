@@ -87,7 +87,8 @@
   function navigate(page) {
     if (!pageNames[page]) return;
     state.page = page;
-    state.analysisModule = null;
+    // Open the consolidated report immediately; the module catalogue remains one click away.
+    state.analysisModule = page === "analysis" ? ["Market Report", "Consolidated market observations with timestamps and supporting evidence."] : null;
     state.setupDetail = null;
     heading.textContent = pageNames[page];
     breadcrumb.textContent = pageNames[page];
@@ -531,7 +532,21 @@
       const data = await response.json().catch(() => ({}));
       if (!response.ok) throw new Error(data.detail || `Analysis request failed (HTTP ${response.status}).`);
       if (data.status !== "analyzed") {
-        target.textContent = data.message || `Analysis status: ${data.status || "unavailable"}. ${data.available_candles != null ? data.available_candles + " candles available; 100 required." : ""}`;
+        const explanations = {
+          no_data: "No verified candles are stored for this instrument and timeframe yet. Connect the authenticated MT5 feed and allow candle history to arrive.",
+          insufficient_data: "There is not enough verified candle history to calculate this analysis.",
+          data_quality_error: "The stored candle dataset failed integrity checks. KITT has stopped analysis rather than presenting unreliable results."
+        };
+        const detail = data.available_candles != null
+          ? ` ${data.available_candles} candles available; ${data.required_candles || 100} required.`
+          : "";
+        const issues = Array.isArray(data.errors) && data.errors.length
+          ? " Data checks: " + data.errors.slice(0, 3).join("; ")
+          : "";
+        target.innerHTML = '<div class="card-header"><strong>' + escapeHtml(symbol) + ' · ' +
+          escapeHtml(timeframe) + ' · Analysis not ready</strong><span class="pill amber">Blocked</span></div>' +
+          '<p>' + escapeHtml(data.message || explanations[data.status] || `Analysis status: ${data.status || "unavailable"}.`) +
+          escapeHtml(detail + issues) + '</p><p class="form-help">No values are fabricated. Analysis will display when verified source data passes the required checks.</p>';
         return;
       }
       const moduleName = String(state.analysisModule?.[0] || "");
