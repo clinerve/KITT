@@ -110,9 +110,12 @@ def market_snapshot(
     limit: int = Query(default=300, ge=30, le=2000),
 ):
     try:
+        paired_source = _paired_mt5_source()
+        if not paired_source:
+            raise HTTPException(status_code=409, detail="Authenticated paired MT5 market source is unavailable.")
         return build_market_snapshot(
             symbol=symbol, timeframe=timeframe, limit=limit,
-            source=_paired_mt5_source(),
+            source=paired_source,
         )
 
     except ValueError as exc:
@@ -133,6 +136,8 @@ def market_snapshot(
 def scan_market(request: FeedIngestionRequest):
     try:
         paired_source = _paired_mt5_source("default")
+        if not paired_source:
+            raise HTTPException(status_code=409, detail="Authenticated paired MT5 market source is unavailable.")
         if request.source and request.source != paired_source:
             raise ValueError("Requested research source is not the authenticated paired MT5 account.")
         return scan_live_market(
