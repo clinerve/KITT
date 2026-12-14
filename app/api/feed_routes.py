@@ -130,6 +130,10 @@ def market_snapshot(
 @router.post("/scan")
 def scan_market(request: FeedIngestionRequest):
     try:
+        if request.symbol.strip().upper() not in SUPPORTED_SYMBOLS:
+            raise ValueError("Unsupported instrument.")
+        if request.timeframe.strip().upper() not in SUPPORTED_TIMEFRAMES:
+            raise ValueError("Unsupported timeframe.")
         paired_source = _paired_mt5_source("default")
         if not paired_source:
             raise HTTPException(status_code=409, detail="Authenticated paired MT5 market source is unavailable.")
