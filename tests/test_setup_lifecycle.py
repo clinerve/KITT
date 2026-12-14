@@ -103,15 +103,9 @@ def test_terminal_setup_cannot_be_reopened(lifecycle_database):
         )
 
 
-def test_wait_setup_cannot_be_marked_active(lifecycle_database):
-    register_setup(direction="WAIT")
-
-    with pytest.raises(ValueError):
-        setup_lifecycle.transition_setup(
-            "setup-001",
-            "ACTIVE",
-            "This transition should be rejected.",
-        )
+def test_wait_candidate_cannot_enter_setup_catalogue(lifecycle_database):
+    with pytest.raises(ValueError, match="Only actionable BUY or SELL"):
+        register_setup(direction="WAIT")
 
 
 def test_transition_requires_reason(lifecycle_database):
@@ -160,12 +154,16 @@ def test_expired_and_wait_records_are_deleted_immediately(lifecycle_database):
     import sqlite3
 
     register_setup(setup_id="expired-setup")
-    register_setup(setup_id="wait-setup", direction="WAIT")
     now = datetime.now(timezone.utc)
     with sqlite3.connect(lifecycle_database) as conn:
         conn.execute("CREATE TABLE kitt_research_setups (id TEXT PRIMARY KEY, status TEXT, expires_at TEXT)")
         conn.execute("INSERT INTO kitt_research_setups VALUES (?, ?, ?)", ("expired-setup", "PENDING", (now - timedelta(seconds=1)).isoformat()))
         conn.execute("INSERT INTO kitt_research_setups VALUES (?, ?, ?)", ("wait-setup", "WAIT", (now + timedelta(hours=1)).isoformat()))
+        conn.execute("""
+            INSERT INTO kitt_setup_lifecycle
+            (setup_id, symbol, timeframe, direction, status, setup_json, created_at, updated_at)
+            VALUES ('wait-setup', 'EURUSD', 'H1', 'WAIT', 'WAIT', '{}', ?, ?)
+        """, (now.isoformat(), now.isoformat()))
     removed = setup_lifecycle.expire_generated_setups(now.isoformat())
     assert removed == 2
     assert setup_lifecycle.get_setup("expired-setup") is None
