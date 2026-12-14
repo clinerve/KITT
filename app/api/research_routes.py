@@ -25,8 +25,16 @@ from app.services.setup_lifecycle import (
 )
 from app.services.research_pipeline import run_research_cycle
 from app.services.research_history import list_research_cycles, get_research_cycle
+from app.live.accounts import get_profile_broker
 
 router = APIRouter(prefix="/research-api", tags=["Research Intelligence"])
+
+
+def _paired_mt5_source() -> str | None:
+    binding = get_profile_broker("default")
+    broker = str(binding.get("broker") or "").strip().lower()
+    account_id = str(binding.get("account_id") or "").strip()
+    return f"mt5_ea:{broker}:{account_id}" if broker in {"headway", "exness"} and account_id else None
 
 
 class StrategyRegistration(BaseModel):
@@ -81,10 +89,8 @@ def research_cycle(
             )
 
         return run_research_cycle(
-            symbol=symbol,
-            timeframe=timeframe,
-            limit=limit,
-            timeframes=selected_timeframes,
+            symbol=symbol, timeframe=timeframe, limit=limit,
+            timeframes=selected_timeframes, source=_paired_mt5_source(),
         )
 
     except ValueError as exc:
@@ -134,7 +140,9 @@ def multi_timeframe(
             for value in timeframes.split(",")
             if value.strip()
         )
-        return get_multi_timeframe_analysis(symbol, selected, limit)
+        return get_multi_timeframe_analysis(
+            symbol, selected, limit, source=_paired_mt5_source(),
+        )
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc))
 
@@ -143,9 +151,8 @@ def multi_timeframe(
 def data_quality(symbol: str, timeframe: str, limit: int = 500):
     try:
         candles = get_market_data(
-            symbol=symbol.upper(),
-            timeframe=timeframe.upper(),
-            limit=max(1, min(limit, 2000)),
+            symbol=symbol.upper(), timeframe=timeframe.upper(),
+            limit=max(1, min(limit, 2000)), source=_paired_mt5_source(),
         )
         return {
             "symbol": symbol.upper(),
