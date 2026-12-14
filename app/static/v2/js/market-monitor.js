@@ -1020,7 +1020,11 @@
         page.innerHTML = createMarkup();
 
         attachEvents();
-        loadMarket();
+        // Start read-only chart refresh and scan newly closed MT5 candles on entry.
+        // This never calls an order-submission route; the operator can stop polling.
+        const liveStart = $("kittMarketLiveStart");
+        if (liveStart) liveStart.click();
+        else loadMarket({ monitor: true, scanIfNew: true });
     }
 
     function observeNavigation() {
