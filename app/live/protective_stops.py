@@ -384,7 +384,7 @@ def audit_protective_stops(profile_id: str, *, bridge: dict[str, Any] | None = N
                         command = queue_demo_position_management(
                             profile_id, action="MODIFY", position_ticket=ticket,
                             position_identifier=str(position.get("position_id") or ""),
-                            stop_loss=original_sl, take_profit=restore_tp,
+                            stop_loss=restore_sl, take_profit=restore_tp,
                             owner_magic=owner["magic"],
                             owner_comment=owner["comment"],
                             owner_strategy="QUICK",
