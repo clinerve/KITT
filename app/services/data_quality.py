@@ -75,7 +75,7 @@ def inspect_candles(
     if stale_after_seconds is not None and (isinstance(stale_after_seconds, bool) or not isinstance(stale_after_seconds, int) or stale_after_seconds <= 0):
         raise ValueError("stale_after_seconds must be a positive integer.")
 
-    errors, warnings, timestamps, sources = [], [], [], set()
+    errors, warnings, market_observations, timestamps, sources = [], [], [], [], set()
     seen, duplicate_count, malformed_count, valid_ohlc_count = set(), 0, 0, 0
 
     for index, candle in enumerate(candles):
@@ -144,7 +144,7 @@ def inspect_candles(
         else:
             gap_count += 1
     if gap_count:
-        warnings.append(f"{gap_count} possible candle gaps detected.")
+        market_observations.append({"type": "candle_time_discontinuity", "count": gap_count, "interpretation": "Observed spacing between broker candles; retained as market context, not malformed OHLC data."})
 
     now = datetime.now(timezone.utc)
     latest = max(timestamps) if timestamps else None
@@ -165,7 +165,7 @@ def inspect_candles(
     if not candles:
         warnings.append("No candles are available.")
 
-    deductions = min(60, malformed_count * 25) + min(20, duplicate_count * 10) + min(15, gap_count * 5)
+    deductions = min(60, malformed_count * 25) + min(20, duplicate_count * 10)
     deductions += 5 if out_of_order else 0
     deductions += 10 if len(sources) > 1 else 0
     deductions += 20 if stale else 0
@@ -182,5 +182,6 @@ def inspect_candles(
         "staleness_checked": check_staleness, "stale": stale,
         "future_timestamp_count": future_count, "quality_score": max(0, 100 - deductions),
         "errors": errors[:100], "warnings": warnings[:100],
+        "market_observations": market_observations[:100],
         "method": "Deterministic integrity deductions; diagnostic only, not a market-confidence measure.",
     }
