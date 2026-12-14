@@ -104,11 +104,11 @@
                 </div>
 
                 <section class="kitt-free-qualified">
-                    <div class="kitt-free-history-heading">
-                        <div><h3>Qualified trade plans</h3>
-                        <p>Only fully priced, validated research candidates appear here. WAIT and incomplete records are excluded.</p></div>
+                    <div class="kitt-free-history-heading"><div><h3>Current trade setups</h3><p>Only complete, validated BUY and SELL plans appear here.</p></div></div>
+                    <div class="kitt-free-direction-grid">
+                        <section><h4>BUY setups</h4><div id="freeSetupBuy" class="kitt-free-direction-list">Loading BUY setups...</div></section>
+                        <section><h4>SELL setups</h4><div id="freeSetupSell" class="kitt-free-direction-list">Loading SELL setups...</div></section>
                     </div>
-                    <div id="freeSetupQualified" class="kitt-free-table-scroll">Loading qualified plans...</div>
                 </section>
 
                 <div
@@ -471,15 +471,15 @@
                 summary.innerHTML = summaryMarkup(state.setups);
             }
 
-            const qualified = state.setups.filter(hasCompleteTradePlan);
-            const qualifiedContainer = $("freeSetupQualified");
-            if (qualifiedContainer) {
-                qualifiedContainer.innerHTML = setupTable(
-                    [...qualified].sort((a, b) => String(b.created_at || "").localeCompare(String(a.created_at || ""))),
-                    "No fully qualified trade plans are available. KITT will keep analysing rather than publish incomplete entry, stop or target levels."
-                );
-            }
-
+            const qualified = state.setups.filter(hasCompleteTradePlan)
+                .filter(item => ["BUY", "SELL"].includes(String(item.direction || "").toUpperCase()));
+            const buys = qualified.filter(item => String(item.direction).toUpperCase() === "BUY");
+            const sells = qualified.filter(item => String(item.direction).toUpperCase() === "SELL");
+            const newest = (a, b) => String(b.created_at || "").localeCompare(String(a.created_at || ""));
+            const buyContainer = $("freeSetupBuy");
+            const sellContainer = $("freeSetupSell");
+            if (buyContainer) buyContainer.innerHTML = setupTable(buys.sort(newest), "No qualified BUY setups right now.");
+            if (sellContainer) sellContainer.innerHTML = setupTable(sells.sort(newest), "No qualified SELL setups right now.");
             const chronological = [...state.setups].sort((a, b) =>
                 String(a.created_at || a.candle_timestamp || "").localeCompare(
                     String(b.created_at || b.candle_timestamp || "")
@@ -511,7 +511,7 @@
         if (!detail || !id) return;
 
         detail.hidden = false;
-        detail.innerHTML = "Loading setup details and history...";
+        detail.innerHTML = "Loading trade plan...";
 
         try {
             const setupResult = await window.KITTApi.getResearchSetup(id, { noCache: true });
