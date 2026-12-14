@@ -29,6 +29,26 @@ SUPPORTED_TIMEFRAMES = {
     "H1", "H4", "D1", "W1",
 }
 
+def _paired_mt5_source(profile_id: str = "default") -> str | None:
+    """Return only the currently authenticated, identity-matched MT5 source."""
+    binding = get_profile_broker(profile_id)
+    broker = str(binding.get("broker") or "").strip().lower()
+    account_id = str(binding.get("account_id") or "").strip()
+    server_name = str(binding.get("server_name") or "").strip()
+    if broker not in {"headway", "exness"} or not account_id or not server_name:
+        return None
+    bridge = get_bridge_status(profile_id)
+    if not (
+        bridge.get("connected") is True
+        and bridge.get("authenticated") is True
+        and str(bridge.get("broker") or "").strip().lower() == broker
+        and str(bridge.get("account_id") or "").strip() == account_id
+        and str(bridge.get("server") or "").strip().casefold() == server_name.casefold()
+    ):
+        return None
+    return f"mt5_ea:{broker}:{account_id}"
+
+
 
 def validate_market_request(symbol: str, timeframe: str):
     symbol = symbol.upper()
@@ -57,10 +77,8 @@ def dashboard_overview():
         datasets = get_market_data_summary()
         database_summary = get_database_summary()
         bridge = get_bridge_status("default")
-        bridge_authenticated = (
-            bridge.get("connected") is True
-            and bridge.get("authenticated") is True
-        )
+        paired_source = _paired_mt5_source("default")
+        bridge_authenticated = paired_source is not None
 
         return {
             "status": "success",
@@ -118,17 +136,12 @@ def dashboard_market_history(
     )
 
     try:
-        binding = get_profile_broker("default")
-        broker = str(binding.get("broker") or "").strip().lower()
-        account_id = str(binding.get("account_id") or "").strip()
-        paired_source = (
-            f"mt5_ea:{broker}:{account_id}"
-            if broker in {"headway", "exness"} and account_id
-            else None
-        )
+        paired_source = _paired_mt5_source("default")
+        if not paired_source:
+            raise HTTPException(status_code=409, detail="Authenticated paired MT5 market source is unavailable.")
         if source and source != paired_source:
             raise HTTPException(status_code=409, detail="Requested market source is not the currently paired MT5 account.")
-        candles = get_market_data(symbol, timeframe, limit, source=paired_source) if paired_source else []
+        candles = get_market_data(symbol, timeframe, limit, source=paired_source)
         return {
             "status": "success", "symbol": symbol, "timeframe": timeframe,
             "count": len(candles), "source_filter": paired_source,
@@ -157,10 +170,7 @@ def dashboard_market_analysis(
     )
 
     try:
-        binding = get_profile_broker("default")
-        broker = str(binding.get("broker") or "").strip().lower()
-        account_id = str(binding.get("account_id") or "").strip()
-        paired_source = f"mt5_ea:{broker}:{account_id}" if broker in {"headway", "exness"} and account_id else None
+        paired_source = _paired_mt5_source("default")
         if not paired_source:
             raise HTTPException(status_code=409, detail="Authenticated paired MT5 market source is unavailable.")
         if source and source != paired_source:
