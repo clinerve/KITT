@@ -26,12 +26,15 @@ def test_duplicate_timestamp_is_reported_and_penalised():
 
 def test_gaps_and_mixed_sources_are_reported():
     rows = series()
-    rows[2]["timestamp"] = (datetime.fromisoformat(rows[1]["timestamp"]) + timedelta(minutes=5)).isoformat()
+    for row in rows:
+        row["timestamp"] = (datetime.fromisoformat(row["timestamp"]) - timedelta(minutes=10)).isoformat()
+    for index in (2, 3):
+        rows[index]["timestamp"] = (datetime.fromisoformat(rows[index]["timestamp"]) + timedelta(minutes=5)).isoformat()
     rows[3]["source"] = "other"
     result = inspect_candles(rows, "M1")
     assert result["possible_gap_count"] >= 1
     assert result["source_count"] == 2
-    assert result["quality_score"] == 85
+    assert result["quality_score"] == 90
 
 
 def test_invalid_ohlc_is_failed():
@@ -157,7 +160,10 @@ def test_daily_missing_weekday_is_still_reported_as_a_gap():
 
 def test_time_discontinuity_does_not_reduce_integrity_score():
     rows = series()
-    rows[2]['timestamp'] = (datetime.fromisoformat(rows[1]['timestamp']) + timedelta(minutes=5)).isoformat()
+    for row in rows:
+        row['timestamp'] = (datetime.fromisoformat(row['timestamp']) - timedelta(minutes=10)).isoformat()
+    for index in (2, 3):
+        rows[index]['timestamp'] = (datetime.fromisoformat(rows[index]['timestamp']) + timedelta(minutes=5)).isoformat()
     result = inspect_candles(rows, 'M1', check_staleness=False)
     assert result['possible_gap_count'] == 1
     assert result['market_observations'][0]['type'] == 'candle_time_discontinuity'
