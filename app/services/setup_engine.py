@@ -792,6 +792,8 @@ def apply_strategy_confluence(
     """Fail closed unless trend, momentum, structure, volatility and HTF context agree."""
     direction = str(setup.get("direction") or "WAIT").upper()
     reasons = list(setup.get("reasoning") or [])
+    for frame, bias in context.items():
+        reasons.append(f"Higher-timeframe context {frame}: {bias}.")
     if direction not in {"BUY", "SELL"} or setup.get("status") != "PENDING":
         setup["strategy_checks"] = {
             "trend": "not_qualified",
@@ -800,6 +802,7 @@ def apply_strategy_confluence(
             "volatility": "not_qualified",
         }
         setup["timeframe_context"] = context
+        setup["reasoning"] = reasons
         return setup
 
     atr = safe_float(setup.get("atr"))
@@ -825,6 +828,8 @@ def apply_strategy_confluence(
     opposed = sum(1 for bias in available if bias in {"BUY", "SELL"} and bias != direction)
     context_ok = len(available) >= required and aligned >= required and opposed == 0
     setup["strategy_checks"] = {key: ("PASS" if value else "FAIL") for key, value in checks.items()}
+    for check_name, passed in checks.items():
+        reasons.append(f"Confluence check {check_name}: {'PASS' if passed else 'FAIL'}.")
     setup["timeframe_context"] = context
     setup["context_agreement"] = {
         "aligned": aligned, "opposed": opposed, "available": len(available),
