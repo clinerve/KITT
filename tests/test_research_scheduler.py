@@ -313,6 +313,60 @@ def test_worker_dispatches_only_persisted_replacement_after_session_guard(monkey
     assert result["attempts"][0]["quick_demo_dispatch"]["status"] == "dispatched"
 
 
+@pytest.mark.parametrize(
+    ("research_status", "monitor_status"),
+    [
+        ("partial", "completed"),
+        ("failed", "completed"),
+        ("completed", "feed_unavailable"),
+        ("completed", "invalid_feed"),
+        ("completed", None),
+    ],
+)
+def test_worker_blocks_new_entries_unless_research_and_setup_monitor_fully_complete(
+    monkeypatch, research_status, monitor_status,
+):
+    stub_quick_demo(monkeypatch)
+    monkeypatch.setattr(
+        "app.services.research_schedule_worker.get_schedules",
+        lambda: [{"symbol": "EURUSD", "timeframe": "M5", "enabled": 1}],
+    )
+    result = {
+        "status": research_status,
+        "setup_monitor": (
+            {"status": monitor_status, "replacement": {
+                "id": "setup-unsafe", "status": "PENDING",
+                "source": "mt5_bridge:headway:6475712",
+            }} if monitor_status else None
+        ),
+    }
+    monkeypatch.setattr(
+        "app.services.research_schedule_worker.run_scheduled_research",
+        lambda *_args, **_kwargs: result,
+    )
+    monkeypatch.setattr(
+        worker_module, "_dispatch_quick_demo_setup",
+        lambda **_kwargs: pytest.fail("Quick Demo must not receive a setup from an incomplete cycle."),
+    )
+    monkeypatch.setattr(
+        worker_module, "_publish_long_candidate",
+        lambda *args, **kwargs: pytest.fail("Long Trading must not receive a setup from an incomplete cycle."),
+    )
+    monkeypatch.setattr(
+        "app.services.demo_position_monitor.monitor_current_demo_account_positions",
+        lambda **kwargs: {"status": "no_open_positions", "positions_checked": 0},
+    )
+
+    worker = ResearchScheduleWorker()
+    polled = worker.poll_once()
+    attempt = polled["attempts"][0]
+
+    assert attempt["status"] in {"partial", "failed"}
+    assert attempt["quick_demo_dispatch"]["status"] == "blocked"
+    assert attempt["long_trading_dispatch"]["status"] == "blocked"
+    assert worker.status()["cycles_failed"] == 1
+
+
 def test_worker_blocks_replacement_dispatch_when_session_guard_fails(monkeypatch):
     stub_quick_demo(monkeypatch, {
         "status": "completed",
