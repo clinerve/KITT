@@ -13,6 +13,7 @@ from app.services.market_data import (
     get_market_data_summary,
 )
 from app.services.intelligence import run_market_analysis
+from app.live.accounts import get_profile_broker
 
 
 router = APIRouter(
@@ -106,26 +107,21 @@ def dashboard_market_history(
     )
 
     try:
-        candles = get_market_data(
-            symbol,
-            timeframe,
-            limit,
+        binding = get_profile_broker("default")
+        broker = str(binding.get("broker") or "").strip().lower()
+        account_id = str(binding.get("account_id") or "").strip()
+        paired_source = (
+            f"mt5_ea:{broker}:{account_id}"
+            if broker in {"headway", "exness"} and account_id
+            else None
         )
-
-        if source:
-            candles = [
-                candle
-                for candle in candles
-                if candle.get("source") == source
-            ]
-
+        if source and source != paired_source:
+            raise HTTPException(status_code=409, detail="Requested market source is not the currently paired MT5 account.")
+        candles = get_market_data(symbol, timeframe, limit, source=paired_source) if paired_source else []
         return {
-            "status": "success",
-            "symbol": symbol,
-            "timeframe": timeframe,
-            "count": len(candles),
-            "source_filter": source,
-            "candles": candles,
+            "status": "success", "symbol": symbol, "timeframe": timeframe,
+            "count": len(candles), "source_filter": paired_source,
+            "candles": candles, "market_data_authority": "PAIRED_MT5_ONLY",
         }
 
     except Exception as error:
@@ -176,16 +172,23 @@ def dashboard_market_analysis(
 
 
 @router.get("/setups")
-def dashboard_free_setups():
-    return {
-        "status": "not_available",
-        "count": 0,
-        "setups": [],
-        "message": (
-            "The dedicated setup lifecycle and persistence "
-            "service has not been implemented yet."
-        ),
-    }
+def dashboard_free_setups(
+    symbol: str | None = None,
+    timeframe: str | None = None,
+    status: str | None = None,
+    limit: int = Query(default=200, ge=1, le=500),
+):
+    """Serve persisted research setups instead of the retired empty placeholder."""
+    from app.services.setup_engine import list_setups, setup_summary
+    from app.services.setup_analytics import setup_analytics
+    if symbol and symbol.strip().upper() not in SUPPORTED_SYMBOLS:
+        raise HTTPException(status_code=400, detail="Unsupported instrument.")
+    if timeframe and timeframe.strip().upper() not in SUPPORTED_TIMEFRAMES:
+        raise HTTPException(status_code=400, detail="Unsupported timeframe.")
+    items = list_setups(symbol=symbol, timeframe=timeframe, status=status, limit=limit)
+    return {"status": "success", "count": len(items), "setups": items,
+            "summary": setup_summary(),
+            "analytics": setup_analytics(symbol=symbol, timeframe=timeframe)}
 
 
 @router.get("/system/health")
