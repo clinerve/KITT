@@ -100,24 +100,7 @@
                         </select>
                     </label>
 
-                    <label>
-                        Status
-                        <select id="freeSetupStatus">
-                            <option value="">All statuses</option>
-                            ${[
-                                "PENDING",
-                                "WAIT",
-                                "ACTIVE",
-                                "INVALIDATED",
-                                "EXPIRED",
-                                "COMPLETED"
-                            ].map(status => `
-                                <option value="${status}">
-                                    ${status}
-                                </option>
-                            `).join("")}
-                        </select>
-                    </label>
+>
                 </div>
 
                 <section class="kitt-free-qualified">
