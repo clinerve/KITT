@@ -93,3 +93,14 @@ def initialize_research_schema() -> None:
             ON strategy_candidates(candidate_id)
             """
         )
+
+        conn.executescript("""
+            CREATE TRIGGER IF NOT EXISTS strategy_candidates_set_candidate_id
+            AFTER INSERT ON strategy_candidates
+            WHEN NEW.candidate_id IS NULL OR NEW.candidate_id = ''
+            BEGIN
+                UPDATE strategy_candidates
+                SET candidate_id = CAST(NEW.id AS TEXT)
+                WHERE id = NEW.id;
+            END;
+        """)
