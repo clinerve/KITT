@@ -899,6 +899,15 @@ def generate_setup(
             f"No stored candles available for {symbol} {timeframe}."
         )
 
+    candidate_freshness = market_data_freshness(
+        candles[-1].get("timestamp"), timeframe,
+    )
+    if candidate_freshness["status"] != "fresh":
+        raise ValueError(
+            f"Candidate timeframe data is not fresh ({candidate_freshness['status']}); "
+            "KITT will not publish a trade plan from stale candles."
+        )
+
     setup = build_setup(
         symbol,
         timeframe,
@@ -915,7 +924,14 @@ def generate_setup(
             closed_only=True,
             source=source,
         )
-        context[context_timeframe] = _context_bias(context_candles)
+        context_freshness = market_data_freshness(
+            context_candles[-1].get("timestamp"), context_timeframe,
+        ) if context_candles else {"status": "unavailable"}
+        context[context_timeframe] = (
+            _context_bias(context_candles)
+            if context_freshness["status"] == "fresh"
+            else "STALE_OR_UNAVAILABLE"
+        )
 
     if not context_frames:
         setup["status"] = "WAIT"
