@@ -178,6 +178,7 @@ def dashboard_market_analysis(
         result = run_market_analysis(
             symbol=symbol, timeframe=timeframe, limit=limit,
             source=paired_source,
+            closed_only=True,
         )
 
         return {

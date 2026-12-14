@@ -103,7 +103,7 @@ def run_research_cycle(
     timeframe: str,
     limit: int = 300,
     timeframes: list[str] | tuple[str, ...] | None = None,
-    closed_only: bool = False,
+    closed_only: bool = True,
     source: str | None = None,
     through_timestamp: str | None = None,
 ) -> dict:

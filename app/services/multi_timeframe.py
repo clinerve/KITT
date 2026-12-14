@@ -9,7 +9,7 @@ def get_multi_timeframe_analysis(
     symbol: str,
     timeframes: tuple[str, ...] = ("H1", "H4", "D1"),
     limit: int = 300,
-    closed_only: bool = False,
+    closed_only: bool = True,
     source: str | None = None,
     through_timestamp: str | None = None,
 ) -> dict:

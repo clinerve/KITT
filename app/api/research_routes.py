@@ -102,6 +102,7 @@ def research_cycle(
         return run_research_cycle(
             symbol=symbol, timeframe=timeframe, limit=limit,
             timeframes=selected_timeframes, source=_paired_mt5_source(),
+            closed_only=True,
         )
 
     except HTTPException:
@@ -154,6 +155,7 @@ def multi_timeframe(
         )
         return get_multi_timeframe_analysis(
             symbol, selected, limit, source=_paired_mt5_source(),
+            closed_only=True,
         )
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc))
@@ -165,6 +167,7 @@ def data_quality(symbol: str, timeframe: str, limit: int = 500):
         candles = get_market_data(
             symbol=symbol.upper(), timeframe=timeframe.upper(),
             limit=max(1, min(limit, 2000)), source=_paired_mt5_source(),
+            closed_only=True,
         )
         return {
             "symbol": symbol.upper(),

@@ -10,13 +10,15 @@ def run_market_analysis(
     symbol,
     timeframe,
     limit=500,
-    source=None
+    source=None,
+    closed_only=True,
 ):
     dataset = load_candles(
         symbol=symbol,
         timeframe=timeframe,
         limit=limit,
-        source=source
+        source=source,
+        closed_only=closed_only,
     )
 
     candles = dataset["candles"]

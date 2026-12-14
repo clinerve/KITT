@@ -18,6 +18,7 @@ from app.intelligence.structure import (
 from app.intelligence.regime import (
     classify_market_regime
 )
+from app.services import intelligence as intelligence_service
 
 
 def make_candles(count=150):
@@ -136,3 +137,22 @@ def test_market_regime_without_history():
     )
 
     assert result["status"] == "insufficient_data"
+
+
+def test_market_analysis_requests_closed_candles_by_default(monkeypatch):
+    captured = {}
+
+    def fake_load_candles(**kwargs):
+        captured.update(kwargs)
+        return {"candles": [], "source": kwargs.get("source")}
+
+    monkeypatch.setattr(intelligence_service, "load_candles", fake_load_candles)
+
+    result = intelligence_service.run_market_analysis(
+        symbol="XAUUSD",
+        timeframe="M5",
+        source="mt5_ea:headway:test",
+    )
+
+    assert captured["closed_only"] is True
+    assert result["status"] == "no_data"

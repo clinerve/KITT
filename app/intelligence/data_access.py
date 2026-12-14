@@ -5,7 +5,8 @@ def load_candles(
     symbol,
     timeframe,
     limit=500,
-    source=None
+    source=None,
+    closed_only=True,
 ):
     with get_connection() as connection:
 
@@ -45,8 +46,9 @@ def load_candles(
                 f"Unknown data source: {source}"
             )
 
+        finality_filter = "AND is_closed = 1" if closed_only else ""
         rows = connection.execute(
-            """
+            f"""
             SELECT
                 symbol,
                 timeframe,
@@ -61,6 +63,7 @@ def load_candles(
             WHERE symbol = ?
             AND timeframe = ?
             AND source = ?
+            {finality_filter}
             ORDER BY timestamp DESC
             LIMIT ?
             """,
