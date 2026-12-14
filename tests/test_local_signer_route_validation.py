@@ -3,7 +3,7 @@ from bridge_agent.python.kitt_local_signer import validate
 
 VALID_REQUEST = {
     "method": "POST",
-    "path": "/live-api/profiles/default/bridge/discovery",
+    "path": "/live-api/profiles/default/bridge/signals/poll",
     "body": "{}",
     "timestamp": "1765380000",
     "nonce": "nonce_for_test_0001",
