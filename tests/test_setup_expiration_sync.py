@@ -56,20 +56,23 @@ def register_lifecycle_records():
     )
 
     setup_lifecycle.create_setup(
-        setup_id="expired-wait",
-        symbol="XAUUSD",
-        timeframe="M15",
-        direction="WAIT",
-        setup_data={"status": "WAIT"},
-    )
-
-    setup_lifecycle.create_setup(
         setup_id="still-active",
         symbol="EURUSD",
         timeframe="H4",
         direction="SELL",
         setup_data={"status": "ACTIVE"},
     )
+
+    # Simulate a legacy WAIT row created by an older KITT version.
+    import sqlite3
+    from datetime import datetime, timezone
+    now = datetime.now(timezone.utc).isoformat()
+    with sqlite3.connect(setup_lifecycle.DB_PATH) as conn:
+        conn.execute("""
+            INSERT INTO kitt_setup_lifecycle
+            (setup_id, symbol, timeframe, direction, status, setup_json, created_at, updated_at)
+            VALUES ('expired-wait', 'XAUUSD', 'M15', 'WAIT', 'WAIT', '{}', ?, ?)
+        """, (now, now))
 
 
 def test_expiration_purges_both_catalogues_and_records_events(tmp_path):
