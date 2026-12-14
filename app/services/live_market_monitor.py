@@ -19,6 +19,16 @@ SUPPORTED_SYMBOLS = {"EURUSD", "XAUUSD"}
 SUPPORTED_TIMEFRAMES = {"M1", "M5", "M15", "M30", "H1", "H4", "D1", "W1"}
 
 
+def _provider_warning_is_gap_only(snapshot: dict[str, Any]) -> bool:
+    if snapshot.get("provider_status") != "warning":
+        return False
+    details = snapshot.get("provider_details") or {}
+    quality = details.get("quality") or {}
+    warnings = quality.get("warnings") or []
+    errors = quality.get("errors") or []
+    return bool(warnings) and not errors and all("possible candle gaps detected" in str(item).lower() for item in warnings)
+
+
 def _blocked(symbol: str, timeframe: str, snapshot: dict, blockers: list[str]) -> dict[str, Any]:
     return {
         "status": "blocked",
@@ -172,8 +182,6 @@ def scan_live_market(
         blockers.append("Duplicate candle timestamps detected; repair the dataset before research.")
     if quality.get("out_of_order"):
         blockers.append("Candle timestamps are out of order; repair the dataset before research.")
-    if quality.get("possible_gap_count", 0):
-        blockers.append("Possible candle gaps detected; recover missing history before research.")
     if quality.get("future_timestamp_count", 0):
         blockers.append("Future-dated candles detected; reject the dataset before research.")
 
@@ -212,7 +220,7 @@ def scan_live_market(
                 symbol, timeframe, snapshot,
                 [f"Selected source snapshot is {snapshot.get('snapshot_status', 'unknown')}; fresh candles are required."],
             )
-        if snapshot.get("provider_status") != "healthy":
+        if snapshot.get("provider_status") != "healthy" and not _provider_warning_is_gap_only(snapshot):
             return _blocked(
                 symbol, timeframe, snapshot,
                 [f"Selected source provider status is {snapshot.get('provider_status', 'unknown')}; a healthy recent provider check is required."],
@@ -222,7 +230,7 @@ def scan_live_market(
                 symbol, timeframe, snapshot,
                 ["Selected-source candle finality or integrity validation failed."],
             )
-        if quality.get("duplicate_count", 0) or quality.get("out_of_order") or quality.get("possible_gap_count", 0) or quality.get("future_timestamp_count", 0) or quality.get("stale"):
+        if quality.get("duplicate_count", 0) or quality.get("out_of_order") or quality.get("future_timestamp_count", 0) or quality.get("stale"):
             return _blocked(
                 symbol, timeframe, snapshot,
                 ["Selected-source candle history failed freshness or continuity checks."],
