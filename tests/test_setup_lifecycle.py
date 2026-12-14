@@ -168,7 +168,7 @@ def test_expired_and_wait_records_are_deleted_immediately(lifecycle_database):
         conn.execute("INSERT INTO kitt_research_setups VALUES (?, ?, ?)", ("wait-setup", "WAIT", (now + timedelta(hours=1)).isoformat()))
     removed = setup_lifecycle.expire_generated_setups(now.isoformat())
     assert removed == 2
-    assert setup_lifecycle.get_setup("expired-setup")["status"] == "EXPIRED"
+    assert setup_lifecycle.get_setup("expired-setup") is None
     assert setup_lifecycle.get_setup("wait-setup") is None
     assert setup_lifecycle.setup_events("expired-setup")[-1]["new_status"] == "EXPIRED"
     assert setup_lifecycle.setup_events("wait-setup") == []
