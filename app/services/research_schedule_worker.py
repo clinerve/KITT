@@ -371,23 +371,50 @@ class ResearchScheduleWorker:
                 )
                 setup_monitor = result.get("setup_monitor") if isinstance(result, dict) else None
                 replacement = setup_monitor.get("replacement") if isinstance(setup_monitor, dict) else None
-                dispatch_result = (
-                    {
+                research_status = str(result.get("status") or "").lower() if isinstance(result, dict) else ""
+                monitor_status = str(setup_monitor.get("status") or "").lower() if isinstance(setup_monitor, dict) else ""
+                dispatch_ready = research_status == "completed" and monitor_status == "completed"
+                if not dispatch_ready:
+                    block_reason = (
+                        "New entries require both a fully completed research cycle "
+                        "and a completed fresh-feed setup monitor."
+                    )
+                    dispatch_result = {
                         "status": "blocked",
-                        "reason": "Quick Demo session management failed; new entries are paused.",
+                        "reason": block_reason,
+                        "research_status": research_status or "unavailable",
+                        "setup_monitor_status": monitor_status or "unavailable",
                         "broker_orders_enabled": False,
                     }
-                    if quick_demo_failed
-                    else _dispatch_quick_demo_setup(replacement, source=market_source)
-                )
-                long_dispatch_result = _publish_long_candidate(
-                    replacement, source=market_source, research_result=result,
-                )
-                self._cycles_started += 1
+                    long_dispatch_result = {
+                        "status": "blocked",
+                        "reason": block_reason,
+                        "research_status": research_status or "unavailable",
+                        "setup_monitor_status": monitor_status or "unavailable",
+                        "order_submission_enabled": False,
+                    }
+                    self._cycles_failed += 1
+                    self._last_error = block_reason
+                    attempt_status = "partial" if research_status == "partial" else "failed"
+                else:
+                    dispatch_result = (
+                        {
+                            "status": "blocked",
+                            "reason": "Quick Demo session management failed; new entries are paused.",
+                            "broker_orders_enabled": False,
+                        }
+                        if quick_demo_failed
+                        else _dispatch_quick_demo_setup(replacement, source=market_source)
+                    )
+                    long_dispatch_result = _publish_long_candidate(
+                        replacement, source=market_source, research_result=result,
+                    )
+                    self._cycles_started += 1
+                    attempt_status = "completed"
                 due_attempts.append({
                     "symbol": schedule["symbol"],
                     "timeframe": schedule["timeframe"],
-                    "status": "completed",
+                    "status": attempt_status,
                     "result": result,
                     "quick_demo_dispatch": dispatch_result,
                     "long_trading_dispatch": long_dispatch_result,
