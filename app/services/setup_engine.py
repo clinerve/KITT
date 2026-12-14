@@ -27,8 +27,8 @@ TIMEFRAME_MINUTES = {
     "W1": 10080,
 }
 
-SETUP_VERSION = "1.1.0"
-STRATEGY_NAME = "KITT EMA Momentum Research"
+SETUP_VERSION = "1.2.0"
+STRATEGY_NAME = "KITT Multi-Timeframe Confluence Research"
 MIN_SETUP_SCORE = 75
 DAILY_SETUP_TARGET = 3
 
@@ -742,6 +742,123 @@ def monitor_and_refresh_setups(
 
 
 
+
+def higher_timeframes_for(timeframe: str) -> tuple[str, ...]:
+    """Return context frames strictly above the selected execution timeframe."""
+    return {
+        "M1": ("M15", "H1", "H4"),
+        "M5": ("M15", "H1", "H4"),
+        "M15": ("H1", "H4", "D1"),
+        "M30": ("H4", "D1"),
+        "H1": ("H4", "D1"),
+        "H4": ("D1", "W1"),
+        "D1": ("W1",),
+        "W1": (),
+    }[timeframe]
+
+
+def _context_bias(candles: list[dict[str, Any]]) -> str:
+    """Classify a higher timeframe from trend and momentum, not a single candle."""
+    valid = []
+    for candle in candles or []:
+        try:
+            values = [float(candle[key]) for key in ("open", "high", "low", "close")]
+            if not all(math.isfinite(value) for value in values):
+                continue
+            if values[1] < max(values[0], values[3]) or values[2] > min(values[0], values[3]):
+                continue
+            valid.append({"open": values[0], "high": values[1], "low": values[2], "close": values[3]})
+        except (KeyError, TypeError, ValueError):
+            continue
+    if len(valid) < 60:
+        return "UNAVAILABLE"
+    closes = [item["close"] for item in valid]
+    fast = ema(closes, 20)
+    slow = ema(closes, 50)
+    rsi = calculate_rsi(closes, 14)
+    if fast is None or slow is None or rsi is None:
+        return "UNAVAILABLE"
+    if fast > slow and closes[-1] > fast and rsi >= 50:
+        return "BUY"
+    if fast < slow and closes[-1] < fast and rsi <= 50:
+        return "SELL"
+    return "NEUTRAL"
+
+
+def apply_strategy_confluence(
+    setup: dict[str, Any],
+    context: dict[str, str],
+) -> dict[str, Any]:
+    """Fail closed unless trend, momentum, structure, volatility and HTF context agree."""
+    direction = str(setup.get("direction") or "WAIT").upper()
+    reasons = list(setup.get("reasoning") or [])
+    if direction not in {"BUY", "SELL"} or setup.get("status") != "PENDING":
+        setup["strategy_checks"] = {
+            "trend": "not_qualified",
+            "momentum": "not_qualified",
+            "structure": "not_qualified",
+            "volatility": "not_qualified",
+        }
+        setup["timeframe_context"] = context
+        return setup
+
+    atr = safe_float(setup.get("atr"))
+    entry = safe_float(setup.get("entry_price"))
+    rsi = safe_float(setup.get("rsi"))
+    fast = safe_float(setup.get("ema_fast"))
+    slow = safe_float(setup.get("ema_slow"))
+    volatility_pct = (atr / entry * 100) if atr and entry else None
+    checks = {
+        "trend": fast is not None and slow is not None and (
+            fast > slow if direction == "BUY" else fast < slow
+        ),
+        "momentum": rsi is not None and (
+            50 <= rsi <= 68 if direction == "BUY" else 32 <= rsi <= 50
+        ),
+        "structure": bool(setup.get("entry_price") and setup.get("score", 0) >= MIN_SETUP_SCORE),
+        "volatility": volatility_pct is not None and 0 < volatility_pct <= 2.0,
+    }
+    frames = list(context.values())
+    available = [bias for bias in frames if bias in {"BUY", "SELL"}]
+    required = 1 if len(context) == 1 else 2
+    aligned = sum(1 for bias in available if bias == direction)
+    opposed = sum(1 for bias in available if bias in {"BUY", "SELL"} and bias != direction)
+    context_ok = len(available) >= required and aligned >= required and opposed == 0
+    setup["strategy_checks"] = {key: ("PASS" if value else "FAIL") for key, value in checks.items()}
+    setup["timeframe_context"] = context
+    setup["context_agreement"] = {
+        "aligned": aligned, "opposed": opposed, "available": len(available),
+        "required": required, "status": "AGREED" if context_ok else "NOT_CONFIRMED",
+    }
+    failed = [key for key, passed in checks.items() if not passed]
+    if failed or not context_ok:
+        setup["status"] = "WAIT"
+        setup["entry_price"] = None
+        setup["stop_loss"] = None
+        setup["target_1"] = None
+        setup["target_2"] = None
+        setup["target_3"] = None
+        setup["risk_reward_1"] = None
+        setup["risk_reward_2"] = None
+        setup["risk_reward_3"] = None
+        if failed:
+            reasons.append("Trade plan withheld: strategy checks failed: " + ", ".join(failed) + ".")
+        if not context_ok:
+            reasons.append(
+                f"Trade plan withheld: higher-timeframe context aligned {aligned}/{len(available)} "
+                f"available directional frames; {required} aligned frames are required and opposing "
+                "directional evidence is not accepted."
+            )
+    else:
+        reasons.append(
+            f"Strategy confluence passed: trend, momentum, breakout structure and volatility; "
+            f"{aligned} higher timeframes agree with {direction}."
+        )
+    reasons.append("Higher-timeframe context is a confirmation filter, not a promise of future price direction.")
+    setup["reasoning"] = reasons
+    return setup
+
+
 def generate_setup(
     symbol: str,
     timeframe: str,
@@ -781,6 +898,36 @@ def generate_setup(
         timeframe,
         candles,
     )
+
+    context_frames = higher_timeframes_for(timeframe)
+    context = {}
+    for context_timeframe in context_frames:
+        context_candles = get_market_data(
+            symbol,
+            context_timeframe,
+            300,
+            closed_only=True,
+            source=source,
+        )
+        context[context_timeframe] = _context_bias(context_candles)
+
+    if not context_frames:
+        setup["status"] = "WAIT"
+        setup["entry_price"] = None
+        setup["stop_loss"] = None
+        setup["target_1"] = None
+        setup["target_2"] = None
+        setup["target_3"] = None
+        setup["risk_reward_1"] = None
+        setup["risk_reward_2"] = None
+        setup["risk_reward_3"] = None
+        setup["reasoning"].append(
+            "Trade plan withheld: W1 has no higher timeframe available for independent context confirmation."
+        )
+        setup["timeframe_context"] = {}
+        setup["context_agreement"] = {"status": "NOT_AVAILABLE"}
+    else:
+        setup = apply_strategy_confluence(setup, context)
 
     return persist_setup(setup)
 
