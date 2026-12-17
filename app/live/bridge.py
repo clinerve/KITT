@@ -293,7 +293,8 @@ def record_bridge_heartbeat(profile_id: str, payload: Any) -> dict[str, Any]:
                          "deal_history_truncated": payload.deal_history_truncated,
                          "deal_history_audit_truncated": payload.deal_history_audit_truncated,
                          "deal_history_audit_lookback_hours": payload.deal_history_audit_lookback_hours,
-                         "account_trade_mode": payload.account_trade_mode},
+                         "account_trade_mode": payload.account_trade_mode,
+                         "demo_entry_switch_reported": bool(getattr(payload, "demo_entry_armed", False))},
                         separators=(",", ":"), allow_nan=False)))
         for deal in deals:
             db.execute("""INSERT INTO live_bridge_deals (
@@ -338,6 +339,9 @@ def get_bridge_status(profile_id: str) -> dict[str, Any]:
     result["deal_history_truncated"] = bool(market_snapshot.get("deal_history_truncated", False))
     result["deal_history_audit_truncated"] = bool(market_snapshot.get("deal_history_audit_truncated", True))
     result["deal_history_audit_lookback_hours"] = int(market_snapshot.get("deal_history_audit_lookback_hours", 0) or 0)
+    # Effective permission is fail-closed: legacy/missing telemetry, stale heartbeats,
+    # identity mismatches, non-Demo accounts, and terminal trade-permission blocks disarm it.
+    result["demo_entry_switch_reported"] = bool(market_snapshot.get("demo_entry_switch_reported", False))
     # account_trade_mode is a first-class heartbeat column; preserve the value
     # authenticated from MT5 rather than defaulting from the market snapshot.
     binding = get_profile_broker(profile_id)
@@ -374,6 +378,12 @@ def get_bridge_status(profile_id: str) -> dict[str, Any]:
                   connected=connected, authenticated=bool(result["authenticated"]) and fresh,
                   trading_allowed=bool(result["trading_allowed"]) and connected,
                   account_snapshot_usable=account_snapshot_usable,
+                  demo_entry_armed=bool(
+                      market_snapshot.get("demo_entry_switch_reported", False)
+                      and connected
+                      and result.get("account_trade_mode") == "DEMO"
+                      and bool(result.get("trading_allowed"))
+                  ),
                   heartbeat_age_seconds=round(age, 2), order_submission_enabled=False)
     for instrument in result["instruments"]:
         raw_quote_age = time.time() - instrument["tick_time_msc"] / 1000.0
@@ -398,6 +408,7 @@ def get_bridge_status(profile_id: str) -> dict[str, Any]:
         result["used_margin"] = None
         result["free_margin"] = None
         result["account_snapshot_usable"] = False
+        result["demo_entry_armed"] = False
         result["deal_count"] = 0
         result["latest_deal_time_msc"] = None
         result["deal_history_truncated"] = True
