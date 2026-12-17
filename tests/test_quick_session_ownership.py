@@ -93,6 +93,7 @@ def test_session_cannot_be_rebound_to_another_broker_account(isolated_db, monkey
             "profile_id": requested, "broker": "EXNESS", "account_id": "998877",
             "server": "Exness-Demo", "account_trade_mode": "DEMO", "connected": True, "authenticated": True,
             "account_snapshot_usable": True, "trading_allowed": True,
+            "demo_entry_armed": True,
         },
     )
     with pytest.raises(ValueError, match="cannot be rebound"):
