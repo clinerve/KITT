@@ -1465,10 +1465,10 @@ def queue_long_trading_entry(profile_id: str, signal_id: str) -> dict[str, Any]:
         if permission.get("armed") is not True:
             raise ValueError("Long Live execution requires its own explicit account-bound permission.")
         risk_percent = float(permission["risk_percent"])
-    elif _demo_terminal(binding, bridge):
+    elif _demo_terminal(binding, bridge) and bridge.get("demo_entry_armed") is True:
         risk_percent = None
     else:
-        raise ValueError("Long entries require a verified Demo or separately authorized Real terminal.")
+        raise ValueError("Long entries require a verified Demo terminal with its EA entry switch armed.")
     if (bridge.get("broker") != ownership["broker"] or
         str(bridge.get("account_id") or "") != ownership["broker_account_id"] or
         str(bridge.get("server") or "").casefold() != ownership["server_name"].casefold()):
