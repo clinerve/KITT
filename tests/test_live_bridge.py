@@ -662,6 +662,7 @@ def test_legacy_bridge_heartbeat_account_mode_defaults_to_unknown():
     )
 
     assert payload.account_trade_mode == "UNKNOWN"
+    assert payload.demo_entry_armed is False
 
 
 def test_bridge_persists_verified_demo_account_mode():
@@ -682,10 +683,14 @@ def test_bridge_persists_verified_demo_account_mode():
             broker="HEADWAY", account_id="headway-demo-mode-account",
             terminal_connected=True, authenticated=True, trading_allowed=True,
             account_trade_mode="DEMO", server="Headway-Demo",
+            demo_entry_armed=True,
         )
         result = record_bridge_heartbeat(profile_id, payload)
+        status = get_bridge_status(profile_id)
         assert result["account_trade_mode"] == "DEMO"
-        assert get_bridge_status(profile_id)["account_trade_mode"] == "DEMO"
+        assert status["account_trade_mode"] == "DEMO"
+        assert status["demo_entry_switch_reported"] is True
+        assert status["demo_entry_armed"] is True
         assert result["order_submission_enabled"] is False
     finally:
         with get_connection() as db:
