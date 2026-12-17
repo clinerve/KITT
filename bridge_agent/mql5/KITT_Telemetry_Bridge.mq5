@@ -1191,6 +1191,7 @@ string BuildHeartbeatPayload(const bool include_candles)
       "\"terminal_connected\":" + (terminal_connected ? "true" : "false") + "," +
       "\"authenticated\":" + (identity_matches ? "true" : "false") + "," +
       "\"trading_allowed\":" + (trading_allowed ? "true" : "false") + "," +
+      "\"demo_entry_armed\":" + (EnableDemoOrderExecution ? "true" : "false") + "," +
       "\"account_trade_mode\":\"" + account_trade_mode + "\"," +
       "\"account_currency\":" + (identity_matches ? "\"" + JsonEscape(currency) + "\"" : "null") + "," +
       "\"balance\":" + balance + "," +
