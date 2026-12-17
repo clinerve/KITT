@@ -28,7 +28,8 @@ def _dependencies(monkeypatch, status="RUNNING", bridge=None):
     snapshot = bridge or {
         "profile_id": "default", "broker": "HEADWAY", "account_id": "6475712",
         "server": "Headway-Demo", "account_trade_mode": "DEMO", "connected": True, "authenticated": True,
-        "account_snapshot_usable": True, "trading_allowed": True, "positions": [],
+        "account_snapshot_usable": True, "trading_allowed": True,
+        "demo_entry_armed": True, "positions": [],
     }
     monkeypatch.setattr(ownership, "get_bridge_status", lambda requested: snapshot)
     return session_id
