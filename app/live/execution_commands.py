@@ -166,8 +166,10 @@ def arm_live_quick_execution(
 
 
 def _execution_terminal(profile_id: str, binding: dict[str, Any], bridge: dict[str, Any]) -> bool:
+    # A verified Demo account is not enough: the authenticated, fresh EA heartbeat
+    # must explicitly report its Demo entry switch armed. Legacy EAs fail closed.
     if _demo_terminal(binding, bridge):
-        return True
+        return bridge.get("demo_entry_armed") is True
     permission = read_live_quick_execution_permission(profile_id, binding=binding, bridge=bridge)
     return bool(permission.get("armed") and _live_terminal(binding, bridge))
 
@@ -678,6 +680,7 @@ def poll_demo_execution_commands(profile_id: str, *, terminal_id: str, limit: in
         long_runtime_enabled = False
         live_long_armed = False
     active_quick_session = _has_active_broker_quick_session(profile_id)
+    demo_entry_authorized = _execution_terminal(profile_id, binding, bridge)
     try:
         from app.live.protective_stops import audit_protective_stops
         protective_stop_audit = audit_protective_stops(
@@ -722,7 +725,7 @@ def poll_demo_execution_commands(profile_id: str, *, terminal_id: str, limit: in
             ORDER BY s.created_at ASC LIMIT ?
         """, (profile_id, now, limit)).fetchall()
     created = []
-    if not is_live and not active_quick_session and protective_stops_clear:
+    if not is_live and demo_entry_authorized and not active_quick_session and protective_stops_clear:
         for signal_row in eligible:
             try:
                 if assess_market_entry_readiness(str(signal_row["symbol"]), bridge, direction=signal_row["direction"]).get("ready") is not True:
@@ -737,7 +740,8 @@ def poll_demo_execution_commands(profile_id: str, *, terminal_id: str, limit: in
             profile_id, bridge, delivery_history,
         )
         open_delivery_allowed = (
-            delivery_risk.get("new_positions_allowed") is True
+            demo_entry_authorized
+            and delivery_risk.get("new_positions_allowed") is True
             and protective_stops_clear
         )
     except Exception as risk_error:
@@ -853,7 +857,8 @@ def poll_demo_execution_commands(profile_id: str, *, terminal_id: str, limit: in
         "account_wide_risk": delivery_risk,
         "protective_stop_audit": protective_stop_audit,
         "open_entry_delivery_blocked": not open_delivery_allowed,
-        "demo_order_submission_enabled": bridge.get("account_trade_mode") == "DEMO",
+        "demo_order_submission_enabled": demo_entry_authorized,
+        "demo_entry_armed": demo_entry_authorized,
         "live_quick_order_submission_enabled": is_live and live_armed,
         "live_long_order_submission_enabled": is_live and live_long_armed,
         "live_order_submission_enabled": is_live and (live_armed or live_long_armed),
