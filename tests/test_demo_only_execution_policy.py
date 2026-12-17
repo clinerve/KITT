@@ -99,6 +99,29 @@ def test_demo_entry_gate_fails_closed_when_ea_switch_is_off_or_missing(monkeypat
     ) is True
 
 
+
+def test_shared_demo_entry_gate_blocks_both_quick_and_long_paths(monkeypatch):
+    binding = {
+        "broker": "HEADWAY",
+        "account_id": "6475712",
+        "server_name": "Headway-Demo",
+    }
+    bridge = {
+        "broker": "HEADWAY",
+        "account_id": "6475712",
+        "server": "Headway-Demo",
+        "account_trade_mode": "DEMO",
+        "account_snapshot_usable": True,
+        "trading_allowed": True,
+        "connected": True,
+        "authenticated": True,
+    }
+    monkeypatch.setattr(execution_commands, "_matching_terminal", lambda *_: True)
+
+    assert execution_commands._demo_entry_terminal(binding, bridge) is False
+    bridge["demo_entry_armed"] = True
+    assert execution_commands._demo_entry_terminal(binding, bridge) is True
+
 def test_mql5_heartbeat_reports_demo_entry_switch_state():
     source = (
         Path(execution_commands.__file__).resolve().parents[2]
