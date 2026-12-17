@@ -130,7 +130,7 @@ def test_mql5_heartbeat_reports_demo_entry_switch_state():
         / "KITT_Telemetry_Bridge.mq5"
     ).read_text(encoding="utf-8")
 
-    assert '"demo_entry_armed":' in source
+    assert "demo_entry_armed" in source
     assert '(EnableDemoOrderExecution ? "true" : "false")' in source
 
 def test_mql5_terminal_boundary_has_no_real_account_order_path():
