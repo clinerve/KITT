@@ -165,11 +165,15 @@ def arm_live_quick_execution(
             "armed": True, "risk_percent": float(risk_percent), "armed_at": now}
 
 
+def _demo_entry_terminal(binding: dict[str, Any], bridge: dict[str, Any]) -> bool:
+    """Authorize new Demo entries only when the fresh authenticated EA reports its switch armed."""
+    return _demo_terminal(binding, bridge) and bridge.get("demo_entry_armed") is True
+
+
 def _execution_terminal(profile_id: str, binding: dict[str, Any], bridge: dict[str, Any]) -> bool:
-    # A verified Demo account is not enough: the authenticated, fresh EA heartbeat
-    # must explicitly report its Demo entry switch armed. Legacy EAs fail closed.
-    if _demo_terminal(binding, bridge):
-        return bridge.get("demo_entry_armed") is True
+    # Legacy EAs and stale/mismatched heartbeats fail closed for new entries.
+    if bridge.get("account_trade_mode") == "DEMO":
+        return _demo_entry_terminal(binding, bridge)
     permission = read_live_quick_execution_permission(profile_id, binding=binding, bridge=bridge)
     return bool(permission.get("armed") and _live_terminal(binding, bridge))
 
@@ -1465,7 +1469,7 @@ def queue_long_trading_entry(profile_id: str, signal_id: str) -> dict[str, Any]:
         if permission.get("armed") is not True:
             raise ValueError("Long Live execution requires its own explicit account-bound permission.")
         risk_percent = float(permission["risk_percent"])
-    elif _demo_terminal(binding, bridge) and bridge.get("demo_entry_armed") is True:
+    elif _demo_entry_terminal(binding, bridge):
         risk_percent = None
     else:
         raise ValueError("Long entries require a verified Demo terminal with its EA entry switch armed.")
