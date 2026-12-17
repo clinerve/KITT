@@ -28,7 +28,8 @@ def _dependencies(monkeypatch, status="RUNNING", bridge=None):
     snapshot = bridge or {
         "profile_id": "default", "broker": "HEADWAY", "account_id": "6475712",
         "server": "Headway-Demo", "account_trade_mode": "DEMO", "connected": True, "authenticated": True,
-        "account_snapshot_usable": True, "trading_allowed": True, "positions": [],
+        "account_snapshot_usable": True, "trading_allowed": True,
+        "demo_entry_armed": True, "positions": [],
     }
     monkeypatch.setattr(ownership, "get_bridge_status", lambda requested: snapshot)
     return session_id
@@ -92,6 +93,7 @@ def test_session_cannot_be_rebound_to_another_broker_account(isolated_db, monkey
             "profile_id": requested, "broker": "EXNESS", "account_id": "998877",
             "server": "Exness-Demo", "account_trade_mode": "DEMO", "connected": True, "authenticated": True,
             "account_snapshot_usable": True, "trading_allowed": True,
+            "demo_entry_armed": True,
         },
     )
     with pytest.raises(ValueError, match="cannot be rebound"):

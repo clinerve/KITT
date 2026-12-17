@@ -49,6 +49,7 @@ def test_verified_demo_mt5_account_remains_eligible_for_execution(monkeypatch):
         "trading_allowed": True,
         "connected": True,
         "authenticated": True,
+        "demo_entry_armed": True,
     }
     monkeypatch.setattr(execution_commands, "_matching_terminal", lambda *_: True)
 
@@ -60,6 +61,77 @@ def test_verified_demo_mt5_account_remains_eligible_for_execution(monkeypatch):
         "default", binding, bridge
     ) is True
 
+
+
+def test_demo_entry_gate_fails_closed_when_ea_switch_is_off_or_missing(monkeypatch):
+    binding = {
+        "broker": "HEADWAY",
+        "account_id": "6475712",
+        "server_name": "Headway-Demo",
+    }
+    base_bridge = {
+        "broker": "HEADWAY",
+        "account_id": "6475712",
+        "server": "Headway-Demo",
+        "account_trade_mode": "DEMO",
+        "account_snapshot_usable": True,
+        "trading_allowed": True,
+        "connected": True,
+        "authenticated": True,
+    }
+    monkeypatch.setattr(execution_commands, "_matching_terminal", lambda *_: True)
+
+    assert execution_commands._position_management_terminal(
+        "default", binding, base_bridge
+    ) is True
+    assert execution_commands._execution_terminal(
+        "default", binding, base_bridge
+    ) is False
+
+    disarmed_bridge = {**base_bridge, "demo_entry_armed": False}
+    assert execution_commands._execution_terminal(
+        "default", binding, disarmed_bridge
+    ) is False
+
+    armed_bridge = {**base_bridge, "demo_entry_armed": True}
+    assert execution_commands._execution_terminal(
+        "default", binding, armed_bridge
+    ) is True
+
+
+
+def test_shared_demo_entry_gate_blocks_both_quick_and_long_paths(monkeypatch):
+    binding = {
+        "broker": "HEADWAY",
+        "account_id": "6475712",
+        "server_name": "Headway-Demo",
+    }
+    bridge = {
+        "broker": "HEADWAY",
+        "account_id": "6475712",
+        "server": "Headway-Demo",
+        "account_trade_mode": "DEMO",
+        "account_snapshot_usable": True,
+        "trading_allowed": True,
+        "connected": True,
+        "authenticated": True,
+    }
+    monkeypatch.setattr(execution_commands, "_matching_terminal", lambda *_: True)
+
+    assert execution_commands._demo_entry_terminal(binding, bridge) is False
+    bridge["demo_entry_armed"] = True
+    assert execution_commands._demo_entry_terminal(binding, bridge) is True
+
+def test_mql5_heartbeat_reports_demo_entry_switch_state():
+    source = (
+        Path(execution_commands.__file__).resolve().parents[2]
+        / "bridge_agent"
+        / "mql5"
+        / "KITT_Telemetry_Bridge.mq5"
+    ).read_text(encoding="utf-8")
+
+    assert "demo_entry_armed" in source
+    assert '(EnableDemoOrderExecution ? "true" : "false")' in source
 
 def test_mql5_terminal_boundary_has_no_real_account_order_path():
     source = (

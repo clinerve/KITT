@@ -165,9 +165,15 @@ def arm_live_quick_execution(
             "armed": True, "risk_percent": float(risk_percent), "armed_at": now}
 
 
+def _demo_entry_terminal(binding: dict[str, Any], bridge: dict[str, Any]) -> bool:
+    """Authorize new Demo entries only when the fresh authenticated EA reports its switch armed."""
+    return _demo_terminal(binding, bridge) and bridge.get("demo_entry_armed") is True
+
+
 def _execution_terminal(profile_id: str, binding: dict[str, Any], bridge: dict[str, Any]) -> bool:
-    if _demo_terminal(binding, bridge):
-        return True
+    # Legacy EAs and stale/mismatched heartbeats fail closed for new entries.
+    if bridge.get("account_trade_mode") == "DEMO":
+        return _demo_entry_terminal(binding, bridge)
     permission = read_live_quick_execution_permission(profile_id, binding=binding, bridge=bridge)
     return bool(permission.get("armed") and _live_terminal(binding, bridge))
 
@@ -678,6 +684,7 @@ def poll_demo_execution_commands(profile_id: str, *, terminal_id: str, limit: in
         long_runtime_enabled = False
         live_long_armed = False
     active_quick_session = _has_active_broker_quick_session(profile_id)
+    demo_entry_authorized = _execution_terminal(profile_id, binding, bridge)
     try:
         from app.live.protective_stops import audit_protective_stops
         protective_stop_audit = audit_protective_stops(
@@ -722,7 +729,7 @@ def poll_demo_execution_commands(profile_id: str, *, terminal_id: str, limit: in
             ORDER BY s.created_at ASC LIMIT ?
         """, (profile_id, now, limit)).fetchall()
     created = []
-    if not is_live and not active_quick_session and protective_stops_clear:
+    if not is_live and demo_entry_authorized and not active_quick_session and protective_stops_clear:
         for signal_row in eligible:
             try:
                 if assess_market_entry_readiness(str(signal_row["symbol"]), bridge, direction=signal_row["direction"]).get("ready") is not True:
@@ -737,7 +744,8 @@ def poll_demo_execution_commands(profile_id: str, *, terminal_id: str, limit: in
             profile_id, bridge, delivery_history,
         )
         open_delivery_allowed = (
-            delivery_risk.get("new_positions_allowed") is True
+            demo_entry_authorized
+            and delivery_risk.get("new_positions_allowed") is True
             and protective_stops_clear
         )
     except Exception as risk_error:
@@ -853,7 +861,8 @@ def poll_demo_execution_commands(profile_id: str, *, terminal_id: str, limit: in
         "account_wide_risk": delivery_risk,
         "protective_stop_audit": protective_stop_audit,
         "open_entry_delivery_blocked": not open_delivery_allowed,
-        "demo_order_submission_enabled": bridge.get("account_trade_mode") == "DEMO",
+        "demo_order_submission_enabled": demo_entry_authorized,
+        "demo_entry_armed": demo_entry_authorized,
         "live_quick_order_submission_enabled": is_live and live_armed,
         "live_long_order_submission_enabled": is_live and live_long_armed,
         "live_order_submission_enabled": is_live and (live_armed or live_long_armed),
@@ -1460,10 +1469,10 @@ def queue_long_trading_entry(profile_id: str, signal_id: str) -> dict[str, Any]:
         if permission.get("armed") is not True:
             raise ValueError("Long Live execution requires its own explicit account-bound permission.")
         risk_percent = float(permission["risk_percent"])
-    elif _demo_terminal(binding, bridge):
+    elif _demo_entry_terminal(binding, bridge):
         risk_percent = None
     else:
-        raise ValueError("Long entries require a verified Demo or separately authorized Real terminal.")
+        raise ValueError("Long entries require a verified Demo terminal with its EA entry switch armed.")
     if (bridge.get("broker") != ownership["broker"] or
         str(bridge.get("account_id") or "") != ownership["broker_account_id"] or
         str(bridge.get("server") or "").casefold() != ownership["server_name"].casefold()):
