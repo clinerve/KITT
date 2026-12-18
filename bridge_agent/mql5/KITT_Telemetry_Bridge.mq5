@@ -17,7 +17,7 @@ input string EurUsdSymbol = "EURUSD";
 input string XauUsdSymbol = "XAUUSD";
 input int HeartbeatSeconds = 15;
 input int CandleSyncSeconds = 60;
-input int SignalPollSeconds = 3;
+input int SignalPollSeconds = 1;
 input bool EnableDemoOrderExecution = false;
 input bool EnableLiveOrderExecution = false;
 input bool EnableLiveLongExecution = false;
@@ -98,10 +98,8 @@ bool HmacSha256(const string unused_secret, const string canonical, string &hex_
    char request_body[]; int copied=StringToCharArray(request_json,request_body,0,WHOLE_ARRAY,CP_UTF8);
    if(copied<=0) return false; ArrayResize(request_body,copied-1);
    char response_body[]; string response_headers;
-   ResetLastError();
    int status=WebRequest("POST",AgentBaseUrl+"/sign","Content-Type: application/json\r\n",HttpTimeoutMilliseconds,request_body,response_body,response_headers);
-   int web_error=GetLastError();
-   if(status!=200) { string signer_rejection=CharArrayToString(response_body,0,WHOLE_ARRAY,CP_UTF8); if(StringLen(signer_rejection)>500) signer_rejection=StringSubstr(signer_rejection,0,500); PrintFormat("KITT local signer rejected request: HTTP=%d error=%d reason=%s",status,web_error,signer_rejection); return false; }
+   if(status!=200) { string signer_rejection=CharArrayToString(response_body,0,WHOLE_ARRAY,CP_UTF8); if(StringLen(signer_rejection)>500) signer_rejection=StringSubstr(signer_rejection,0,500); PrintFormat("KITT local signer rejected request: HTTP=%d error=%d reason=%s",status,GetLastError(),signer_rejection); return false; }
    hex_digest=CharArrayToString(response_body,0,WHOLE_ARRAY,CP_UTF8);
    StringTrimLeft(hex_digest); StringTrimRight(hex_digest);
    return StringLen(hex_digest)==64;
