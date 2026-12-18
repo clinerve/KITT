@@ -1,5 +1,9 @@
 import json
 import unittest
+from types import SimpleNamespace
+from unittest.mock import patch
+
+import kitt_local_signer as signer
 from kitt_local_signer import classify_broker, signature, validate
 
 
@@ -150,6 +154,91 @@ class SignerTests(unittest.TestCase):
         request["body"] = "[]"
         with self.assertRaisesRegex(ValueError, "JSON object"):
             validate(request, "x" * 40, "default", self.account, now=123)
+
+
+class SignerSessionTests(unittest.TestCase):
+    def setUp(self):
+        signer._MT5_SESSION_READY = False
+
+    def test_session_is_reused_and_account_identity_is_read_live(self):
+        class FakeMT5:
+            def __init__(self):
+                self.initialize_calls = 0
+                self.shutdown_calls = 0
+                self.account_info_calls = 0
+                self.info = SimpleNamespace(
+                    login=6475712, server="Headway-Demo",
+                    company="Jarocel (Pty) Ltd", trade_mode=0,
+                )
+
+            def initialize(self):
+                self.initialize_calls += 1
+                return True
+
+            def account_info(self):
+                self.account_info_calls += 1
+                return self.info
+
+            def shutdown(self):
+                self.shutdown_calls += 1
+                return True
+
+            def last_error(self):
+                return (0, "no error")
+
+        fake = FakeMT5()
+        with patch.dict("sys.modules", {"MetaTrader5": fake}):
+            first = signer.mt5_account()
+            fake.info.login = 7654321
+            second = signer.mt5_account()
+
+            self.assertEqual(first["login"], "6475712")
+            self.assertEqual(second["login"], "7654321")
+            self.assertEqual(fake.initialize_calls, 1)
+            self.assertEqual(fake.account_info_calls, 2)
+            self.assertEqual(fake.shutdown_calls, 0)
+
+            signer.shutdown_mt5()
+            self.assertEqual(fake.shutdown_calls, 1)
+        self.assertFalse(signer._MT5_SESSION_READY)
+
+    def test_session_reconnects_once_after_account_info_is_lost(self):
+        class FakeMT5:
+            def __init__(self):
+                self.initialize_calls = 0
+                self.shutdown_calls = 0
+                self.account_results = [
+                    None,
+                    SimpleNamespace(
+                        login=6475712, server="Headway-Demo",
+                        company="Jarocel (Pty) Ltd", trade_mode=0,
+                    ),
+                ]
+
+            def initialize(self):
+                self.initialize_calls += 1
+                return True
+
+            def account_info(self):
+                return self.account_results.pop(0)
+
+            def shutdown(self):
+                self.shutdown_calls += 1
+                return True
+
+            def last_error(self):
+                return (-10004, "IPC connection lost")
+
+        fake = FakeMT5()
+        with patch.dict("sys.modules", {"MetaTrader5": fake}):
+            account = signer.mt5_account()
+            self.assertEqual(account["login"], "6475712")
+            self.assertEqual(fake.initialize_calls, 2)
+            self.assertEqual(fake.shutdown_calls, 1)
+
+            signer.shutdown_mt5()
+            self.assertEqual(fake.shutdown_calls, 2)
+        self.assertFalse(signer._MT5_SESSION_READY)
 
 
 if __name__ == "__main__":

@@ -1,6 +1,7 @@
 """Loopback-only MT5 identity-checked HMAC signer; secret never enters the EA."""
 from __future__ import annotations
 
+import atexit
 import hashlib
 import hmac
 import json
@@ -15,6 +16,7 @@ ROUTE = re.compile(r"^/live-api/profiles/(?P<profile>[A-Za-z0-9_-]{1,64})/bridge
 NONCE = re.compile(r"^[A-Za-z0-9_-]{16,128}$")
 MAX_BODY = 8 * 1024 * 1024
 MT5_LOCK = Lock()
+_MT5_SESSION_READY = False
 
 
 def load_env(path: Path) -> None:
@@ -95,51 +97,97 @@ def validate(data: dict, secret: str, profile: str, account: dict, now: int | No
 
 
 def mt5_account() -> dict:
-    # MetaTrader5 is a process-global API. Serialize initialize/read/shutdown so
-    # concurrent HTTP requests cannot tear down one another's terminal session.
+    """Read live account identity while reusing the signer's MT5 IPC session."""
+    global _MT5_SESSION_READY
     with MT5_LOCK:
         import MetaTrader5 as mt5
-        if not mt5.initialize():
-            raise RuntimeError(f"MT5 initialize failed: {mt5.last_error()}")
-        try:
+
+        if not _MT5_SESSION_READY:
+            if not mt5.initialize():
+                raise RuntimeError(f"MT5 initialize failed: {mt5.last_error()}")
+            _MT5_SESSION_READY = True
+
+        info = mt5.account_info()
+        if info is None:
+            first_error = mt5.last_error()
+            # Recover once if the terminal IPC session was lost; fail closed if
+            # the active account still cannot be read after reconnecting.
+            mt5.shutdown()
+            _MT5_SESSION_READY = False
+            if not mt5.initialize():
+                raise RuntimeError(
+                    f"MT5 reconnect failed: {mt5.last_error()} (previous error: {first_error})"
+                )
+            _MT5_SESSION_READY = True
             info = mt5.account_info()
             if info is None:
-                raise RuntimeError(f"MT5 account unavailable: {mt5.last_error()}")
-            return {"login": str(info.login), "server": str(info.server),
-                    "company": str(info.company), "trade_mode": str(info.trade_mode)}
-        finally:
-            mt5.shutdown()
+                error = mt5.last_error()
+                mt5.shutdown()
+                _MT5_SESSION_READY = False
+                raise RuntimeError(f"MT5 account unavailable after reconnect: {error}")
 
+        # Do not cache the identity: account switches are detected on every
+        # signing request and remain subject to validate()'s identity checks.
+        return {"login": str(info.login), "server": str(info.server),
+                "company": str(info.company), "trade_mode": str(info.trade_mode)}
+
+
+def shutdown_mt5() -> None:
+    """Release the persistent MT5 IPC session when the signer exits."""
+    global _MT5_SESSION_READY
+    with MT5_LOCK:
+        if not _MT5_SESSION_READY:
+            return
+        import MetaTrader5 as mt5
+        try:
+            mt5.shutdown()
+        finally:
+            _MT5_SESSION_READY = False
+
+
+atexit.register(shutdown_mt5)
 
 class Handler(BaseHTTPRequestHandler):
-    def do_POST(self) -> None:
-        if self.path != "/sign":
-            self.send_error(404)
-            return
+    def _send_response(self, status: int, output: bytes) -> None:
+        # A timed-out MT5 WebRequest can close the socket before the signer
+        # writes. Do not retry a failed response as a second HTTP 403 response.
+        self.close_connection = True
         try:
-            length = int(self.headers.get("Content-Length", "0"))
-            if length < 1 or length > MAX_BODY + 16384:
-                raise ValueError("invalid request size")
-            data = json.loads(self.rfile.read(length).decode("utf-8"))
-            result = validate(data, self.server.secret, self.server.profile, mt5_account())
-            output = result.encode("ascii")
-            self.send_response(200)
-            self.send_header("Content-Type", "text/plain; charset=ascii")
+            self.send_response(status)
+            self.send_header("Content-Type", "text/plain; charset=utf-8")
             self.send_header("Content-Length", str(len(output)))
             self.send_header("Cache-Control", "no-store")
+            self.send_header("Connection", "close")
             self.end_headers()
             self.wfile.write(output)
-        except Exception as exc:
-            output = str(exc).encode("utf-8", errors="replace")[:500]
-            self.send_response(403)
-            self.send_header("Content-Length", str(len(output)))
-            self.send_header("Cache-Control", "no-store")
-            self.end_headers()
-            self.wfile.write(output)
+        except ConnectionError as exc:
+            self.log_message("client disconnected before response completed: %s",
+                             type(exc).__name__)
+
+    def do_POST(self) -> None:
+        started = time.perf_counter()
+        status = 200
+        if self.path != "/sign":
+            status, output = 404, b"not found"
+        else:
+            try:
+                length = int(self.headers.get("Content-Length", "0"))
+                if length < 1 or length > MAX_BODY + 16384:
+                    raise ValueError("invalid request size")
+                data = json.loads(self.rfile.read(length).decode("utf-8"))
+                result = validate(data, self.server.secret, self.server.profile, mt5_account())
+                output = result.encode("ascii")
+            except Exception as exc:
+                status = 403
+                output = str(exc).encode("utf-8", errors="replace")[:500]
+
+        elapsed_ms = (time.perf_counter() - started) * 1000.0
+        self.log_message("POST %s status=%d duration_ms=%.1f",
+                         self.path, status, elapsed_ms)
+        self._send_response(status, output)
 
     def log_message(self, fmt: str, *args) -> None:
         print("KITT signer:", fmt % args)
-
 
 def main() -> None:
     root = Path(__file__).resolve().parents[2]
@@ -150,6 +198,14 @@ def main() -> None:
         raise SystemExit("Set LIVE_BRIDGE_SHARED_SECRET in KITT .env (32+ characters).")
     if not re.fullmatch(r"[A-Za-z0-9_-]{1,64}", profile):
         raise SystemExit("Invalid KITT_PROFILE_ID.")
+
+    # Establish the MT5 session before accepting requests. Each /sign call
+    # still reads account_info() live under MT5_LOCK.
+    try:
+        mt5_account()
+    except Exception as exc:
+        raise SystemExit(f"KITT signer could not establish the MT5 account session: {exc}") from exc
+
     server = ThreadingHTTPServer(("127.0.0.1", 8765), Handler)
     server.secret, server.profile = secret, profile
     print(f"KITT local signer ready at 127.0.0.1:8765 for profile {profile}")
@@ -159,7 +215,7 @@ def main() -> None:
         pass
     finally:
         server.server_close()
-
+        shutdown_mt5()
 
 if __name__ == "__main__":
     main()
