@@ -64,6 +64,13 @@ def test_long_demo_activation_is_persistent_and_account_bound(long_db, monkeypat
     assert disabled["enabled"] is False
 
 
+def test_long_demo_activation_requires_authenticated_ea_switch(long_db):
+    _, bridge = long_db
+    bridge["demo_entry_armed"] = False
+    with pytest.raises(ValueError, match="EA Demo entry switch"):
+        ownership.set_long_trading_activation("profile-a", enabled=True)
+
+
 def test_long_real_activation_requires_its_separate_permission(long_db):
     _, bridge = long_db
     bridge["account_trade_mode"] = "REAL"
