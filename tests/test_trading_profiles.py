@@ -21,11 +21,11 @@ def test_three_account_environments_are_distinct_and_truthful(environment_db):
     assert environments["LIVE"]["account_type"] == "REAL_BROKER_ACCOUNT"
     assert environments["LIVE"]["broker_orders_enabled"] is False
     assert environments["DEMO"]["binding_scope"] == "INTERNAL_VIRTUAL_LEDGER"
-    assert environments["DEMO_LIVE"]["binding_scope"] == "ACTIVE_MT5_TERMINAL"
-    assert environments["LIVE"]["binding_scope"] == "ACTIVE_MT5_TERMINAL"
+    assert environments["DEMO_LIVE"]["binding_scope"] == "PROFILE_BOUND_MT5_TERMINAL"
+    assert environments["LIVE"]["binding_scope"] == "PROFILE_BOUND_MT5_TERMINAL"
     assert contract["virtual_demo_isolated_from_broker"] is True
-    assert contract["broker_demo_real_bindings_separate"] is False
-    assert contract["broker_binding_model"] == "SINGLE_ACTIVE_MT5_TERMINAL"
+    assert contract["broker_demo_real_bindings_separate"] is True
+    assert contract["broker_binding_model"] == "PROFILE_SCOPED_MT5_TERMINALS"
     assert environments["LIVE"]["trading_capability_enabled"] is False
 
 
