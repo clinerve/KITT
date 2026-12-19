@@ -588,19 +588,21 @@
 
         let binding = null, bridge = null, ownership = null;
         let activation = { enabled: false, reason: "Long Trading has not been activated." };
-        try {
-            const results = await Promise.all([
-                api(liveProfilePath("broker"), { noCache: true }),
-                api(liveProfilePath("bridge/status"), { noCache: true }),
-                api(liveProfilePath("long-execution/ownership"), { noCache: true }),
-                api(liveProfilePath("long-execution/activation"), { noCache: true })
-            ]);
-            binding = results[0].binding || null;
-            bridge = results[1].bridge || null;
-            ownership = results[2].ownership || null;
-            activation = results[3].activation || activation;
-        } catch (error) {
-            activation = { ...activation, reason: error.message || "Broker status is unavailable." };
+        if (brokerWorkspace) {
+            try {
+                const results = await Promise.all([
+                    api(liveProfilePath("broker"), { noCache: true }),
+                    api(liveProfilePath("bridge/status"), { noCache: true }),
+                    api(liveProfilePath("long-execution/ownership"), { noCache: true }),
+                    api(liveProfilePath("long-execution/activation"), { noCache: true })
+                ]);
+                binding = results[0].binding || null;
+                bridge = results[1].bridge || null;
+                ownership = results[2].ownership || null;
+                activation = results[3].activation || activation;
+            } catch (error) {
+                activation = { ...activation, reason: error.message || "Broker status is unavailable." };
+            }
         }
         const brokerReady = Boolean(binding?.broker && binding?.account_id && binding?.server_name &&
             bridge?.connected === true && bridge?.authenticated === true &&
@@ -672,7 +674,7 @@
         }
         return '<div class="kitt-zone-card">' +
             '<h3>Long Trading — unattended setup mode</h3>' +
-            '<p>Virtual Long Trading monitors eligible buy and sell research setups for EURUSD and XAUUSD in the internal Demo ledger. It remains separate from the broker-connected Long engine below.</p>' +
+            '<p>Virtual Long Trading monitors eligible buy and sell research setups for EURUSD and XAUUSD in the internal Demo ledger. Broker Long ownership and controls are available only in the separate Demo Live workspace.</p>' +
             '<div class="kitt-current-mode">Virtual Long Trading status: <strong>' + escapeHTML(status) + '</strong></div>' +
             '<p>Enable Autonomous Demo and save an enabled sizing profile to run the internal simulation. This mode does not submit MT5 orders.</p>' +
             '<p class="kitt-small-note">Saved virtual sizing profile: ' + (profileEnabled ? "ENABLED" : "DISABLED") + '. ' +
@@ -684,21 +686,6 @@
             '</select></label>' +
             '<button id="kittSaveMode" type="button">Save Virtual Long Trading permission</button>' +
             '</div>' +
-            '<div class="kitt-zone-card">' +
-            '<h3>Broker-connected Long Trading — MQL5</h3>' +
-            '<p>The scheduler scans approved setups, publishes them to the terminal, and queues an entry only after the terminal acknowledges the setup and KITT Long risk checks pass.</p>' +
-            '<div class="kitt-current-mode">Broker account: <strong>' + brokerLabel + '</strong></div>' +
-            '<p class="kitt-small-note">Terminal: ' + (brokerReady ? "Authenticated and account-matched" : "Not ready — pair the selected broker and connect its matching MT5 terminal.") + '</p>' +
-            '<p class="kitt-small-note">Ownership: ' + ownershipLabel + '</p>' +
-            '<p class="kitt-small-note">Runtime: <strong>' + runtimeLabel + '</strong>' +
-            (activation.reason ? " · " + escapeHTML(activation.reason) : "") + '</p>' +
-            '<p class="kitt-small-note">Account mode: ' + escapeHTML(accountMode) + '. Broker Long entries are Demo-only and require the authenticated EA Demo entry switch. Real Live is monitoring-only.</p>' +
-            '<p class="kitt-small-note">EA Demo entry gate: <strong>' + (bridge?.demo_entry_armed === true ? "ARMED" : "DISARMED — new entries blocked") + '</strong></p>' +
-            '<div class="kitt-zone-actions">' +
-            '<button id="kittLongBind" type="button" ' + (brokerReady ? "" : "disabled") + '>Bind Long ownership</button>' +
-            '<button id="kittLongActivation" type="button" ' + (brokerEntryReady ? "" : "disabled") + '>' + runtimeAction + '</button>' +
-            '</div>' +
-            '<p class="kitt-small-note">Disabling Long pauses new entries and quarantines pending commands. Existing positions remain identifiable for protective management and reconciliation.</p>' +
             '</div>';
     }
     
