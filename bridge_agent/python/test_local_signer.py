@@ -275,6 +275,22 @@ class SignerSessionTests(unittest.TestCase):
         self.assertFalse(signer._MT5_SESSION_READY)
 
 
+    def test_signer_rejects_terminal_identity_change_after_startup(self):
+        class FakeServer:
+            terminal_id = "a" * 32
+
+        with patch.object(signer, "mt5_account", return_value={"terminal_id": "b" * 32}):
+            with self.assertRaisesRegex(ValueError, "changed after signer startup"):
+                signer.configured_mt5_account(FakeServer())
+
+    def test_signer_accepts_its_pinned_terminal_identity(self):
+        class FakeServer:
+            terminal_id = "a" * 32
+
+        expected = {"terminal_id": "a" * 32, "login": "123"}
+        with patch.object(signer, "mt5_account", return_value=expected):
+            self.assertEqual(signer.configured_mt5_account(FakeServer()), expected)
+
     def test_configured_terminal_path_is_used_for_initialise(self):
         class FakeMT5:
             def initialize(self, **kwargs):
