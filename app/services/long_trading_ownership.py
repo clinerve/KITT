@@ -261,6 +261,8 @@ def set_long_trading_activation(profile_id: str, *, enabled: bool) -> dict[str, 
         raise ValueError("Bind persistent Long Trading account ownership before activation.")
     if bridge.get("account_snapshot_usable") is not True or bridge.get("trading_allowed") is not True:
         raise ValueError("Long activation requires a usable broker account snapshot and trading permission.")
+    if bridge.get("demo_entry_armed") is not True:
+        raise ValueError("Long activation requires the authenticated MT5 EA Demo entry switch to be armed.")
     mode = str(bridge.get("account_trade_mode") or "").upper()
     if mode == "REAL":
         read_live_long_execution_permission(profile_id)  # revoke any legacy stored permission
@@ -300,7 +302,8 @@ def read_long_trading_activation(profile_id: str) -> dict[str, Any]:
             identity_matches = False
     active = bool(row["enabled"] and identity_matches
         and bridge.get("account_snapshot_usable") is True
-        and bridge.get("trading_allowed") is True)
+        and bridge.get("trading_allowed") is True
+        and bridge.get("demo_entry_armed") is True)
     mode = str(bridge.get("account_trade_mode") or "").upper()
     reason = None
     if row["enabled"] and not identity_matches:
@@ -312,6 +315,9 @@ def read_long_trading_activation(profile_id: str) -> dict[str, Any]:
     elif row["enabled"] and mode != "DEMO":
         active = False
         reason = "Long runtime requires a verified Demo account; other account modes are telemetry-only."
+    elif row["enabled"] and bridge.get("demo_entry_armed") is not True:
+        active = False
+        reason = "The authenticated MT5 EA Demo entry switch is disarmed; new Long entries are paused."
     return {**dict(row), "enabled": active, "configured_enabled": bool(row["enabled"]),
             "account_mode": mode or None, "reason": reason}
 
