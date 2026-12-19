@@ -101,6 +101,16 @@ class SignerTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "terminal identity"):
             validate(request, "x" * 40, "default", self.account, now=123)
 
+    def test_signal_routes_require_the_configured_terminal_fingerprint(self):
+        request = self.request("signals/poll", {"limit": 1, "terminal_id": "a" * 32})
+        self.assertEqual(len(validate(request, "x" * 40, "default", self.account, now=123)), 64)
+        request = self.request("signals/ack", {
+            "signal_id": "signal-001", "terminal_id": "b" * 32,
+            "outcome": "RECEIVED", "reason": "",
+        })
+        with self.assertRaisesRegex(ValueError, "terminal identity"):
+            validate(request, "x" * 40, "default", self.account, now=123)
+
     def test_stale_timestamp_rejected(self):
         with self.assertRaisesRegex(ValueError, "timestamp"):
             validate(self.request(), "x" * 40, "default", self.account, now=200)
