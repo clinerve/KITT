@@ -102,7 +102,7 @@ def test_different_terminal_cannot_silently_replace_pinned_terminal(pairing_prof
 def test_profile_binding_rejects_same_account_with_different_trade_mode(pairing_profile):
     create_terminal_discovery(pairing_profile, identity())
     with pytest.raises(ValueError, match="already has one broker account"):
-        create_terminal_discovery(pairing_profile, identity(account_trade_mode="REAL", server="Headway-Live"))
+        create_terminal_discovery(pairing_profile, identity(account_trade_mode="REAL"))
     assert get_profile_broker_binding(pairing_profile)["account_trade_mode"] == "DEMO"
 
 
