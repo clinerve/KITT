@@ -111,8 +111,9 @@ need to accept public internet connections.
   terminal.
 
 Do not expose a local HTTP API to the public internet. Use HTTPS for remote
-connectivity, a unique secret per profile/installation, firewall restrictions,
-and secret rotation after any suspected disclosure.
+connectivity, a unique high-entropy bridge secret per KITT installation, firewall
+restrictions, and secret rotation after any suspected disclosure. All profile
+signers in this local installation currently use the same bridge secret.
 
 ## Shared signal delivery and Demo execution command API
 
