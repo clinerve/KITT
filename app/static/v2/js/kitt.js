@@ -156,6 +156,11 @@
           <div class="metric-value" id="overviewWorkerValue">Checking…</div>
           <div class="metric-note" id="overviewWorkerNote">Reading persistent research worker health</div>
         </div>
+        <div class="card">
+          <div class="metric-label">MT5 broker account</div>
+          <div class="metric-value" id="overviewBrokerValue">Checking…</div>
+          <div class="metric-note" id="overviewBrokerNote">Reading authenticated account identity</div>
+        </div>
       </div>
 
       <div class="grid grid-2" style="margin-top:16px">
@@ -197,6 +202,26 @@
       </div>
       <div class="grid grid-2" style="margin-top:16px">
         <div class="card">
+          <div class="card-header"><h3>MT5 account snapshot</h3><span class="pill amber" id="overviewBrokerHealth">Checking</span></div>
+          <div class="kitt-account-summary" id="overviewBrokerMetrics">
+            <div><span>Balance</span><strong>—</strong></div>
+            <div><span>Equity</span><strong>—</strong></div>
+            <div><span>Free margin</span><strong>—</strong></div>
+            <div><span>Used margin</span><strong>—</strong></div>
+            <div><span>Open positions</span><strong>—</strong></div>
+            <div><span>EA Demo entry</span><strong>—</strong></div>
+          </div>
+          <p class="metric-note" id="overviewBrokerFreshness">Account telemetry is not yet verified.</p>
+        </div>
+        <div class="card">
+          <div class="card-header"><h3>Trading engines</h3><span class="pill amber" id="overviewEnginesHealth">Checking</span></div>
+          <div class="toggle-row"><div class="toggle-copy"><strong>Quick Trading</strong><small id="overviewQuickDetail">Checking active session</small></div><span class="pill" id="overviewQuickStatus">Unknown</span></div>
+          <div class="toggle-row"><div class="toggle-copy"><strong>Long Trading</strong><small id="overviewLongDetail">Checking account-bound runtime</small></div><span class="pill" id="overviewLongStatus">Unknown</span></div>
+          <div class="toggle-row"><div class="toggle-copy"><strong>Broker Demo entry gate</strong><small id="overviewEntryGateDetail">Checking MT5 EA switch</small></div><span class="pill" id="overviewEntryGateStatus">Unknown</span></div>
+        </div>
+      </div>
+      <div class="grid grid-2" style="margin-top:16px">
+        <div class="card">
           <div class="card-header"><h3>EURUSD trading session</h3><span class="pill" id="overviewEurSessionState">Checking</span></div>
           <div class="metric-note" id="overviewEurSessionDetail">Reading broker session schedule and recovery gates.</div>
         </div>
@@ -231,7 +256,10 @@
       getJson("/scheduler-api/worker"),
       getJson("/live-api/profiles/default/market"),
       getJson("/feed-api/market-session/EURUSD"),
-      getJson("/feed-api/market-session/XAUUSD")
+      getJson("/feed-api/market-session/XAUUSD"),
+      getJson("/live-api/profiles/default/bridge/status"),
+      getJson("/live-api/profiles/default/long-execution/activation"),
+      getJson("/quick-api/profiles/default/sessions/active")
     ]);
     const value = (index) => results[index].status === "fulfilled"
       ? results[index].value : null;
@@ -243,6 +271,9 @@
     const control = value(4);
     const worker = value(5);
     const bridge = value(6)?.market || {};
+    const brokerAccount = value(9)?.bridge || {};
+    const longRuntime = value(10)?.activation || {};
+    const quickSession = value(11)?.session || null;
     const bridgeConnected = bridge.connected === true;
     const renderSession = (prefix, response) => {
       const stateElement = document.getElementById(prefix + "State");
@@ -386,6 +417,46 @@
       setText("overviewAccountNote", "Demo account endpoint could not be reached");
       setText("overviewLedgerStatus", "Unavailable");
     }
+
+    const brokerIdentityKnown = Boolean(brokerAccount.broker && brokerAccount.account_id);
+    setText("overviewBrokerValue", brokerIdentityKnown
+      ? `${brokerAccount.broker} · ${brokerAccount.account_id}`
+      : "Not paired");
+    setText("overviewBrokerNote", brokerIdentityKnown
+      ? `${brokerAccount.account_trade_mode || "UNKNOWN"} · ${brokerAccount.server || "server unavailable"}`
+      : "Attach the signed MT5 bridge to pair an account.");
+    const brokerCurrency = brokerAccount.account_currency || "—";
+    const brokerMetrics = document.getElementById("overviewBrokerMetrics");
+    if (brokerMetrics) {
+      const metric = (label, value) => `<div><span>${label}</span><strong>${value}</strong></div>`;
+      brokerMetrics.innerHTML = [
+        metric("Balance", brokerAccount.balance == null ? "—" : `${brokerCurrency} ${Number(brokerAccount.balance).toFixed(2)}`),
+        metric("Equity", brokerAccount.equity == null ? "—" : `${brokerCurrency} ${Number(brokerAccount.equity).toFixed(2)}`),
+        metric("Free margin", brokerAccount.free_margin == null ? "—" : `${brokerCurrency} ${Number(brokerAccount.free_margin).toFixed(2)}`),
+        metric("Used margin", brokerAccount.used_margin == null ? "—" : `${brokerCurrency} ${Number(brokerAccount.used_margin).toFixed(2)}`),
+        metric("Open positions", Array.isArray(brokerAccount.positions) ? String(brokerAccount.positions.length) : "—"),
+        metric("EA Demo entry", brokerAccount.demo_entry_armed === true ? "ARMED" : "DISARMED")
+      ].join("");
+    }
+    const brokerHealth = brokerAccount.connected === true && brokerAccount.authenticated === true
+      ? "Authenticated" : brokerAccount.status || "Not connected";
+    setText("overviewBrokerHealth", brokerHealth);
+    setText("overviewBrokerFreshness", brokerAccount.heartbeat_age_seconds == null
+      ? "No verified heartbeat age available."
+      : `Last authenticated heartbeat ${Number(brokerAccount.heartbeat_age_seconds).toFixed(1)} seconds ago · ${brokerAccount.blocked_reason || ""}`);
+    setText("overviewQuickStatus", quickSession?.status || "No session");
+    setText("overviewQuickDetail", quickSession
+      ? `Net P/L ${Number(quickSession.net_session_pnl || 0).toFixed(2)} USD · target ${Number(quickSession.profit_target || 0).toFixed(2)} USD`
+      : "No active broker Quick session.");
+    setText("overviewLongStatus", longRuntime.enabled === true ? "Active" : longRuntime.configured_enabled ? "Paused" : "Off");
+    setText("overviewLongDetail", longRuntime.reason || "Broker Long runtime is not active.");
+    setText("overviewEntryGateStatus", brokerAccount.demo_entry_armed === true ? "Armed" : "Blocked");
+    setText("overviewEntryGateDetail", brokerAccount.demo_entry_armed === true
+      ? "Fresh authenticated MT5 Demo entry switch is armed."
+      : "New broker Demo entries remain blocked until the EA reports its Demo switch armed.");
+    const engineWarnings = [brokerAccount.connected !== true, brokerAccount.demo_entry_armed !== true,
+      longRuntime.enabled !== true].filter(Boolean).length;
+    setText("overviewEnginesHealth", engineWarnings ? "Guarded" : "Ready");
 
     if (control?.control) {
       const mode = control.control.mode || "MONITOR_ONLY";
