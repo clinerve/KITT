@@ -71,10 +71,16 @@ def create_quick_session(account_id: str, payload: QuickSessionStartRequest):
             or str(bridge.get("account_currency") or "").upper() != "USD"
         ):
             raise HTTPException(status_code=409, detail="A fresh authenticated, trading-enabled USD MT5 account is required.")
-        if bridge.get("account_trade_mode") == "REAL" and not read_live_quick_execution_permission(profile_id).get("armed"):
-            raise HTTPException(status_code=409, detail="Live Quick Trading must be explicitly armed for this real account first.")
-        if bridge.get("account_trade_mode") not in {"DEMO", "REAL"}:
-            raise HTTPException(status_code=409, detail="Quick Trading supports only MT5 Demo or Real accounts.")
+        if bridge.get("account_trade_mode") != "DEMO":
+            raise HTTPException(
+                status_code=409,
+                detail="Broker Quick Trading is restricted to an authenticated MT5 Demo account. Real-account execution is disabled.",
+            )
+        if bridge.get("demo_entry_armed") is not True:
+            raise HTTPException(
+                status_code=409,
+                detail="Enable the EA Demo entry switch and wait for a fresh authenticated MT5 heartbeat before starting broker Demo Quick Trading.",
+            )
         existing_kitt_positions = [
             position for position in bridge.get("positions", [])
             if str(position.get("comment") or "").startswith(("KITT:", "KQ"))
@@ -114,9 +120,13 @@ def create_quick_session(account_id: str, payload: QuickSessionStartRequest):
                 pass
         raise HTTPException(status_code=409, detail=str(error)) from error
     broker_session = payload.execution_mode == "BROKER_MONITOR_ONLY"
-    live_armed = (
-        broker_session and bridge.get("account_trade_mode") == "REAL"
-        and read_live_quick_execution_permission(profile_id).get("armed") is True
+    demo_entry_authorized = bool(
+        broker_session
+        and bridge.get("account_trade_mode") == "DEMO"
+        and bridge.get("demo_entry_armed") is True
+        and bridge.get("connected") is True
+        and bridge.get("authenticated") is True
+        and bridge.get("trading_allowed") is True
     )
     return {
         "status": "success",
@@ -124,11 +134,10 @@ def create_quick_session(account_id: str, payload: QuickSessionStartRequest):
         "ownership": ownership,
         "account_mode": (bridge.get("account_trade_mode") if broker_session else "VIRTUAL_DEMO"),
         "execution_enabled": broker_session,
-        "order_submission_enabled": broker_session and (
-            bridge.get("account_trade_mode") == "DEMO" or live_armed
-        ),
+        "order_submission_enabled": demo_entry_authorized,
         "position_closure_enabled": broker_session,
-        "live_quick_execution_armed": live_armed,
+        "demo_entry_armed": demo_entry_authorized,
+        "live_quick_execution_armed": False,
         "message": (
             "Virtual Demo Quick Trading session created."
             if session.get("execution_mode") == "VIRTUAL_DEMO"
