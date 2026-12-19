@@ -470,27 +470,8 @@
                 ? `<option value="VIRTUAL_DEMO" selected>Internal KITT paper account</option>`
                 : `<option value="" disabled selected>Create an internal Demo account first</option>`;
         }
-        const liveArmPanel = ""; /* Real Live execution is disabled during validation. */
-        /* const liveArmPanel = environment === "REAL" && brokerAvailable &&
-            livePermission.configured_armed !== true ? `
-            <div class="kitt-zone-card">
-                <h3>Arm Live Quick Trading</h3>
-                <p>Live entries require a separate explicit permission. Risk is capped at 0.25% of equity per position. The MT5 EA must also have EnableLiveOrderExecution set to true.</p>
-                <label>Risk per position (%)
-                    <input id="kittLiveQuickRisk" type="number" min="0.01" max="0.25" step="0.01" value="0.10">
-                </label>
-                <label class="kitt-quick-confirm"><input id="kittLiveQuickConfirm" type="checkbox"> I understand this authorizes real-money Quick Trading orders on the selected account.</label>
-                <button type="button" id="kittArmLiveQuick">Arm Live Quick Trading</button>
-            </div>
-        ` : "";
-        const liveDisarmPanel = ""; /* No Real Live entry permission can be configured. */
-        /* const liveDisarmPanel = environment === "REAL" && livePermission.configured_armed === true ? `
-            <div class="kitt-zone-card">
-                <h3>Live Quick permission is configured</h3>
-                <p>${livePermission.armed === true ? `New entries are permitted at ${Number(livePermission.risk_percent || 0.25).toFixed(2)}% risk per position.` : "The account or terminal is not currently ready, so new entries are blocked."} Disarming removes the stored permission while leaving protective position management available when the MT5 terminal reconnects.</p>
-                <button type="button" id="kittLiveQuickDisarm">Disarm new Live entries</button>
-            </div>
-        ` : "";
+        const liveArmPanel = "";
+        const liveDisarmPanel = "";
         const brokerUnavailable = environment === "REAL" && !brokerAvailable ? `
             <div class="kitt-zone-card">
                 <h3>Real Live monitoring</h3>
