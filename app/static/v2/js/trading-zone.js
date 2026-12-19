@@ -107,6 +107,12 @@
 
         if (!mount || !isTradingPage()) return;
         if ($(ROOT_ID)) return;
+        const workspaceMode = document.querySelector(".mode-button.selected")?.dataset.mode || "demo";
+        if (state.workspaceMode !== workspaceMode) {
+            state.workspaceMode = workspaceMode;
+            state.tab = "account";
+            state.quickSession = null;
+        }
 
         mount.innerHTML = "";
         mount.appendChild(createWorkspace());
