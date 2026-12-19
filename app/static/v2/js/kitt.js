@@ -715,7 +715,7 @@
     const signerPort = state.mode === "real" ? 8766 : 8765;
     const lines = [
       `Set-Location "C:\\Path\\To\\KITT"`,
-      `.\bridge_agent\start-kitt-local.ps1 -ProfileId ${profileId} -SignerPort ${signerPort} -TerminalPath "C:\\Path\\To\\terminal64.exe"`,
+      `.\\bridge_agent\\start-kitt-local.ps1 -ProfileId ${profileId} -SignerPort ${signerPort} -TerminalPath "C:\\Path\\To\\terminal64.exe"`,
       `MT5 EA ProfileId = "${profileId}"`,
       `MT5 EA AgentBaseUrl = "http://127.0.0.1:${signerPort}"`,
       "Keep EnableDemoOrderExecution=false until the supervised Demo test is approved.",
