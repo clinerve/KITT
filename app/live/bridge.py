@@ -157,6 +157,12 @@ def record_bridge_heartbeat(profile_id: str, payload: Any) -> dict[str, Any]:
     observed_terminal = str(getattr(payload, "terminal_id", "") or "").strip()
     if expected_terminal and observed_terminal != expected_terminal:
         raise ValueError("Bridge terminal identity does not match the approved MT5 pairing.")
+    expected_account_mode = str(binding.get("account_trade_mode") or "").strip().upper()
+    observed_account_mode = str(getattr(payload, "account_trade_mode", "UNKNOWN") or "UNKNOWN").strip().upper()
+    if expected_account_mode and observed_account_mode != expected_account_mode:
+        raise ValueError(
+            "Authenticated MT5 account mode does not match this profile's pinned account type."
+        )
     if payload.broker not in {"EXNESS", "HEADWAY"}:
         raise ValueError("Bridge broker must be EXNESS or HEADWAY.")
     for field in ("balance", "equity", "used_margin", "free_margin"):
@@ -245,6 +251,22 @@ def record_bridge_heartbeat(profile_id: str, payload: Any) -> dict[str, Any]:
         raise ValueError("Disconnected or unauthenticated bridge heartbeats cannot report deal history.")
     seen_at = datetime.now(timezone.utc).isoformat()
     with get_connection() as db:
+        if not expected_account_mode and observed_account_mode in {"DEMO", "REAL", "CONTEST"}:
+            # Legacy bindings without a stored mode are pinned by the first
+            # authenticated, fully validated MT5 heartbeat. Later account-mode
+            # changes are rejected rather than silently changing profile type.
+            db.execute(
+                """UPDATE live_broker_profiles SET account_trade_mode=?, updated_at=?
+                   WHERE profile_id=? AND broker=? AND account_id=?
+                     AND (account_trade_mode IS NULL OR trim(account_trade_mode)='')""",
+                (observed_account_mode, seen_at, profile_id, payload.broker, payload.account_id),
+            )
+            pinned_mode = db.execute(
+                "SELECT account_trade_mode FROM live_broker_profiles WHERE profile_id=? AND broker=? AND account_id=?",
+                (profile_id, payload.broker, payload.account_id),
+            ).fetchone()
+            if not pinned_mode or str(pinned_mode["account_trade_mode"] or "").upper() != observed_account_mode:
+                raise ValueError("MT5 account mode changed while this profile binding was being established.")
         if not expected_server:
             # Pin the first authenticated broker/account heartbeat only after
             # validating its full payload. Keep the binding update in the same
