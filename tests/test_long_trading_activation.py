@@ -36,6 +36,7 @@ def long_db(tmp_path, monkeypatch):
         "account_trade_mode": "DEMO",
         "account_snapshot_usable": True,
         "trading_allowed": True,
+        "demo_entry_armed": True,
     }
     monkeypatch.setattr(ownership, "get_profile_broker", lambda profile_id: binding)
     monkeypatch.setattr(ownership, "get_bridge_status", lambda profile_id: bridge)
