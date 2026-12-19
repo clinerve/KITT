@@ -447,7 +447,7 @@
         }
 
         let activeResult = { session: null };
-        if (state.quickSource === "BROKER_MONITOR_ONLY" && binding?.account_id) {
+        if (environment === "DEMO_LIVE" && state.quickSource === "BROKER_MONITOR_ONLY" && binding?.account_id) {
             activeResult = await api(quickProfilePath("sessions/active"));
         } else if (state.quickSource === "VIRTUAL_DEMO" && state.account) {
             activeResult = await api(`/quick-api/accounts/${encodeURIComponent(state.account.id)}/sessions/active`);
@@ -458,7 +458,7 @@
         if (!displaySession && state.quickSource === "VIRTUAL_DEMO" && state.account) {
             const latest = await api(`/quick-api/accounts/${encodeURIComponent(state.account.id)}/sessions/latest`);
             displaySession = latest.session || null;
-        } else if (!displaySession && state.quickSource === "BROKER_MONITOR_ONLY" && binding?.account_id) {
+        } else if (!displaySession && environment === "DEMO_LIVE" && state.quickSource === "BROKER_MONITOR_ONLY" && binding?.account_id) {
             const latest = await api(quickProfilePath("sessions/latest"));
             displaySession = latest.session || null;
         }
