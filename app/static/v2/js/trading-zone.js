@@ -1053,7 +1053,7 @@ async function historyView() {
                     break;
 
                 case "risk":
-                    html = riskView();
+                    html = await riskView();
                     break;
 
                 default:
