@@ -106,6 +106,29 @@ def test_profile_binding_rejects_same_account_with_different_trade_mode(pairing_
     assert get_profile_broker_binding(pairing_profile)["account_trade_mode"] == "DEMO"
 
 
+def test_signal_terminal_guard_requires_exact_profile_terminal(monkeypatch):
+    from app.api import live_routes
+
+    binding = {
+        "broker": "HEADWAY", "account_id": "demo-123",
+        "server_name": "Headway-Demo", "terminal_id": "a" * 32,
+        "account_trade_mode": "DEMO",
+    }
+    bridge = {
+        "connected": True, "authenticated": True,
+        "broker": "HEADWAY", "account_id": "demo-123",
+        "server": "Headway-Demo", "terminal_id": "a" * 32,
+        "account_trade_mode": "DEMO",
+    }
+    monkeypatch.setattr(live_routes, "get_profile_broker", lambda profile_id: binding)
+    monkeypatch.setattr(live_routes, "get_bridge_status", lambda profile_id: bridge)
+
+    live_routes._require_authenticated_profile_terminal("default", "a" * 32)
+    with pytest.raises(HTTPException) as error:
+        live_routes._require_authenticated_profile_terminal("real-live", "b" * 32)
+    assert error.value.status_code == 409
+
+
 def test_manual_broker_binding_api_remains_disabled(pairing_profile):
     from app.api.live_routes import BrokerBindingRequest, select_profile_broker
 
