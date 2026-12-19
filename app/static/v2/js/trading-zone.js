@@ -51,6 +51,7 @@
         root.id = ROOT_ID;
         root.className = "kitt-trading-zone";
 
+        const brokerDemo = document.querySelector(".mode-button.selected")?.dataset.mode === "demo-live";
         root.innerHTML = `
             <header class="kitt-zone-header">
                 <div>
@@ -59,40 +60,22 @@
                     </span>
                     <h2>Trading Zone</h2>
                     <p>
-                        Configure KITT's virtual Demo and broker-connected MT5 trading modes.
+                        ${brokerDemo ? "Broker Demo account workspace. New entries require verified MT5 Demo telemetry and the EA Demo switch." : "Internal paper-trading workspace, separate from broker-connected MT5 accounts."}
                     </p>
                 </div>
 
-                <span class="kitt-demo-tag">
-                    DEMO / LIVE QUICK + LONG
-                </span>
+                <span class="kitt-demo-tag">${brokerDemo ? "MT5 DEMO · QUICK + LONG" : "INTERNAL PAPER DEMO"}</span>
             </header>
 
             <nav class="kitt-zone-tabs">
-                <button data-tab="account" class="active">
-                    Account Setup
-                </button>
-                <button data-tab="quick">
-                    Quick Trading
-                </button>
-                <button data-tab="configuration">
-                    Long Trading
-                </button>
-                <button data-tab="sizing">
-                    Sizing Profile
-                </button>
-                <button data-tab="positions">
-                    Open Positions
-                </button>
-                <button data-tab="queue">
-                    Pending Queue
-                </button>
-                <button data-tab="history">
-                    Account History
-                </button>
-                <button data-tab="risk">
-                    Risk Controls
-                </button>
+                <button data-tab="account" class="active">Account Overview</button>
+                <button data-tab="quick">Quick Trading</button>
+                <button data-tab="configuration">Long Trading</button>
+                ${brokerDemo ? "" : '<button data-tab="sizing">Sizing Profile</button>'}
+                <button data-tab="positions">Open Positions</button>
+                ${brokerDemo ? "" : '<button data-tab="queue">Pending Queue</button>'}
+                <button data-tab="history">Account History</button>
+                <button data-tab="risk">Risk Controls</button>
             </nav>
 
             <div class="kitt-zone-content" id="kittZoneContent">
@@ -261,6 +244,33 @@
 
     async function accountSetupView() {
         const brokerPanel = await brokerConnectionView();
+        const brokerDemo = document.querySelector(".mode-button.selected")?.dataset.mode === "demo-live";
+        if (brokerDemo) {
+            const bridgeResult = await api("/live-api/profiles/default/bridge/status", { noCache: true });
+            const bridge = bridgeResult.bridge || {};
+            const currency = escapeHTML(bridge.account_currency || "—");
+            const positions = Array.isArray(bridge.positions) ? bridge.positions : [];
+            const status = bridge.connected === true && bridge.authenticated === true ? "AUTHENTICATED" : "OFFLINE / STALE";
+            return `
+                ${brokerPanel}
+                <div class="kitt-account-summary">
+                    <div><span>Broker balance</span><strong>${currency} ${bridge.balance == null ? "—" : Number(bridge.balance).toFixed(2)}</strong></div>
+                    <div><span>Equity</span><strong>${currency} ${bridge.equity == null ? "—" : Number(bridge.equity).toFixed(2)}</strong></div>
+                    <div><span>Free margin</span><strong>${currency} ${bridge.free_margin == null ? "—" : Number(bridge.free_margin).toFixed(2)}</strong></div>
+                    <div><span>Used margin</span><strong>${currency} ${bridge.used_margin == null ? "—" : Number(bridge.used_margin).toFixed(2)}</strong></div>
+                    <div><span>Open MT5 positions</span><strong>${positions.length}</strong></div>
+                    <div><span>EA Demo entry gate</span><strong>${bridge.demo_entry_armed === true ? "ARMED" : "DISARMED"}</strong></div>
+                </div>
+                <div class="kitt-zone-card">
+                    <h3>Broker account state</h3>
+                    <div class="kitt-risk-row"><span>Terminal status</span><strong>${status}</strong></div>
+                    <div class="kitt-risk-row"><span>MT5 account mode</span><strong>${escapeHTML(bridge.account_trade_mode || "UNKNOWN")}</strong></div>
+                    <div class="kitt-risk-row"><span>Heartbeat age</span><strong>${bridge.heartbeat_age_seconds == null ? "—" : Number(bridge.heartbeat_age_seconds).toFixed(1) + " s"}</strong></div>
+                    <div class="kitt-risk-row"><span>Trading allowed by terminal</span><strong>${bridge.trading_allowed === true ? "YES" : "NO"}</strong></div>
+                    <p class="kitt-small-note">Figures come from the authenticated MT5 account snapshot. Missing or stale fields remain unavailable rather than being estimated.</p>
+                </div>
+            `;
+        }
         if (!state.account) {
             return `
                 ${brokerPanel}
@@ -369,8 +379,9 @@
     }
 
     async function quickTradingView() {
-        const environment = document.querySelector(".mode-button.selected")?.dataset.mode === "real"
-            ? "REAL" : "DEMO";
+        const selectedMode = document.querySelector(".mode-button.selected")?.dataset.mode || "demo";
+        const environment = selectedMode === "real" ? "REAL"
+            : selectedMode === "demo-live" ? "DEMO_LIVE" : "DEMO";
         let binding = null;
         let bridge = null;
         let livePermission = { armed: false, risk_percent: 0.25 };
@@ -395,17 +406,16 @@
         );
         const bridgeMode = String(bridge?.account_trade_mode || "UNKNOWN").toUpperCase();
         const brokerModeMatches = brokerReady &&
-            ((environment === "REAL" && bridgeMode === "REAL") ||
-             (environment === "DEMO" && bridgeMode === "DEMO"));
+            environment === "DEMO_LIVE" && bridgeMode === "DEMO";
         const brokerAvailable = brokerModeMatches;
         const virtualAvailable = environment === "DEMO" && Boolean(state.account) &&
             String(state.account.currency || "").toUpperCase() === "USD";
 
         if (state.quickEnvironment !== environment) {
             state.quickEnvironment = environment;
-            state.quickSource = environment === "REAL" ? "BROKER_MONITOR_ONLY" : "VIRTUAL_DEMO";
+            state.quickSource = environment === "DEMO" ? "VIRTUAL_DEMO" : "BROKER_MONITOR_ONLY";
         }
-        if (environment === "REAL") state.quickSource = "BROKER_MONITOR_ONLY";
+        if (environment !== "DEMO") state.quickSource = "BROKER_MONITOR_ONLY";
         if (state.quickSource === "VIRTUAL_DEMO" && !virtualAvailable && brokerAvailable) {
             state.quickSource = "BROKER_MONITOR_ONLY";
         }
@@ -450,17 +460,15 @@
 
         let sourceOptions = "";
         if (environment === "REAL") {
-            sourceOptions = `<option value="BROKER_MONITOR_ONLY">Connected MT5 Live account</option>`;
+            sourceOptions = `<option value="BROKER_MONITOR_ONLY" selected disabled>Real Live · monitoring only · order execution disabled</option>`;
+        } else if (environment === "DEMO_LIVE") {
+            sourceOptions = brokerAvailable
+                ? `<option value="BROKER_MONITOR_ONLY" selected>MT5 Demo · ${escapeHTML(binding.broker)} ${escapeHTML(binding.account_id)}</option>`
+                : `<option value="BROKER_MONITOR_ONLY" selected disabled>MT5 Demo · waiting for authenticated terminal</option>`;
         } else {
-            if (virtualAvailable) {
-                sourceOptions += `<option value="VIRTUAL_DEMO" ${state.quickSource === "VIRTUAL_DEMO" ? "selected" : ""}>Virtual Demo account</option>`;
-            }
-            if (brokerAvailable) {
-                sourceOptions += `<option value="BROKER_MONITOR_ONLY" ${state.quickSource === "BROKER_MONITOR_ONLY" ? "selected" : ""}>MT5 Demo account (${escapeHTML(binding.broker)} ${escapeHTML(binding.account_id)})</option>`;
-            } else if (state.quickSource === "BROKER_MONITOR_ONLY") {
-                sourceOptions += `<option value="BROKER_MONITOR_ONLY" selected disabled>MT5 Demo account · terminal unavailable</option>`;
-            }
-            if (!sourceOptions) sourceOptions = `<option value="" disabled selected>No Demo account available</option>`;
+            sourceOptions = virtualAvailable
+                ? `<option value="VIRTUAL_DEMO" selected>Internal KITT paper account</option>`
+                : `<option value="" disabled selected>Create an internal Demo account first</option>`;
         }
         const liveArmPanel = environment === "REAL" && brokerAvailable &&
             livePermission.configured_armed !== true ? `
@@ -493,19 +501,20 @@
             </label>
         ` : `<input type="hidden" name="quick_source" value="BROKER_MONITOR_ONLY">`;
         const canStart = state.quickSource === "VIRTUAL_DEMO"
-            ? virtualAvailable : brokerAvailable && (environment !== "REAL" || livePermission.armed === true);
+            ? virtualAvailable
+            : environment === "DEMO_LIVE" && brokerAvailable && bridge?.demo_entry_armed === true;
         const createLabel = state.quickSource === "VIRTUAL_DEMO"
-            ? "Create Virtual Demo session" : environment === "REAL"
-                ? "Start Live Quick session" : "Start MT5 Demo Quick session";
+            ? "Create Internal Demo session" : environment === "DEMO_LIVE"
+                ? "Start Broker Demo Quick session" : "Real Live execution disabled";
 
         return `
             <div class="kitt-zone-card">
                 <h3>Quick Trading</h3>
                 <p>Set a net-profit target and a maximum 30-minute window. KITT stops new entries at the target or deadline, then manages only positions owned by this Quick session. Demo and Live use the same signal intelligence, but Live entries require explicit arming.</p>
                 <div class="kitt-quick-account-state">
-                    <strong>${environment === "REAL" ? "LIVE ACCOUNT" : "DEMO ENVIRONMENT"}</strong>
+                    <strong>${environment === "REAL" ? "REAL LIVE · MONITORING ONLY" : environment === "DEMO_LIVE" ? "BROKER MT5 DEMO" : "INTERNAL PAPER DEMO"}</strong>
                     <span>${brokerAvailable ? `${escapeHTML(binding.broker)} · ${escapeHTML(binding.account_id)} · ${escapeHTML(bridge.server)}` : environment === "REAL" ? "No verified Live account" : virtualAvailable ? "Virtual Demo available" : "Create a USD Virtual Demo account or pair an MT5 Demo account."}</span>
-                    ${environment === "REAL" ? `<span>Live Quick permission: ${livePermission.armed === true ? "ARMED" : livePermission.configured_armed === true ? "STORED · TERMINAL NOT READY" : "NOT ARMED"}</span>` : ""}
+                    ${environment === "DEMO_LIVE" ? `<span>EA Demo entry gate: ${bridge?.demo_entry_armed === true ? "ARMED" : "DISARMED — new entries blocked"}</span>` : environment === "REAL" ? "<span>Real-money order execution is disabled.</span>" : ""}
                 </div>
                 ${sourceSelect}
                 <form id="kittQuickSessionForm">
@@ -521,7 +530,7 @@
             ${liveArmPanel}
             ${liveDisarmPanel}
             ${sessionPanel}
-            <div class="kitt-quick-safety-note"><strong>${environment === "REAL" ? "LIVE EXECUTION IS RISK-GATED." : "DEMO EXECUTION AVAILABLE."}</strong> Broker entries are limited to fresh approved KITT signals, broker-calculated volume and this session's unique MT5 magic/comment identity. Live risk is capped at 0.25% per position. Protective closes remain available if Live entry permission is later disarmed.</div>
+            <div class="kitt-quick-safety-note"><strong>${environment === "REAL" ? "REAL LIVE ORDER EXECUTION IS DISABLED." : environment === "DEMO_LIVE" ? "BROKER DEMO EXECUTION IS SWITCH-GATED." : "INTERNAL PAPER TRADING ONLY."}</strong> Broker Demo entries require a fresh authenticated MT5 Demo heartbeat, the EA Demo entry switch, approved KITT signals, broker-calculated volume, session ownership and account-wide risk checks. Real Live never submits orders.</div>
         `;
     }
 
@@ -619,6 +628,20 @@
     }
     
 async function positionsView() {
+    const brokerDemo = document.querySelector(".mode-button.selected")?.dataset.mode === "demo-live";
+    if (brokerDemo) {
+        const result = await api("/live-api/profiles/default/bridge/status", { noCache: true });
+        const bridge = result.bridge || {};
+        const positions = Array.isArray(bridge.positions) ? bridge.positions : [];
+        const currency = escapeHTML(bridge.account_currency || "—");
+        return `
+            <div class="kitt-zone-card">
+                <h3>Authenticated MT5 open positions</h3>
+                <p>${positions.length} broker position(s) in the latest terminal snapshot.</p>
+                ${positions.length ? `<div class="kitt-table-wrap"><table class="kitt-zone-table"><thead><tr><th>Ticket</th><th>Symbol</th><th>Side</th><th>Volume</th><th>Entry</th><th>Current</th><th>Stop</th><th>Target</th><th>Floating P/L</th></tr></thead><tbody>${positions.map(p => `<tr><td>${escapeHTML(p.ticket)}</td><td>${escapeHTML(p.symbol)}</td><td>${escapeHTML(p.direction)}</td><td>${Number(p.volume).toFixed(2)}</td><td>${Number(p.price_open).toFixed(5)}</td><td>${Number(p.price_current).toFixed(5)}</td><td>${p.stop_loss == null ? "—" : Number(p.stop_loss).toFixed(5)}</td><td>${p.take_profit == null ? "—" : Number(p.take_profit).toFixed(5)}</td><td>${currency} ${Number(p.profit || 0).toFixed(2)}</td></tr>`).join("")}</tbody></table></div>` : "<p>No open MT5 positions reported.</p>"}
+                <p class="kitt-small-note">Position data is read-only here. Do not infer a flat account from a stale or incomplete snapshot.</p>
+            </div>`;
+    }
     if (!state.account) {
         return "<p>Create a virtual demo account first.</p>";
     }
@@ -742,6 +765,18 @@ async function queueView() {
     
     
 async function historyView() {
+    const brokerDemo = document.querySelector(".mode-button.selected")?.dataset.mode === "demo-live";
+    if (brokerDemo) {
+        const result = await api("/live-api/profiles/default/bridge/deals?limit=200", { noCache: true });
+        const history = result.history?.deals || result.history?.items || [];
+        return `
+            <div class="kitt-zone-card">
+                <h3>MT5 broker deal history</h3>
+                <p>${history.length} broker deal record(s) returned by the authenticated terminal audit.</p>
+                ${history.length ? `<div class="kitt-table-wrap"><table class="kitt-zone-table"><thead><tr><th>Ticket</th><th>Position</th><th>Symbol</th><th>Entry</th><th>Side</th><th>Volume</th><th>Price</th><th>Net result</th><th>Time</th></tr></thead><tbody>${history.map(d => `<tr><td>${escapeHTML(d.ticket)}</td><td>${escapeHTML(d.position_id)}</td><td>${escapeHTML(d.symbol)}</td><td>${escapeHTML(d.entry)}</td><td>${escapeHTML(d.direction)}</td><td>${Number(d.volume).toFixed(2)}</td><td>${Number(d.price).toFixed(5)}</td><td>${Number(d.profit || 0) + Number(d.commission || 0) + Number(d.swap || 0) + Number(d.fee || 0)}</td><td>${d.time_msc ? new Date(d.time_msc).toLocaleString() : "—"}</td></tr>`).join("")}</tbody></table></div>` : "<p>No broker deal records were returned.</p>"}
+                <p class="kitt-small-note">The display reflects available audited MT5 deal records; completeness and reconciliation status are determined by the backend.</p>
+            </div>`;
+    }
     if (!state.account) {
         return "<p>Create a virtual demo account first.</p>";
     }
