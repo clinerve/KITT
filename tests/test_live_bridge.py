@@ -148,6 +148,41 @@ def test_bridge_rejects_account_mode_conflict_with_profile_binding():
             db.execute("DELETE FROM live_broker_profiles WHERE profile_id=?", (profile_id,))
 
 
+def test_bridge_account_switch_attempt_invalidates_previous_profile_snapshot():
+    import uuid
+    from app.api.live_routes import BridgeHeartbeatRequest
+    from app.db.database import get_connection
+    from app.live.accounts import bind_profile_broker, initialise_broker_profile_schema
+    from app.live.bridge import get_bridge_status, initialise_live_bridge_schema, record_bridge_heartbeat
+
+    profile_id = "account-switch-drift-" + uuid.uuid4().hex
+    initialise_broker_profile_schema()
+    initialise_live_bridge_schema()
+    try:
+        bind_profile_broker(
+            profile_id, "HEADWAY", "headway-demo-account",
+            server_name="Headway-Demo", account_trade_mode="DEMO",
+        )
+        heartbeat = BridgeHeartbeatRequest(
+            broker="HEADWAY", account_id="headway-demo-account",
+            terminal_id="terminal-instance-switch-drift",
+            terminal_connected=True, authenticated=True,
+            account_trade_mode="DEMO", server="Headway-Demo",
+        )
+        record_bridge_heartbeat(profile_id, heartbeat)
+        switched = heartbeat.model_copy(update={"account_id": "different-account"})
+        with pytest.raises(ValueError, match="broker/account identity"):
+            record_bridge_heartbeat(profile_id, switched)
+        status = get_bridge_status(profile_id)
+        assert status["connected"] is False
+        assert status["authenticated"] is False
+        assert status["trading_allowed"] is False
+    finally:
+        with get_connection() as db:
+            db.execute("DELETE FROM live_bridge_heartbeats WHERE profile_id=?", (profile_id,))
+            db.execute("DELETE FROM live_broker_profiles WHERE profile_id=?", (profile_id,))
+
+
 def test_bridge_rejects_invalid_instrument_quote_and_volume():
     import uuid
     from app.api.live_routes import BridgeHeartbeatRequest, InstrumentSnapshot
