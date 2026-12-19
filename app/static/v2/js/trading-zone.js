@@ -601,6 +601,7 @@
         const runtimeLabel = activation.enabled ? "ACTIVE — " + escapeHTML(accountMode)
             : activation.configured_enabled ? "PAUSED — account or permission check failed" : "OFF";
         const runtimeConfigured = activation.configured_enabled === true;
+        const canToggleLong = runtimeConfigured || brokerEntryReady;
         const runtimeAction = runtimeConfigured ? "Disable broker Long Trading" : "Enable broker Long Trading";
         const ownershipLabel = ownership
             ? "Bound · Magic " + escapeHTML(ownership.magic_number) + " · " + escapeHTML(ownership.comment_tag)
@@ -640,7 +641,7 @@
                     <p class="kitt-small-note">${escapeHTML(activation.reason || "New entries require a fresh authenticated Demo heartbeat and all server-side risk gates.")}</p>
                     <div class="kitt-zone-actions">
                         <button id="kittLongBind" type="button" ${brokerReady ? "" : "disabled"}>${ownership ? "Refresh Long ownership" : "Bind Long ownership"}</button>
-                        <button id="kittLongActivation" type="button" ${brokerEntryReady ? "" : "disabled"}>${runtimeAction}</button>
+                        <button id="kittLongActivation" type="button" ${canToggleLong ? "" : "disabled"}>${runtimeAction}</button>
                     </div>
                 </div>
                 <div class="kitt-zone-card">
