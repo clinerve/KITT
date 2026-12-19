@@ -735,11 +735,9 @@
     };
     const feedback = document.getElementById("liveBrokerFeedback");
     try {
-      const [bindingData, integration, bridgeData, quickPermission] = await Promise.all([
+      const [bindingData, bridgeData] = await Promise.all([
         getJson("/live-api/profiles/default/broker"),
-        getJson("/live-api/status"),
-        getJson("/live-api/profiles/default/bridge/status"),
-        getJson("/live-api/profiles/default/quick-execution/permission")
+        getJson("/live-api/profiles/default/bridge/status")
       ]);
       const binding = bindingData.binding || {};
       const pendingHost = document.getElementById("terminalPairingRequests");
@@ -770,7 +768,7 @@
       setText("liveOrderStatus", "Real-money order creation and delivery are disabled");
       if (feedback) {
         feedback.textContent = binding.broker
-          ? `Paired ${binding.broker} account ${binding.account_id} on ${binding.server_name || "unknown server"} · ${binding.connection_status || "NOT_CONNECTED"} · ${binding.account_trade_mode || "mode pending"}.`
+          ? `Paired ${binding.broker} account ${binding.account_id} on ${binding.server_name || "unknown server"} · ${binding.connection_status || "NOT_CONNECTED"} · ${bridgeData.bridge?.account_trade_mode || "mode pending"}.`
           : "No MT5 account paired yet. Sign in through MT5 and attach the KITT EA to any chart.";
       }
     } catch (error) {
