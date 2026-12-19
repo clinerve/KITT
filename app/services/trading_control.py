@@ -205,7 +205,8 @@ def list_account_environments():
                 "selectable": True,
                 "connection_status": "MT5_AUTHENTICATED_REQUIRED",
                 "account_type": "BROKER_DEMO_ACCOUNT",
-                "binding_scope": "ACTIVE_MT5_TERMINAL",
+                "profile_id": "default",
+                "binding_scope": "PROFILE_BOUND_MT5_TERMINAL",
                 "trading_capability_enabled": True,
                 "execution_ready": False,
                 "capabilities": [
@@ -231,7 +232,8 @@ def list_account_environments():
                 "selectable": True,
                 "connection_status": "TELEMETRY_ONLY",
                 "account_type": "REAL_BROKER_ACCOUNT",
-                "binding_scope": "ACTIVE_MT5_TERMINAL",
+                "profile_id": "real-live",
+                "binding_scope": "PROFILE_BOUND_MT5_TERMINAL",
                 "trading_capability_enabled": False,
                 "execution_ready": False,
                 "capabilities": [
@@ -250,6 +252,7 @@ def list_account_environments():
         ],
         "shared_intelligence": True,
         "virtual_demo_isolated_from_broker": True,
-        "broker_demo_real_bindings_separate": False,
-        "broker_binding_model": "SINGLE_ACTIVE_MT5_TERMINAL",
+        "account_data_isolated": True,
+        "broker_demo_real_bindings_separate": True,
+        "broker_binding_model": "PROFILE_SCOPED_MT5_TERMINALS",
     }
