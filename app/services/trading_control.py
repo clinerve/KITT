@@ -148,8 +148,8 @@ def select_account_environment(environment: str, reason: str = "User selection")
     if not isinstance(environment, str):
         raise ValueError("Environment must be DEMO or LIVE.")
     environment = environment.strip().upper()
-    if environment not in {"DEMO", "LIVE"}:
-        raise ValueError("Environment must be DEMO or LIVE.")
+    if environment not in {"DEMO", "DEMO_LIVE", "LIVE"}:
+        raise ValueError("Environment must be DEMO, DEMO_LIVE or LIVE.")
 
     initialise_environment_schema()
     with connection() as db:
@@ -175,7 +175,7 @@ def list_account_environments():
             "SELECT selected_environment FROM kitt_environment_control WHERE id = 1"
         ).fetchone()
     selected_environment = row["selected_environment"] if row else "DEMO"
-    if selected_environment not in {"DEMO", "LIVE"}:
+    if selected_environment not in {"DEMO", "DEMO_LIVE", "LIVE"}:
         selected_environment = "DEMO"
 
     return {
@@ -198,31 +198,50 @@ def list_account_environments():
                 "broker_orders_enabled": False,
             },
             {
-                "id": "LIVE",
-                "label": "Live",
+                "id": "DEMO_LIVE",
+                "label": "Demo Live",
                 "available": True,
                 "selectable": True,
-                "connection_status": "NOT_CONNECTED",
-                "account_type": "REAL_BROKER_ACCOUNT",
+                "connection_status": "MT5_AUTHENTICATED_REQUIRED",
+                "account_type": "BROKER_DEMO_ACCOUNT",
                 "trading_capability_enabled": True,
                 "execution_ready": False,
                 "capabilities": [
-                    "broker_selection",
-                    "bridge_pairing",
+                    "broker_account_overview",
                     "market_data",
-                    "live_preflight",
-                    "account_overview_pending_adapter",
-                    "positions_pending_adapter",
-                    "history_pending_adapter",
-                    "risk_controls_pending_adapter",
-                    "order_submission_pending_adapter",
+                    "positions",
+                    "history",
+                    "quick_trading",
+                    "long_trading",
+                    "account_bound_risk_controls",
                 ],
                 "broker_orders_enabled": False,
                 "reason": (
-                    "LIVE mode is enabled and selectable. Select one Exness or Headway "
-                    "account to configure the profile. Real orders remain blocked until "
-                    "a broker execution adapter, authenticated account verification, "
-                    "live risk gates and reconciliation are implemented and validated."
+                    "Broker Demo workspace. The authenticated MT5 account must report DEMO; "
+                    "new entries additionally require the EA Demo switch, fresh telemetry, "
+                    "account-wide risk checks and separate Quick/Long ownership."
+                ),
+            },
+            {
+                "id": "LIVE",
+                "label": "Real Live",
+                "available": True,
+                "selectable": True,
+                "connection_status": "TELEMETRY_ONLY",
+                "account_type": "REAL_BROKER_ACCOUNT",
+                "trading_capability_enabled": False,
+                "execution_ready": False,
+                "capabilities": [
+                    "broker_account_overview",
+                    "market_data",
+                    "positions",
+                    "history",
+                    "risk_monitoring",
+                ],
+                "broker_orders_enabled": False,
+                "reason": (
+                    "Real Live is telemetry and monitoring only during validation. "
+                    "Real-money order creation, delivery and execution remain disabled."
                 ),
             },
         ],
