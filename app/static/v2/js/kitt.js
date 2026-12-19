@@ -782,24 +782,19 @@ function renderTrading() {
         ${intro(
           "REAL LIVE · TELEMETRY ONLY",
           "Real Live Monitoring",
-          "Inspect a real MT5 account's authenticated telemetry, market data and risk exposure. Real-money order creation, command delivery and execution are disabled during validation."
+          "Inspect a real MT5 account's authenticated balance, equity, margin, open positions and deal history. Real-money order creation, command delivery and execution are disabled during validation."
         )}
-        <div class="grid grid-2">
-          <section class="card">
-            <div class="card-header"><h3>Authenticated MT5 account</h3><span class="pill amber">Monitoring only</span></div>
-            <div class="notice" id="liveBrokerFeedback" role="status" aria-live="polite">Checking the authenticated MT5 account…</div>
-            <div id="accountSwitchControls"></div>
-            <div id="terminalPairingRequests" style="margin-top:14px"></div>
-          </section>
-          <section class="card">
-            <div class="card-header"><h3>Real Live safety boundary</h3><span class="pill amber">Orders blocked</span></div>
-            <div class="toggle-row"><div class="toggle-copy"><strong>Account verification</strong><small id="liveBridgeStatus">Checking authenticated MT5 identity</small></div><span class="pill amber">Telemetry</span></div>
-            <div class="toggle-row"><div class="toggle-copy"><strong>Real-money execution</strong><small id="liveOrderStatus">Disabled during validation</small></div><span class="pill amber">Disabled</span></div>
-            <p class="form-help">The Real Live profile cannot arm Quick or Long entries. Broker Demo execution testing belongs in Demo Live and remains subject to the MT5 Demo switch and server-side risk gates.</p>
-          </section>
+        <div class="notice" style="margin-bottom:16px">
+          <strong>REAL-MONEY EXECUTION DISABLED.</strong>
+          This workspace is read-only. It cannot start broker entries or activate Quick/Long execution. Broker Demo execution tests belong in Demo Live.
         </div>
+        <section id="kitt-trading-zone-mount">
+          <div class="card">
+            <h3>Loading Real Live account monitor</h3>
+            <p class="card-subtitle">Reading authenticated MT5 account and position telemetry.</p>
+          </div>
+        </section>
       `;
-      loadLiveTradingStatus();
       return;
     }
 
