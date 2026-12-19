@@ -83,7 +83,7 @@ def validate(data: dict, secret: str, profile: str, account: dict, now: int | No
         if (str(payload.get("account_id") or "") != login or payload.get("server") != server
                 or payload.get("broker") != broker):
             raise ValueError(f"{route_name} identity does not match active MT5 account")
-    if route_name in {"discovery", "heartbeat", "execution/poll", "execution/ack"}:
+    if route_name in {"discovery", "heartbeat", "signals/poll", "signals/ack", "execution/poll", "execution/ack"}:
         expected_terminal_id = str(account.get("terminal_id") or "")
         supplied_terminal_id = str(payload.get("terminal_id") or "")
         if (not re.fullmatch(r"[0-9a-f]{32}", expected_terminal_id)
