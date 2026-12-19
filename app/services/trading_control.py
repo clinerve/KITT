@@ -144,7 +144,7 @@ def initialise_environment_schema():
 
 
 def select_account_environment(environment: str, reason: str = "User selection"):
-    """Persist DEMO or LIVE selection without treating selection as connection or permission."""
+    """Persist a workspace selection without treating it as account authentication or permission."""
     if not isinstance(environment, str):
         raise ValueError("Environment must be DEMO or LIVE.")
     environment = environment.strip().upper()
@@ -188,6 +188,7 @@ def list_account_environments():
                 "selectable": True,
                 "connection_status": "INTERNAL",
                 "account_type": "VIRTUAL",
+                "binding_scope": "INTERNAL_VIRTUAL_LEDGER",
                 "capabilities": [
                     "account_overview",
                     "positions",
@@ -204,6 +205,7 @@ def list_account_environments():
                 "selectable": True,
                 "connection_status": "MT5_AUTHENTICATED_REQUIRED",
                 "account_type": "BROKER_DEMO_ACCOUNT",
+                "binding_scope": "ACTIVE_MT5_TERMINAL",
                 "trading_capability_enabled": True,
                 "execution_ready": False,
                 "capabilities": [
@@ -229,6 +231,7 @@ def list_account_environments():
                 "selectable": True,
                 "connection_status": "TELEMETRY_ONLY",
                 "account_type": "REAL_BROKER_ACCOUNT",
+                "binding_scope": "ACTIVE_MT5_TERMINAL",
                 "trading_capability_enabled": False,
                 "execution_ready": False,
                 "capabilities": [
@@ -246,5 +249,7 @@ def list_account_environments():
             },
         ],
         "shared_intelligence": True,
-        "account_data_isolated": True,
+        "virtual_demo_isolated_from_broker": True,
+        "broker_demo_real_bindings_separate": False,
+        "broker_binding_model": "SINGLE_ACTIVE_MT5_TERMINAL",
     }
