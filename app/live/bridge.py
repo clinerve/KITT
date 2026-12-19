@@ -160,6 +160,16 @@ def record_bridge_heartbeat(profile_id: str, payload: Any) -> dict[str, Any]:
     expected_account_mode = str(binding.get("account_trade_mode") or "").strip().upper()
     observed_account_mode = str(getattr(payload, "account_trade_mode", "UNKNOWN") or "UNKNOWN").strip().upper()
     if expected_account_mode and observed_account_mode != expected_account_mode:
+        # A conflicting signed heartbeat invalidates the old profile connection
+        # immediately; never leave the previous account appearing connected.
+        with get_connection() as db:
+            db.execute(
+                """UPDATE live_bridge_heartbeats
+                   SET terminal_connected=0, authenticated=0, trading_allowed=0,
+                       last_seen_at=?
+                   WHERE profile_id=?""",
+                (datetime.now(timezone.utc).isoformat(), profile_id),
+            )
         raise ValueError(
             "Authenticated MT5 account mode does not match this profile's pinned account type."
         )
