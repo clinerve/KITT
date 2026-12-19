@@ -106,6 +106,31 @@ def test_broker_demo_quick_session_reports_execution_gate_truthfully(monkeypatch
     assert result["live_quick_execution_armed"] is False
 
 
+@pytest.mark.parametrize(
+    ("field", "value"),
+    [
+        ("account_snapshot_usable", False),
+        ("account_id", "different-account"),
+        ("server", "Different-Demo-Server"),
+        ("broker", "OTHER"),
+    ],
+)
+def test_broker_demo_quick_session_rejects_unusable_or_mismatched_snapshot(monkeypatch, field, value):
+    bridge = _broker_demo(monkeypatch, demo_entry_armed=True)
+    bridge[field] = value
+    payload = QuickSessionStartRequest(
+        profit_target=10,
+        execution_mode="BROKER_MONITOR_ONLY",
+        profile_id="default",
+    )
+
+    with pytest.raises(HTTPException) as error:
+        quick_routes.create_quick_session("6475712", payload)
+
+    assert error.value.status_code == 409
+    assert "authenticated, trading-enabled USD MT5 account" in error.value.detail
+
+
 def test_real_account_cannot_start_broker_quick_session(monkeypatch):
     _broker_demo(monkeypatch, mode="REAL", demo_entry_armed=True)
     payload = QuickSessionStartRequest(
