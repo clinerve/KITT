@@ -396,12 +396,15 @@ def get_bridge_status(profile_id: str) -> dict[str, Any]:
     result["latest_deal_time_msc"] = deal_summary["latest_deal_time_msc"]
     expected_server = str(binding.get("server_name") or "").strip()
     observed_server = str(result.get("server") or "").strip()
+    expected_account_mode = str(binding.get("account_trade_mode") or "").strip().upper()
+    observed_account_mode = str(result.get("account_trade_mode") or "").strip().upper()
     identity_matches = (
         binding.get("broker") == result["broker"]
         and str(binding.get("account_id") or "") == str(result["account_id"] or "")
         and bool(observed_server)
         and (not expected_server or observed_server.casefold() == expected_server.casefold())
         and (not binding.get("terminal_id") or str(binding.get("terminal_id")) == str(result.get("terminal_id") or ""))
+        and (not expected_account_mode or expected_account_mode == observed_account_mode)
     )
     last_seen = datetime.fromisoformat(result["last_seen_at"])
     age = max(0.0, (datetime.now(timezone.utc) - last_seen).total_seconds())
