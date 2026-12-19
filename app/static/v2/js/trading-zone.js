@@ -409,12 +409,14 @@
             // A missing broker pairing must not block Virtual Demo Quick Trading.
         }
 
-        const brokerReady = Boolean(
+        const brokerIdentityVerified = Boolean(
             binding?.broker && binding?.account_id && binding?.server_name &&
             bridge?.connected === true && bridge?.authenticated === true &&
-            bridge?.trading_allowed === true && bridge?.account_snapshot_usable === true &&
-            String(bridge?.account_currency || "").toUpperCase() === "USD"
+            String(bridge?.server || "").toLowerCase() === String(binding?.server_name || "").toLowerCase()
         );
+        const brokerReady = brokerIdentityVerified &&
+            bridge?.trading_allowed === true && bridge?.account_snapshot_usable === true &&
+            String(bridge?.account_currency || "").toUpperCase() === "USD";
         const bridgeMode = String(bridge?.account_trade_mode || "UNKNOWN").toUpperCase();
         const brokerModeMatches = brokerReady &&
             environment === "DEMO_LIVE" && bridgeMode === "DEMO";
@@ -480,7 +482,7 @@
         }
         const liveArmPanel = "";
         const liveDisarmPanel = "";
-        const realAccountReady = brokerReady && bridgeMode === "REAL";
+        const realAccountReady = brokerIdentityVerified && bridgeMode === "REAL";
         const accountVisible = environment === "REAL" ? realAccountReady : brokerAvailable;
         const brokerUnavailable = environment === "REAL" && !realAccountReady ? `
             <div class="kitt-zone-card">
