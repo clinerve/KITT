@@ -477,6 +477,11 @@
                 <h3>Real Live monitoring</h3>
                 <p>Connect the matching real MT5 terminal to inspect telemetry and account exposure. New order creation and execution remain disabled.</p>
             </div>
+        ` : environment === "DEMO_LIVE" && !brokerAvailable ? `
+            <div class="kitt-zone-card">
+                <h3>Broker Demo terminal required</h3>
+                <p>Sign in to a broker Demo account in MT5 and attach the KITT Telemetry Bridge. KITT verifies account mode, identity and heartbeat automatically. A Real account cannot be used in this workspace.</p>
+            </div>
         ` : "";
         const sourceSelect = environment === "DEMO" ? `
             <label>Quick Trading account
