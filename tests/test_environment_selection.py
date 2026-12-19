@@ -32,9 +32,14 @@ def test_live_environment_is_selectable_but_not_executable(monkeypatch, tmp_path
     live = next(item for item in result["environments"] if item["id"] == "LIVE")
     assert live["available"] is True
     assert live["selectable"] is True
-    assert live["trading_capability_enabled"] is True
+    assert live["trading_capability_enabled"] is False
     assert live["execution_ready"] is False
+    assert live["connection_status"] == "TELEMETRY_ONLY"
     assert live["broker_orders_enabled"] is False
+    demo_live = next(item for item in result["environments"] if item["id"] == "DEMO_LIVE")
+    assert demo_live["account_type"] == "BROKER_DEMO_ACCOUNT"
+    assert demo_live["trading_capability_enabled"] is True
+    assert demo_live["broker_orders_enabled"] is False
     assert trading_control.list_account_environments()["selected_environment"] == "LIVE"
 
     # Switching back to DEMO remains explicit and persistent.
@@ -42,7 +47,18 @@ def test_live_environment_is_selectable_but_not_executable(monkeypatch, tmp_path
     assert demo["selected_environment"] == "DEMO"
 
 
+def test_demo_live_environment_is_selectable_but_requires_broker_gates(monkeypatch, tmp_path):
+    monkeypatch.setattr(trading_control, "DATABASE_PATH", tmp_path / "control.db")
+    result = trading_control.select_account_environment("DEMO_LIVE", "Open broker Demo workspace")
+    demo_live = next(item for item in result["environments"] if item["id"] == "DEMO_LIVE")
+    assert result["selected_environment"] == "DEMO_LIVE"
+    assert demo_live["selectable"] is True
+    assert demo_live["account_type"] == "BROKER_DEMO_ACCOUNT"
+    assert demo_live["execution_ready"] is False
+    assert demo_live["broker_orders_enabled"] is False
+
+
 def test_invalid_environment_is_rejected(monkeypatch, tmp_path):
     monkeypatch.setattr(trading_control, "DATABASE_PATH", tmp_path / "control.db")
-    with pytest.raises(ValueError, match="Environment must be DEMO or LIVE"):
+    with pytest.raises(ValueError, match="Environment must be DEMO, DEMO_LIVE or LIVE"):
         trading_control.select_account_environment("PAPER")
