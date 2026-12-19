@@ -384,16 +384,13 @@
             : selectedMode === "demo-live" ? "DEMO_LIVE" : "DEMO";
         let binding = null;
         let bridge = null;
-        let livePermission = { armed: false, risk_percent: 0.25 };
         try {
-            const [bindingResult, bridgeResult, permissionResult] = await Promise.all([
+            const [bindingResult, bridgeResult] = await Promise.all([
                 api("/live-api/profiles/default/broker"),
-                api("/live-api/profiles/default/bridge/status"),
-                api("/live-api/profiles/default/quick-execution/permission")
+                api("/live-api/profiles/default/bridge/status")
             ]);
             binding = bindingResult.binding || null;
             bridge = bridgeResult.bridge || null;
-            livePermission = permissionResult || livePermission;
         } catch (_) {
             // A missing broker pairing must not block Virtual Demo Quick Trading.
         }
@@ -431,9 +428,6 @@
         let displaySession = session;
         if (!displaySession && state.quickSource === "VIRTUAL_DEMO" && state.account) {
             const latest = await api(`/quick-api/accounts/${encodeURIComponent(state.account.id)}/sessions/latest`);
-            displaySession = latest.session || null;
-        } else if (!displaySession && state.quickSource === "BROKER_MONITOR_ONLY" && binding?.account_id) {
-            const latest = await api("/quick-api/profiles/default/sessions/latest");
             displaySession = latest.session || null;
         } else if (!displaySession && state.quickSource === "BROKER_MONITOR_ONLY" && binding?.account_id) {
             const latest = await api("/quick-api/profiles/default/sessions/latest");
@@ -498,7 +492,7 @@
         return `
             <div class="kitt-zone-card">
                 <h3>Quick Trading</h3>
-                <p>Set a net-profit target and a maximum 30-minute window. KITT stops new entries at the target or deadline, then manages only positions owned by this Quick session. Demo and Live use the same signal intelligence, but Live entries require explicit arming.</p>
+                <p>Set a net-profit target and a maximum 30-minute window. KITT stops new entries at the target or deadline, then manages only positions owned by this Quick session. Internal paper Demo and broker-connected MT5 Demo are isolated; broker entries require the EA Demo switch and server-side risk checks.</p>
                 <div class="kitt-quick-account-state">
                     <strong>${environment === "REAL" ? "REAL LIVE · MONITORING ONLY" : environment === "DEMO_LIVE" ? "BROKER MT5 DEMO" : "INTERNAL PAPER DEMO"}</strong>
                     <span>${brokerAvailable ? `${escapeHTML(binding.broker)} · ${escapeHTML(binding.account_id)} · ${escapeHTML(bridge.server)}` : environment === "REAL" ? "No verified Live account" : virtualAvailable ? "Virtual Demo available" : "Create a USD Virtual Demo account or pair an MT5 Demo account."}</span>
