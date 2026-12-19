@@ -119,11 +119,11 @@ and secret rotation after any suspected disclosure.
 The API now exposes two additional signed POST routes:
 
 - `/live-api/profiles/{profile_id}/bridge/signals/poll` with JSON
-  `{"limit":10}`. The limit is 1–20. The response contains account-scoped
+  `{"limit":10,"terminal_id":"<EA-generated terminal fingerprint>"}`. The limit is 1–20. The response contains account-scoped
   signals and a delivery count. A delivered signal is returned again until it
   is acknowledged, so a transient lost response does not silently lose it.
 - `/live-api/profiles/{profile_id}/bridge/signals/ack` with JSON
-  `{"signal_id":"...","outcome":"RECEIVED","reason":""}`. Outcomes are
+  `{"signal_id":"...","terminal_id":"<EA-generated terminal fingerprint>","outcome":"RECEIVED","reason":""}`. Outcomes are
   `RECEIVED` or `REJECTED`; acknowledgements are idempotent and scoped to
   the same profile.
 
