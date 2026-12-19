@@ -49,6 +49,7 @@ def _broker_demo(monkeypatch, *, mode="DEMO", demo_entry_armed=True):
         "connected": True,
         "authenticated": True,
         "trading_allowed": True,
+        "account_snapshot_usable": True,
         "account_currency": "USD",
         "demo_entry_armed": demo_entry_armed,
         "positions": [],
