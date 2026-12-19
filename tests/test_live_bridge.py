@@ -113,6 +113,35 @@ def test_bridge_status_fails_closed_after_profile_account_replacement():
             db.execute("DELETE FROM live_broker_profiles WHERE profile_id = ?", (profile_id,))
 
 
+def test_bridge_rejects_account_mode_conflict_with_profile_binding():
+    import uuid
+    from app.api.live_routes import BridgeHeartbeatRequest
+    from app.db.database import get_connection
+    from app.live.accounts import bind_profile_broker, initialise_broker_profile_schema
+    from app.live.bridge import initialise_live_bridge_schema, record_bridge_heartbeat
+
+    profile_id = "mode-conflict-" + uuid.uuid4().hex
+    initialise_broker_profile_schema()
+    initialise_live_bridge_schema()
+    try:
+        bind_profile_broker(
+            profile_id, "HEADWAY", "headway-demo-account",
+            server_name="Headway-Demo", account_trade_mode="DEMO",
+        )
+        payload = BridgeHeartbeatRequest(
+            broker="HEADWAY", account_id="headway-demo-account",
+            terminal_id="terminal-instance-mode-conflict",
+            terminal_connected=True, authenticated=True,
+            account_trade_mode="REAL", server="Headway-Demo",
+        )
+        with pytest.raises(ValueError, match="pinned account type"):
+            record_bridge_heartbeat(profile_id, payload)
+    finally:
+        with get_connection() as db:
+            db.execute("DELETE FROM live_bridge_heartbeats WHERE profile_id=?", (profile_id,))
+            db.execute("DELETE FROM live_broker_profiles WHERE profile_id=?", (profile_id,))
+
+
 def test_bridge_rejects_invalid_instrument_quote_and_volume():
     import uuid
     from app.api.live_routes import BridgeHeartbeatRequest, InstrumentSnapshot
