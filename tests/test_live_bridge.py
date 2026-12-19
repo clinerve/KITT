@@ -118,7 +118,7 @@ def test_bridge_rejects_account_mode_conflict_with_profile_binding():
     from app.api.live_routes import BridgeHeartbeatRequest
     from app.db.database import get_connection
     from app.live.accounts import bind_profile_broker, initialise_broker_profile_schema
-    from app.live.bridge import initialise_live_bridge_schema, record_bridge_heartbeat
+    from app.live.bridge import get_bridge_status, initialise_live_bridge_schema, record_bridge_heartbeat
 
     profile_id = "mode-conflict-" + uuid.uuid4().hex
     initialise_broker_profile_schema()
@@ -128,14 +128,20 @@ def test_bridge_rejects_account_mode_conflict_with_profile_binding():
             profile_id, "HEADWAY", "headway-demo-account",
             server_name="Headway-Demo", account_trade_mode="DEMO",
         )
-        payload = BridgeHeartbeatRequest(
+        demo_heartbeat = BridgeHeartbeatRequest(
             broker="HEADWAY", account_id="headway-demo-account",
             terminal_id="terminal-instance-mode-conflict",
             terminal_connected=True, authenticated=True,
-            account_trade_mode="REAL", server="Headway-Demo",
+            account_trade_mode="DEMO", server="Headway-Demo",
         )
+        record_bridge_heartbeat(profile_id, demo_heartbeat)
+        real_heartbeat = demo_heartbeat.model_copy(update={"account_trade_mode": "REAL"})
         with pytest.raises(ValueError, match="pinned account type"):
-            record_bridge_heartbeat(profile_id, payload)
+            record_bridge_heartbeat(profile_id, real_heartbeat)
+        status = get_bridge_status(profile_id)
+        assert status["connected"] is False
+        assert status["authenticated"] is False
+        assert status["trading_allowed"] is False
     finally:
         with get_connection() as db:
             db.execute("DELETE FROM live_bridge_heartbeats WHERE profile_id=?", (profile_id,))
