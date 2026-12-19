@@ -533,10 +533,13 @@
 
     async function configurationView() {
         const mode = state.control?.mode || "MONITOR_ONLY";
-        const brokerDemo = document.querySelector(".mode-button.selected")?.dataset.mode === "demo-live";
+        const selectedMode = document.querySelector(".mode-button.selected")?.dataset.mode || "demo";
+        const brokerDemo = selectedMode === "demo-live";
+        const realLive = selectedMode === "real";
+        const brokerWorkspace = brokerDemo || realLive;
         let activeSession = null;
         try {
-            const active = brokerDemo
+            const active = brokerWorkspace
                 ? await api("/quick-api/profiles/default/sessions/active", { noCache: true })
                 : state.account
                     ? await api("/quick-api/accounts/" + encodeURIComponent(state.account.id) + "/sessions/active")
@@ -550,11 +553,12 @@
         const quickActive = Boolean(sessionActive && activeSession.execution_mode === "VIRTUAL_DEMO");
         const brokerMonitorActive = Boolean(sessionActive && activeSession.execution_mode === "BROKER_MONITOR_ONLY");
         const profileEnabled = Boolean(state.sizingProfile?.enabled);
-        const longActive = brokerDemo ? false : mode === "AUTONOMOUS_DEMO" && profileEnabled && !sessionActive;
+        const longActive = brokerWorkspace ? false : mode === "AUTONOMOUS_DEMO" && profileEnabled && !sessionActive;
         const status = quickActive ? "INTERNAL QUICK SESSION ACTIVE"
             : brokerMonitorActive ? "BROKER DEMO QUICK SESSION ACTIVE"
             : activeSession?.status === "UNKNOWN" ? "SESSION STATUS UNKNOWN"
             : brokerDemo ? "BROKER DEMO LONG WORKSPACE"
+            : realLive ? "REAL LIVE · MONITORING ONLY"
             : longActive ? "VIRTUAL LONG TRADING ACTIVE"
             : mode !== "AUTONOMOUS_DEMO" ? "MONITOR ONLY"
             : !profileEnabled ? "SIZING PROFILE REQUIRED" : "VIRTUAL LONG TRADING READY";
@@ -598,6 +602,20 @@
         const ownershipLabel = ownership
             ? "Bound · Magic " + escapeHTML(ownership.magic_number) + " · " + escapeHTML(ownership.comment_tag)
             : "Not yet bound to this MT5 account";
+        if (realLive) {
+            return `
+                <div class="kitt-zone-card">
+                    <h3>Real Live Long monitoring</h3>
+                    <p>Read-only view of Long engine ownership and runtime state. Real-money Long entries, Quick entries and command delivery are disabled during validation.</p>
+                    <div class="kitt-risk-row"><span>Broker account</span><strong>${brokerLabel}</strong></div>
+                    <div class="kitt-risk-row"><span>Authenticated account mode</span><strong>${escapeHTML(accountMode)}</strong></div>
+                    <div class="kitt-risk-row"><span>Long ownership record</span><strong>${ownershipLabel}</strong></div>
+                    <div class="kitt-risk-row"><span>Long runtime</span><strong>MONITORING ONLY</strong></div>
+                    <div class="kitt-risk-row"><span>Real-money order permission</span><strong>DISABLED</strong></div>
+                    <p class="kitt-small-note">A Real MT5 account can be inspected here, but cannot inherit Demo execution permissions. Switch to Demo Live to test broker execution.</p>
+                </div>
+            `;
+        }
         let riskLimits = { risk_percent: 0.25, max_positions: 3, max_total_risk_percent: 1.0 };
         if (ownership) {
             try {
@@ -911,7 +929,29 @@ async function historyView() {
         `;
     }
 
-    function riskView() {
+    async function riskView() {
+        const selectedMode = document.querySelector(".mode-button.selected")?.dataset.mode || "demo";
+        if (selectedMode === "demo-live" || selectedMode === "real") {
+            const result = await api("/live-api/profiles/default/bridge/status", { noCache: true });
+            const bridge = result.bridge || {};
+            const currency = escapeHTML(bridge.account_currency || "—");
+            const realLive = selectedMode === "real";
+            const positions = Array.isArray(bridge.positions) ? bridge.positions : [];
+            return `
+                <div class="kitt-zone-card">
+                    <h3>${realLive ? "Real Live exposure monitor" : "Broker Demo account risk monitor"}</h3>
+                    <div class="kitt-risk-row"><span>Account mode</span><strong>${escapeHTML(bridge.account_trade_mode || "UNKNOWN")}</strong></div>
+                    <div class="kitt-risk-row"><span>Balance</span><strong>${bridge.balance == null ? "—" : currency + " " + Number(bridge.balance).toFixed(2)}</strong></div>
+                    <div class="kitt-risk-row"><span>Equity</span><strong>${bridge.equity == null ? "—" : currency + " " + Number(bridge.equity).toFixed(2)}</strong></div>
+                    <div class="kitt-risk-row"><span>Free margin</span><strong>${bridge.free_margin == null ? "—" : currency + " " + Number(bridge.free_margin).toFixed(2)}</strong></div>
+                    <div class="kitt-risk-row"><span>Used margin</span><strong>${bridge.used_margin == null ? "—" : currency + " " + Number(bridge.used_margin).toFixed(2)}</strong></div>
+                    <div class="kitt-risk-row"><span>Open positions</span><strong>${positions.length}</strong></div>
+                    <div class="kitt-risk-row"><span>MT5 heartbeat</span><strong>${bridge.heartbeat_age_seconds == null ? "Unavailable" : Number(bridge.heartbeat_age_seconds).toFixed(1) + " s"}</strong></div>
+                    <div class="kitt-risk-row"><span>New order permission</span><strong>${realLive ? "DISABLED" : bridge.demo_entry_armed === true ? "EA SWITCH ARMED · SERVER GATES APPLY" : "BLOCKED · EA SWITCH DISARMED"}</strong></div>
+                    <p class="kitt-small-note">Exposure is displayed from the authenticated MT5 snapshot. If the terminal is stale, disconnected or incomplete, values must not be used to authorize new entries.</p>
+                </div>
+            `;
+        }
         if (!state.account) {
             return "<p>Create a virtual demo account first.</p>";
         }
