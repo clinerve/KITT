@@ -1,3 +1,4 @@
+import hashlib
 import json
 import unittest
 from types import SimpleNamespace
@@ -10,12 +11,14 @@ from kitt_local_signer import classify_broker, signature, validate
 class SignerTests(unittest.TestCase):
     def setUp(self):
         self.account = {"login": "6475712", "server": "Headway-Demo",
-                        "company": "Jarocel (Pty) Ltd", "trade_mode": "0"}
+                        "company": "Jarocel (Pty) Ltd", "trade_mode": "0",
+                        "terminal_id": "a" * 32}
 
     def request(self, route="heartbeat", payload=None):
         if payload is None:
             payload = {"account_id": "6475712", "server": "Headway-Demo",
-                       "broker": "HEADWAY", "authenticated": True}
+                       "broker": "HEADWAY", "authenticated": True,
+                       "terminal_id": "a" * 32}
         return {"method": "POST", "path": f"/live-api/profiles/default/bridge/{route}",
                 "body": json.dumps(payload, separators=(",", ":")),
                 "timestamp": "123", "nonce": "12345678901234567890"}
@@ -82,8 +85,21 @@ class SignerTests(unittest.TestCase):
     def test_real_execution_rejected(self):
         self.account["trade_mode"] = "2"
         with self.assertRaisesRegex(ValueError, "demo"):
-            validate(self.request("execution/poll", {"limit": 1}), "x" * 40,
-                     "default", self.account, now=123)
+            validate(self.request("execution/poll", {"limit": 1, "terminal_id": "a" * 32}),
+                     "x" * 40, "default", self.account, now=123)
+
+    def test_heartbeat_rejects_another_terminal_fingerprint(self):
+        request = self.request()
+        payload = json.loads(request["body"])
+        payload["terminal_id"] = "b" * 32
+        request["body"] = json.dumps(payload, separators=(",", ":"))
+        with self.assertRaisesRegex(ValueError, "terminal identity"):
+            validate(request, "x" * 40, "default", self.account, now=123)
+
+    def test_execution_rejects_another_terminal_fingerprint(self):
+        request = self.request("execution/poll", {"limit": 1, "terminal_id": "b" * 32})
+        with self.assertRaisesRegex(ValueError, "terminal identity"):
+            validate(request, "x" * 40, "default", self.account, now=123)
 
     def test_stale_timestamp_rejected(self):
         with self.assertRaisesRegex(ValueError, "timestamp"):
@@ -97,14 +113,14 @@ class SignerTests(unittest.TestCase):
 
 
     def test_demo_execution_signature_allowed(self):
-        request = self.request("execution/poll", {"limit": 1})
+        request = self.request("execution/poll", {"limit": 1, "terminal_id": "a" * 32})
         result = validate(request, "x" * 40, "default", self.account, now=123)
         self.assertEqual(len(result), 64)
 
     def test_live_execution_ack_rejected(self):
         self.account["trade_mode"] = "2"
         with self.assertRaisesRegex(ValueError, "demo"):
-            validate(self.request("execution/ack", {"command_id": "x", "outcome": "REJECTED"}),
+            validate(self.request("execution/ack", {"command_id": "x", "outcome": "REJECTED", "terminal_id": "a" * 32}),
                      "x" * 40, "default", self.account, now=123)
 
     def test_unrecognized_broker_rejected(self):
@@ -171,9 +187,13 @@ class SignerSessionTests(unittest.TestCase):
                     company="Jarocel (Pty) Ltd", trade_mode=0,
                 )
 
-            def initialize(self):
+            def initialize(self, **kwargs):
                 self.initialize_calls += 1
+                self.initialize_kwargs = kwargs
                 return True
+
+            def terminal_info(self):
+                return SimpleNamespace(data_path="C:\\MT5\\Data")
 
             def account_info(self):
                 self.account_info_calls += 1
@@ -196,6 +216,7 @@ class SignerSessionTests(unittest.TestCase):
             self.assertEqual(second["login"], "7654321")
             self.assertEqual(fake.initialize_calls, 1)
             self.assertEqual(fake.account_info_calls, 2)
+            self.assertEqual(first["terminal_id"], hashlib.sha256(b"C:\\MT5\\Data").hexdigest()[:32])
             self.assertEqual(fake.shutdown_calls, 0)
 
             signer.shutdown_mt5()
@@ -215,9 +236,12 @@ class SignerSessionTests(unittest.TestCase):
                     ),
                 ]
 
-            def initialize(self):
+            def initialize(self, **kwargs):
                 self.initialize_calls += 1
                 return True
+
+            def terminal_info(self):
+                return SimpleNamespace(data_path="C:\\MT5\\Data")
 
             def account_info(self):
                 return self.account_results.pop(0)
@@ -239,6 +263,43 @@ class SignerSessionTests(unittest.TestCase):
             signer.shutdown_mt5()
             self.assertEqual(fake.shutdown_calls, 2)
         self.assertFalse(signer._MT5_SESSION_READY)
+
+
+    def test_configured_terminal_path_is_used_for_initialise(self):
+        class FakeMT5:
+            def initialize(self, **kwargs):
+                self.initialize_kwargs = kwargs
+                return True
+
+            def terminal_info(self):
+                return SimpleNamespace(data_path="D:\\MT5Real\\Data")
+
+            def account_info(self):
+                return SimpleNamespace(
+                    login=123456, server="Headway-Live",
+                    company="Jarocel (Pty) Ltd", trade_mode=2,
+                )
+
+            def shutdown(self):
+                return True
+
+            def last_error(self):
+                return (0, "no error")
+
+        fake = FakeMT5()
+        original_path = signer._MT5_TERMINAL_PATH
+        signer._MT5_TERMINAL_PATH = "D:\\MT5Real\\terminal64.exe"
+        try:
+            with patch.dict("sys.modules", {"MetaTrader5": fake}):
+                account = signer.mt5_account()
+                self.assertEqual(fake.initialize_kwargs, {"path": "D:\\MT5Real\\terminal64.exe"})
+                self.assertEqual(account["trade_mode"], "2")
+                self.assertEqual(account["terminal_id"],
+                                 hashlib.sha256(b"D:\\MT5Real\\Data").hexdigest()[:32])
+                signer.shutdown_mt5()
+        finally:
+            signer._MT5_TERMINAL_PATH = original_path
+            signer._MT5_SESSION_READY = False
 
 
 if __name__ == "__main__":
