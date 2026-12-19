@@ -99,9 +99,10 @@
         const mount = $("kitt-trading-zone-mount");
         const heading = $("pageHeading");
 
+        const selectedMode = document.querySelector(".mode-button.selected")?.dataset.mode || "demo";
         return Boolean(
             mount &&
-            /trading zone/i.test(heading?.textContent || "")
+            (/trading zone|real live monitoring/i.test(heading?.textContent || "") || selectedMode === "real")
         );
     }
 
