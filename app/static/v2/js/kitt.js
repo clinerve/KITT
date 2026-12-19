@@ -275,7 +275,7 @@
     const worker = value(5);
     const bridge = value(6)?.market || {};
     const brokerAccount = value(9)?.bridge || {};
-    const longRuntime = value(10)?.activation || {};
+    const longRuntime = state.mode === "demo-live" ? (value(10)?.activation || {}) : {};
     let quickSessionResult = null;
     if (state.mode === "demo" && account?.account?.id) {
       quickSessionResult = await getJson(
@@ -461,10 +461,13 @@
       : "No active Quick session for this environment.");
     setText("overviewLongStatus", longRuntime.enabled === true ? "Active" : longRuntime.configured_enabled ? "Paused" : "Off");
     setText("overviewLongDetail", longRuntime.reason || "Broker Long runtime is not active.");
-    setText("overviewEntryGateStatus", brokerAccount.demo_entry_armed === true ? "Armed" : "Blocked");
-    setText("overviewEntryGateDetail", brokerAccount.demo_entry_armed === true
-      ? "Fresh authenticated MT5 Demo entry switch is armed."
-      : "New broker Demo entries remain blocked until the EA reports its Demo switch armed.");
+    const brokerDemoSelected = state.mode === "demo-live";
+    setText("overviewEntryGateStatus", brokerDemoSelected && brokerAccount.demo_entry_armed === true ? "Armed" : "Blocked");
+    setText("overviewEntryGateDetail", !brokerDemoSelected
+      ? "Broker Demo entry permission applies only in Demo Live; internal Demo uses the virtual ledger and Real Live is read-only."
+      : brokerAccount.demo_entry_armed === true
+        ? "Fresh authenticated MT5 Demo entry switch is armed."
+        : "New broker Demo entries remain blocked until the EA reports its Demo switch armed.");
     const engineWarnings = [brokerAccount.connected !== true, brokerAccount.demo_entry_armed !== true,
       longRuntime.enabled !== true].filter(Boolean).length;
     setText("overviewEnginesHealth", engineWarnings ? "Guarded" : "Ready");
