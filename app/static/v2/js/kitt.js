@@ -62,6 +62,10 @@
     learningTab: "performance"
   };
 
+  const activeBrokerProfileId = () => state.mode === "real" ? "real-live" : "default";
+  const liveProfilePath = route => `/live-api/profiles/${activeBrokerProfileId()}/${route}`;
+  const quickProfilePath = route => `/quick-api/profiles/${activeBrokerProfileId()}/${route}`;
+
   const pageNames = {
     overview: "Overview",
     monitor: "Market Monitor",
@@ -254,12 +258,12 @@
       getJson("/demo-api/accounts/current"),
       getJson("/control-api/mode"),
       getJson("/scheduler-api/worker"),
-      getJson("/live-api/profiles/default/market"),
+      getJson(liveProfilePath("market")),
       getJson("/feed-api/market-session/EURUSD"),
       getJson("/feed-api/market-session/XAUUSD"),
-      getJson("/live-api/profiles/default/bridge/status"),
-      getJson("/live-api/profiles/default/long-execution/activation"),
-      getJson("/quick-api/profiles/default/sessions/active")
+      getJson(liveProfilePath("bridge/status")),
+      getJson(liveProfilePath("long-execution/activation")),
+      getJson(quickProfilePath("sessions/active"))
     ]);
     const value = (index) => results[index].status === "fulfilled"
       ? results[index].value : null;
@@ -736,8 +740,8 @@
     const feedback = document.getElementById("liveBrokerFeedback");
     try {
       const [bindingData, bridgeData] = await Promise.all([
-        getJson("/live-api/profiles/default/broker"),
-        getJson("/live-api/profiles/default/bridge/status")
+        getJson(liveProfilePath("broker")),
+        getJson(liveProfilePath("bridge/status"))
       ]);
       const binding = bindingData.binding || {};
       const pendingHost = document.getElementById("terminalPairingRequests");
@@ -853,7 +857,7 @@ function renderTrading() {
       switchAccount.disabled = true;
       if (feedback) feedback.textContent = "Checking the current MT5 account is flat, fully reconciled and execution-disabled…";
       try {
-        const response = await fetch("/live-api/profiles/default/broker", {
+        const response = await fetch(liveProfilePath("broker"), {
           method: "DELETE", headers: { "Accept": "application/json" }
         });
         const result = await response.json();
@@ -882,7 +886,7 @@ function renderTrading() {
       try {
         const serverName = document.getElementById("liveServerName")?.value.trim() || "";
         if (!serverName) throw new Error("Enter the exact MT5 server name shown in the terminal.");
-        const response = await fetch("/live-api/profiles/default/broker", {
+        const response = await fetch(liveProfilePath("broker"), {
           method: "PUT",
           headers: { "Content-Type": "application/json", "Accept": "application/json" },
           body: JSON.stringify({
