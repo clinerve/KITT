@@ -176,7 +176,7 @@
             <div><div class="quick-link-title">Market Analysis</div><div class="quick-link-desc">Inspect trend, structure, volatility and multi-timeframe evidence</div></div><span class="arrow">›</span>
           </button>
           <button class="quick-link" data-go="trading">
-            <div><div class="quick-link-title">Trading Zone</div><div class="quick-link-desc">Configure the virtual account and demo controls</div></div><span class="arrow">›</span>
+            <div><div class="quick-link-title">Trading Zone</div><div class="quick-link-desc">Switch between internal paper trading, broker Demo and Real Live monitoring</div></div><span class="arrow">›</span>
           </button>
           <button class="quick-link" data-go="learning">
             <div><div class="quick-link-title">Learning & Performance</div><div class="quick-link-desc">Inspect historical evaluation and recorded outcomes</div></div><span class="arrow">›</span>
@@ -197,7 +197,7 @@
             <div class="toggle-copy"><strong>Virtual demo ledger</strong><small id="overviewLedgerDetail">Checking virtual account configuration.</small></div>
             <span class="pill" id="overviewLedgerStatus">Unknown</span>
           </div>
-          <div class="notice" style="margin-top:14px">KITT does not invent prices, candles, setup levels or account figures. A configured provider is not considered healthy until ingestion succeeds. Real broker execution is not implemented.</div>
+          <div class="notice" style="margin-top:14px">KITT does not invent prices, candles, setup levels or account figures. A configured provider is not healthy until ingestion succeeds. Real-money execution remains disabled; broker Demo entries require authenticated MT5 and EA permission.</div>
         </div>
       </div>
       <div class="grid grid-2" style="margin-top:16px">
