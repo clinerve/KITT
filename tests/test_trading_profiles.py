@@ -72,6 +72,7 @@ def _broker_demo(monkeypatch, *, mode="DEMO", demo_entry_armed=True):
         "bind_quick_session_ownership",
         lambda session_id, profile_id: {"session_id": session_id, "profile_id": profile_id},
     )
+    return bridge
 
 
 def test_broker_demo_quick_session_requires_authenticated_ea_switch(monkeypatch):
