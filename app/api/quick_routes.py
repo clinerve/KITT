@@ -68,7 +68,11 @@ def create_quick_session(account_id: str, payload: QuickSessionStartRequest):
         if (
             bridge.get("connected") is not True or bridge.get("authenticated") is not True
             or bridge.get("trading_allowed") is not True
+            or bridge.get("account_snapshot_usable") is not True
             or str(bridge.get("account_currency") or "").upper() != "USD"
+            or bridge.get("broker") != broker_binding.get("broker")
+            or str(bridge.get("account_id") or "") != str(broker_binding.get("account_id") or "")
+            or str(bridge.get("server") or "").casefold() != str(broker_binding.get("server_name") or "").casefold()
         ):
             raise HTTPException(status_code=409, detail="A fresh authenticated, trading-enabled USD MT5 account is required.")
         if bridge.get("account_trade_mode") != "DEMO":
@@ -127,6 +131,10 @@ def create_quick_session(account_id: str, payload: QuickSessionStartRequest):
         and bridge.get("connected") is True
         and bridge.get("authenticated") is True
         and bridge.get("trading_allowed") is True
+        and bridge.get("account_snapshot_usable") is True
+        and bridge.get("broker") == broker_binding.get("broker")
+        and str(bridge.get("account_id") or "") == str(broker_binding.get("account_id") or "")
+        and str(bridge.get("server") or "").casefold() == str(broker_binding.get("server_name") or "").casefold()
     )
     return {
         "status": "success",
