@@ -141,35 +141,43 @@ def initialise_live_bridge_schema() -> None:
         db.execute("""CREATE INDEX IF NOT EXISTS idx_live_bridge_deals_profile_server_time
             ON live_bridge_deals(profile_id, broker, account_id, server_name, time_msc DESC)""")
 
+def _invalidate_profile_heartbeat(profile_id: str) -> None:
+    """Immediately make a previously connected snapshot unusable after identity drift."""
+    with get_connection() as db:
+        db.execute(
+            """UPDATE live_bridge_heartbeats
+               SET terminal_connected=0, authenticated=0, trading_allowed=0,
+                   last_seen_at=?
+               WHERE profile_id=?""",
+            (datetime.now(timezone.utc).isoformat(), profile_id),
+        )
+
+
 def record_bridge_heartbeat(profile_id: str, payload: Any) -> dict[str, Any]:
     binding = get_profile_broker(profile_id)
     if not binding.get("broker") or not binding.get("account_id"):
         raise ValueError("Select one broker account for this profile before pairing a bridge.")
     if payload.broker != binding["broker"] or payload.account_id != binding["account_id"]:
+        _invalidate_profile_heartbeat(profile_id)
         raise ValueError("Bridge broker/account identity does not match this profile's selected account.")
     observed_server = str(payload.server or "").strip()
     if not observed_server:
         raise ValueError("Bridge must report its exact MT5 server before it can be paired.")
     expected_server = str(binding.get("server_name") or "").strip()
     if expected_server and observed_server.casefold() != expected_server.casefold():
+        _invalidate_profile_heartbeat(profile_id)
         raise ValueError("Bridge MT5 server does not match this profile's selected server.")
     expected_terminal = str(binding.get("terminal_id") or "").strip()
     observed_terminal = str(getattr(payload, "terminal_id", "") or "").strip()
     if expected_terminal and observed_terminal != expected_terminal:
+        _invalidate_profile_heartbeat(profile_id)
         raise ValueError("Bridge terminal identity does not match the approved MT5 pairing.")
     expected_account_mode = str(binding.get("account_trade_mode") or "").strip().upper()
     observed_account_mode = str(getattr(payload, "account_trade_mode", "UNKNOWN") or "UNKNOWN").strip().upper()
     if expected_account_mode and observed_account_mode != expected_account_mode:
         # A conflicting signed heartbeat invalidates the old profile connection
         # immediately; never leave the previous account appearing connected.
-        with get_connection() as db:
-            db.execute(
-                """UPDATE live_bridge_heartbeats
-                   SET terminal_connected=0, authenticated=0, trading_allowed=0,
-                       last_seen_at=?
-                   WHERE profile_id=?""",
-                (datetime.now(timezone.utc).isoformat(), profile_id),
-            )
+        _invalidate_profile_heartbeat(profile_id)
         raise ValueError(
             "Authenticated MT5 account mode does not match this profile's pinned account type."
         )
