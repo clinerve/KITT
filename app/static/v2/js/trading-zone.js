@@ -470,7 +470,8 @@
                 ? `<option value="VIRTUAL_DEMO" selected>Internal KITT paper account</option>`
                 : `<option value="" disabled selected>Create an internal Demo account first</option>`;
         }
-        const liveArmPanel = environment === "REAL" && brokerAvailable &&
+        const liveArmPanel = ""; /* Real Live execution is disabled during validation. */
+        /* const liveArmPanel = environment === "REAL" && brokerAvailable &&
             livePermission.configured_armed !== true ? `
             <div class="kitt-zone-card">
                 <h3>Arm Live Quick Trading</h3>
@@ -482,7 +483,8 @@
                 <button type="button" id="kittArmLiveQuick">Arm Live Quick Trading</button>
             </div>
         ` : "";
-        const liveDisarmPanel = environment === "REAL" && livePermission.configured_armed === true ? `
+        const liveDisarmPanel = ""; /* No Real Live entry permission can be configured. */
+        /* const liveDisarmPanel = environment === "REAL" && livePermission.configured_armed === true ? `
             <div class="kitt-zone-card">
                 <h3>Live Quick permission is configured</h3>
                 <p>${livePermission.armed === true ? `New entries are permitted at ${Number(livePermission.risk_percent || 0.25).toFixed(2)}% risk per position.` : "The account or terminal is not currently ready, so new entries are blocked."} Disarming removes the stored permission while leaving protective position management available when the MT5 terminal reconnects.</p>
@@ -491,8 +493,8 @@
         ` : "";
         const brokerUnavailable = environment === "REAL" && !brokerAvailable ? `
             <div class="kitt-zone-card">
-                <h3>Live broker connection required</h3>
-                <p>Choose and bind your Headway or Exness account in the Live section, log in through MT5, and pair the authenticated connector. Quick Trading will remain unavailable until the bridge confirms the matching REAL account and trading permissions.</p>
+                <h3>Real Live monitoring</h3>
+                <p>Connect the matching real MT5 terminal to inspect telemetry and account exposure. New order creation and execution remain disabled.</p>
             </div>
         ` : "";
         const sourceSelect = environment === "DEMO" ? `
@@ -536,24 +538,28 @@
 
     async function configurationView() {
         const mode = state.control?.mode || "MONITOR_ONLY";
+        const brokerDemo = document.querySelector(".mode-button.selected")?.dataset.mode === "demo-live";
         let activeSession = null;
-        if (state.account) {
-            try {
-                const active = await api("/quick-api/accounts/" + encodeURIComponent(state.account.id) + "/sessions/active");
-                activeSession = active.session || null;
-                state.quickSession = activeSession;
-            } catch (error) {
-                activeSession = { status: "UNKNOWN", error: error.message };
-            }
+        try {
+            const active = brokerDemo
+                ? await api("/quick-api/profiles/default/sessions/active", { noCache: true })
+                : state.account
+                    ? await api("/quick-api/accounts/" + encodeURIComponent(state.account.id) + "/sessions/active")
+                    : { session: null };
+            activeSession = active.session || null;
+            state.quickSession = activeSession;
+        } catch (error) {
+            activeSession = { status: "UNKNOWN", error: error.message };
         }
         const sessionActive = Boolean(activeSession && ["RUNNING", "CLOSING"].includes(activeSession.status));
         const quickActive = Boolean(sessionActive && activeSession.execution_mode === "VIRTUAL_DEMO");
         const brokerMonitorActive = Boolean(sessionActive && activeSession.execution_mode === "BROKER_MONITOR_ONLY");
         const profileEnabled = Boolean(state.sizingProfile?.enabled);
-        const longActive = mode === "AUTONOMOUS_DEMO" && profileEnabled && !sessionActive;
-        const status = quickActive ? "QUICK TRADING HAS PRIORITY"
-            : brokerMonitorActive ? "BROKER MONITOR SESSION ACTIVE"
+        const longActive = brokerDemo ? false : mode === "AUTONOMOUS_DEMO" && profileEnabled && !sessionActive;
+        const status = quickActive ? "INTERNAL QUICK SESSION ACTIVE"
+            : brokerMonitorActive ? "BROKER DEMO QUICK SESSION ACTIVE"
             : activeSession?.status === "UNKNOWN" ? "SESSION STATUS UNKNOWN"
+            : brokerDemo ? "BROKER DEMO LONG WORKSPACE"
             : longActive ? "VIRTUAL LONG TRADING ACTIVE"
             : mode !== "AUTONOMOUS_DEMO" ? "MONITOR ONLY"
             : !profileEnabled ? "SIZING PROFILE REQUIRED" : "VIRTUAL LONG TRADING READY";
@@ -586,6 +592,7 @@
             bridge?.trading_allowed === true && bridge?.account_snapshot_usable === true &&
             String(bridge?.server || "").toLowerCase() === String(binding?.server_name || "").toLowerCase());
         const accountMode = String(bridge?.account_trade_mode || "UNKNOWN").toUpperCase();
+        const brokerEntryReady = brokerReady && accountMode === "DEMO" && bridge?.demo_entry_armed === true;
         const brokerLabel = binding
             ? escapeHTML(binding.broker) + " · " + escapeHTML(binding.account_id) + " · " + escapeHTML(binding.server_name)
             : "No broker account paired";
@@ -618,10 +625,11 @@
             '<p class="kitt-small-note">Ownership: ' + ownershipLabel + '</p>' +
             '<p class="kitt-small-note">Runtime: <strong>' + runtimeLabel + '</strong>' +
             (activation.reason ? " · " + escapeHTML(activation.reason) : "") + '</p>' +
-            '<p class="kitt-small-note">Account mode: ' + escapeHTML(accountMode) + '. Long Live requires its own separate permission and the MQL5 Live Long switch. Quick permission is never reused.</p>' +
+            '<p class="kitt-small-note">Account mode: ' + escapeHTML(accountMode) + '. Broker Long entries are Demo-only and require the authenticated EA Demo entry switch. Real Live is monitoring-only.</p>' +
+            '<p class="kitt-small-note">EA Demo entry gate: <strong>' + (bridge?.demo_entry_armed === true ? "ARMED" : "DISARMED — new entries blocked") + '</strong></p>' +
             '<div class="kitt-zone-actions">' +
             '<button id="kittLongBind" type="button" ' + (brokerReady ? "" : "disabled") + '>Bind Long ownership</button>' +
-            '<button id="kittLongActivation" type="button" ' + (brokerReady ? "" : "disabled") + '>' + runtimeAction + '</button>' +
+            '<button id="kittLongActivation" type="button" ' + (brokerEntryReady ? "" : "disabled") + '>' + runtimeAction + '</button>' +
             '</div>' +
             '<p class="kitt-small-note">Disabling Long pauses new entries and quarantines pending commands. Existing positions remain identifiable for protective management and reconciliation.</p>' +
             '</div>';
