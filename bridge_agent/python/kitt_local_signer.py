@@ -166,6 +166,15 @@ def shutdown_mt5() -> None:
 
 atexit.register(shutdown_mt5)
 
+def configured_mt5_account(server) -> dict:
+    """Return the active account only while the signer remains on its startup terminal."""
+    account = mt5_account()
+    expected_terminal_id = str(getattr(server, "terminal_id", "") or "")
+    if expected_terminal_id and account.get("terminal_id") != expected_terminal_id:
+        raise ValueError("Active MT5 terminal changed after signer startup; restart the profile-bound signer.")
+    return account
+
+
 class Handler(BaseHTTPRequestHandler):
     def _send_response(self, status: int, output: bytes) -> None:
         # A timed-out MT5 WebRequest can close the socket before the signer
@@ -194,7 +203,7 @@ class Handler(BaseHTTPRequestHandler):
                 if length < 1 or length > MAX_BODY + 16384:
                     raise ValueError("invalid request size")
                 data = json.loads(self.rfile.read(length).decode("utf-8"))
-                result = validate(data, self.server.secret, self.server.profile, mt5_account())
+                result = validate(data, self.server.secret, self.server.profile, configured_mt5_account(self.server))
                 output = result.encode("ascii")
             except Exception as exc:
                 status = 403
