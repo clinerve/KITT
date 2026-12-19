@@ -262,8 +262,7 @@
       getJson("/feed-api/market-session/EURUSD"),
       getJson("/feed-api/market-session/XAUUSD"),
       getJson(liveProfilePath("bridge/status")),
-      getJson(liveProfilePath("long-execution/activation")),
-      getJson(quickProfilePath("sessions/active"))
+      getJson(liveProfilePath("long-execution/activation"))
     ]);
     const value = (index) => results[index].status === "fulfilled"
       ? results[index].value : null;
@@ -277,7 +276,15 @@
     const bridge = value(6)?.market || {};
     const brokerAccount = value(9)?.bridge || {};
     const longRuntime = value(10)?.activation || {};
-    const quickSession = value(11)?.session || null;
+    let quickSessionResult = null;
+    if (state.mode === "demo" && account?.account?.id) {
+      quickSessionResult = await getJson(
+        `/quick-api/accounts/${encodeURIComponent(account.account.id)}/sessions/active`
+      ).catch(() => null);
+    } else if (state.mode === "demo-live") {
+      quickSessionResult = await getJson(quickProfilePath("sessions/active")).catch(() => null);
+    }
+    const quickSession = quickSessionResult?.session || null;
     const bridgeConnected = bridge.connected === true;
     const renderSession = (prefix, response) => {
       const stateElement = document.getElementById(prefix + "State");
@@ -451,7 +458,7 @@
     setText("overviewQuickStatus", quickSession?.status || "No session");
     setText("overviewQuickDetail", quickSession
       ? `Net P/L ${Number(quickSession.net_session_pnl || 0).toFixed(2)} USD · target ${Number(quickSession.profit_target || 0).toFixed(2)} USD`
-      : "No active broker Quick session.");
+      : "No active Quick session for this environment.");
     setText("overviewLongStatus", longRuntime.enabled === true ? "Active" : longRuntime.configured_enabled ? "Paused" : "Off");
     setText("overviewLongDetail", longRuntime.reason || "Broker Long runtime is not active.");
     setText("overviewEntryGateStatus", brokerAccount.demo_entry_armed === true ? "Armed" : "Blocked");
