@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import atexit
+import argparse
 import hashlib
 import hmac
 import json
@@ -17,6 +18,7 @@ NONCE = re.compile(r"^[A-Za-z0-9_-]{16,128}$")
 MAX_BODY = 8 * 1024 * 1024
 MT5_LOCK = Lock()
 _MT5_SESSION_READY = False
+_MT5_TERMINAL_PATH: str | None = None
 
 
 def load_env(path: Path) -> None:
@@ -81,14 +83,17 @@ def validate(data: dict, secret: str, profile: str, account: dict, now: int | No
         if (str(payload.get("account_id") or "") != login or payload.get("server") != server
                 or payload.get("broker") != broker):
             raise ValueError(f"{route_name} identity does not match active MT5 account")
+    if route_name in {"discovery", "heartbeat", "execution/poll", "execution/ack"}:
+        expected_terminal_id = str(account.get("terminal_id") or "")
+        supplied_terminal_id = str(payload.get("terminal_id") or "")
+        if (not re.fullmatch(r"[0-9a-f]{32}", expected_terminal_id)
+                or supplied_terminal_id != expected_terminal_id):
+            raise ValueError(f"{route_name} terminal identity does not match the configured MT5 terminal")
     if route_name == "heartbeat" and payload.get("authenticated") is not True:
         raise ValueError("heartbeat identity does not match active MT5 account")
     if route_name == "discovery":
         expected_mode = {"0": "DEMO", "1": "CONTEST", "2": "REAL"}.get(str(account.get("trade_mode")), "UNKNOWN")
-        terminal_id = payload.get("terminal_id")
         if (payload.get("platform") != "MT5"
-                or not isinstance(terminal_id, str)
-                or not 16 <= len(terminal_id) <= 128
                 or payload.get("account_trade_mode") != expected_mode):
             raise ValueError("discovery terminal identity does not match active MT5 account")
     if route_name.startswith("execution/") and str(account.get("trade_mode")) != "0":
@@ -96,14 +101,21 @@ def validate(data: dict, secret: str, profile: str, account: dict, now: int | No
     return signature(secret, timestamp, nonce, "POST", path, body)
 
 
+def _initialise_mt5(mt5) -> bool:
+    """Attach this signer to its configured terminal, never an arbitrary default terminal."""
+    if _MT5_TERMINAL_PATH:
+        return bool(mt5.initialize(path=_MT5_TERMINAL_PATH))
+    return bool(mt5.initialize())
+
+
 def mt5_account() -> dict:
-    """Read live account identity while reusing the signer's MT5 IPC session."""
+    """Read live account and terminal identity from this signer's own MT5 IPC session."""
     global _MT5_SESSION_READY
     with MT5_LOCK:
         import MetaTrader5 as mt5
 
         if not _MT5_SESSION_READY:
-            if not mt5.initialize():
+            if not _initialise_mt5(mt5):
                 raise RuntimeError(f"MT5 initialize failed: {mt5.last_error()}")
             _MT5_SESSION_READY = True
 
@@ -114,7 +126,7 @@ def mt5_account() -> dict:
             # the active account still cannot be read after reconnecting.
             mt5.shutdown()
             _MT5_SESSION_READY = False
-            if not mt5.initialize():
+            if not _initialise_mt5(mt5):
                 raise RuntimeError(
                     f"MT5 reconnect failed: {mt5.last_error()} (previous error: {first_error})"
                 )
@@ -126,10 +138,17 @@ def mt5_account() -> dict:
                 _MT5_SESSION_READY = False
                 raise RuntimeError(f"MT5 account unavailable after reconnect: {error}")
 
-        # Do not cache the identity: account switches are detected on every
-        # signing request and remain subject to validate()'s identity checks.
+        terminal = mt5.terminal_info()
+        data_path = str(getattr(terminal, "data_path", "") or "") if terminal is not None else ""
+        if not data_path:
+            raise RuntimeError("MT5 terminal data path is unavailable; terminal identity cannot be verified.")
+        terminal_id = hashlib.sha256(data_path.encode("utf-8")).hexdigest()[:32]
+
+        # Read identity on every signing request so account and terminal switches
+        # are detected before the signer can authorize a request.
         return {"login": str(info.login), "server": str(info.server),
-                "company": str(info.company), "trade_mode": str(info.trade_mode)}
+                "company": str(info.company), "trade_mode": str(info.trade_mode),
+                "terminal_id": terminal_id}
 
 
 def shutdown_mt5() -> None:
@@ -189,26 +208,45 @@ class Handler(BaseHTTPRequestHandler):
     def log_message(self, fmt: str, *args) -> None:
         print("KITT signer:", fmt % args)
 
-def main() -> None:
+def main(argv: list[str] | None = None) -> None:
+    global _MT5_TERMINAL_PATH
     root = Path(__file__).resolve().parents[2]
     load_env(root / ".env")
+    parser = argparse.ArgumentParser(description="Run one profile-bound local MT5 HMAC signer.")
+    parser.add_argument("--profile", default=os.environ.get("KITT_PROFILE_ID", "default"))
+    parser.add_argument("--port", type=int, default=int(os.environ.get("KITT_SIGNER_PORT", "8765")))
+    parser.add_argument("--terminal-path", default=os.environ.get("KITT_MT5_TERMINAL_PATH", ""))
+    args = parser.parse_args(argv)
     secret = os.environ.get("LIVE_BRIDGE_SHARED_SECRET", "")
-    profile = os.environ.get("KITT_PROFILE_ID", "default")
+    profile = args.profile.strip()
+    port = args.port
+    terminal_path = args.terminal_path.strip()
     if len(secret) < 32:
         raise SystemExit("Set LIVE_BRIDGE_SHARED_SECRET in KITT .env (32+ characters).")
     if not re.fullmatch(r"[A-Za-z0-9_-]{1,64}", profile):
-        raise SystemExit("Invalid KITT_PROFILE_ID.")
+        raise SystemExit("Invalid signer profile ID.")
+    if not 1024 <= port <= 65535:
+        raise SystemExit("Signer port must be between 1024 and 65535.")
+    if terminal_path:
+        terminal_exe = Path(terminal_path).expanduser()
+        if not terminal_exe.is_absolute() or not terminal_exe.is_file():
+            raise SystemExit("Configured MT5 terminal path must be an existing absolute terminal64.exe path.")
+        _MT5_TERMINAL_PATH = str(terminal_exe)
 
-    # Establish the MT5 session before accepting requests. Each /sign call
-    # still reads account_info() live under MT5_LOCK.
+    # Establish the selected terminal session before accepting requests. Every
+    # signing request rechecks its live account and data-path fingerprint.
     try:
-        mt5_account()
+        account = mt5_account()
     except Exception as exc:
-        raise SystemExit(f"KITT signer could not establish the MT5 account session: {exc}") from exc
+        raise SystemExit(f"KITT signer could not establish the configured MT5 terminal session: {exc}") from exc
 
-    server = ThreadingHTTPServer(("127.0.0.1", 8765), Handler)
+    server = ThreadingHTTPServer(("127.0.0.1", port), Handler)
     server.secret, server.profile = secret, profile
-    print(f"KITT local signer ready at 127.0.0.1:8765 for profile {profile}")
+    server.terminal_id = account["terminal_id"]
+    print(
+        f"KITT local signer ready at 127.0.0.1:{port} for profile {profile}; "
+        f"terminal fingerprint {account['terminal_id']}"
+    )
     try:
         server.serve_forever()
     except KeyboardInterrupt:
