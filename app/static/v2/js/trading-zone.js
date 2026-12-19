@@ -20,6 +20,19 @@
 
     const $ = id => document.getElementById(id);
 
+    function brokerProfileId() {
+        const mode = document.querySelector(".mode-button.selected")?.dataset.mode || "demo";
+        return mode === "real" ? "real-live" : "default";
+    }
+
+    function liveProfilePath(route) {
+        return `/live-api/profiles/${brokerProfileId()}/${route}`;
+    }
+
+    function quickProfilePath(route) {
+        return `/quick-api/profiles/${brokerProfileId()}/${route}`;
+    }
+
     function escapeHTML(value) {
         return String(value ?? "").replace(
             /[&<>"']/g,
@@ -198,8 +211,8 @@
 
     async function brokerConnectionView() {
         const [bindingResult, bridgeResult] = await Promise.allSettled([
-            api("/live-api/profiles/default/broker"),
-            api("/live-api/profiles/default/bridge/status")
+            api(liveProfilePath("broker")),
+            api(liveProfilePath("bridge/status"))
         ]);
         const binding = bindingResult.status === "fulfilled"
             ? (bindingResult.value.binding || null) : null;
@@ -259,7 +272,7 @@
         const realLive = selectedMode === "real";
         const brokerWorkspace = brokerDemo || realLive;
         if (brokerWorkspace) {
-            const bridgeResult = await api("/live-api/profiles/default/bridge/status", { noCache: true });
+            const bridgeResult = await api(liveProfilePath("bridge/status"), { noCache: true });
             const bridge = bridgeResult.bridge || {};
             const currency = escapeHTML(bridge.account_currency || "—");
             const positions = Array.isArray(bridge.positions) ? bridge.positions : [];
@@ -400,8 +413,8 @@
         let bridge = null;
         try {
             const [bindingResult, bridgeResult] = await Promise.all([
-                api("/live-api/profiles/default/broker"),
-                api("/live-api/profiles/default/bridge/status")
+                api(liveProfilePath("broker")),
+                api(liveProfilePath("bridge/status"))
             ]);
             binding = bindingResult.binding || null;
             bridge = bridgeResult.bridge || null;
@@ -435,7 +448,7 @@
 
         let activeResult = { session: null };
         if (state.quickSource === "BROKER_MONITOR_ONLY" && binding?.account_id) {
-            activeResult = await api("/quick-api/profiles/default/sessions/active");
+            activeResult = await api(quickProfilePath("sessions/active"));
         } else if (state.quickSource === "VIRTUAL_DEMO" && state.account) {
             activeResult = await api(`/quick-api/accounts/${encodeURIComponent(state.account.id)}/sessions/active`);
         }
@@ -446,7 +459,7 @@
             const latest = await api(`/quick-api/accounts/${encodeURIComponent(state.account.id)}/sessions/latest`);
             displaySession = latest.session || null;
         } else if (!displaySession && state.quickSource === "BROKER_MONITOR_ONLY" && binding?.account_id) {
-            const latest = await api("/quick-api/profiles/default/sessions/latest");
+            const latest = await api(quickProfilePath("sessions/latest"));
             displaySession = latest.session || null;
         }
         const sessionPanel = displaySession ? `
@@ -543,7 +556,7 @@
         let activeSession = null;
         try {
             const active = brokerWorkspace
-                ? await api("/quick-api/profiles/default/sessions/active", { noCache: true })
+                ? await api(quickProfilePath("sessions/active"), { noCache: true })
                 : state.account
                     ? await api("/quick-api/accounts/" + encodeURIComponent(state.account.id) + "/sessions/active")
                     : { session: null };
@@ -577,10 +590,10 @@
         let activation = { enabled: false, reason: "Long Trading has not been activated." };
         try {
             const results = await Promise.all([
-                api("/live-api/profiles/default/broker", { noCache: true }),
-                api("/live-api/profiles/default/bridge/status", { noCache: true }),
-                api("/live-api/profiles/default/long-execution/ownership", { noCache: true }),
-                api("/live-api/profiles/default/long-execution/activation", { noCache: true })
+                api(liveProfilePath("broker"), { noCache: true }),
+                api(liveProfilePath("bridge/status"), { noCache: true }),
+                api(liveProfilePath("long-execution/ownership"), { noCache: true }),
+                api(liveProfilePath("long-execution/activation"), { noCache: true })
             ]);
             binding = results[0].binding || null;
             bridge = results[1].bridge || null;
@@ -623,7 +636,7 @@
         let riskLimits = { risk_percent: 0.25, max_positions: 3, max_total_risk_percent: 1.0 };
         if (ownership) {
             try {
-                const riskResult = await api("/live-api/profiles/default/long-execution/risk-limits", { noCache: true });
+                const riskResult = await api(liveProfilePath("long-execution/risk-limits"), { noCache: true });
                 riskLimits = riskResult.risk_limits || riskLimits;
             } catch (_) {}
         }
@@ -693,7 +706,7 @@ async function positionsView() {
     const selectedMode = document.querySelector(".mode-button.selected")?.dataset.mode || "demo";
     const brokerWorkspace = selectedMode === "demo-live" || selectedMode === "real";
     if (brokerWorkspace) {
-        const result = await api("/live-api/profiles/default/bridge/status", { noCache: true });
+        const result = await api(liveProfilePath("bridge/status"), { noCache: true });
         const bridge = result.bridge || {};
         const positions = Array.isArray(bridge.positions) ? bridge.positions : [];
         const currency = escapeHTML(bridge.account_currency || "—");
@@ -831,7 +844,7 @@ async function historyView() {
     const selectedMode = document.querySelector(".mode-button.selected")?.dataset.mode || "demo";
     const brokerWorkspace = selectedMode === "demo-live" || selectedMode === "real";
     if (brokerWorkspace) {
-        const result = await api("/live-api/profiles/default/bridge/deals?limit=200", { noCache: true });
+        const result = await api(liveProfilePath("bridge/deals?limit=200"), { noCache: true });
         const history = result.history?.deals || result.history?.items || [];
         return `
             <div class="kitt-zone-card">
@@ -936,7 +949,7 @@ async function historyView() {
     async function riskView() {
         const selectedMode = document.querySelector(".mode-button.selected")?.dataset.mode || "demo";
         if (selectedMode === "demo-live" || selectedMode === "real") {
-            const result = await api("/live-api/profiles/default/bridge/status", { noCache: true });
+            const result = await api(liveProfilePath("bridge/status"), { noCache: true });
             const bridge = result.bridge || {};
             const currency = escapeHTML(bridge.account_currency || "—");
             const realLive = selectedMode === "real";
@@ -1087,7 +1100,7 @@ async function historyView() {
                 if (!window.confirm("Release this MT5 account binding? KITT will block the switch unless the terminal is freshly reconciled, flat, Algo Trading is disabled and no execution commands remain unresolved.")) return;
                 releaseAccount.disabled = true;
                 try {
-                    await api("/live-api/profiles/default/broker", { method: "DELETE" });
+                    await api(liveProfilePath("broker"), { method: "DELETE" });
                     showMessage("MT5 account binding released. Log in to the new account in MT5 and approve its signed discovery.");
                     await renderTab();
                 } catch (error) {
@@ -1172,7 +1185,7 @@ async function historyView() {
                     const target = Number(form.get("profit_target"));
                     const source = String(form.get("quick_source") || state.quickSource || "VIRTUAL_DEMO");
                     if (source === "BROKER_MONITOR_ONLY") {
-                        const bindingResult = await api("/live-api/profiles/default/broker");
+                        const bindingResult = await api(liveProfilePath("broker"));
                         const accountId = bindingResult.binding?.account_id;
                         if (!accountId) throw new Error("No broker account is bound to this profile.");
                         await api(`/quick-api/accounts/${encodeURIComponent(accountId)}/sessions`, {
@@ -1180,7 +1193,7 @@ async function historyView() {
                             body: JSON.stringify({
                                 profit_target: target,
                                 execution_mode: "BROKER_MONITOR_ONLY",
-                                profile_id: "default"
+                                profile_id: brokerProfileId()
                             })
                         });
                         showMessage("Broker Quick Trading session started. New entries require approved KITT signals and the account-specific execution gates.");
@@ -1220,7 +1233,7 @@ async function historyView() {
                 }
                 armLiveQuick.disabled = true;
                 try {
-                    await api("/live-api/profiles/default/quick-execution/permission", {
+                    await api(liveProfilePath("quick-execution/permission"), {
                         method: "PUT",
                         body: JSON.stringify({ confirm_live_risk: true, risk_percent: risk })
                     });
@@ -1238,7 +1251,7 @@ async function historyView() {
             disarmLiveQuick.addEventListener("click", async () => {
                 disarmLiveQuick.disabled = true;
                 try {
-                    await api("/live-api/profiles/default/quick-execution/permission", { method: "DELETE" });
+                    await api(liveProfilePath("quick-execution/permission"), { method: "DELETE" });
                     showMessage("New Live entries disarmed. Existing Quick positions remain eligible for protective management.");
                     await renderTab();
                 } catch (error) {
@@ -1296,7 +1309,7 @@ async function historyView() {
                     max_total_risk_percent: Number($("kittLongMaxTotalRisk")?.value)
                 };
                 try {
-                    await api("/live-api/profiles/default/long-execution/risk-limits", {
+                    await api(liveProfilePath("long-execution/risk-limits"), {
                         method: "PUT",
                         body: JSON.stringify(payload)
                     });
@@ -1313,7 +1326,7 @@ async function historyView() {
             bindLong.addEventListener("click", async () => {
                 bindLong.disabled = true;
                 try {
-                    const result = await api("/live-api/profiles/default/long-execution/ownership/bind", { method: "POST" });
+                    const result = await api(liveProfilePath("long-execution/ownership/bind"), { method: "POST" });
                     showMessage("Long ownership bound to " + result.ownership.broker + " " + result.ownership.broker_account_id + ".");
                     await renderTab();
                 } catch (error) {
@@ -1329,15 +1342,15 @@ async function historyView() {
             longActivation.addEventListener("click", async () => {
                 longActivation.disabled = true;
                 try {
-                    const current = await api("/live-api/profiles/default/long-execution/activation", { noCache: true });
+                    const current = await api(liveProfilePath("long-execution/activation"), { noCache: true });
                     const enabled = current.activation?.configured_enabled === true;
                     if (!enabled) {
-                        const ownership = await api("/live-api/profiles/default/long-execution/ownership", { noCache: true });
+                        const ownership = await api(liveProfilePath("long-execution/ownership"), { noCache: true });
                         if (!ownership.ownership) {
-                            await api("/live-api/profiles/default/long-execution/ownership/bind", { method: "POST" });
+                            await api(liveProfilePath("long-execution/ownership/bind"), { method: "POST" });
                         }
                     }
-                    const result = await api("/live-api/profiles/default/long-execution/activation", {
+                    const result = await api(liveProfilePath("long-execution/activation"), {
                         method: "PUT",
                         body: JSON.stringify({ enabled: !enabled })
                     });
