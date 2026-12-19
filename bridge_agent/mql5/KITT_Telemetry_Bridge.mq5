@@ -1536,7 +1536,11 @@ bool SendSignalAcknowledgement(const string signal_id, const string outcome,
                                const string reason)
 {
    string path = "/live-api/profiles/" + ProfileId + "/bridge/signals/ack";
+   string terminal_id = KITT_TerminalInstanceId();
+   if(terminal_id == "")
+      return false;
    string payload = "{\"signal_id\":\"" + JsonEscape(signal_id) +
+                    "\",\"terminal_id\":\"" + terminal_id +
                     "\",\"outcome\":\"" + outcome +
                     "\",\"reason\":\"" + JsonEscape(reason) + "\"}";
    long timestamp = (long)TimeGMT();
@@ -1667,7 +1671,10 @@ bool SendSignalPoll()
    string nonce = IntegerToString(timestamp) + "-" +
                   IntegerToString((long)GetTickCount64()) + "-" +
                   IntegerToString(g_nonce_counter);
-   string payload = "{\"limit\":1}";
+   string terminal_id = KITT_TerminalInstanceId();
+   if(terminal_id == "")
+      return false;
+   string payload = "{\"limit\":1,\"terminal_id\":\"" + terminal_id + "\"}";
    string canonical = IntegerToString(timestamp) + "\n" + nonce + "\nPOST\n" +
                       g_signal_poll_path + "\n" + payload;
    string signature = "";
