@@ -584,6 +584,43 @@
         const ownershipLabel = ownership
             ? "Bound · Magic " + escapeHTML(ownership.magic_number) + " · " + escapeHTML(ownership.comment_tag)
             : "Not yet bound to this MT5 account";
+        let riskLimits = { risk_percent: 0.25, max_positions: 3, max_total_risk_percent: 1.0 };
+        if (ownership) {
+            try {
+                const riskResult = await api("/live-api/profiles/default/long-execution/risk-limits", { noCache: true });
+                riskLimits = riskResult.risk_limits || riskLimits;
+            } catch (_) {}
+        }
+        if (brokerDemo) {
+            return `
+                <div class="kitt-zone-card">
+                    <h3>Broker Demo Long Trading</h3>
+                    <p>Independent MT5 Demo Long engine. It scans approved setups and manages only positions tagged to its immutable account ownership. Quick and Long retain separate ownership and risk limits.</p>
+                    <div class="kitt-current-mode">Broker account: <strong>${brokerLabel}</strong></div>
+                    <div class="kitt-risk-row"><span>Terminal identity</span><strong>${brokerReady ? "Authenticated and matched" : "Not ready"}</strong></div>
+                    <div class="kitt-risk-row"><span>MT5 account mode</span><strong>${escapeHTML(accountMode)}</strong></div>
+                    <div class="kitt-risk-row"><span>EA Demo entry switch</span><strong>${bridge?.demo_entry_armed === true ? "ARMED" : "DISARMED"}</strong></div>
+                    <div class="kitt-risk-row"><span>Long ownership</span><strong>${ownershipLabel}</strong></div>
+                    <div class="kitt-risk-row"><span>Runtime</span><strong>${runtimeLabel}</strong></div>
+                    <p class="kitt-small-note">${escapeHTML(activation.reason || "New entries require a fresh authenticated Demo heartbeat and all server-side risk gates.")}</p>
+                    <div class="kitt-zone-actions">
+                        <button id="kittLongBind" type="button" ${brokerReady ? "" : "disabled"}>${ownership ? "Refresh Long ownership" : "Bind Long ownership"}</button>
+                        <button id="kittLongActivation" type="button" ${brokerEntryReady ? "" : "disabled"}>${runtimeAction}</button>
+                    </div>
+                </div>
+                <div class="kitt-zone-card">
+                    <h3>Long-specific risk limits</h3>
+                    <p>These limits are account-bound and independent of Quick Trading. Per-position risk is capped at 0.25% during the current Demo validation phase.</p>
+                    <form id="kittLongRiskForm">
+                        <label>Risk per position (%)<input id="kittLongRiskPercent" type="number" min="0.01" max="0.25" step="0.01" value="${Number(riskLimits.risk_percent || 0.25)}" required></label>
+                        <label>Maximum concurrent Long positions<input id="kittLongMaxPositions" type="number" min="1" max="10" step="1" value="${Number(riskLimits.max_positions || 3)}" required></label>
+                        <label>Maximum aggregate Long risk (%)<input id="kittLongMaxTotalRisk" type="number" min="${Number(riskLimits.risk_percent || 0.25)}" max="1" step="0.01" value="${Number(riskLimits.max_total_risk_percent || 1)}" required></label>
+                        <button type="submit" ${ownership ? "" : "disabled"}>Save Long risk limits</button>
+                    </form>
+                    <p class="kitt-small-note">Risk configuration does not arm the engine. Real Live account execution remains disabled.</p>
+                </div>
+            `;
+        }
         return '<div class="kitt-zone-card">' +
             '<h3>Long Trading — unattended setup mode</h3>' +
             '<p>Virtual Long Trading monitors eligible buy and sell research setups for EURUSD and XAUUSD in the internal Demo ledger. It remains separate from the broker-connected Long engine below.</p>' +
@@ -1187,6 +1224,28 @@ async function historyView() {
 
         if (refresh) {
             refresh.addEventListener("click", loadAccount);
+        }
+
+        const longRiskForm = $("kittLongRiskForm");
+        if (longRiskForm) {
+            longRiskForm.addEventListener("submit", async event => {
+                event.preventDefault();
+                const payload = {
+                    risk_percent: Number($("kittLongRiskPercent")?.value),
+                    max_positions: Number($("kittLongMaxPositions")?.value),
+                    max_total_risk_percent: Number($("kittLongMaxTotalRisk")?.value)
+                };
+                try {
+                    await api("/live-api/profiles/default/long-execution/risk-limits", {
+                        method: "PUT",
+                        body: JSON.stringify(payload)
+                    });
+                    showMessage("Long-specific risk limits saved. The Long engine remains separately permissioned.");
+                    await renderTab();
+                } catch (error) {
+                    showMessage(error.message, true);
+                }
+            });
         }
 
         const bindLong = $("kittLongBind");
