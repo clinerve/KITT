@@ -8,7 +8,7 @@ from app.api.control_routes import (
     DemoSetupDispatchRequest,
     DemoSizingProfileRequest,
 )
-from app.services import demo_account
+from app.services import demo_account, demo_sizing_profile
 
 
 @pytest.fixture
@@ -168,3 +168,34 @@ def test_existing_virtual_demo_account_risk_is_migrated_to_quarter_percent(demo_
         )
     account = demo_account.get_account(demo_db["id"])
     assert account["max_position_risk_percent"] == pytest.approx(0.25)
+
+
+
+def test_virtual_demo_sizing_profile_accepts_account_ceiling_1_to_1000(demo_db, monkeypatch):
+    monkeypatch.setattr(
+        demo_sizing_profile,
+        "DATABASE_PATH",
+        demo_account.DATABASE_PATH,
+    )
+    profile = demo_sizing_profile.save_profile(
+        account_id=demo_db["id"],
+        quantity=0.01,
+        leverage=1000,
+        max_concurrent_positions=1,
+        max_setups_per_cycle=5,
+        enabled=False,
+    )
+    assert profile["leverage"] == 1000
+
+
+def test_virtual_demo_rejects_leverage_above_1000(demo_db):
+    with pytest.raises(ValueError, match="between 1 and 1000"):
+        demo_account.open_simulated_position(
+            account_id=demo_db["id"],
+            symbol="XAUUSD",
+            direction="BUY",
+            quantity=1,
+            entry_price=2000,
+            leverage=1001,
+            stop_loss=1999.75,
+        )
