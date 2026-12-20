@@ -160,6 +160,8 @@ const rootApiPattern =
     }
 
     const KITTApi = {
+        // Public request primitive used by feature modules for authenticated API calls.
+        request,
         getOverview(options = {}) {
             return request("/overview", options);
         },
