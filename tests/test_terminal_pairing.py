@@ -53,6 +53,7 @@ def test_first_authenticated_discovery_automatically_pairs_telemetry(pairing_pro
     assert binding["account_id"] == "demo-123456"
     assert binding["server_name"] == "Headway-Demo"
     assert binding["terminal_id"] == "terminal-instance-123456789"
+    assert binding["account_trade_mode"] == "DEMO"
     assert binding["order_submission_enabled"] is False
     assert list_pending_terminal_discoveries(pairing_profile) == []
 
@@ -96,6 +97,36 @@ def test_different_terminal_cannot_silently_replace_pinned_terminal(pairing_prof
             identity(terminal_id="another-terminal-instance-987654"),
         )
     assert get_profile_broker_binding(pairing_profile)["terminal_id"] == identity()["terminal_id"]
+
+
+def test_profile_binding_rejects_same_account_with_different_trade_mode(pairing_profile):
+    create_terminal_discovery(pairing_profile, identity())
+    with pytest.raises(ValueError, match="already has one broker account"):
+        create_terminal_discovery(pairing_profile, identity(account_trade_mode="REAL"))
+    assert get_profile_broker_binding(pairing_profile)["account_trade_mode"] == "DEMO"
+
+
+def test_signal_terminal_guard_requires_exact_profile_terminal(monkeypatch):
+    from app.api import live_routes
+
+    binding = {
+        "broker": "HEADWAY", "account_id": "demo-123",
+        "server_name": "Headway-Demo", "terminal_id": "a" * 32,
+        "account_trade_mode": "DEMO",
+    }
+    bridge = {
+        "connected": True, "authenticated": True,
+        "broker": "HEADWAY", "account_id": "demo-123",
+        "server": "Headway-Demo", "terminal_id": "a" * 32,
+        "account_trade_mode": "DEMO",
+    }
+    monkeypatch.setattr(live_routes, "get_profile_broker", lambda profile_id: binding)
+    monkeypatch.setattr(live_routes, "get_bridge_status", lambda profile_id: bridge)
+
+    live_routes._require_authenticated_profile_terminal("default", "a" * 32)
+    with pytest.raises(HTTPException) as error:
+        live_routes._require_authenticated_profile_terminal("real-live", "b" * 32)
+    assert error.value.status_code == 409
 
 
 def test_manual_broker_binding_api_remains_disabled(pairing_profile):

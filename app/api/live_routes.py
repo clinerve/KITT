@@ -208,11 +208,13 @@ class MT5CandleBatch(BaseModel):
 class SignalPollRequest(BaseModel):
     model_config = ConfigDict(extra="forbid")
     limit: int = Field(default=10, ge=1, le=20)
+    terminal_id: str = Field(min_length=16, max_length=128)
 
 
 class SignalAcknowledgementRequest(BaseModel):
     model_config = ConfigDict(extra="forbid")
     signal_id: str = Field(min_length=1, max_length=64)
+    terminal_id: str = Field(min_length=16, max_length=128)
     outcome: Literal["RECEIVED", "REJECTED"]
     reason: str = Field(default="", max_length=240)
 
@@ -928,11 +930,35 @@ async def _authenticate_signal_request(profile_id: str, request: Request) -> Non
         raise HTTPException(status_code=401, detail=str(error)) from error
 
 
+def _require_authenticated_profile_terminal(profile_id: str, terminal_id: str):
+    binding = get_profile_broker(profile_id)
+    bridge = get_bridge_status(profile_id)
+    if (
+        not binding.get("broker") or not binding.get("account_id")
+        or not binding.get("terminal_id")
+        or str(terminal_id or "") != str(binding.get("terminal_id") or "")
+        or str(bridge.get("terminal_id") or "") != str(terminal_id or "")
+        or bridge.get("connected") is not True
+        or bridge.get("authenticated") is not True
+        or bridge.get("broker") != binding.get("broker")
+        or str(bridge.get("account_id") or "") != str(binding.get("account_id") or "")
+        or str(bridge.get("server") or "").casefold() != str(binding.get("server_name") or "").casefold()
+        or str(bridge.get("account_trade_mode") or "").upper()
+           != str(binding.get("account_trade_mode") or "").upper()
+    ):
+        raise HTTPException(
+            status_code=409,
+            detail="A fresh authenticated MT5 terminal matching this profile's pinned account and terminal is required.",
+        )
+    return binding, bridge
+
+
 @router.post("/profiles/{profile_id}/bridge/signals/poll")
 async def poll_bridge_signals(
     profile_id: str, payload: SignalPollRequest, request: Request
 ):
     await _authenticate_signal_request(profile_id, request)
+    _require_authenticated_profile_terminal(profile_id, payload.terminal_id)
     try:
         return poll_signals(profile_id, limit=payload.limit)
     except ValueError as error:
@@ -944,19 +970,7 @@ async def acknowledge_bridge_signal(
     profile_id: str, payload: SignalAcknowledgementRequest, request: Request
 ):
     await _authenticate_signal_request(profile_id, request)
-    binding = get_profile_broker(profile_id)
-    bridge = get_bridge_status(profile_id)
-    if (
-        not binding.get("broker") or not binding.get("account_id")
-        or bridge.get("connected") is not True
-        or bridge.get("authenticated") is not True
-        or bridge.get("broker") != binding["broker"]
-        or str(bridge.get("account_id") or "") != str(binding["account_id"])
-    ):
-        raise HTTPException(
-            status_code=409,
-            detail="A fresh authenticated MT5 connection matching this profile is required.",
-        )
+    _require_authenticated_profile_terminal(profile_id, payload.terminal_id)
     try:
         result = acknowledge_signal(
             profile_id, payload.signal_id,

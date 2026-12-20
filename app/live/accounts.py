@@ -29,6 +29,8 @@ def initialise_broker_profile_schema() -> None:
                 broker TEXT NOT NULL CHECK (broker IN ('EXNESS', 'HEADWAY')),
                 account_id TEXT NOT NULL,
                 server_name TEXT,
+                terminal_id TEXT,
+                account_trade_mode TEXT,
                 connection_status TEXT NOT NULL DEFAULT 'NOT_CONNECTED'
                     CHECK (connection_status IN ('NOT_CONNECTED', 'CONNECTED', 'ERROR')),
                 created_at TEXT NOT NULL,
@@ -41,6 +43,8 @@ def initialise_broker_profile_schema() -> None:
             db.execute("ALTER TABLE live_broker_profiles ADD COLUMN server_name TEXT")
         if "terminal_id" not in columns:
             db.execute("ALTER TABLE live_broker_profiles ADD COLUMN terminal_id TEXT")
+        if "account_trade_mode" not in columns:
+            db.execute("ALTER TABLE live_broker_profiles ADD COLUMN account_trade_mode TEXT")
 
 
 def list_broker_options() -> dict:
@@ -71,7 +75,7 @@ def get_profile_broker_binding(profile_id: str = DEFAULT_PROFILE_ID) -> dict:
     initialise_broker_profile_schema()
     with get_connection() as db:
         row = db.execute(
-            "SELECT profile_id, broker, account_id, server_name, terminal_id, connection_status, created_at, updated_at "
+            "SELECT profile_id, broker, account_id, server_name, terminal_id, account_trade_mode, connection_status, created_at, updated_at "
             "FROM live_broker_profiles WHERE profile_id = ?",
             (profile_id,),
         ).fetchone()
@@ -81,6 +85,7 @@ def get_profile_broker_binding(profile_id: str = DEFAULT_PROFILE_ID) -> dict:
             "broker": None,
             "account_id": None,
             "connection_status": "NOT_CONFIGURED",
+            "account_trade_mode": None,
             "connected": False,
             "order_submission_enabled": False,
             "adapter_status": "NOT_IMPLEMENTED",
@@ -205,6 +210,7 @@ def bind_profile_broker(
     replace_existing: bool = False,
     server_name: str | None = None,
     terminal_id: str | None = None,
+    account_trade_mode: str | None = None,
 ) -> dict:
     profile_id = profile_id.strip()
     broker = broker.strip().upper()
@@ -215,6 +221,11 @@ def bind_profile_broker(
     terminal_id = str(terminal_id or "").strip() or None
     if terminal_id is not None and not 16 <= len(terminal_id) <= 128:
         raise ValueError("MT5 terminal ID must contain 16 to 128 characters.")
+    account_trade_mode = str(account_trade_mode or "").strip().upper() or None
+    if account_trade_mode is not None and account_trade_mode not in {"DEMO", "REAL", "CONTEST", "UNKNOWN"}:
+        raise ValueError("MT5 account trade mode must be DEMO, REAL, CONTEST or UNKNOWN.")
+    if account_trade_mode == "UNKNOWN":
+        account_trade_mode = None
     if not profile_id or len(profile_id) > 80:
         raise ValueError("Profile ID must contain 1 to 80 characters.")
     if broker not in SUPPORTED_BROKERS:
@@ -226,7 +237,7 @@ def bind_profile_broker(
     now = _now()
     with get_connection() as db:
         current = db.execute(
-            "SELECT broker, account_id, server_name, terminal_id FROM live_broker_profiles WHERE profile_id = ?",
+            "SELECT broker, account_id, server_name, terminal_id, account_trade_mode FROM live_broker_profiles WHERE profile_id = ?",
             (profile_id,),
         ).fetchone()
         if current is not None:
@@ -239,7 +250,9 @@ def bind_profile_broker(
             )
             current_terminal = str(current["terminal_id"] or "").strip()
             terminal_matches = terminal_id is None or not current_terminal or current_terminal == terminal_id
-            same_binding = same_account and terminal_matches
+            current_mode = str(current["account_trade_mode"] or "").strip().upper()
+            mode_matches = account_trade_mode is None or not current_mode or current_mode == account_trade_mode
+            same_binding = same_account and terminal_matches and mode_matches
             if not same_binding and not replace_existing:
                 raise ValueError(
                     "This profile already has one broker account bound. "
@@ -251,25 +264,28 @@ def bind_profile_broker(
                        SET server_name=CASE WHEN server_name IS NULL OR trim(server_name)=''
                                              THEN ? ELSE server_name END,
                            terminal_id=CASE WHEN terminal_id IS NULL OR trim(terminal_id)=''
-                                            THEN ? ELSE terminal_id END, updated_at=?
+                                            THEN ? ELSE terminal_id END,
+                           account_trade_mode=CASE WHEN account_trade_mode IS NULL OR trim(account_trade_mode)=''
+                                                   THEN ? ELSE account_trade_mode END,
+                           updated_at=?
                        WHERE profile_id=?""",
-                    (server_name, terminal_id, now, profile_id),
+                    (server_name, terminal_id, account_trade_mode, now, profile_id),
                 )
             else:
                 db.execute(
                     """UPDATE live_broker_profiles
                        SET broker = ?, account_id = ?, server_name = ?, terminal_id = ?,
-                           connection_status = 'NOT_CONNECTED', updated_at = ?
+                           account_trade_mode = ?, connection_status = 'NOT_CONNECTED', updated_at = ?
                        WHERE profile_id = ?""",
-                    (broker, account_id, server_name, terminal_id, now, profile_id),
+                    (broker, account_id, server_name, terminal_id, account_trade_mode, now, profile_id),
                 )
                 _quarantine_profile_execution_commands(db, profile_id, now)
         else:
             db.execute(
                 """INSERT INTO live_broker_profiles
-                   (profile_id, broker, account_id, server_name, terminal_id, connection_status, created_at, updated_at)
-                   VALUES (?, ?, ?, ?, ?, 'NOT_CONNECTED', ?, ?)""",
-                (profile_id, broker, account_id, server_name, terminal_id, now, now),
+                   (profile_id, broker, account_id, server_name, terminal_id, account_trade_mode, connection_status, created_at, updated_at)
+                   VALUES (?, ?, ?, ?, ?, ?, 'NOT_CONNECTED', ?, ?)""",
+                (profile_id, broker, account_id, server_name, terminal_id, account_trade_mode, now, now),
             )
     return get_profile_broker(profile_id)
 

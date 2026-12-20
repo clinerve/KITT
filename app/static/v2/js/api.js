@@ -160,6 +160,7 @@ const rootApiPattern =
     }
 
     const KITTApi = {
+        request,
         getOverview(options = {}) {
             return request("/overview", options);
         },

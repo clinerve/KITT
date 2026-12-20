@@ -36,6 +36,7 @@ def long_db(tmp_path, monkeypatch):
         "account_trade_mode": "DEMO",
         "account_snapshot_usable": True,
         "trading_allowed": True,
+        "demo_entry_armed": True,
     }
     monkeypatch.setattr(ownership, "get_profile_broker", lambda profile_id: binding)
     monkeypatch.setattr(ownership, "get_bridge_status", lambda profile_id: bridge)
@@ -61,6 +62,13 @@ def test_long_demo_activation_is_persistent_and_account_bound(long_db, monkeypat
     assert readback["enabled"] is True
     disabled = ownership.set_long_trading_activation("profile-a", enabled=False)
     assert disabled["enabled"] is False
+
+
+def test_long_demo_activation_requires_authenticated_ea_switch(long_db):
+    _, bridge = long_db
+    bridge["demo_entry_armed"] = False
+    with pytest.raises(ValueError, match="EA Demo entry switch"):
+        ownership.set_long_trading_activation("profile-a", enabled=True)
 
 
 def test_long_real_activation_requires_its_separate_permission(long_db):

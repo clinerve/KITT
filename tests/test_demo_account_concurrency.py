@@ -82,7 +82,7 @@ def test_demo_aggregate_risk_cap_is_atomic_under_concurrent_entries(tmp_path, mo
         name="Aggregate Risk Concurrency",
         starting_balance=10_000,
         leverage_ceiling=10,
-        max_position_risk_percent=1.0,
+        max_position_risk_percent=0.25,
     )
 
     def attempt_open():
@@ -91,7 +91,7 @@ def test_demo_aggregate_risk_cap_is_atomic_under_concurrent_entries(tmp_path, mo
                 account_id=account["id"],
                 symbol="EURUSD",
                 direction="BUY",
-                quantity=10_000,
+                quantity=2_500,
                 entry_price=1.1,
                 leverage=10,
                 stop_loss=1.09,

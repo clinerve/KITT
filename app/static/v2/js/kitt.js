@@ -62,6 +62,10 @@
     learningTab: "performance"
   };
 
+  const activeBrokerProfileId = () => state.mode === "real" ? "real-live" : "default";
+  const liveProfilePath = route => `/live-api/profiles/${activeBrokerProfileId()}/${route}`;
+  const quickProfilePath = route => `/quick-api/profiles/${activeBrokerProfileId()}/${route}`;
+
   const pageNames = {
     overview: "Overview",
     monitor: "Market Monitor",
@@ -156,6 +160,11 @@
           <div class="metric-value" id="overviewWorkerValue">Checking…</div>
           <div class="metric-note" id="overviewWorkerNote">Reading persistent research worker health</div>
         </div>
+        <div class="card">
+          <div class="metric-label">MT5 broker account</div>
+          <div class="metric-value" id="overviewBrokerValue">Checking…</div>
+          <div class="metric-note" id="overviewBrokerNote">Reading authenticated account identity</div>
+        </div>
       </div>
 
       <div class="grid grid-2" style="margin-top:16px">
@@ -171,7 +180,7 @@
             <div><div class="quick-link-title">Market Analysis</div><div class="quick-link-desc">Inspect trend, structure, volatility and multi-timeframe evidence</div></div><span class="arrow">›</span>
           </button>
           <button class="quick-link" data-go="trading">
-            <div><div class="quick-link-title">Trading Zone</div><div class="quick-link-desc">Configure the virtual account and demo controls</div></div><span class="arrow">›</span>
+            <div><div class="quick-link-title">Trading Zone</div><div class="quick-link-desc">Switch between internal paper trading, broker Demo and Real Live monitoring</div></div><span class="arrow">›</span>
           </button>
           <button class="quick-link" data-go="learning">
             <div><div class="quick-link-title">Learning & Performance</div><div class="quick-link-desc">Inspect historical evaluation and recorded outcomes</div></div><span class="arrow">›</span>
@@ -192,7 +201,27 @@
             <div class="toggle-copy"><strong>Virtual demo ledger</strong><small id="overviewLedgerDetail">Checking virtual account configuration.</small></div>
             <span class="pill" id="overviewLedgerStatus">Unknown</span>
           </div>
-          <div class="notice" style="margin-top:14px">KITT does not invent prices, candles, setup levels or account figures. A configured provider is not considered healthy until ingestion succeeds. Real broker execution is not implemented.</div>
+          <div class="notice" style="margin-top:14px">KITT does not invent prices, candles, setup levels or account figures. A configured provider is not healthy until ingestion succeeds. Real-money execution remains disabled; broker Demo entries require authenticated MT5 and EA permission.</div>
+        </div>
+      </div>
+      <div class="grid grid-2" style="margin-top:16px">
+        <div class="card">
+          <div class="card-header"><h3>MT5 account snapshot</h3><span class="pill amber" id="overviewBrokerHealth">Checking</span></div>
+          <div class="kitt-account-summary" id="overviewBrokerMetrics">
+            <div><span>Balance</span><strong>—</strong></div>
+            <div><span>Equity</span><strong>—</strong></div>
+            <div><span>Free margin</span><strong>—</strong></div>
+            <div><span>Used margin</span><strong>—</strong></div>
+            <div><span>Open positions</span><strong>—</strong></div>
+            <div><span>EA Demo entry</span><strong>—</strong></div>
+          </div>
+          <p class="metric-note" id="overviewBrokerFreshness">Account telemetry is not yet verified.</p>
+        </div>
+        <div class="card">
+          <div class="card-header"><h3>Trading engines</h3><span class="pill amber" id="overviewEnginesHealth">Checking</span></div>
+          <div class="toggle-row"><div class="toggle-copy"><strong>Quick Trading</strong><small id="overviewQuickDetail">Checking active session</small></div><span class="pill" id="overviewQuickStatus">Unknown</span></div>
+          <div class="toggle-row"><div class="toggle-copy"><strong>Long Trading</strong><small id="overviewLongDetail">Checking account-bound runtime</small></div><span class="pill" id="overviewLongStatus">Unknown</span></div>
+          <div class="toggle-row"><div class="toggle-copy"><strong>Broker Demo entry gate</strong><small id="overviewEntryGateDetail">Checking MT5 EA switch</small></div><span class="pill" id="overviewEntryGateStatus">Unknown</span></div>
         </div>
       </div>
       <div class="grid grid-2" style="margin-top:16px">
@@ -229,9 +258,11 @@
       getJson("/demo-api/accounts/current"),
       getJson("/control-api/mode"),
       getJson("/scheduler-api/worker"),
-      getJson("/live-api/profiles/default/market"),
+      getJson(liveProfilePath("market")),
       getJson("/feed-api/market-session/EURUSD"),
-      getJson("/feed-api/market-session/XAUUSD")
+      getJson("/feed-api/market-session/XAUUSD"),
+      getJson(liveProfilePath("bridge/status")),
+      getJson(liveProfilePath("long-execution/activation"))
     ]);
     const value = (index) => results[index].status === "fulfilled"
       ? results[index].value : null;
@@ -243,6 +274,17 @@
     const control = value(4);
     const worker = value(5);
     const bridge = value(6)?.market || {};
+    const brokerAccount = value(9)?.bridge || {};
+    const longRuntime = state.mode === "demo-live" ? (value(10)?.activation || {}) : {};
+    let quickSessionResult = null;
+    if (state.mode === "demo" && account?.account?.id) {
+      quickSessionResult = await getJson(
+        `/quick-api/accounts/${encodeURIComponent(account.account.id)}/sessions/active`
+      ).catch(() => null);
+    } else if (state.mode === "demo-live") {
+      quickSessionResult = await getJson(quickProfilePath("sessions/active")).catch(() => null);
+    }
+    const quickSession = quickSessionResult?.session || null;
     const bridgeConnected = bridge.connected === true;
     const renderSession = (prefix, response) => {
       const stateElement = document.getElementById(prefix + "State");
@@ -386,6 +428,49 @@
       setText("overviewAccountNote", "Demo account endpoint could not be reached");
       setText("overviewLedgerStatus", "Unavailable");
     }
+
+    const brokerIdentityKnown = Boolean(brokerAccount.broker && brokerAccount.account_id);
+    setText("overviewBrokerValue", brokerIdentityKnown
+      ? `${brokerAccount.broker} · ${brokerAccount.account_id}`
+      : "Not paired");
+    setText("overviewBrokerNote", brokerIdentityKnown
+      ? `${brokerAccount.account_trade_mode || "UNKNOWN"} · ${brokerAccount.server || "server unavailable"}`
+      : "Attach the signed MT5 bridge to pair an account.");
+    const brokerCurrency = brokerAccount.account_currency || "—";
+    const brokerMetrics = document.getElementById("overviewBrokerMetrics");
+    if (brokerMetrics) {
+      const metric = (label, value) => `<div><span>${label}</span><strong>${value}</strong></div>`;
+      brokerMetrics.innerHTML = [
+        metric("Balance", brokerAccount.balance == null ? "—" : `${brokerCurrency} ${Number(brokerAccount.balance).toFixed(2)}`),
+        metric("Equity", brokerAccount.equity == null ? "—" : `${brokerCurrency} ${Number(brokerAccount.equity).toFixed(2)}`),
+        metric("Free margin", brokerAccount.free_margin == null ? "—" : `${brokerCurrency} ${Number(brokerAccount.free_margin).toFixed(2)}`),
+        metric("Used margin", brokerAccount.used_margin == null ? "—" : `${brokerCurrency} ${Number(brokerAccount.used_margin).toFixed(2)}`),
+        metric("Open positions", Array.isArray(brokerAccount.positions) ? String(brokerAccount.positions.length) : "—"),
+        metric("EA Demo entry", brokerAccount.demo_entry_armed === true ? "ARMED" : "DISARMED")
+      ].join("");
+    }
+    const brokerHealth = brokerAccount.connected === true && brokerAccount.authenticated === true
+      ? "Authenticated" : brokerAccount.status || "Not connected";
+    setText("overviewBrokerHealth", brokerHealth);
+    setText("overviewBrokerFreshness", brokerAccount.heartbeat_age_seconds == null
+      ? "No verified heartbeat age available."
+      : `Last authenticated heartbeat ${Number(brokerAccount.heartbeat_age_seconds).toFixed(1)} seconds ago · ${brokerAccount.blocked_reason || ""}`);
+    setText("overviewQuickStatus", quickSession?.status || "No session");
+    setText("overviewQuickDetail", quickSession
+      ? `Net P/L ${Number(quickSession.net_session_pnl || 0).toFixed(2)} USD · target ${Number(quickSession.profit_target || 0).toFixed(2)} USD`
+      : "No active Quick session for this environment.");
+    setText("overviewLongStatus", longRuntime.enabled === true ? "Active" : longRuntime.configured_enabled ? "Paused" : "Off");
+    setText("overviewLongDetail", longRuntime.reason || "Broker Long runtime is not active.");
+    const brokerDemoSelected = state.mode === "demo-live";
+    setText("overviewEntryGateStatus", brokerDemoSelected && brokerAccount.demo_entry_armed === true ? "Armed" : "Blocked");
+    setText("overviewEntryGateDetail", !brokerDemoSelected
+      ? "Broker Demo entry permission applies only in Demo Live; internal Demo uses the virtual ledger and Real Live is read-only."
+      : brokerAccount.demo_entry_armed === true
+        ? "Fresh authenticated MT5 Demo entry switch is armed."
+        : "New broker Demo entries remain blocked until the EA reports its Demo switch armed.");
+    const engineWarnings = [brokerAccount.connected !== true, brokerAccount.demo_entry_armed !== true,
+      longRuntime.enabled !== true].filter(Boolean).length;
+    setText("overviewEnginesHealth", engineWarnings ? "Guarded" : "Ready");
 
     if (control?.control) {
       const mode = control.control.mode || "MONITOR_ONLY";
@@ -634,20 +719,17 @@
   
 
   function updateBridgeSetupCommands() {
-    const broker = document.getElementById("liveBrokerSelect")?.value || "HEADWAY";
-    const accountId = document.getElementById("liveAccountId")?.value.trim() || "YOUR-MT5-LOGIN";
-    const serverName = document.getElementById("liveServerName")?.value.trim() || "EXACT-MT5-SERVER-NAME";
     const target = document.getElementById("bridgeSetupCommands");
     if (!target) return;
+    const profileId = activeBrokerProfileId();
+    const signerPort = state.mode === "real" ? 8766 : 8765;
     const lines = [
-      '$env:KITT_API_URL = "https://YOUR-KITT-HOST"',
-      '$env:KITT_PROFILE_ID = "default"',
-      '$env:KITT_BRIDGE_SHARED_SECRET = "SET_THE_SAME_32_PLUS_CHARACTER_SECRET_LOCALLY"',
-      `$env:KITT_BROKER = "${broker}"`,
-      `$env:KITT_ACCOUNT_ID = "${accountId}"`,
-      `$env:KITT_SERVER_NAME = "${serverName}"`,
-      'python mt5_bridge.py --once',
-      'python mt5_bridge.py'
+      `Set-Location "C:\\Path\\To\\KITT"`,
+      `.\\bridge_agent\\start-kitt-local.ps1 -ProfileId ${profileId} -SignerPort ${signerPort} -TerminalPath "C:\\Path\\To\\terminal64.exe"`,
+      `MT5 EA ProfileId = "${profileId}"`,
+      `MT5 EA AgentBaseUrl = "http://127.0.0.1:${signerPort}"`,
+      "Keep EnableDemoOrderExecution=false until the supervised Demo test is approved.",
+      "Real Live remains telemetry-only; all broker execution stays disabled."
     ];
     target.textContent = lines.join("\n");
   }
@@ -664,11 +746,9 @@
     };
     const feedback = document.getElementById("liveBrokerFeedback");
     try {
-      const [bindingData, integration, bridgeData, quickPermission] = await Promise.all([
-        getJson("/live-api/profiles/default/broker"),
-        getJson("/live-api/status"),
-        getJson("/live-api/profiles/default/bridge/status"),
-        getJson("/live-api/profiles/default/quick-execution/permission")
+      const [bindingData, bridgeData] = await Promise.all([
+        getJson(liveProfilePath("broker")),
+        getJson(liveProfilePath("bridge/status"))
       ]);
       const binding = bindingData.binding || {};
       const pendingHost = document.getElementById("terminalPairingRequests");
@@ -683,29 +763,24 @@
           </div>` : "";
       }
       if (pendingHost) {
-        pendingHost.innerHTML = '<p class="form-help">MT5 terminal identity is paired automatically after authenticated discovery. Telemetry does not require manual approval.</p>';
+        pendingHost.innerHTML = '<p class="form-help">MT5 terminal identity is paired automatically after authenticated discovery. No manual approval or broker credentials are required.</p>';
       }
       updateBridgeSetupCommands();
-      setText("liveEnvironmentStatus", "LIVE mode enabled and selectable");
+      setText("liveEnvironmentStatus", "Real Live telemetry-only profile");
       setText("liveAdapterStatus", binding.broker
         ? `${binding.broker} selected; direct MT5 EA connector`
         : "No broker selected");
       setText("liveBridgeStatus", bridgeData.bridge?.connected
         ? `Bridge connected · ${bridgeData.bridge?.account_trade_mode || "Unknown"} account`
         : bridgeData.bridge?.blocked_reason || "No bridge paired");
-      const liveQuickReady = quickPermission.armed === true &&
-        bridgeData.bridge?.account_trade_mode === "REAL" &&
-        bridgeData.bridge?.connected === true;
-      setText("liveExecutionStatus", liveQuickReady ? "Quick Ready" : "Quick Not Armed");
-      setText("liveOrderStatus", liveQuickReady
-        ? "Live Quick permission armed; generic Live orders remain blocked"
-        : "Live Quick requires verified REAL account and explicit arming");
+      const realAccountDetected = bridgeData.bridge?.account_trade_mode === "REAL" &&
+        bridgeData.bridge?.connected === true && bridgeData.bridge?.authenticated === true;
+      setText("liveExecutionStatus", realAccountDetected ? "REAL ACCOUNT VERIFIED" : "REAL ACCOUNT NOT VERIFIED");
+      setText("liveOrderStatus", "Real-money order creation and delivery are disabled");
       if (feedback) {
         feedback.textContent = binding.broker
-          ? `Paired ${binding.broker} account ${binding.account_id} on ${binding.server_name || "unknown server"} · ${binding.connection_status || "NOT_CONNECTED"} · ${binding.account_trade_mode || "mode pending"}.`
-          : pending.length
-            ? "MT5 account detected. Review and approve the exact account below."
-            : "No MT5 account paired yet. Sign in through MT5 and attach the KITT EA to any chart.";
+          ? `Paired ${binding.broker} account ${binding.account_id} on ${binding.server_name || "unknown server"} · ${binding.connection_status || "NOT_CONNECTED"} · ${bridgeData.bridge?.account_trade_mode || "mode pending"}.`
+          : "No MT5 account paired yet. Sign in through MT5 and attach the KITT EA to any chart.";
       }
     } catch (error) {
       if (feedback) feedback.textContent = `LIVE status could not be loaded: ${error.message}`;
@@ -716,49 +791,32 @@ function renderTrading() {
     if (state.mode === "real") {
       content.innerHTML = `
         ${intro(
-          "LIVE ACCOUNT ENVIRONMENT",
-          "LIVE Trading Zone",
-          "Live Quick Trading is available on a paired REAL MT5 account after explicit account arming, a 0.25% maximum risk budget per position and the EA Live switch. Generic Live order submission remains disabled."
+          "REAL LIVE · TELEMETRY ONLY",
+          "Real Live Monitoring",
+          "Inspect a real MT5 account's authenticated balance, equity, margin, open positions and deal history. Real-money order creation, command delivery and execution are disabled during validation."
         )}
-        <div class="grid grid-2">
-          <section class="card">
-            <div class="card-header"><h3>MT5 account discovery</h3><span class="pill green">Automatic pairing</span></div>
-            <p class="card-subtitle">Log in to your selected Headway or Exness account in MT5 and attach the KITT Telemetry Bridge. KITT automatically verifies and pairs that terminal for telemetry; no dashboard approval, broker password, or manual account entry is needed. Order execution remains separately controlled.</p>
-            <div class="notice" id="liveBrokerFeedback" role="status" aria-live="polite">Waiting for the MT5 terminal to report its account identity…</div>
-            <div id="accountSwitchControls"></div>
-            <div id="terminalPairingRequests" style="margin-top:14px">
-              <p class="form-help">MT5 telemetry pairs automatically after the EA authenticates the selected broker account. No approval step is required.</p>
-            </div>
-          </section>
-          <section class="card">
-            <div class="card-header"><h3>MT5 terminal setup</h3><span class="pill blue">One chart · two instruments</span></div>
-            <ol class="setup-steps">
-              <li><strong>Log in to Headway or Exness in MT5</strong><small>Use the broker's official MT5 terminal. KITT never asks for or stores your trading or investor password.</small></li>
-              <li><strong>Attach KITT_Telemetry_Bridge to one chart</strong><small>Use any chart. The EA discovers the authenticated account and reports both EURUSD and XAUUSD; a second chart or second EA instance is not required.</small></li>
-              <li><strong>Allow the required WebRequest destinations</strong><small>In MT5, open Tools → Options → Expert Advisors and allow the KITT API URL plus the local signer URL configured on this PC. Keep the signer bound to localhost.</small></li>
-              <li><strong>Approve the discovered account</strong><small>Keep MT5 and KITT running. The account appears above for local approval. After approval, authenticated heartbeat and market telemetry begin automatically.</small></li>
-            </ol>
-            <div class="notice" style="margin-top:12px">The shared bridge secret stays in the local signer and KITT server environment; never paste it into the dashboard, EA inputs, chat or GitHub. Pairing only authorizes telemetry identity. It does not enable broker order execution.</div>
-          </section>
-          <section class="card">
-            <div class="card-header"><h3>LIVE readiness</h3><span class="pill amber" id="liveExecutionStatus">Checking</span></div>
-            <div class="toggle-row"><div class="toggle-copy"><strong>Environment</strong><small id="liveEnvironmentStatus">LIVE selectable</small></div><span class="pill">Enabled</span></div>
-            <div class="toggle-row"><div class="toggle-copy"><strong>Broker adapter</strong><small id="liveAdapterStatus">Not implemented</small></div><span class="pill amber">Pending</span></div>
-            <div class="toggle-row"><div class="toggle-copy"><strong>Authenticated bridge</strong><small id="liveBridgeStatus">Not paired</small></div><span class="pill amber">Pending</span></div>
-            <div class="toggle-row"><div class="toggle-copy"><strong>Order execution</strong><small id="liveOrderStatus">Blocked until all preflight gates pass.</small></div><span class="pill amber">Blocked</span></div>
-            <div class="notice" style="margin-top:14px">Selecting LIVE does not connect a broker or authorize an order. Only Quick Trading can submit Live entries, and only after matching account/server verification, fresh bridge health, explicit risk confirmation, the EA Live switch and broker-side preflight. Other Live order submission stays blocked.</div>
-          </section>
+        <div class="notice" style="margin-bottom:16px">
+          <strong>REAL-MONEY EXECUTION DISABLED.</strong>
+          This workspace is read-only. It cannot start broker entries or activate Quick/Long execution. Broker Demo execution tests belong in Demo Live.
         </div>
+        <section id="kitt-trading-zone-mount">
+          <div class="card">
+            <h3>Loading Real Live account monitor</h3>
+            <p class="card-subtitle">Reading authenticated MT5 account and position telemetry.</p>
+          </div>
+        </section>
       `;
-      loadLiveTradingStatus();
       return;
     }
 
+    const brokerDemo = state.mode === "demo-live";
     content.innerHTML = `
       ${intro(
-        "DEMO SIMULATION CONTROL CENTRE",
-        "Trading Zone",
-        "Manage the persistent virtual account, simulation permissions and account records. DEMO balances and positions are isolated from LIVE."
+        brokerDemo ? "BROKER DEMO · MT5 WORKSPACE" : "INTERNAL DEMO · PAPER TRADING",
+        brokerDemo ? "Demo Live Trading Zone" : "Trading Zone",
+        brokerDemo
+          ? "Operate Quick and Long Trading against the authenticated MT5 Demo account. Account mode is verified from MT5 telemetry; the EA Demo switch and server-side risk gates control new entries."
+          : "Manage the persistent internal paper-trading account. This ledger is separate from broker-connected MT5 Demo and Real Live accounts."
       )}
 
       <section id="kitt-trading-zone-mount">
@@ -806,7 +864,7 @@ function renderTrading() {
       switchAccount.disabled = true;
       if (feedback) feedback.textContent = "Checking the current MT5 account is flat, fully reconciled and execution-disabled…";
       try {
-        const response = await fetch("/live-api/profiles/default/broker", {
+        const response = await fetch(liveProfilePath("broker"), {
           method: "DELETE", headers: { "Accept": "application/json" }
         });
         const result = await response.json();
@@ -835,7 +893,7 @@ function renderTrading() {
       try {
         const serverName = document.getElementById("liveServerName")?.value.trim() || "";
         if (!serverName) throw new Error("Enter the exact MT5 server name shown in the terminal.");
-        const response = await fetch("/live-api/profiles/default/broker", {
+        const response = await fetch(liveProfilePath("broker"), {
           method: "PUT",
           headers: { "Content-Type": "application/json", "Accept": "application/json" },
           body: JSON.stringify({
@@ -965,15 +1023,15 @@ function renderTrading() {
       });
       if (!response.ok) throw new Error("Environment status unavailable");
       const data = await response.json();
+      const selectedMode = data.selected_environment === "LIVE" ? "real"
+        : data.selected_environment === "DEMO_LIVE" ? "demo-live" : "demo";
+      state.mode = selectedMode;
+      document.querySelectorAll(".mode-button").forEach(item => {
+        item.classList.toggle("selected", item.dataset.mode === selectedMode);
+      });
+      realBanner.classList.toggle("hidden", selectedMode !== "real");
       const live = (data.environments || []).find(item => item.id === "LIVE");
-      if (data.selected_environment === "LIVE") {
-        state.mode = "real";
-        document.querySelectorAll(".mode-button").forEach(item => {
-          item.classList.toggle("selected", item.dataset.mode === "real");
-        });
-        realBanner.classList.remove("hidden");
-        if (state.page === "trading") renderTrading();
-      }
+      if (state.page === "trading") renderTrading();
       const realButton = document.querySelector('.mode-button[data-mode="real"]');
       if (realButton) {
         realButton.title = live?.selectable
@@ -999,7 +1057,8 @@ function renderTrading() {
   document.querySelectorAll(".mode-button").forEach(button => {
     button.addEventListener("click", async () => {
       const requestedMode = button.dataset.mode;
-      const environment = requestedMode === "real" ? "LIVE" : "DEMO";
+      const environment = requestedMode === "real" ? "LIVE"
+        : requestedMode === "demo-live" ? "DEMO_LIVE" : "DEMO";
       button.disabled = true;
       try {
         const response = await fetch("/control-api/environments/select", {
@@ -1017,13 +1076,8 @@ function renderTrading() {
           item.classList.toggle("selected", item.dataset.mode === state.mode);
         });
         realBanner.classList.toggle("hidden", state.mode !== "real");
-        if (state.mode === "real") {
-          state.page = "trading";
-          state.tradingTab = "account";
-          navigate("trading");
-        } else if (state.page === "trading") {
-          navigate("trading");
-        }
+        if (state.page === "trading") navigate("trading");
+        else render();
       } catch (error) {
         document.querySelectorAll(".mode-button").forEach(item => {
           item.classList.toggle("selected", item.dataset.mode === state.mode);
@@ -1069,8 +1123,8 @@ function renderTrading() {
   // list fresh while the operator is viewing the LIVE Trading Zone so a request
   // arriving after the initial render is not silently missed.
   window.setInterval(() => {
-    if (state.mode === "real" && state.page === "trading" &&
-        document.getElementById("terminalPairingRequests")) {
+    if ((state.mode === "real" || state.mode === "demo-live") &&
+        state.page === "trading" && document.getElementById("terminalPairingRequests")) {
       loadLiveTradingStatus();
     }
   }, 10000);

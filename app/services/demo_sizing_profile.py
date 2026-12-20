@@ -121,7 +121,7 @@ def save_profile(
 
     if not math.isfinite(quantity) or not 0.01 <= quantity <= 1.0:
         raise ValueError("Quantity must be a finite number between 0.01 and 1.0.")
-    if isinstance(leverage, bool) or not isinstance(leverage, int) or not 1 <= leverage <= min(10, int(account.get("leverage_ceiling", DEFAULT_PROFILE["leverage"]))):
+    if isinstance(leverage, bool) or not isinstance(leverage, int) or not 1 <= leverage <= min(1000, int(account.get("leverage_ceiling", DEFAULT_PROFILE["leverage"]))):
         raise ValueError("Leverage must be between 1 and the account's demo leverage ceiling.")
     if isinstance(max_concurrent_positions, bool) or not isinstance(max_concurrent_positions, int) or not 1 <= max_concurrent_positions <= 5:
         raise ValueError("Maximum concurrent positions must be between 1 and 5.")

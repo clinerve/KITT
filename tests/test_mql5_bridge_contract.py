@@ -198,7 +198,7 @@ def test_mql5_bridge_uses_dynamic_server_utc_offset_and_builds_one_payload():
 def test_mql5_signal_poll_is_authenticated_and_read_only():
     source = SOURCE.read_text(encoding="utf-8")
     poll = source[source.index("bool SendSignalPoll()"):source.index("bool IsSafeApiBaseUrl")]
-    assert r'string payload = "{\"limit\":1}";' in poll
+    assert r'string payload = "{\"limit\":1,\"terminal_id\":\"" + terminal_id + "\"}";' in poll
     assert 'HmacSha256("", canonical, signature)' in poll
     assert 'AgentBaseUrl+"/sign"' in source
     assert "input string SharedSecret" not in source
@@ -209,6 +209,14 @@ def test_mql5_signal_poll_is_authenticated_and_read_only():
     assert 'Comment("KITT approved signal received (no trade submitted)' in source
     assert "OrderSend(" not in poll
     assert "PositionClose(" not in poll
+
+
+def test_mql5_signal_acknowledgements_include_terminal_identity():
+    source = SOURCE.read_text(encoding="utf-8")
+    acknowledgement = source[source.index("bool SendSignalAcknowledgement("):source.index("bool ValidateAndAcknowledgeSignal(")]
+    assert "KITT_TerminalInstanceId()" in acknowledgement
+    assert "terminal_id" in acknowledgement
+    assert "KITT_TerminalInstanceId()" in source[source.index("bool SendSignalPoll()"):source.index("bool IsSafeApiBaseUrl")]
 
 
 def test_mql5_signal_parser_validates_account_risk_and_acknowledges_without_trading():

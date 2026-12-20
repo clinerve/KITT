@@ -26,8 +26,11 @@ def test_duplicate_timestamp_is_reported_and_penalised():
 
 def test_gaps_and_mixed_sources_are_reported():
     rows = series()
-    for row in rows:
-        row["timestamp"] = (datetime.fromisoformat(row["timestamp"]) - timedelta(minutes=10)).isoformat()
+    # Use a deterministic weekday session so this test does not depend on
+    # whether CI happens to run during the FX weekend closure.
+    start = datetime(2026, 12, 7, 10, 0, tzinfo=timezone.utc)
+    for index, row in enumerate(rows):
+        row["timestamp"] = (start + timedelta(minutes=index - 10)).isoformat()
     for index in (2, 3):
         rows[index]["timestamp"] = (datetime.fromisoformat(rows[index]["timestamp"]) + timedelta(minutes=5)).isoformat()
     rows[3]["source"] = "other"
@@ -160,8 +163,10 @@ def test_daily_missing_weekday_is_still_reported_as_a_gap():
 
 def test_time_discontinuity_does_not_reduce_integrity_score():
     rows = series()
-    for row in rows:
-        row['timestamp'] = (datetime.fromisoformat(row['timestamp']) - timedelta(minutes=10)).isoformat()
+    # Anchor to a weekday market session; weekend closures are not data gaps.
+    start = datetime(2026, 12, 7, 10, 0, tzinfo=timezone.utc)
+    for index, row in enumerate(rows):
+        row['timestamp'] = (start + timedelta(minutes=index - 10)).isoformat()
     for index in (2, 3):
         rows[index]['timestamp'] = (datetime.fromisoformat(rows[index]['timestamp']) + timedelta(minutes=5)).isoformat()
     result = inspect_candles(rows, 'M1', check_staleness=False)

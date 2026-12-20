@@ -1,0 +1,88 @@
+/* KITT terminal workspace — high-contrast dark trading surface. */
+:root {
+  color-scheme: dark;
+  --bg: #080d16;
+  --surface: #101927;
+  --surface-soft: #142033;
+  --border: #26364b;
+  --text: #e7eef8;
+  --muted: #91a1b7;
+  --primary: #71a7ff;
+  --primary-soft: #172b49;
+  --green: #35c994;
+  --green-soft: #102e2a;
+  --red: #ff7884;
+  --red-soft: #351c28;
+  --amber: #f0bd65;
+  --amber-soft: #352a1a;
+  --shadow: 0 14px 34px rgba(0,0,0,.22);
+}
+body { background:var(--bg)!important; color:var(--text)!important; }
+.sidebar { background:#0b1320!important; border-color:var(--border)!important; }
+.brand-mark { background:linear-gradient(145deg,#3479ef,#1749a8)!important; }
+.brand-caption,.sidebar-label,.sidebar-footer,.breadcrumb,.breadcrumb strong { color:#8394ab!important; }
+.nav-item { color:#a6b5c9!important; }
+.nav-item:hover { background:#152237!important; color:#fff!important; }
+.nav-item.active { color:#9cc2ff!important; background:#172b49!important; }
+.system-card { background:#101b2b!important; border-color:var(--border)!important; }
+.system-card strong { color:#e6eef9!important; }
+.topbar { background:rgba(11,19,32,.96)!important; border-color:var(--border)!important; }
+.page-heading { color:#f0f5fc!important; }
+.page-content { color:var(--text)!important; }
+.app-footer { border-color:var(--border)!important; color:#71839b!important; }
+.mode-switch { flex-wrap:wrap; gap:4px; background:#0a1422!important; border-color:var(--border)!important; }
+.mode-button { color:#9aabc1!important; padding:8px 10px!important; }
+.mode-button.selected { color:#d9e9ff!important; background:#1a3151!important; box-shadow:inset 0 0 0 1px #41699b!important; }
+.connection-pill { background:#101b2b!important; border-color:var(--border)!important; color:#b1c0d3!important; }
+.card,.kitt-zone-card,.kitt-learning-panel,.kitt-learning-metric,.kitt-account-summary>div,
+.kitt-performance-grid article,.kitt-quick-session,.kitt-quick-session-empty {
+  color:var(--text)!important; background:var(--surface)!important;
+  border-color:var(--border)!important; box-shadow:var(--shadow)!important;
+}
+.card h3,.kitt-zone-card h3,.kitt-account-summary strong,.kitt-performance-grid strong,
+.kitt-zone-table td,.kitt-learning-table td,.kitt-current-mode strong { color:#e4edf8!important; }
+.card-subtitle,.card p,.page-intro p,.kitt-zone-card p,.kitt-zone-content>p,
+.kitt-zone-header p,.kitt-small-note,.kitt-risk-row span,.kitt-account-summary span,
+.kitt-performance-grid span,.kitt-learning-metric span,.kitt-learning-metric small,
+.kitt-learning-definitions p,.kitt-learning-disclaimer { color:#98a9bf!important; }
+.eyebrow,.kitt-zone-eyebrow { color:#7fb0ff!important; }
+.kitt-zone-tabs { border-color:var(--border)!important; }
+.kitt-zone-tabs button { color:#a0b0c4!important; }
+.kitt-zone-tabs button.active { color:#d8e8ff!important; background:#1a3151!important; }
+.kitt-zone-card input,.kitt-zone-card select,.select,input,select,textarea {
+  color:#e8f0fb!important; background:#0b1422!important; border-color:#34465e!important;
+}
+.kitt-zone-card input::placeholder,input::placeholder { color:#71839b!important; }
+.kitt-zone-card button,.btn-primary { color:#f7fbff!important; background:#285eaa!important; }
+.kitt-zone-card button:hover,.btn-primary:hover { background:#3476cb!important; }
+.kitt-zone-table th,.kitt-learning-table th { color:#a9bad0!important; background:#152235!important; }
+.kitt-zone-table th,.kitt-zone-table td,.kitt-learning-table th,.kitt-learning-table td,
+.kitt-risk-row,.kitt-activity-item { border-color:#26364b!important; }
+.kitt-zone-table tbody tr:hover { background:#152235!important; }
+.kitt-current-mode,.kitt-quick-metrics>div,.kitt-activity-item pre { color:#dce8f7!important; background:#152235!important; }
+.kitt-quick-metrics span,.kitt-quick-session-heading span,.kitt-quick-target-note { color:#a0b0c4!important; }
+.kitt-quick-metrics strong { color:#e6effb!important; }
+.kitt-demo-tag,.pill.blue { color:#a9ceff!important; background:#172d4c!important; }
+.kitt-zone-message { color:#8ce0bd!important; background:#102d27!important; border-color:#245744!important; }
+.kitt-zone-message.error { color:#ff9da6!important; background:#351c28!important; border-color:#6b3442!important; }
+.notice,.kitt-quick-safety-note { color:#f0ca83!important; background:#302719!important; border-color:#594528!important; }
+.real-mode-banner { color:#f0ca83!important; background:#302719!important; border-color:#594528!important; }
+.pill { color:#b9c8db!important; background:#1a293c!important; }
+.pill.green { color:#7be0b6!important; background:#12362d!important; }
+.pill.red { color:#ff9ca5!important; background:#3b202a!important; }
+.pill.amber { color:#f1c777!important; background:#392d1b!important; }
+.empty-state { color:#dce8f7!important; background:#101927!important; border-color:var(--border)!important; }
+.chart-placeholder { background:#0c1625!important; border-color:var(--border)!important; }
+.kitt-table-wrap,.kitt-learning-table-wrap { border-color:var(--border)!important; }
+button:focus-visible,input:focus-visible,select:focus-visible { outline:2px solid #75aaff!important; outline-offset:2px; }
+@media (max-width:900px) {
+  .topbar { padding:14px 18px!important; }
+  .page-content { padding:22px 18px 34px!important; }
+  .topbar-right { flex-wrap:wrap; justify-content:flex-end; }
+}
+@media (max-width:650px) {
+  .mode-switch { max-width:100%; }
+  .mode-button { padding:7px 8px!important; font-size:9px!important; }
+  .topbar { align-items:flex-start!important; }
+  .topbar-right { align-items:flex-end!important; flex-direction:column; gap:8px!important; }
+}

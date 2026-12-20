@@ -62,19 +62,19 @@ class DemoQueueRequest(BaseModel):
     quantity_unit: Literal["UNITS", "LOTS"] = "UNITS"
     entry_price: float = Field(gt=0)
     stop_loss: float = Field(gt=0)
-    leverage: int = Field(ge=1, le=100)
+    leverage: int = Field(ge=1, le=1000)
     target_price: float | None = Field(default=None, gt=0)
 
 
 class DemoSetupDispatchRequest(BaseModel):
     quantity: float = Field(gt=0)
-    leverage: int = Field(ge=1, le=10)
+    leverage: int = Field(ge=1, le=1000)
     account_id: str | None = None
 
 
 class DemoBatchDispatchRequest(BaseModel):
     quantity: float = Field(gt=0)
-    leverage: int = Field(ge=1, le=10)
+    leverage: int = Field(ge=1, le=1000)
     account_id: str | None = None
     limit: int = Field(default=20, ge=1, le=100)
 
@@ -82,7 +82,7 @@ class DemoBatchDispatchRequest(BaseModel):
 class DemoSizingProfileRequest(BaseModel):
     account_id: str
     quantity: float = Field(default=0.01, gt=0, le=1.0)
-    leverage: int = Field(default=1, ge=1, le=10)
+    leverage: int = Field(default=1, ge=1, le=1000)
     max_concurrent_positions: int = Field(default=1, ge=1, le=5)
     max_setups_per_cycle: int = Field(default=5, ge=1, le=20)
     enabled: bool = False

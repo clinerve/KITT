@@ -106,6 +106,7 @@ def create_terminal_discovery(profile_id: str, identity: dict[str, Any]) -> dict
     paired = bind_profile_broker(
         profile_id, broker, account_id, replace_existing=False,
         server_name=server_name, terminal_id=terminal_id,
+        account_trade_mode=mode,
     )
     now_iso = _now().isoformat()
     audit_id = secrets.token_hex(24)
@@ -174,6 +175,7 @@ def approve_terminal_discovery(profile_id: str, request_id: str) -> dict[str, An
         profile_id, discovery["broker"], discovery["account_id"],
         replace_existing=False, server_name=discovery["server_name"],
         terminal_id=discovery["terminal_id"],
+        account_trade_mode=discovery["account_trade_mode"],
     )
     with get_connection() as db:
         changed = db.execute("""

@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <meta name="theme-color" content="#f5f7fb">
+  <meta name="theme-color" content="#080d16">
   <meta name="description" content="KITT market intelligence and simulated trading workspace">
   <title>KITT | Market Intelligence</title>
   <link rel="stylesheet" href="/static/v2/css/kitt.css">
@@ -13,6 +13,7 @@
     <link rel="stylesheet" href="/static/v2/css/feed-monitor.css">
     <link rel="stylesheet" href="/static/v2/css/orchestrator.css">
     <link rel="stylesheet" href="/static/v2/css/system-observability.css">
+    <link rel="stylesheet" href="/static/v2/css/terminal-theme.css">
 </head>
 <body>
   <div class="app-shell">
@@ -73,9 +74,10 @@
         </div>
 
         <div class="topbar-right">
-          <div class="mode-switch" aria-label="Environment mode">
-            <button class="mode-button selected" data-mode="demo">DEMO</button>
-            <button class="mode-button" data-mode="real" aria-label="LIVE account environment, not connected">LIVE</button>
+          <div class="mode-switch" aria-label="Trading profile">
+            <button class="mode-button selected" data-mode="demo" title="Internal KITT paper-trading account">DEMO</button>
+            <button class="mode-button" data-mode="demo-live" title="Broker-connected MT5 Demo account">DEMO LIVE</button>
+            <button class="mode-button" data-mode="real" aria-label="Real Live monitoring only">REAL LIVE</button>
           </div>
           <div class="connection-pill">
             <span class="status-dot neutral"></span>
@@ -85,8 +87,8 @@
       </header>
 
       <div class="real-mode-banner hidden" id="realModeBanner">
-        <strong>LIVE — MT5 CONNECTION REQUIRED.</strong>
-        <span>Pair a matching REAL MT5 account to use broker trading. Quick and Long entries require separate account-bound permissions, their own risk limits and their respective MQL5 Live switches. Generic Live order submission remains disabled.</span>
+        <strong>REAL LIVE — MONITORING ONLY.</strong>
+        <span>Real MT5 telemetry may be inspected, but real-money order creation and execution are disabled during validation. Use Demo Live for broker-connected execution tests.</span>
       </div>
 
       <section class="page-content" id="pageContent" aria-live="polite"></section>

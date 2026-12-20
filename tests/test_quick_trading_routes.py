@@ -301,7 +301,9 @@ def test_start_quick_session_enables_account_gated_broker_quick_execution(monkey
     })
     monkeypatch.setattr(quick_routes, "get_bridge_status", lambda profile_id: {
         "connected":True,"authenticated":True,"trading_allowed":True,
+        "account_snapshot_usable":True,
         "account_currency":"USD","account_trade_mode":"DEMO",
+        "demo_entry_armed":True,
         "broker":"HEADWAY","account_id":"demo-1","server":"Headway-Demo",
     })
     monkeypatch.setattr(quick_routes, "bind_quick_session_ownership", lambda session_id, profile_id: {

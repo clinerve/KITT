@@ -48,7 +48,7 @@ You can also compile manually:
 3. Compile it in MetaEditor. Resolve any compiler diagnostic before attaching.
 4. In MT5, open Tools -> Options -> Expert Advisors.
 5. Enable **Allow WebRequest for listed URL** and add the exact KITT base URL.
-   For the current local setup, add both `http://127.0.0.1:8000` (KITT API) and `http://127.0.0.1:8765` (local signer). For a remote KITT deployment, add the HTTPS API origin as well.
+   For the current local setup, add `http://127.0.0.1:8000` (KITT API) and the signer URL assigned to this profile (8765 for the default Demo Live profile; 8766 for the Real Live profile). For a remote KITT deployment, add the HTTPS API origin as well.
 6. Attach the EA to one chart. It can report both canonical symbols; the chart
    symbol does not change the two-instrument scope.
 
@@ -74,6 +74,27 @@ You can also compile manually:
 
 The EA rejects disconnected or unsupported broker accounts, unsafe timing values, and non-HTTPS remote API URLs. The local signer validates the active MT5 identity and signs only allowlisted bridge routes.
 
+## Separate Demo Live and Real Live terminal bindings
+
+KITT persists broker identity, authenticated heartbeat, positions, deal history and execution ownership by profile. The local signer must also be isolated per MT5 terminal. The signer now accepts an explicit profile, loopback port and terminal executable path, and verifies the SHA-256 terminal-data-path fingerprint reported by the EA on discovery, heartbeat and execution requests.
+
+- **Demo Live:** use profile ID `default`, signer port `8765`, and the MT5 Demo terminal executable. Keep `EnableDemoOrderExecution=false` until the supervised Demo execution test is explicitly approved.
+- **Real Live:** use profile ID `real-live`, signer port `8766`, and a separate MT5 terminal installation/data folder logged into the intended REAL account. Keep all execution inputs false. The signer itself refuses to sign execution routes from a REAL account, and the backend remains monitoring-only.
+
+Example PowerShell commands (replace the second terminal path with the actual separate installation):
+
+```powershell
+# Demo Live terminal
+.\bridge_agent\start-kitt-local.ps1 -ProfileId default -SignerPort 8765 -TerminalPath "C:\Program Files\MetaTrader 5\terminal64.exe"
+
+# Real Live terminal — separate installation and data folder
+.\bridge_agent\start-kitt-local.ps1 -ProfileId real-live -SignerPort 8766 -TerminalPath "D:\MT5-Real\terminal64.exe"
+```
+
+Run the launcher once for each profile. It reuses the same local KITT API and starts/reuses a distinct signer on each loopback port. In each terminal's EA inputs, set `ProfileId` to the matching profile and `AgentBaseUrl` to its signer URL. Do not point both signers at the same MT5 terminal executable/data folder: each profile must have its own terminal fingerprint and its own authenticated account. The backend pins the discovered account mode to the profile and rejects a later DEMO/REAL mode mismatch.
+
+A profile is not considered connected merely because its signer starts. It becomes paired only after the EA sends signed discovery from the selected terminal, and its account identity is verified against that profile's persisted binding.
+
 ## Remote connectivity model
 
 The EA initiates outbound HTTPS requests from the MT5 terminal to KITT. No
@@ -90,19 +111,20 @@ need to accept public internet connections.
   terminal.
 
 Do not expose a local HTTP API to the public internet. Use HTTPS for remote
-connectivity, a unique secret per profile/installation, firewall restrictions,
-and secret rotation after any suspected disclosure.
+connectivity, a unique high-entropy bridge secret per KITT installation, firewall
+restrictions, and secret rotation after any suspected disclosure. All profile
+signers in this local installation currently use the same bridge secret.
 
 ## Shared signal delivery and Demo execution command API
 
 The API now exposes two additional signed POST routes:
 
 - `/live-api/profiles/{profile_id}/bridge/signals/poll` with JSON
-  `{"limit":10}`. The limit is 1–20. The response contains account-scoped
+  `{"limit":10,"terminal_id":"<EA-generated terminal fingerprint>"}`. The limit is 1–20. The response contains account-scoped
   signals and a delivery count. A delivered signal is returned again until it
   is acknowledged, so a transient lost response does not silently lose it.
 - `/live-api/profiles/{profile_id}/bridge/signals/ack` with JSON
-  `{"signal_id":"...","outcome":"RECEIVED","reason":""}`. Outcomes are
+  `{"signal_id":"...","terminal_id":"<EA-generated terminal fingerprint>","outcome":"RECEIVED","reason":""}`. Outcomes are
   `RECEIVED` or `REJECTED`; acknowledgements are idempotent and scoped to
   the same profile.
 
