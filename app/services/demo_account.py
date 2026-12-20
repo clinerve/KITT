@@ -17,7 +17,7 @@ DATABASE_PATH = ROOT / "storage" / "kitt.db"
 SUPPORTED_SYMBOLS = {"EURUSD", "XAUUSD"}
 SUPPORTED_CURRENCIES = {"USD", "EUR", "GBP", "NGN"}
 
-DEFAULT_MAX_POSITION_RISK_PERCENT = 1.0
+DEFAULT_MAX_POSITION_RISK_PERCENT = 0.25
 DEFAULT_MAX_DRAWDOWN_PERCENT = 10.0
 DEMO_MAX_DAILY_LOSS_R = 3.0
 DEMO_MAX_OPEN_RISK_R = 2.0
@@ -256,9 +256,9 @@ def create_demo_account(
     if currency not in SUPPORTED_CURRENCIES:
         raise ValueError("Unsupported account currency.")
 
-    if not 1 <= leverage_ceiling <= 100:
+    if not 1 <= leverage_ceiling <= 1000:
         raise ValueError(
-            "Simulated leverage ceiling must be between 1 and 100."
+            "Simulated leverage ceiling must be between 1 and 1000."
         )
 
     if not 0.1 <= max_position_risk_percent <= 2.0:
