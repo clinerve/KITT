@@ -29,11 +29,11 @@ class CreateAccountRequest(BaseModel):
     )
     starting_balance: float = Field(gt=0, le=100000000)
     currency: str = "USD"
-    leverage_ceiling: int = Field(default=10, ge=1, le=100)
+    leverage_ceiling: int = Field(default=1000, ge=1, le=1000)
     max_position_risk_percent: float = Field(
-        default=1.0,
+        default=0.25,
         ge=0.1,
-        le=2.0,
+        le=0.25,
     )
     max_drawdown_percent: float = Field(
         default=10.0,
@@ -47,7 +47,7 @@ class OpenPositionRequest(BaseModel):
     direction: str
     quantity: float = Field(gt=0)
     entry_price: float = Field(gt=0)
-    leverage: int = Field(ge=1, le=100)
+    leverage: int = Field(ge=1, le=1000)
     stop_loss: float = Field(gt=0)
     target_price: float | None = Field(default=None, gt=0)
 
