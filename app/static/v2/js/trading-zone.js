@@ -349,10 +349,13 @@
                                 <option value="1">1:1</option>
                                 <option value="2">1:2</option>
                                 <option value="5">1:5</option>
-                                <option value="10" selected>1:10</option>
+                                <option value="10">1:10</option>
                                 <option value="20">1:20</option>
                                 <option value="50">1:50</option>
                                 <option value="100">1:100</option>
+                                <option value="200">1:200</option>
+                                <option value="500">1:500</option>
+                                <option value="1000" selected>1:1000</option>
                             </select>
                         </label>
 
@@ -899,7 +902,7 @@ async function historyView() {
             return "<p>Create a virtual demo account before configuring its sizing profile.</p>";
         }
         const profile = state.sizingProfile || {};
-        const leverageCeiling = Math.min(10, Number(state.account.leverage_ceiling || 1));
+        const leverageCeiling = Math.min(1000, Number(state.account.leverage_ceiling || 1));
         return `
             <div class="kitt-zone-card">
                 <h3>Persistent DEMO sizing profile</h3>
@@ -910,7 +913,7 @@ async function historyView() {
                     </label>
                     <label>Simulated leverage
                         <select name="leverage">
-                            ${Array.from({length: leverageCeiling}, (_, i) => i + 1).map(value => `<option value="${value}" ${Number(profile.leverage || 1) === value ? "selected" : ""}>1:${value}</option>`).join("")}
+                            ${[1, 2, 5, 10, 20, 50, 100, 200, 500, 1000].filter(value => value <= leverageCeiling).map(value => `<option value="${value}" ${Number(profile.leverage || 1) === value ? "selected" : ""}>1:${value}</option>`).join("")}
                         </select>
                     </label>
                     <label>Maximum concurrent virtual positions
