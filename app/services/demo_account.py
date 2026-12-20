@@ -17,7 +17,7 @@ DATABASE_PATH = ROOT / "storage" / "kitt.db"
 SUPPORTED_SYMBOLS = {"EURUSD", "XAUUSD"}
 SUPPORTED_CURRENCIES = {"USD", "EUR", "GBP", "NGN"}
 
-DEFAULT_MAX_POSITION_RISK_PERCENT = 1.0
+DEFAULT_MAX_POSITION_RISK_PERCENT = 0.25
 DEFAULT_MAX_DRAWDOWN_PERCENT = 10.0
 DEMO_MAX_DAILY_LOSS_R = 3.0
 DEMO_MAX_OPEN_RISK_R = 2.0
@@ -107,6 +107,12 @@ def initialise_demo_schema():
             UPDATE kitt_demo_accounts
             SET peak_equity = MAX(peak_equity, starting_balance)
             WHERE peak_equity < starting_balance
+        """)
+        # Enforce the current virtual-account risk ceiling for existing accounts too.
+        db.execute("""
+            UPDATE kitt_demo_accounts
+            SET max_position_risk_percent = 0.25
+            WHERE max_position_risk_percent > 0.25
         """)
 
         db.execute(
@@ -239,7 +245,7 @@ def create_demo_account(
     name: str,
     starting_balance: float,
     currency: str = "USD",
-    leverage_ceiling: int = 10,
+    leverage_ceiling: int = 1000,
     max_position_risk_percent: float = DEFAULT_MAX_POSITION_RISK_PERCENT,
     max_drawdown_percent: float = DEFAULT_MAX_DRAWDOWN_PERCENT,
 ):
@@ -256,14 +262,14 @@ def create_demo_account(
     if currency not in SUPPORTED_CURRENCIES:
         raise ValueError("Unsupported account currency.")
 
-    if not 1 <= leverage_ceiling <= 100:
+    if isinstance(leverage_ceiling, bool) or not isinstance(leverage_ceiling, int) or not 1 <= leverage_ceiling <= 1000:
         raise ValueError(
-            "Simulated leverage ceiling must be between 1 and 100."
+            "Simulated leverage ceiling must be an integer between 1 and 1000."
         )
 
-    if not 0.1 <= max_position_risk_percent <= 2.0:
+    if not math.isfinite(float(max_position_risk_percent)) or not 0.1 <= max_position_risk_percent <= 0.25:
         raise ValueError(
-            "Simulated position risk limit must be between 0.1% and 2%."
+            "Simulated position risk limit must be between 0.1% and 0.25%."
         )
 
     if not 1 <= max_drawdown_percent <= 10:
@@ -532,8 +538,8 @@ def open_simulated_position(
         contract_size, contract_size_source = 1.0, "UNIT_QUANTITY"
     effective_quantity = float(quantity) * contract_size
 
-    if not isinstance(leverage, int) or leverage < 1:
-        raise ValueError("Leverage must be a positive integer.")
+    if isinstance(leverage, bool) or not isinstance(leverage, int) or not 1 <= leverage <= 1000:
+        raise ValueError("Leverage must be an integer between 1 and 1000.")
     if quick_session_id is not None and (
         not isinstance(quick_session_id, str) or not quick_session_id.strip()
     ):
