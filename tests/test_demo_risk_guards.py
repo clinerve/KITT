@@ -10,8 +10,8 @@ def demo_db(tmp_path, monkeypatch):
     return demo_account.create_demo_account(
         "Risk Guard Demo",
         10_000,
-        leverage_ceiling=10,
-        max_position_risk_percent=1.0,
+        leverage_ceiling=1000,
+        max_position_risk_percent=0.25,
         max_drawdown_percent=10.0,
     )
 
@@ -21,7 +21,7 @@ def _open_small_position(account_id):
         account_id=account_id,
         symbol="EURUSD",
         direction="BUY",
-        quantity=1_000,
+        quantity=250,
         entry_price=1.1,
         leverage=1,
         stop_loss=1.0,
@@ -65,7 +65,7 @@ def test_demo_drawdown_guard_tracks_peak_equity_and_blocks_entries(demo_db):
 def test_demo_mark_updates_peak_equity_for_intraday_high_water_mark(demo_db):
     position = demo_account.open_simulated_position(
         account_id=demo_db["id"], symbol="EURUSD", direction="BUY",
-        quantity=10_000, entry_price=1.1, leverage=10, stop_loss=1.09,
+        quantity=10_000, entry_price=1.1, leverage=10, stop_loss=1.0975,
         target_price=1.2,
     )
     demo_account.mark_simulated_position(position["position_id"], 1.2)
@@ -89,3 +89,32 @@ def test_demo_aggregate_open_stop_risk_is_capped_at_two_r(demo_db):
 
     with pytest.raises(ValueError, match="aggregate open stop exposure"):
         _open_small_position(account_id)
+
+
+
+def test_virtual_demo_accepts_1_to_1000_leverage_with_risk_below_quarter_percent(demo_db):
+    account = demo_account.get_account(demo_db["id"])
+    assert account["leverage_ceiling"] == 1000
+    assert account["max_position_risk_percent"] == pytest.approx(0.25)
+
+    position = demo_account.open_simulated_position(
+        account_id=demo_db["id"],
+        symbol="XAUUSD",
+        direction="BUY",
+        quantity=1,
+        quantity_unit="UNITS",
+        entry_price=2000.0,
+        leverage=1000,
+        stop_loss=1999.75,
+        target_price=2001.0,
+    )
+    assert position["position"]["leverage"] == 1000
+
+
+def test_virtual_demo_rejects_risk_setting_above_quarter_percent(tmp_path, monkeypatch):
+    monkeypatch.setattr(demo_account, "DATABASE_PATH", tmp_path / "demo-risk-limit.db")
+    with pytest.raises(ValueError, match="0.1% and 0.25%"):
+        demo_account.create_demo_account(
+            "Unsafe Risk Demo", 10_000, leverage_ceiling=1000,
+            max_position_risk_percent=0.26,
+        )
