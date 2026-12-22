@@ -238,13 +238,13 @@ def test_account_environments_share_intelligence_but_keep_live_disconnected():
     assert environments["DEMO"]["available"] is True
     assert environments["LIVE"]["available"] is True
     assert environments["LIVE"]["selectable"] is True
-    assert environments["LIVE"]["trading_capability_enabled"] is False
+    assert environments["LIVE"]["trading_capability_enabled"] is True
     assert environments["LIVE"]["execution_ready"] is False
-    assert environments["LIVE"]["connection_status"] == "TELEMETRY_ONLY"
+    assert environments["LIVE"]["connection_status"] == "MT5_CONNECTION_REQUIRED"
+    assert environments["LIVE"]["account_type"] == "MT5_ACCOUNT_MODE_DISCOVERED"
+    assert environments["LIVE"]["profile_id"] == "default"
     assert environments["LIVE"]["broker_orders_enabled"] is False
-    assert environments["DEMO_LIVE"]["account_type"] == "BROKER_DEMO_ACCOUNT"
-    assert environments["DEMO_LIVE"]["trading_capability_enabled"] is True
-    assert environments["DEMO_LIVE"]["broker_orders_enabled"] is False
+    assert "DEMO_LIVE" not in environments
 
 
 
