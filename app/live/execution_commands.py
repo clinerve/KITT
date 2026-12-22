@@ -411,17 +411,17 @@ def _create_for_signal(profile_id: str, signal: dict[str, Any], risk_percent: fl
     binding = get_profile_broker(profile_id)
     bridge = get_bridge_status(profile_id)
     if not _execution_terminal(profile_id, binding, bridge):
-        raise ValueError("A matching authenticated Headway/Exness Demo MT5 terminal is required; Real-account execution is disabled.")
+        raise ValueError("A matching authenticated MT5 terminal and the correct account-mode strategy permission are required.")
     if signal["state"] != "ACKNOWLEDGED":
         raise ValueError("The terminal must acknowledge the approved signal before execution is queued.")
     if signal["broker"] != binding.get("broker") or str(signal["account_id"]) != str(binding.get("account_id")):
-        raise ValueError("Signal broker/account no longer matches the selected Demo account.")
+        raise ValueError("Signal broker/account no longer matches the selected MT5 account.")
     lifecycle = get_setup_lifecycle(signal["setup_id"])
     if str((lifecycle or {}).get("status") or "").upper() not in {"PENDING", "ACTIVE"}:
         raise ValueError("Setup lifecycle is no longer eligible for execution.")
     instrument = next((x for x in bridge.get("instruments", []) if x.get("symbol") == signal["symbol"]), None)
     if not isinstance(instrument, dict) or instrument.get("quote_usable") is not True:
-        raise ValueError("A fresh usable quote is required before Demo execution.")
+        raise ValueError("A fresh usable quote is required before MT5 execution.")
     bid, ask = float(instrument["bid"]), float(instrument["ask"])
     if signal["direction"] == "BUY" and bid <= float(signal["stop_loss"]):
         raise ValueError("BUY stop-loss has already been crossed.")
@@ -1356,7 +1356,7 @@ def queue_demo_position_management(
     owner_strategy: str = "QUICK",
     long_account_id: str | None = None,
 ) -> dict[str, Any]:
-    """Queue a tightly validated Demo position modify/close command."""
+    """Queue a tightly validated MT5 position modify/close command."""
     _require_broker_commands_enabled()
     if action not in {"MODIFY", "CLOSE"}:
         raise ValueError("Position action must be MODIFY or CLOSE.")
