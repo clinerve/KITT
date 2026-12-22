@@ -1321,3 +1321,97 @@ def test_live_modify_remains_queueable_after_all_entry_permissions_are_off(comma
     assert queued["command_type"] == "MODIFY"
     assert queued["state"] == "QUEUED"
 
+
+
+def test_active_broker_quick_session_blocks_generic_untagged_signal_orders(
+    command_db, demo_account,
+):
+    with command_db() as db:
+        db.execute("""
+            CREATE TABLE quick_trading_sessions (
+                id TEXT PRIMARY KEY, account_id TEXT, execution_mode TEXT, status TEXT
+            )
+        """)
+        db.execute("""
+            CREATE TABLE quick_session_execution_ownership (
+                session_id TEXT PRIMARY KEY, profile_id TEXT
+            )
+        """)
+        db.execute(
+            "INSERT INTO quick_trading_sessions VALUES (?,?,?,?)",
+            ("quick-session-1", "broker:profile-a:12345", "BROKER_MONITOR_ONLY", "RUNNING"),
+        )
+        db.execute(
+            "INSERT INTO quick_session_execution_ownership VALUES (?,?)",
+            ("quick-session-1", "profile-a"),
+        )
+    result = commands.poll_demo_execution_commands("profile-a", terminal_id="terminal-a")
+    assert result["count"] == 0
+    with command_db() as db:
+        assert db.execute(
+            "SELECT COUNT(*) FROM mt5_execution_commands"
+        ).fetchone()[0] == 0
+
+
+def test_close_reconciliation_aggregates_partial_broker_deals_to_requested_volume(
+    command_db, demo_account,
+):
+    close_id = "11223344556677889900aabbccddeeff"
+    with command_db() as db:
+        db.execute(
+            "INSERT INTO mt5_execution_commands (command_id,profile_id,signal_id,broker,account_id,server_name,command_type,position_ticket,close_volume,position_magic,position_comment,symbol,direction,volume,entry_price,max_entry_deviation,stop_loss,take_profit,risk_percent,risk_cash,estimated_margin,state,expires_at,created_at,updated_at) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
+            (close_id,"profile-a","position:90002:"+close_id,"HEADWAY","12345","Headway-Demo","CLOSE","90002",0.10,123456,"KQABCDEF1234","EURUSD","BUY",0.10,1.1010,0,1.0990,1.1030,0,0,0,"UNKNOWN",(datetime.now(timezone.utc)+timedelta(minutes=1)).isoformat(),datetime.now(timezone.utc).isoformat(),datetime.now(timezone.utc).isoformat()),
+        )
+    deals = [
+        {"ticket":"deal-close-a","position_id":"90002","comment":"KQABCDEF1234:"+close_id[:12],"entry":"OUT","price":1.1010,"volume":0.05,"magic":123456},
+        {"ticket":"deal-close-b","position_id":"90002","comment":"KQABCDEF1234:"+close_id[:12],"entry":"OUT","price":1.1012,"volume":0.05,"magic":123456},
+    ]
+    result = commands.reconcile_demo_execution_commands(
+        "profile-a", broker="HEADWAY", account_id="12345",
+        server_name="Headway-Demo", positions=[], deals=deals,
+    )
+    assert result == {"matched": 1, "updated": 1}
+    with command_db() as db:
+        row = db.execute(
+            "SELECT state,filled_volume,fill_price FROM mt5_execution_commands WHERE command_id=?",
+            (close_id,),
+        ).fetchone()
+    assert row["state"] == "EXECUTED"
+    assert row["filled_volume"] == pytest.approx(0.10)
+    assert row["fill_price"] == pytest.approx(1.1011)
+
+
+def test_close_reconciliation_does_not_accept_insufficient_partial_fill(
+    command_db, demo_account,
+):
+    close_id = "22334455667788990011aabbccddeeff"
+    with command_db() as db:
+        db.execute(
+            "INSERT INTO mt5_execution_commands (command_id,profile_id,signal_id,broker,account_id,server_name,command_type,position_ticket,close_volume,position_magic,position_comment,symbol,direction,volume,entry_price,max_entry_deviation,stop_loss,take_profit,risk_percent,risk_cash,estimated_margin,state,expires_at,created_at,updated_at) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
+            (close_id,"profile-a","position:90003:"+close_id,"HEADWAY","12345","Headway-Demo","CLOSE","90003",0.10,123456,"KQABCDEF1234","EURUSD","BUY",0.10,1.1010,0,1.0990,1.1030,0,0,0,"UNKNOWN",(datetime.now(timezone.utc)+timedelta(minutes=1)).isoformat(),datetime.now(timezone.utc).isoformat(),datetime.now(timezone.utc).isoformat()),
+        )
+    result = commands.reconcile_demo_execution_commands(
+        "profile-a", broker="HEADWAY", account_id="12345",
+        server_name="Headway-Demo", positions=[], deals=[{
+            "ticket":"deal-close-partial","position_id":"90003",
+            "comment":"KQABCDEF1234:"+close_id[:12],
+            "entry":"OUT","price":1.1010,"volume":0.05,"magic":123456,
+        }],
+    )
+    assert result == {"matched": 1, "updated": 1}
+    with command_db() as db:
+        row = db.execute(
+            "SELECT state,filled_volume,fill_price,result_json FROM mt5_execution_commands WHERE command_id=?",
+            (close_id,),
+        ).fetchone()
+    assert row["state"] == "UNKNOWN"
+    assert row["filled_volume"] == pytest.approx(0.05)
+    assert row["fill_price"] == pytest.approx(1.1010)
+    assert json.loads(row["result_json"]) == {
+        "source":"BROKER_HEARTBEAT_RECONCILIATION",
+        "status":"PARTIAL_FILL_RECONCILIATION",
+        "requested_volume":0.10,
+        "observed_volume":0.05,
+        "remaining_volume":pytest.approx(0.05),
+        "reconciliation_required":True,
+    }
