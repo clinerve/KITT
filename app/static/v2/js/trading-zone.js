@@ -515,7 +515,7 @@
                 ? `<option value="VIRTUAL_DEMO" selected>Internal KITT paper account</option>`
                 : `<option value="" disabled selected>Create an internal Demo account first</option>`;
         }
-        const realAccountReady = brokerIdentityVerified && bridgeMode === "REAL";
+        const realAccountReady = brokerReady && bridgeMode === "REAL";
         let livePermission = { armed: false, configured_armed: false };
         if (realAccountReady) {
             try {
