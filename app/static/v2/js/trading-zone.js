@@ -184,17 +184,24 @@
         hideMessage();
 
         try {
-            const [accountResult, controlResult] = await Promise.all([
-                window.KITTApi.getCurrentDemoAccount({ noCache: true }),
-                window.KITTApi.getControlMode({ noCache: true })
-            ]);
-
-            state.account = accountResult.account || null;
-            state.metrics = accountResult.metrics || null;
+            const selectedMode = document.querySelector(".mode-button.selected")?.dataset.mode || "demo";
+            const controlResult = await window.KITTApi.getControlMode({ noCache: true });
             state.control = controlResult.control || null;
-            state.sizingProfile = state.account
-                ? (await api(`/control-api/demo-sizing-profile/${encodeURIComponent(state.account.id)}`)).profile
-                : null;
+            if (selectedMode === "live") {
+                const bridgeResult = await api(liveProfilePath("bridge/status"), { noCache: true });
+                state.bridge = bridgeResult.bridge || null;
+                state.account = null;
+                state.metrics = null;
+                state.sizingProfile = null;
+            } else {
+                const accountResult = await window.KITTApi.getCurrentDemoAccount({ noCache: true });
+                state.account = accountResult.account || null;
+                state.metrics = accountResult.metrics || null;
+                state.bridge = null;
+                state.sizingProfile = state.account
+                    ? (await api(`/control-api/demo-sizing-profile/${encodeURIComponent(state.account.id)}`)).profile
+                    : null;
+            }
 
             await renderTab();
 
