@@ -381,8 +381,8 @@ def get_bridge_status(profile_id: str) -> dict[str, Any]:
     result["deal_history_truncated"] = bool(market_snapshot.get("deal_history_truncated", False))
     result["deal_history_audit_truncated"] = bool(market_snapshot.get("deal_history_audit_truncated", True))
     result["deal_history_audit_lookback_hours"] = int(market_snapshot.get("deal_history_audit_lookback_hours", 0) or 0)
-    # Effective permission is fail-closed: legacy/missing telemetry, stale heartbeats,
-    # identity mismatches, non-Demo accounts, and terminal trade-permission blocks disarm it.
+    # Effective EA capability is fail-closed: missing telemetry, stale heartbeats,
+    # identity mismatches, account-mode mismatches and terminal trade-permission blocks clear it.
     result["demo_entry_switch_reported"] = bool(market_snapshot.get("demo_entry_switch_reported", False))
     result["live_entry_switch_reported"] = bool(market_snapshot.get("live_entry_switch_reported", False))
     result["live_long_entry_switch_reported"] = bool(market_snapshot.get("live_long_entry_switch_reported", False))
@@ -455,7 +455,7 @@ def get_bridge_status(profile_id: str) -> dict[str, Any]:
                                 if not identity_matches else
                                 "Bridge heartbeat is stale; MT5 trading operations are blocked."
                                 if not fresh else
-                                "Telemetry is current; order execution still requires the account-mode and Quick permission gates.")
+                                "Telemetry is current; order execution still requires the account-mode and strategy permission gates.")
     if not identity_matches:
         result["status"] = "PROFILE_BINDING_MISMATCH"
         result["authenticated"] = False
