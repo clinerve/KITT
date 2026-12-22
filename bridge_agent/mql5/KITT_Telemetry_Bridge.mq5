@@ -1,11 +1,11 @@
 //+------------------------------------------------------------------+
 //| KITT_Telemetry_Bridge.mq5                                        |
-//| MT5 -> KITT authenticated telemetry and guarded Quick execution    |
-//| All broker order execution is disabled by default.                 |
+//| MT5 -> KITT authenticated telemetry and account-mode execution     |
+//| Backend strategy permissions and EA account checks gate entries.   |
 //+------------------------------------------------------------------+
 #property strict
 #property version   "1.00"
-#property description "KITT authenticated telemetry; broker execution disabled by default."
+#property description "KITT authenticated telemetry and account-mode execution with backend permissions."
 
 input string ApiBaseUrl = "http://127.0.0.1:8000";
 input string ProfileId = "default";
