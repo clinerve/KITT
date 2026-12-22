@@ -591,7 +591,7 @@ def test_quick_entry_is_delivered_on_live_only_after_explicit_arm(command_db, de
     assert command["state"] == "QUEUED"
     delivered = commands.poll_demo_execution_commands("profile-a", terminal_id="terminal-live")
     assert delivered["count"] == 1
-    assert delivered["live_quick_order_submission_enabled"] is True
+    assert delivered["live_order_submission_enabled"] is True
     assert delivered["commands"][0]["quick_session_id"] == session["id"]
 
 
