@@ -141,9 +141,10 @@ def create_quick_session(account_id: str, payload: QuickSessionStartRequest):
         "session": session,
         "ownership": ownership,
         "account_mode": (bridge.get("account_trade_mode") if broker_session else "VIRTUAL_DEMO"),
-        "execution_enabled": broker_session,
-        "order_submission_enabled": demo_entry_authorized,
-        "position_closure_enabled": broker_session,
+        "execution_enabled": False,
+        "order_submission_enabled": False,
+        "position_closure_enabled": False,
+        "broker_commands_enabled": False,
         "demo_entry_armed": demo_entry_authorized,
         "live_quick_execution_armed": False,
         "message": (
@@ -200,7 +201,10 @@ def read_active_broker_quick_session(profile_id: str):
         "status": "success",
         "session": get_active_quick_session(account_key),
         "account_mode": get_bridge_status(profile_id).get("account_trade_mode", "UNKNOWN"),
-        "execution_enabled": True,
+        "execution_enabled": False,
+        "order_submission_enabled": False,
+        "position_closure_enabled": False,
+        "broker_commands_enabled": False,
     }
 
 
@@ -329,7 +333,8 @@ def execute_quick_session_signal(session_id: str, payload: QuickSessionEntryRequ
         "command": command,
         "quick_session_id": session_id,
         "account_mode": command.get("account_trade_mode", "BROKER_BOUND"),
-        "order_submission_enabled": True,
+        "order_submission_enabled": False,
+        "execution_blocker": "BROKER_COMMANDS_DISABLED_DURING_VALIDATION",
     }
 
 
@@ -344,4 +349,8 @@ def process_broker_quick_session(session_id: str):
         "status": "success",
         **result,
         "demo_only": False,
+        "execution_enabled": False,
+        "order_submission_enabled": False,
+        "position_closure_enabled": False,
+        "broker_commands_enabled": False,
     }
