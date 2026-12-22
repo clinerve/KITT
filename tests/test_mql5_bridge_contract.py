@@ -255,7 +255,7 @@ def test_execution_module_supports_verified_demo_and_real_account_modes():
     assert "return (demo_account || real_account) && account_identity && terminal_ready;" in source
     assert "ExpectedAccountLogin" in source
     assert "ExpectedServerName" in source
-    assert "Backend account-bound permissions remain required." in bridge_source
+    assert "Backend account-bound entry permissions remain required." in bridge_source
 
 def test_demo_execution_module_source_has_balanced_delimiters():
     source = (SOURCE.parent / "KITT_DemoExecution.mqh").read_text(encoding="utf-8")
