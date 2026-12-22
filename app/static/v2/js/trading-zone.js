@@ -555,9 +555,9 @@
     async function configurationView() {
         const mode = state.control?.mode || "MONITOR_ONLY";
         const selectedMode = document.querySelector(".mode-button.selected")?.dataset.mode || "demo";
-        const brokerDemo = selectedMode === "live" && String(bridge?.account_trade_mode || "").toUpperCase() === "DEMO";
-        const realLive = selectedMode === "live" && String(bridge?.account_trade_mode || "").toUpperCase() === "REAL";
-        const brokerWorkspace = brokerDemo || realLive;
+        const brokerDemo = selectedMode === "live" && String(state.bridge?.account_trade_mode || "").toUpperCase() === "DEMO";
+        const realLive = selectedMode === "live" && String(state.bridge?.account_trade_mode || "").toUpperCase() === "REAL";
+        const brokerWorkspace = selectedMode === "live";
         let activeSession = null;
         try {
             const active = brokerWorkspace
