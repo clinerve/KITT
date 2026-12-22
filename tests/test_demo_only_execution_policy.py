@@ -171,11 +171,11 @@ def test_real_mt5_account_cannot_poll_execution_commands(monkeypatch):
     monkeypatch.setattr(execution_commands, "get_profile_broker", lambda *_: binding)
     monkeypatch.setattr(execution_commands, "get_bridge_status", lambda *_: bridge)
 
-    try:
-        execution_commands.poll_demo_execution_commands(
-            "default", terminal_id="verified-real-terminal"
-        )
-    except ValueError as exc:
-        assert "Real-account execution is disabled" in str(exc)
-    else:
-        raise AssertionError("A REAL MT5 account must never receive execution commands.")
+    result = execution_commands.poll_demo_execution_commands(
+        "default", terminal_id="verified-real-terminal"
+    )
+    assert result["status"] == "blocked"
+    assert result["commands"] == []
+    assert result["count"] == 0
+    assert result["order_submission_enabled"] is False
+    assert result["position_management_enabled"] is False
