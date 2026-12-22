@@ -381,9 +381,13 @@ bool KITT_ExecuteDemoCommand(const string json)
       KITT_SendExecutionAck(id,"REJECTED","",0,0,0,"Quick command cannot use Long ownership tags.");
       return false;
    }
-   if(!KITT_ExecutionAllowed())
+   bool strategy_switch_allowed = KITT_ExecutionAllowed() &&
+      (owner_strategy != "LONG" ||
+       AccountInfoInteger(ACCOUNT_TRADE_MODE) != ACCOUNT_TRADE_MODE_REAL ||
+       EnableLiveLongExecution);
+   if(!strategy_switch_allowed)
    {
-      KITT_SendExecutionAck(id,"REJECTED","",0,0,0,"EA entry switch or account-mode permission is disabled.");
+      KITT_SendExecutionAck(id,"REJECTED","",0,0,0,"EA strategy switch or account-mode permission is disabled.");
       return false;
    }
    if((owner_strategy!="QUICK" && owner_strategy!="LONG") ||
