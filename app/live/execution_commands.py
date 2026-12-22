@@ -395,7 +395,6 @@ def _size_from_snapshot(
 
 
 def _create_for_signal(profile_id: str, signal: dict[str, Any], risk_percent: float) -> dict[str, Any]:
-    _require_broker_commands_enabled()
     binding = get_profile_broker(profile_id)
     bridge = get_bridge_status(profile_id)
     if not _execution_terminal(profile_id, binding, bridge):
@@ -515,7 +514,6 @@ def ensure_no_unowned_pending_open_commands(profile_id: str, account_id: str) ->
 
 def queue_quick_session_entry(profile_id: str, session_id: str, signal_id: str) -> dict[str, Any]:
     """Queue a session-owned Quick entry on Demo or an explicitly armed Live account."""
-    _require_broker_commands_enabled()
     from app.services.quick_session_ownership import (
         get_quick_session_ownership, identify_session_positions, reconcile_quick_session_pnl,
     )
@@ -1331,7 +1329,6 @@ def queue_demo_position_management(
     long_account_id: str | None = None,
 ) -> dict[str, Any]:
     """Queue a tightly validated Demo position modify/close command."""
-    _require_broker_commands_enabled()
     if action not in {"MODIFY", "CLOSE"}:
         raise ValueError("Position action must be MODIFY or CLOSE.")
     if owner_strategy not in {"QUICK", "LONG"}:
@@ -1482,7 +1479,6 @@ def queue_long_trading_entry(profile_id: str, signal_id: str) -> dict[str, Any]:
     )
     if not isinstance(signal_id, str) or not signal_id.strip() or len(signal_id) > 64:
         raise ValueError("A valid approved signal ID is required.")
-    _require_broker_commands_enabled()
     binding = get_profile_broker(profile_id)
     bridge = get_bridge_status(profile_id)
     ownership = get_long_trading_ownership(profile_id) or bind_long_trading_account(profile_id)
