@@ -903,7 +903,14 @@ def poll_demo_execution_commands(profile_id: str, *, terminal_id: str, limit: in
         "count": len(commands),
         "account_wide_risk": delivery_risk,
         "protective_stop_audit": protective_stop_audit,
-        "open_entry_delivery_blocked": not open_delivery_allowed,
+        "open_entry_delivery_blocked": not (
+            open_delivery_allowed
+            and (demo_entry_authorized or (is_live and (live_armed or live_long_armed)))
+        ),
+        "position_management_enabled": True,
+        "order_submission_enabled": (
+            demo_entry_authorized or (is_live and (live_armed or live_long_armed))
+        ),
         "demo_order_submission_enabled": demo_entry_authorized,
         "demo_entry_armed": demo_entry_authorized,
         "live_quick_order_submission_enabled": is_live and live_armed,
