@@ -160,7 +160,8 @@ bool KITT_ManageDemoPosition(const string json,const string action)
    string expiry_date=StringSubstr(expiry,0,10);
    StringReplace(expiry_date,"-",".");
    datetime expires=StringToTime(expiry_date+" "+StringSubstr(expiry,11,5));
-   expires-=(TimeLocal()-TimeGMT());
+   // StringToTime parses the ISO UTC command expiry on the terminal's time basis.
+   // Do not subtract the local/GMT offset: expiry comparisons below use TimeGMT().
    ulong requested_ticket=(ulong)StringToInteger(ticket_text);
    long position_identifier=(long)StringToInteger(position_identifier_text);
    ulong ticket=0;
