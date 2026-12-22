@@ -11,7 +11,7 @@ bool KITT_ExecutionAllowed()
       EnableDemoOrderExecution &&
       (StringFind(server, "demo") >= 0 || StringFind(server, "trial") >= 0);
    bool real_ok = mode == ACCOUNT_TRADE_MODE_REAL &&
-      EnableLiveOrderExecution &&
+      (EnableLiveOrderExecution || EnableLiveLongExecution) &&
       StringFind(server, "demo") < 0 && StringFind(server, "trial") < 0;
    return (demo_ok || real_ok) &&
       TerminalInfoInteger(TERMINAL_CONNECTED) &&
@@ -382,9 +382,9 @@ bool KITT_ExecuteDemoCommand(const string json)
       return false;
    }
    bool strategy_switch_allowed = KITT_ExecutionAllowed() &&
-      (owner_strategy != "LONG" ||
-       AccountInfoInteger(ACCOUNT_TRADE_MODE) != ACCOUNT_TRADE_MODE_REAL ||
-       EnableLiveLongExecution);
+      (owner_strategy == "LONG"
+         ? (AccountInfoInteger(ACCOUNT_TRADE_MODE) != ACCOUNT_TRADE_MODE_REAL || EnableLiveLongExecution)
+         : (AccountInfoInteger(ACCOUNT_TRADE_MODE) != ACCOUNT_TRADE_MODE_REAL || EnableLiveOrderExecution));
    if(!strategy_switch_allowed)
    {
       KITT_SendExecutionAck(id,"REJECTED","",0,0,0,"EA strategy switch or account-mode permission is disabled.");
