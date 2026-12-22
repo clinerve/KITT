@@ -12,7 +12,8 @@ from app.db.database import get_connection
 from app.live.accounts import get_profile_broker
 from app.live.bridge import get_bridge_deal_history, get_bridge_status
 from app.live.execution_commands import (
-    _execution_terminal, queue_demo_position_management, queue_quick_session_entry,
+    BROKER_COMMANDS_ENABLED, _execution_terminal,
+    queue_demo_position_management, queue_quick_session_entry,
 )
 from app.services.quick_trading import (
     calculate_bridge_aware_volume, complete_quick_session,
@@ -356,6 +357,8 @@ def process_quick_broker_session(session_id: str) -> dict[str, Any]:
         bridge = get_bridge_status(ownership["profile_id"])
         positions = identify_session_positions(session_id, bridge)["owned_positions"]
         for position in positions:
+            if not BROKER_COMMANDS_ENABLED:
+                break
             ticket = str(position.get("ticket") or "")
             volume = float(position.get("volume") or 0)
             if not ticket or not math.isfinite(volume) or volume <= 0:
@@ -375,18 +378,23 @@ def process_quick_broker_session(session_id: str) -> dict[str, Any]:
                 "order_submission_enabled": False, "position_closure_enabled": True,
             }
         return {
-            "status": "closing_commands_queued" if queued else "closing_waiting",
+            "status": (
+                "closing_commands_queued" if queued
+                else "closing_execution_disabled" if not BROKER_COMMANDS_ENABLED
+                else "closing_waiting"
+            ),
             "session": session, "reconciliation": reconciliation,
             "close_commands": queued, "owned_positions_remaining": len(positions),
             "all_session_positions_closed": False,
-            "order_submission_enabled": False, "position_closure_enabled": True,
+            "order_submission_enabled": False,
+            "position_closure_enabled": bool(BROKER_COMMANDS_ENABLED),
         }
     ownership = get_quick_session_ownership(session_id)
     if ownership is None:
         raise ValueError("Quick Trading session has no persisted broker ownership identity.")
     binding = get_profile_broker(ownership["profile_id"])
     bridge = get_bridge_status(ownership["profile_id"])
-    entry_authorized = _execution_terminal(ownership["profile_id"], binding, bridge)
+    entry_authorized = BROKER_COMMANDS_ENABLED and _execution_terminal(ownership["profile_id"], binding, bridge)
     now_iso = datetime.now(timezone.utc).isoformat()
     with get_connection() as db:
         candidates = db.execute("""
@@ -412,7 +420,11 @@ def process_quick_broker_session(session_id: str) -> dict[str, Any]:
         "reconciliation": reconciliation, "close_commands": [],
         "entry_commands": entry_commands,
         "order_submission_enabled": entry_authorized,
-        "position_closure_enabled": True,
+        "position_closure_enabled": bool(BROKER_COMMANDS_ENABLED),
+        "execution_blocker": (
+            None if BROKER_COMMANDS_ENABLED
+            else "BROKER_COMMANDS_DISABLED_DURING_VALIDATION"
+        ),
     }
 
 
@@ -506,7 +518,7 @@ def process_active_quick_broker_sessions() -> dict[str, Any]:
         "sessions_completed": sum(item.get("status") == "completed" for item in results),
         "results": results,
         "order_submission_enabled": False,
-        "demo_position_management_enabled": True,
+        "demo_position_management_enabled": bool(BROKER_COMMANDS_ENABLED),
     }
 
 
