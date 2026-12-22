@@ -215,18 +215,20 @@ def list_account_environments():
                 "profile_id": "default",
                 "binding_scope": "SINGLE_PROFILE_BOUND_MT5_TERMINAL",
                 "trading_capability_enabled": True,
+                "execution_capable": True,
                 "execution_ready": False,
                 "capabilities": [
                     "broker_account_overview", "market_data", "positions",
                     "history", "quick_trading", "long_trading",
                     "account_bound_risk_controls", "research", "training",
                 ],
-                "broker_orders_enabled": False,
+                "broker_orders_enabled": True,
+                "account_mode_authoritative": "MT5",
                 "reason": (
-                    "KITT Live uses the single authenticated MT5 terminal. "
-                    "The terminal-reported account mode (DEMO or REAL) is displayed "
-                    "inside this workspace; broker order creation and delivery remain "
-                    "disabled during validation."
+                    "KITT Live uses one authenticated MT5 terminal. Its verified "
+                    "account mode (DEMO or REAL) determines the applicable execution "
+                    "permission. DEMO and REAL accounts use this same workspace; "
+                    "new entries still require account-bound strategy authorization."
                 ),
             },
         ],
