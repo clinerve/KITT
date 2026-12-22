@@ -24,7 +24,7 @@ def test_position_management_queue_is_blocked_before_broker_or_database_access()
 
 def test_long_entry_queue_is_blocked_before_broker_or_database_access():
     with pytest.raises(ValueError, match="disabled during KITT validation"):
-        execution_commands.queue_long_trading_entry("default", "long-account", "signal-1")
+        execution_commands.queue_long_trading_entry("default", "signal-1")
 
 
 def test_mt5_command_poll_returns_empty_without_leasing_commands():
