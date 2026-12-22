@@ -119,7 +119,10 @@ def read_live_quick_execution_permission(
             (profile_id,),
         ).fetchone()
     bridge = bridge or get_bridge_status(profile_id)
-    terminal_ready = _live_terminal(binding, bridge)
+    terminal_ready = (
+        _live_terminal(binding, bridge)
+        and bridge.get("live_entry_capable") is True
+    )
     if row is None:
         return {"profile_id": profile_id, "armed": False, "risk_percent": 0.25,
                 "account_mode": bridge.get("account_trade_mode", "UNKNOWN"),
@@ -166,8 +169,8 @@ def arm_live_quick_execution(
         raise ValueError("Live Quick risk must be between 0.01% and 0.25% per position.")
     binding = get_profile_broker(profile_id)
     bridge = get_bridge_status(profile_id)
-    if not _live_terminal(binding, bridge):
-        raise ValueError("Live Quick permission requires a fresh authenticated REAL MT5 account on the selected broker binding.")
+    if not _live_terminal(binding, bridge) or bridge.get("live_entry_capable") is not True:
+        raise ValueError("Live Quick permission requires a fresh authenticated REAL MT5 account and its EA REAL Quick switch.")
     now = _now().isoformat()
     with get_connection() as db:
         db.execute("""
