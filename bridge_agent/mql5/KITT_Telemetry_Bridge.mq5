@@ -1822,7 +1822,7 @@ int OnInit()
    g_signal_poll_path = "/live-api/profiles/" + ProfileId + "/bridge/signals/poll";
    // One-second scheduler keeps command/signal polling independent from telemetry cadence.
    EventSetTimer(1);
-   PrintFormat("KITT MT5 connector initialized. Telemetry is active. DEMO execution=%s; REAL execution capability=%s; REAL Long capability=%s. Backend account-bound permissions remain required.", EnableDemoOrderExecution ? "ON" : "OFF", EnableLiveOrderExecution ? "ON" : "OFF", EnableLiveLongExecution ? "ON" : "OFF");
+   PrintFormat("KITT MT5 connector initialized. Telemetry is active. DEMO entry=%s; REAL Quick=%s; REAL Long=%s; DEMO management=%s; REAL management=%s. Backend account-bound entry permissions remain required.", EnableDemoOrderExecution ? "ON" : "OFF", EnableLiveOrderExecution ? "ON" : "OFF", EnableLiveLongExecution ? "ON" : "OFF", EnableDemoPositionManagement ? "ON" : "OFF", EnableLivePositionManagement ? "ON" : "OFF");
    return INIT_SUCCEEDED;
 }
 
