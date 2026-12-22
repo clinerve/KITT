@@ -232,7 +232,7 @@
         const mode = String(bridge?.account_trade_mode || "UNKNOWN").toUpperCase();
         const modeLabel = bridgeUnavailable ? "MODE UNAVAILABLE"
             : mode === "DEMO" ? "BROKER DEMO"
-            : mode === "LIVE" ? "REAL ACCOUNT"
+            : mode === "REAL" ? "REAL ACCOUNT"
             : mode === "CONTEST" ? "CONTEST ACCOUNT" : "MODE UNKNOWN";
         const status = bindingUnavailable ? "BINDING STATUS UNAVAILABLE"
             : !paired ? "NOT PAIRED"
