@@ -250,6 +250,9 @@ def test_execution_module_supports_verified_demo_and_real_account_modes():
     assert "bool KITT_PositionManagementAllowed()" in source
     assert "return KITT_ExecutionAllowed();" in source
     assert "EnableLiveLongExecution" in source
+    assert "EnableDemoPositionManagement" in source
+    assert "EnableLivePositionManagement" in source
+    assert "return (demo_account || real_account) && account_identity && terminal_ready;" in source
     assert "ExpectedAccountLogin" in source
     assert "ExpectedServerName" in source
     assert "Backend account-bound permissions remain required." in bridge_source
