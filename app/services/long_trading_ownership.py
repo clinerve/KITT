@@ -14,6 +14,7 @@ from typing import Any
 from app.db.database import get_connection
 from app.live.accounts import get_profile_broker
 from app.live.bridge import get_bridge_status
+from app.live.signal_delivery import _matching_terminal
 
 MAX_MT5_MAGIC = 2_147_483_647
 DEFAULT_RISK_PERCENT = 0.25
@@ -322,6 +323,19 @@ def read_long_trading_activation(profile_id: str) -> dict[str, Any]:
             "account_mode": mode or None, "reason": reason}
 
 
+def _verified_real_terminal(binding: dict[str, Any], bridge: dict[str, Any]) -> bool:
+    server = str(bridge.get("server") or "").strip().casefold()
+    return (
+        _matching_terminal(binding, bridge)
+        and bridge.get("account_trade_mode") == "REAL"
+        and bool(server)
+        and "demo" not in server
+        and "trial" not in server
+        and bridge.get("account_snapshot_usable") is True
+        and bridge.get("trading_allowed") is True
+    )
+
+
 def read_live_long_execution_permission(profile_id: str) -> dict[str, Any]:
     initialise_long_trading_schema()
     binding = get_profile_broker(profile_id)
@@ -332,25 +346,25 @@ def read_live_long_execution_permission(profile_id: str) -> dict[str, Any]:
     identity_ok = bool(binding and row and row["broker"] == binding.get("broker")
         and str(row["account_id"]) == str(binding.get("account_id") or "")
         and str(row["server_name"]).casefold() == str(binding.get("server_name") or "").casefold())
-    # Real-account order execution is disabled. MT5 remains the only account
-    # gateway, but REAL terminals are telemetry-only and never command-enabled.
-    real_terminal = False
-    armed = False
-    if row and row["armed"] and (
-        not identity_ok or bridge.get("account_trade_mode") in {"DEMO", "CONTEST", "REAL"}
-    ):
+    terminal_ready = bool(binding and _verified_real_terminal(binding, bridge))
+    configured_armed = bool(row and row["armed"] and identity_ok)
+    if row and row["armed"] and (not identity_ok or not terminal_ready):
         with get_connection() as db:
             db.execute("UPDATE live_long_execution_permissions SET armed=0,updated_at=? WHERE profile_id=?",
                        (_now(), profile_id))
-    return {"profile_id": profile_id, "armed": armed,
-            "configured_armed": False,
-            "terminal_ready": bool(real_terminal),
+        configured_armed = False
+    return {"profile_id": profile_id,
+            "armed": bool(configured_armed and terminal_ready),
+            "configured_armed": configured_armed,
+            "terminal_ready": terminal_ready,
             "risk_percent": float(row["risk_percent"]) if row else DEFAULT_RISK_PERCENT,
             "account_mode": bridge.get("account_trade_mode", "UNKNOWN")}
 
 
 def arm_live_long_execution(profile_id: str, *, armed: bool, risk_percent: float = 0.25) -> dict[str, Any]:
     initialise_long_trading_schema()
+    if not isinstance(armed, bool):
+        raise ValueError("Long Live permission must be a boolean.")
     if not armed:
         with get_connection() as db:
             db.execute("UPDATE live_long_execution_permissions SET armed=0,updated_at=? WHERE profile_id=?",
@@ -358,15 +372,37 @@ def arm_live_long_execution(profile_id: str, *, armed: bool, risk_percent: float
             table = db.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='mt5_execution_commands'").fetchone()
             if table:
                 db.execute("""UPDATE mt5_execution_commands SET state='EXPIRED',updated_at=?,
-                    result_json='{"reason":"Long Real permission is disabled"}'
+                    result_json='{"reason":"Long REAL permission is disarmed"}'
                     WHERE profile_id=? AND long_account_id IS NOT NULL AND owner_strategy='LONG'
                     AND command_type='OPEN' AND state='QUEUED'""", (_now(), profile_id))
                 db.execute("""UPDATE mt5_execution_commands SET state='UNKNOWN',updated_at=?,
-                    result_json='{"reason":"Long Real permission is disabled","reconciliation_required":true}'
+                    result_json='{"reason":"Long REAL permission is disarmed","reconciliation_required":true}'
                     WHERE profile_id=? AND long_account_id IS NOT NULL AND owner_strategy='LONG'
                     AND command_type='OPEN' AND state='DELIVERED'""", (_now(), profile_id))
         return read_live_long_execution_permission(profile_id)
-    raise ValueError("Real-account execution is disabled; Live Long permissions cannot be armed.")
+    if isinstance(risk_percent, bool) or not math.isfinite(float(risk_percent)) or not 0.01 <= float(risk_percent) <= 0.25:
+        raise ValueError("Live Long risk must be between 0.01% and 0.25% per position.")
+    binding = get_profile_broker(profile_id)
+    bridge = get_bridge_status(profile_id)
+    if not _verified_real_terminal(binding, bridge):
+        raise ValueError("Live Long permission requires a fresh authenticated REAL MT5 account on the selected broker binding.")
+    now = _now()
+    with get_connection() as db:
+        db.execute("""
+            INSERT INTO live_long_execution_permissions
+                (profile_id,broker,account_id,server_name,armed,risk_percent,armed_at,updated_at)
+            VALUES (?,?,?,?,1,?,?,?)
+            ON CONFLICT(profile_id) DO UPDATE SET
+                broker=excluded.broker, account_id=excluded.account_id,
+                server_name=excluded.server_name, armed=1,
+                risk_percent=excluded.risk_percent, armed_at=excluded.armed_at,
+                updated_at=excluded.updated_at
+        """, (profile_id, binding["broker"], str(binding["account_id"]),
+              str(binding["server_name"]), float(risk_percent), now, now))
+    return {"profile_id": profile_id, "broker": binding["broker"],
+            "account_id": str(binding["account_id"]), "server_name": binding["server_name"],
+            "armed": True, "configured_armed": True, "terminal_ready": True,
+            "account_mode": "REAL", "risk_percent": float(risk_percent), "armed_at": now}
 
 
 def identify_long_positions(profile_id: str, bridge_snapshot: dict[str, Any]) -> dict[str, Any]:
