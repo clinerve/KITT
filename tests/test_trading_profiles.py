@@ -11,28 +11,28 @@ def environment_db(tmp_path, monkeypatch):
     monkeypatch.setattr(trading_control, "DATABASE_PATH", tmp_path / "environment.sqlite3")
 
 
-def test_three_account_environments_are_distinct_and_truthful(environment_db):
+def test_two_workspaces_keep_virtual_demo_isolated_from_one_mt5_live_terminal(environment_db):
     contract = trading_control.list_account_environments()
     environments = {item["id"]: item for item in contract["environments"]}
 
-    assert set(environments) == {"DEMO", "DEMO_LIVE", "LIVE"}
-    assert environments["DEMO"]["account_type"] == "VIRTUAL"
-    assert environments["DEMO_LIVE"]["account_type"] == "BROKER_DEMO_ACCOUNT"
-    assert environments["LIVE"]["account_type"] == "REAL_BROKER_ACCOUNT"
+    assert set(environments) == {"DEMO", "LIVE"}
+    assert environments["DEMO"]["account_type"] == "KITT_VIRTUAL_ACCOUNT"
+    assert environments["LIVE"]["account_type"] == "MT5_ACCOUNT_MODE_DISCOVERED"
     assert environments["LIVE"]["broker_orders_enabled"] is False
     assert environments["DEMO"]["binding_scope"] == "INTERNAL_VIRTUAL_LEDGER"
-    assert environments["DEMO_LIVE"]["binding_scope"] == "PROFILE_BOUND_MT5_TERMINAL"
-    assert environments["LIVE"]["binding_scope"] == "PROFILE_BOUND_MT5_TERMINAL"
+    assert environments["LIVE"]["binding_scope"] == "SINGLE_PROFILE_BOUND_MT5_TERMINAL"
+    assert environments["LIVE"]["profile_id"] == "default"
     assert contract["virtual_demo_isolated_from_broker"] is True
-    assert contract["broker_demo_real_bindings_separate"] is True
-    assert contract["broker_binding_model"] == "PROFILE_SCOPED_MT5_TERMINALS"
-    assert environments["LIVE"]["trading_capability_enabled"] is False
+    assert contract["broker_demo_real_bindings_separate"] is False
+    assert contract["broker_binding_model"] == "SINGLE_PROFILE_MT5_TERMINAL"
+    assert environments["LIVE"]["trading_capability_enabled"] is True
+    assert environments["LIVE"]["execution_ready"] is False
 
 
-def test_demo_live_environment_selection_persists(environment_db):
-    result = trading_control.select_account_environment("DEMO_LIVE", "test")
-    assert result["selected_environment"] == "DEMO_LIVE"
-    assert trading_control.list_account_environments()["selected_environment"] == "DEMO_LIVE"
+def test_live_environment_selection_persists(environment_db):
+    result = trading_control.select_account_environment("LIVE", "test")
+    assert result["selected_environment"] == "LIVE"
+    assert trading_control.list_account_environments()["selected_environment"] == "LIVE"
 
 
 @pytest.mark.parametrize("invalid", ["REAL", "PAPER", "", None])
@@ -81,7 +81,7 @@ def _broker_demo(monkeypatch, *, mode="DEMO", demo_entry_armed=True):
     return bridge
 
 
-def test_broker_demo_quick_session_requires_authenticated_ea_switch(monkeypatch):
+def test_broker_demo_quick_monitor_does_not_require_ea_execution_switch(monkeypatch):
     _broker_demo(monkeypatch, demo_entry_armed=False)
     payload = QuickSessionStartRequest(
         profit_target=10,
@@ -89,14 +89,14 @@ def test_broker_demo_quick_session_requires_authenticated_ea_switch(monkeypatch)
         profile_id="default",
     )
 
-    with pytest.raises(HTTPException) as error:
-        quick_routes.create_quick_session("6475712", payload)
+    result = quick_routes.create_quick_session("6475712", payload)
+    assert result["account_mode"] == "DEMO"
+    assert result["execution_enabled"] is False
+    assert result["order_submission_enabled"] is False
+    assert result["position_closure_enabled"] is False
 
-    assert error.value.status_code == 409
-    assert "EA Demo entry switch" in error.value.detail
 
-
-def test_broker_demo_quick_session_reports_execution_gate_truthfully(monkeypatch):
+def test_broker_demo_quick_session_reports_validation_gate_truthfully(monkeypatch):
     _broker_demo(monkeypatch, demo_entry_armed=True)
     payload = QuickSessionStartRequest(
         profit_target=10,
@@ -107,9 +107,11 @@ def test_broker_demo_quick_session_reports_execution_gate_truthfully(monkeypatch
     result = quick_routes.create_quick_session("6475712", payload)
 
     assert result["account_mode"] == "DEMO"
-    assert result["execution_enabled"] is True
-    assert result["order_submission_enabled"] is True
-    assert result["demo_entry_armed"] is True
+    assert result["execution_enabled"] is False
+    assert result["order_submission_enabled"] is False
+    assert result["position_closure_enabled"] is False
+    assert result["broker_commands_enabled"] is False
+    assert result["demo_entry_armed"] is False
     assert result["live_quick_execution_armed"] is False
 
 
@@ -138,7 +140,7 @@ def test_broker_demo_quick_session_rejects_unusable_or_mismatched_snapshot(monke
     assert "authenticated, trading-enabled USD MT5 account" in error.value.detail
 
 
-def test_real_account_cannot_start_broker_quick_session(monkeypatch):
+def test_real_account_can_start_kitt_live_monitor_without_order_permission(monkeypatch):
     _broker_demo(monkeypatch, mode="REAL", demo_entry_armed=True)
     payload = QuickSessionStartRequest(
         profit_target=10,
@@ -146,8 +148,8 @@ def test_real_account_cannot_start_broker_quick_session(monkeypatch):
         profile_id="default",
     )
 
-    with pytest.raises(HTTPException) as error:
-        quick_routes.create_quick_session("6475712", payload)
-
-    assert error.value.status_code == 409
-    assert "Real-account execution is disabled" in error.value.detail
+    result = quick_routes.create_quick_session("6475712", payload)
+    assert result["account_mode"] == "REAL"
+    assert result["execution_enabled"] is False
+    assert result["order_submission_enabled"] is False
+    assert result["position_closure_enabled"] is False
