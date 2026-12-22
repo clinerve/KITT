@@ -25,6 +25,18 @@ DEFAULT_RISK_PERCENT = 0.25
 MAX_RISK_PERCENT = 0.50
 MAX_MARGIN_FRACTION = 0.50
 
+# Validation hard-stop: MT5 command creation, delivery and position management
+# remain disabled until the complete Demo workflow has passed acceptance tests.
+BROKER_COMMANDS_ENABLED = False
+
+
+def _require_broker_commands_enabled() -> None:
+    if not BROKER_COMMANDS_ENABLED:
+        raise ValueError(
+            "Broker order commands are disabled during KITT validation; "
+            "MT5 telemetry and virtual Demo trading remain available."
+        )
+
 
 def _now() -> datetime:
     return datetime.now(timezone.utc)
@@ -383,6 +395,7 @@ def _size_from_snapshot(
 
 
 def _create_for_signal(profile_id: str, signal: dict[str, Any], risk_percent: float) -> dict[str, Any]:
+    _require_broker_commands_enabled()
     binding = get_profile_broker(profile_id)
     bridge = get_bridge_status(profile_id)
     if not _execution_terminal(profile_id, binding, bridge):
@@ -502,6 +515,7 @@ def ensure_no_unowned_pending_open_commands(profile_id: str, account_id: str) ->
 
 def queue_quick_session_entry(profile_id: str, session_id: str, signal_id: str) -> dict[str, Any]:
     """Queue a session-owned Quick entry on Demo or an explicitly armed Live account."""
+    _require_broker_commands_enabled()
     from app.services.quick_session_ownership import (
         get_quick_session_ownership, identify_session_positions, reconcile_quick_session_pnl,
     )
@@ -661,6 +675,19 @@ def _has_active_broker_quick_session(profile_id: str) -> bool:
 
 
 def poll_demo_execution_commands(profile_id: str, *, terminal_id: str, limit: int = 1) -> dict[str, Any]:
+    if not isinstance(terminal_id, str) or not terminal_id.strip() or len(terminal_id) > 128:
+        raise ValueError("A stable terminal instance ID is required for command delivery.")
+    if isinstance(limit, bool) or not isinstance(limit, int) or not 1 <= limit <= 5:
+        raise ValueError("Execution command poll limit must be between 1 and 5.")
+    if not BROKER_COMMANDS_ENABLED:
+        return {
+            "status": "blocked",
+            "commands": [],
+            "count": 0,
+            "order_submission_enabled": False,
+            "position_management_enabled": False,
+            "execution_blocker": "BROKER_COMMANDS_DISABLED_DURING_VALIDATION",
+        }
     if not isinstance(terminal_id, str) or not terminal_id.strip() or len(terminal_id) > 128:
         raise ValueError("A stable terminal instance ID is required for command delivery.")
     if isinstance(limit, bool) or not isinstance(limit, int) or not 1 <= limit <= 5:
@@ -1304,6 +1331,7 @@ def queue_demo_position_management(
     long_account_id: str | None = None,
 ) -> dict[str, Any]:
     """Queue a tightly validated Demo position modify/close command."""
+    _require_broker_commands_enabled()
     if action not in {"MODIFY", "CLOSE"}:
         raise ValueError("Position action must be MODIFY or CLOSE.")
     if owner_strategy not in {"QUICK", "LONG"}:
@@ -1454,6 +1482,7 @@ def queue_long_trading_entry(profile_id: str, signal_id: str) -> dict[str, Any]:
     )
     if not isinstance(signal_id, str) or not signal_id.strip() or len(signal_id) > 64:
         raise ValueError("A valid approved signal ID is required.")
+    _require_broker_commands_enabled()
     binding = get_profile_broker(profile_id)
     bridge = get_bridge_status(profile_id)
     ownership = get_long_trading_ownership(profile_id) or bind_long_trading_account(profile_id)
