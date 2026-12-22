@@ -443,15 +443,7 @@ def get_bridge_status(profile_id: str) -> dict[str, Any]:
                       and result.get("account_trade_mode") == "REAL"
                       and bool(result.get("trading_allowed"))
                   ),
-                  heartbeat_age_seconds=round(age, 2),
-                  order_submission_enabled=bool(
-                      (market_snapshot.get("demo_entry_switch_reported", False)
-                       and result.get("account_trade_mode") == "DEMO")
-                      or (market_snapshot.get("live_entry_switch_reported", False)
-                          and result.get("account_trade_mode") == "REAL")
-                      or (market_snapshot.get("live_long_entry_switch_reported", False)
-                          and result.get("account_trade_mode") == "REAL")
-                  ))
+                  heartbeat_age_seconds=round(age, 2), order_submission_enabled=False)
     for instrument in result["instruments"]:
         raw_quote_age = time.time() - instrument["tick_time_msc"] / 1000.0
         quote_clock_valid = raw_quote_age >= -MAX_CLOCK_SKEW_SECONDS
