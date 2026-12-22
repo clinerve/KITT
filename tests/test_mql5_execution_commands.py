@@ -604,6 +604,7 @@ def test_live_position_closure_remains_available_after_new_entry_disarm(command_
         "price_current": 1.1010, "stop_loss": 1.1000, "take_profit": 1.1030,
         "magic": 987654321, "comment": "KQABCDEF1234",
     }]
+    monkeypatch.setattr(commands, "get_bridge_status", lambda profile_id: bridge)
     queued = commands.queue_demo_position_management(
         "profile-a", action="CLOSE", position_ticket="99001",
         close_volume=0.10, owner_magic=987654321,
@@ -613,26 +614,13 @@ def test_live_position_closure_remains_available_after_new_entry_disarm(command_
     assert queued["state"] == "QUEUED"
 
 
-def test_active_broker_quick_session_blocks_generic_untagged_signal_orders(command_db, demo_account, monkeypatch):
-    with command_db() as db:
-        db.execute("""
-            CREATE TABLE quick_trading_sessions (
-                id TEXT PRIMARY KEY, account_id TEXT, execution_mode TEXT, status TEXT
-            )
-        """)
-        db.execute("""
-            CREATE TABLE quick_session_execution_ownership (
-                session_id TEXT PRIMARY KEY, profile_id TEXT
-            )
-        """)
-        db.execute(
-            "INSERT INTO quick_trading_sessions VALUES (?,?,?,?)",
-            ("quick-session-1", "broker:profile-a:12345", "BROKER_MONITOR_ONLY", "RUNNING"),
-        )
+def test_active_broker_quick_session_queues_only_its_owned_live_entry(command_db, demo_account, monkeypatch):
     session, owner, bridge = _prepare_quick_entry(monkeypatch, live=True)
     commands.arm_live_quick_execution("profile-a", risk_percent=0.15)
-    with pytest.raises(ValueError):
-        commands.queue_quick_session_entry("profile-a", session["id"], "signal-a")
+    command = commands.queue_quick_session_entry("profile-a", session["id"], "signal-a")
+    assert command["quick_session_id"] == session["id"]
+    assert command["owner_strategy"] == "QUICK"
+    assert command["position_magic"] == owner["magic_number"]
 
 
 def test_live_quick_disarm_expires_queued_entries_and_preserves_management(command_db, demo_account, monkeypatch):
@@ -1231,7 +1219,7 @@ def test_terminal_reconnect_and_restart_reuses_original_lease_without_duplicate_
 
     original_gate = commands._position_management_terminal
     monkeypatch.setattr(commands, "_position_management_terminal", lambda *args: False)
-    with pytest.raises(ValueError, match="matching authenticated Demo MT5 terminal"):
+    with pytest.raises(ValueError, match="matching authenticated DEMO or REAL MT5 terminal"):
         commands.poll_demo_execution_commands(
             "profile-a", terminal_id=terminal_id,
         )
@@ -1324,6 +1312,7 @@ def test_live_modify_remains_queueable_after_all_entry_permissions_are_off(comma
         "price_current": 1.1010, "stop_loss": 1.1000, "take_profit": 1.1030,
         "magic": 987654321, "comment": "KQABCDEF1234",
     }]
+    monkeypatch.setattr(commands, "get_bridge_status", lambda profile_id: bridge)
     queued = commands.queue_demo_position_management(
         "profile-a", action="MODIFY", position_ticket="99002",
         stop_loss=1.1005, take_profit=1.1030,
