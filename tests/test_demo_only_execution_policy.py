@@ -32,6 +32,11 @@ def test_real_mt5_account_never_passes_backend_execution_gate(monkeypatch):
     assert execution_commands._execution_terminal(
         "default", binding, bridge
     ) is False
+    poll = execution_commands.poll_demo_execution_commands(
+        "default", terminal_id="terminal-real"
+    )
+    assert poll["commands"] == []
+    assert poll["order_submission_enabled"] is False
 
 
 def test_verified_demo_mt5_account_remains_eligible_for_execution(monkeypatch):
