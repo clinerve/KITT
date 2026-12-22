@@ -287,6 +287,17 @@
             const currency = escapeHTML(bridge.account_currency || "—");
             const positions = Array.isArray(bridge.positions) ? bridge.positions : [];
             const status = bridge.connected === true && bridge.authenticated === true ? "AUTHENTICATED" : "OFFLINE / STALE";
+            let quickPermission = { armed: false }, longPermission = { armed: false };
+            if (realLive) {
+                try {
+                    const permissions = await Promise.all([
+                        api(liveProfilePath("quick-execution/permission"), { noCache: true }),
+                        api(liveProfilePath("long-execution/permission"), { noCache: true })
+                    ]);
+                    quickPermission = permissions[0] || quickPermission;
+                    longPermission = permissions[1]?.permission || longPermission;
+                } catch (_) {}
+            }
             return `
                 ${brokerPanel}
                 <div class="kitt-account-summary">
@@ -295,15 +306,16 @@
                     <div><span>Free margin</span><strong>${currency} ${bridge.free_margin == null ? "—" : Number(bridge.free_margin).toFixed(2)}</strong></div>
                     <div><span>Used margin</span><strong>${currency} ${bridge.used_margin == null ? "—" : Number(bridge.used_margin).toFixed(2)}</strong></div>
                     <div><span>Open MT5 positions</span><strong>${positions.length}</strong></div>
-                    <div><span>${realLive ? "Real-money execution" : "EA Demo entry gate"}</span><strong>${realLive ? "DISABLED" : bridge.demo_entry_armed === true ? "ARMED" : "DISARMED"}</strong></div>
+                    <div><span>${realLive ? "REAL Quick permission" : "EA DEMO entry gate"}</span><strong>${realLive ? (quickPermission.armed ? "ARMED" : "NOT ARMED") : bridge.demo_entry_armed === true ? "ARMED" : "DISARMED"}</strong></div>
+                    ${realLive ? `<div><span>REAL Long permission</span><strong>${longPermission.armed ? "ARMED" : "NOT ARMED"}</strong></div>` : ""}
                 </div>
                 <div class="kitt-zone-card">
-                    <h3>${realLive ? "Real Live account state · read only" : "Broker Demo account state"}</h3>
+                    <h3>${realLive ? "Broker REAL account state" : "Broker DEMO account state"}</h3>
                     <div class="kitt-risk-row"><span>Terminal status</span><strong>${status}</strong></div>
                     <div class="kitt-risk-row"><span>MT5 account mode</span><strong>${escapeHTML(bridge.account_trade_mode || "UNKNOWN")}</strong></div>
                     <div class="kitt-risk-row"><span>Heartbeat age</span><strong>${bridge.heartbeat_age_seconds == null ? "—" : Number(bridge.heartbeat_age_seconds).toFixed(1) + " s"}</strong></div>
                     <div class="kitt-risk-row"><span>Trading allowed by terminal</span><strong>${bridge.trading_allowed === true ? "YES" : "NO"}</strong></div>
-                    ${realLive ? '<div class="kitt-risk-row"><span>Order creation and execution</span><strong>DISABLED</strong></div>' : ""}
+                    <div class="kitt-risk-row"><span>Broker execution capability</span><strong>AVAILABLE · ACCOUNT PERMISSIONS APPLY</strong></div>
                     <p class="kitt-small-note">Figures come from the authenticated MT5 account snapshot. Missing or stale fields remain unavailable rather than being estimated.</p>
                 </div>
             `;
@@ -970,6 +982,17 @@ async function historyView() {
             const currency = escapeHTML(bridge.account_currency || "—");
             const realLive = selectedMode === "live" && String(bridge?.account_trade_mode || "").toUpperCase() === "REAL";
             const positions = Array.isArray(bridge.positions) ? bridge.positions : [];
+            let quickPermission = { armed: false }, longPermission = { armed: false };
+            if (realLive) {
+                try {
+                    const permissions = await Promise.all([
+                        api(liveProfilePath("quick-execution/permission"), { noCache: true }),
+                        api(liveProfilePath("long-execution/permission"), { noCache: true })
+                    ]);
+                    quickPermission = permissions[0] || quickPermission;
+                    longPermission = permissions[1]?.permission || longPermission;
+                } catch (_) {}
+            }
             return `
                 <div class="kitt-zone-card">
                     <h3>${realLive ? "Real Live exposure monitor" : "Broker Demo account risk monitor"}</h3>
@@ -980,7 +1003,10 @@ async function historyView() {
                     <div class="kitt-risk-row"><span>Used margin</span><strong>${bridge.used_margin == null ? "—" : currency + " " + Number(bridge.used_margin).toFixed(2)}</strong></div>
                     <div class="kitt-risk-row"><span>Open positions</span><strong>${positions.length}</strong></div>
                     <div class="kitt-risk-row"><span>MT5 heartbeat</span><strong>${bridge.heartbeat_age_seconds == null ? "Unavailable" : Number(bridge.heartbeat_age_seconds).toFixed(1) + " s"}</strong></div>
-                    <div class="kitt-risk-row"><span>New order permission</span><strong>${realLive ? "DISABLED" : bridge.demo_entry_armed === true ? "EA SWITCH ARMED · SERVER GATES APPLY" : "BLOCKED · EA SWITCH DISARMED"}</strong></div>
+                    ${realLive ? `
+                        <div class="kitt-risk-row"><span>Quick new-entry permission</span><strong>${quickPermission.armed ? "ARMED" : "NOT ARMED"}</strong></div>
+                        <div class="kitt-risk-row"><span>Long new-entry permission</span><strong>${longPermission.armed ? "ARMED" : "NOT ARMED"}</strong></div>
+                    ` : `<div class="kitt-risk-row"><span>New order permission</span><strong>${bridge.demo_entry_armed === true ? "EA SWITCH ARMED · SERVER GATES APPLY" : "BLOCKED · EA SWITCH DISARMED"}</strong></div>`}
                     <p class="kitt-small-note">Exposure is displayed from the authenticated MT5 snapshot. If the terminal is stale, disconnected or incomplete, values must not be used to authorize new entries.</p>
                 </div>
             `;
