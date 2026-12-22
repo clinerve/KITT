@@ -522,7 +522,7 @@
                 livePermission = await api(liveProfilePath("quick-execution/permission"), { noCache: true });
             } catch (_) {}
         }
-        const liveArmPanel = realAccountReady && !livePermission.armed ? `
+        const liveArmPanel = realAccountReady && !livePermission.configured_armed ? `
             <div class="kitt-zone-card">
                 <h3>REAL account — Quick entry permission</h3>
                 <p>REAL mode is supported in this KITT Live workspace. New Quick entries require the EA REAL Quick switch and explicit account-bound permission.</p>
@@ -531,10 +531,10 @@
                 <label><input id="kittLiveQuickConfirm" type="checkbox"> I explicitly authorize Quick entries on this verified REAL account.</label>
                 <button id="kittArmLiveQuick" type="button" ${bridge?.live_entry_capable === true ? "" : "disabled"}>Arm REAL Quick entries</button>
             </div>` : "";
-        const liveDisarmPanel = realAccountReady && livePermission.armed ? `
+        const liveDisarmPanel = realAccountReady && livePermission.configured_armed ? `
             <div class="kitt-zone-card">
                 <h3>REAL account — Quick entry permission</h3>
-                <p>Quick entry permission is armed for this exact broker account.</p>
+                <p>Quick permission is configured for this exact broker account. Effective entry readiness also requires the EA REAL Quick switch.</p>
                 <button id="kittLiveQuickDisarm" type="button">Disarm new REAL Quick entries</button>
             </div>` : "";
         const accountVisible = environment === "LIVE" ? brokerIdentityVerified : virtualAvailable;
@@ -697,7 +697,7 @@
                         <button id="kittLongBind" type="button" ${brokerReady ? "" : "disabled"}>${ownership ? "Refresh Long ownership" : "Bind Long ownership"}</button>
                         <button id="kittLongActivation" type="button" ${canToggleLong ? "" : "disabled"}>${runtimeAction}</button>
                     </div>
-                    ${realLive ? (liveLongPermission.armed ? `
+                    ${realLive ? (liveLongPermission.configured_armed ? `
                         <div class="kitt-zone-actions"><button id="kittLongLiveDisarm" type="button">Disarm REAL Long entries</button></div>
                     ` : `
                         <div class="kitt-zone-card">
