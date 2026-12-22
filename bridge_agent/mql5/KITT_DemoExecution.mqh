@@ -31,10 +31,24 @@ bool KITT_DemoExecutionAllowed()
 
 bool KITT_PositionManagementAllowed()
 {
-   // Only manage KITT-owned positions on the exact authenticated account.
-   // REAL management requires the REAL capability switch; new entries remain
-   // independently permissioned by the backend.
-   return KITT_ExecutionAllowed();
+   // Protective management is independent of new-entry permissions. This
+   // keeps KITT-owned positions manageable after Quick/Long entry disarm.
+   string server=AccountInfoString(ACCOUNT_SERVER);
+   string actual_server=server;
+   StringToLower(server);
+   long mode=AccountInfoInteger(ACCOUNT_TRADE_MODE);
+   bool demo_account=mode==ACCOUNT_TRADE_MODE_DEMO &&
+      EnableDemoPositionManagement &&
+      (StringFind(server,"demo")>=0 || StringFind(server,"trial")>=0);
+   bool real_account=mode==ACCOUNT_TRADE_MODE_REAL &&
+      EnableLivePositionManagement &&
+      StringFind(server,"demo")<0 && StringFind(server,"trial")<0;
+   bool account_identity=(IntegerToString(AccountInfoInteger(ACCOUNT_LOGIN))==ExpectedAccountLogin &&
+      actual_server==ExpectedServerName && actual_server!="");
+   bool terminal_ready=TerminalInfoInteger(TERMINAL_CONNECTED) &&
+      TerminalInfoInteger(TERMINAL_TRADE_ALLOWED) && MQLInfoInteger(MQL_TRADE_ALLOWED) &&
+      AccountInfoInteger(ACCOUNT_TRADE_ALLOWED) && AccountInfoInteger(ACCOUNT_TRADE_EXPERT);
+   return (demo_account || real_account) && account_identity && terminal_ready;
 }
 
 string KITT_TerminalInstanceId()
