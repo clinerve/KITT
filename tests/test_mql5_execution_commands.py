@@ -6,6 +6,16 @@ import pytest
 
 from app.live import execution_commands as commands
 
+@pytest.fixture(autouse=True)
+def enable_queue_pipeline_for_lifecycle_tests(monkeypatch):
+    # Exercise queue sizing, ownership, reconciliation and acknowledgements.
+    # The independent validation-gate tests assert that delivery is OFF by default.
+    monkeypatch.setattr(commands, "BROKER_COMMANDS_ENABLED", True)
+    monkeypatch.setattr(
+        "app.services.quick_session_ownership.BROKER_COMMANDS_ENABLED", True
+    )
+
+
 
 @pytest.fixture
 def command_db(tmp_path, monkeypatch):
