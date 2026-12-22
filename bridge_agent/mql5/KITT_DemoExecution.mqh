@@ -1,21 +1,27 @@
 // KITT MT5 execution transport. Included by KITT_Telemetry_Bridge.mq5.
-// Broker execution is demo-only. Real accounts may provide telemetry but never orders.
+// KITT Live supports DEMO and REAL accounts. The backend separately authorizes
+// new entries per account and strategy; these EA switches are capability gates.
 bool KITT_ExecutionAllowed()
 {
    string server = AccountInfoString(ACCOUNT_SERVER);
+   string actual_server = server;
    StringToLower(server);
-   bool demo_ok = EnableDemoOrderExecution &&
-      AccountInfoInteger(ACCOUNT_TRADE_MODE) == ACCOUNT_TRADE_MODE_DEMO &&
+   long mode = AccountInfoInteger(ACCOUNT_TRADE_MODE);
+   bool demo_ok = mode == ACCOUNT_TRADE_MODE_DEMO &&
+      EnableDemoOrderExecution &&
       (StringFind(server, "demo") >= 0 || StringFind(server, "trial") >= 0);
-   return demo_ok &&
+   bool real_ok = mode == ACCOUNT_TRADE_MODE_REAL &&
+      EnableLiveOrderExecution &&
+      StringFind(server, "demo") < 0 && StringFind(server, "trial") < 0;
+   return (demo_ok || real_ok) &&
       TerminalInfoInteger(TERMINAL_CONNECTED) &&
       TerminalInfoInteger(TERMINAL_TRADE_ALLOWED) &&
       MQLInfoInteger(MQL_TRADE_ALLOWED) &&
       AccountInfoInteger(ACCOUNT_TRADE_ALLOWED) &&
       AccountInfoInteger(ACCOUNT_TRADE_EXPERT) &&
       IntegerToString(AccountInfoInteger(ACCOUNT_LOGIN)) == ExpectedAccountLogin &&
-      AccountInfoString(ACCOUNT_SERVER) == ExpectedServerName &&
-      AccountInfoString(ACCOUNT_SERVER) != "";
+      actual_server == ExpectedServerName &&
+      actual_server != "";
 }
 
 bool KITT_DemoExecutionAllowed()
@@ -25,16 +31,10 @@ bool KITT_DemoExecutionAllowed()
 
 bool KITT_PositionManagementAllowed()
 {
-   string server=AccountInfoString(ACCOUNT_SERVER);
-   StringToLower(server);
-   bool demo_account=AccountInfoInteger(ACCOUNT_TRADE_MODE)==ACCOUNT_TRADE_MODE_DEMO &&
-      (StringFind(server,"demo")>=0 || StringFind(server,"trial")>=0);
-   bool account_identity=(IntegerToString(AccountInfoInteger(ACCOUNT_LOGIN))==ExpectedAccountLogin &&
-      AccountInfoString(ACCOUNT_SERVER)==ExpectedServerName && server!="");
-   bool terminal_ready=TerminalInfoInteger(TERMINAL_CONNECTED) &&
-      TerminalInfoInteger(TERMINAL_TRADE_ALLOWED) && MQLInfoInteger(MQL_TRADE_ALLOWED) &&
-      AccountInfoInteger(ACCOUNT_TRADE_ALLOWED) && AccountInfoInteger(ACCOUNT_TRADE_EXPERT);
-   return demo_account && account_identity && terminal_ready;
+   // Only manage KITT-owned positions on the exact authenticated account.
+   // REAL management requires the REAL capability switch; new entries remain
+   // independently permissioned by the backend.
+   return KITT_ExecutionAllowed();
 }
 
 string KITT_TerminalInstanceId()
@@ -402,7 +402,6 @@ bool KITT_ExecuteDemoCommand(const string json)
    string date_part = StringSubstr(expiry,0,10);
    StringReplace(date_part,"-",".");
    datetime expires = StringToTime(date_part+" "+StringSubstr(expiry,11,5));
-   expires -= (TimeLocal()-TimeGMT());
    if(expires <= 0 || TimeGMT() >= expires)
    {
       KITT_SendExecutionAck(id,"REJECTED","",0,0,0,"Execution command expired.");
