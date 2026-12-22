@@ -64,9 +64,10 @@
         root.className = "kitt-trading-zone";
 
         const selectedMode = document.querySelector(".mode-button.selected")?.dataset.mode || "demo";
-        const brokerDemo = false;
-        const realLive = false;
         const brokerWorkspace = selectedMode === "live";
+        const initialAccountMode = String(state.bridge?.account_trade_mode || "UNKNOWN").toUpperCase();
+        const brokerDemo = brokerWorkspace && initialAccountMode === "DEMO";
+        const realLive = brokerWorkspace && initialAccountMode === "REAL";
         root.innerHTML = `
             <header class="kitt-zone-header">
                 <div>
@@ -75,11 +76,11 @@
                     </span>
                     <h2>Trading Zone</h2>
                     <p>
-                        ${brokerDemo ? "Broker Demo account workspace. New entries require verified MT5 Demo telemetry and the EA Demo switch." : realLive ? "Real MT5 account monitoring. Order creation and execution are disabled." : "Internal paper-trading workspace, separate from broker-connected MT5 accounts."}
+                        ${brokerWorkspace ? "MT5-connected KITT Live workspace. The terminal-reported account mode (DEMO or REAL) controls broker execution permissions." : "Internal KITT Demo paper-trading workspace, isolated from broker-connected MT5 accounts."}
                     </p>
                 </div>
 
-                <span class="kitt-demo-tag">${brokerDemo ? "MT5 DEMO · QUICK + LONG" : realLive ? "REAL LIVE · READ ONLY" : "INTERNAL PAPER DEMO"}</span>
+                <span class="kitt-demo-tag">${brokerWorkspace ? "KITT LIVE · MT5 ACCOUNT" : "KITT DEMO · VIRTUAL ACCOUNT"}</span>
             </header>
 
             <nav class="kitt-zone-tabs">
@@ -250,7 +251,7 @@
             <div class="kitt-risk-row"><span>Account type</span><strong>${escapeHTML(modeLabel)}${connected ? "" : " · last reported"}</strong></div>
             <div class="kitt-risk-row"><span>Trading permission in MT5</span><strong>${bridge?.trading_allowed === true ? "Enabled" : "Disabled / unavailable"}</strong></div>
             <p class="kitt-small-note">${connected
-                ? "The signed MT5 heartbeat currently matches the automatically paired broker, account, server and terminal identity. This confirms telemetry only; it does not authorize broker orders."
+                ? "The signed MT5 heartbeat matches the automatically paired broker, account, server and terminal identity. Broker orders additionally require the EA account-mode switch, strategy permission and server-side risk checks."
                 : bridgeUnavailable
                     ? "The broker binding is known, but current MT5 connection health could not be checked. Treat the terminal as unavailable; new entries remain blocked until a fresh authenticated heartbeat is confirmed."
                     : escapeHTML(bridge?.blocked_reason || "The account is paired, but a fresh authenticated MT5 heartbeat is not available. New entries remain blocked; existing positions must be reconciled after reconnect.")}</p>
@@ -267,7 +268,7 @@
                 ${paired && !bindingUnavailable ? `<div class="kitt-zone-actions"><button type="button" class="btn btn-secondary" data-kitt-release-account>Release this account for switching</button></div>
                     <p class="kitt-small-note">Release is permitted only after MT5 reports a fresh complete flat-position snapshot, Algo Trading is disabled and all execution commands are reconciled. A blocked release protects open positions and unresolved orders.</p>` : ""}
                 <p class="kitt-small-note">Automatic pairing completes when authenticated MT5 discovery matches the selected broker account and terminal. A different account or terminal is never substituted automatically; use the guarded release process above before switching.</p>
-                <p class="kitt-small-note">DEMO here means the broker's MT5 Demo account. It is separate from the internal Virtual Demo ledger shown above. REAL account detection never arms Live execution.</p>
+                <p class="kitt-small-note">MT5 DEMO and REAL are account modes inside the same KITT Live workspace. REAL mode never auto-arms new entries; Quick and Long require their own explicit account-bound permissions.</p>
             </section>`;
     }
 
@@ -494,24 +495,40 @@
 
         let sourceOptions = "";
         if (environment === "LIVE") {
-            sourceOptions = `<option value="BROKER_MONITOR_ONLY" selected disabled>Real Live · monitoring only · order execution disabled</option>`;
-        } else if (environment === "LIVE") {
             sourceOptions = brokerAvailable
-                ? `<option value="BROKER_MONITOR_ONLY" selected>MT5 Demo · ${escapeHTML(binding.broker)} ${escapeHTML(binding.account_id)}</option>`
-                : `<option value="BROKER_MONITOR_ONLY" selected disabled>MT5 Demo · waiting for authenticated terminal</option>`;
+                ? `<option value="BROKER_MONITOR_ONLY" selected>MT5 ${bridgeMode} · ${escapeHTML(binding.broker)} ${escapeHTML(binding.account_id)}</option>`
+                : `<option value="BROKER_MONITOR_ONLY" selected disabled>MT5 account · waiting for authenticated terminal</option>`;
         } else {
             sourceOptions = virtualAvailable
                 ? `<option value="VIRTUAL_DEMO" selected>Internal KITT paper account</option>`
                 : `<option value="" disabled selected>Create an internal Demo account first</option>`;
         }
-        const liveArmPanel = "";
-        const liveDisarmPanel = "";
         const realAccountReady = brokerIdentityVerified && bridgeMode === "REAL";
+        let livePermission = { armed: false, configured_armed: false };
+        if (realAccountReady) {
+            try {
+                livePermission = await api(liveProfilePath("quick-execution/permission"), { noCache: true });
+            } catch (_) {}
+        }
+        const liveArmPanel = realAccountReady && !livePermission.armed ? `
+            <div class="kitt-zone-card">
+                <h3>REAL account — Quick entry permission</h3>
+                <p>REAL mode is supported in this KITT Live workspace. New Quick entries require explicit account-bound permission.</p>
+                <label>Risk per position (%) <input id="kittLiveQuickRisk" type="number" min="0.01" max="0.25" step="0.01" value="0.25"></label>
+                <label><input id="kittLiveQuickConfirm" type="checkbox"> I explicitly authorize Quick entries on this verified REAL account.</label>
+                <button id="kittArmLiveQuick" type="button">Arm REAL Quick entries</button>
+            </div>` : "";
+        const liveDisarmPanel = realAccountReady && livePermission.armed ? `
+            <div class="kitt-zone-card">
+                <h3>REAL account — Quick entry permission</h3>
+                <p>Quick entry permission is armed for this exact broker account.</p>
+                <button id="kittLiveQuickDisarm" type="button">Disarm new REAL Quick entries</button>
+            </div>` : "";
         const accountVisible = environment === "LIVE" ? brokerIdentityVerified : virtualAvailable;
         const brokerUnavailable = environment === "LIVE" && !brokerAvailable ? `
             <div class="kitt-zone-card">
                 <h3>Authenticated MT5 terminal required</h3>
-                <p>Connect the matching MT5 terminal. KITT discovers whether the account is Demo or Real from signed terminal telemetry. Broker order creation and delivery remain disabled during validation.</p>
+                <p>Connect the matching MT5 terminal. KITT discovers DEMO or REAL mode from signed telemetry. Execution becomes available when account identity, EA switch, strategy permission and risk checks are satisfied.</p>
             </div>
         ` : "";
         const sourceSelect = environment === "DEMO" ? `
@@ -523,16 +540,16 @@
             ? virtualAvailable
             : environment === "LIVE" && brokerAvailable;
         const createLabel = state.quickSource === "VIRTUAL_DEMO"
-            ? "Create KITT Demo session" : "Start KITT Live Quick monitor";
+            ? "Create KITT Demo session" : "Start KITT Live Quick session";
 
         return `
             <div class="kitt-zone-card">
                 <h3>Quick Trading</h3>
-                <p>Set a net-profit target and a maximum 30-minute window. KITT stops new entries at the target or deadline, then manages only positions owned by this Quick session. Internal paper Demo and broker-connected MT5 Demo are isolated; broker entries require the EA Demo switch and server-side risk checks.</p>
+                <p>Set a net-profit target and a maximum 30-minute window. KITT stops new entries at the target or deadline, then manages only positions owned by this Quick session. KITT Demo uses its internal virtual ledger; KITT Live uses the verified MT5 DEMO or REAL account and its matching permissions.</p>
                 <div class="kitt-quick-account-state">
-                    <strong>${environment === "LIVE" ? "REAL LIVE · MONITORING ONLY" : environment === "LIVE" ? "BROKER MT5 DEMO" : "INTERNAL PAPER DEMO"}</strong>
+                    <strong>${environment === "LIVE" ? `KITT LIVE · MT5 ${bridgeMode}` : "KITT DEMO · VIRTUAL ACCOUNT"}</strong>
                     <span>${accountVisible ? `${escapeHTML(binding.broker)} · ${escapeHTML(binding.account_id)} · ${escapeHTML(bridge.server)}` : environment === "LIVE" ? "No verified Real account" : virtualAvailable ? "Internal paper account available" : "Create an internal Demo account or pair an MT5 Demo account."}</span>
-                    ${environment === "LIVE" ? `<span>EA Demo entry gate: ${bridge?.demo_entry_armed === true ? "ARMED" : "DISARMED — new entries blocked"}</span>` : environment === "LIVE" ? "<span>Real-money order execution is disabled.</span>" : ""}
+                    ${environment === "LIVE" ? (bridgeMode === "DEMO" ? `<span>EA DEMO entry switch: ${bridge?.demo_entry_armed === true ? "ARMED" : "DISARMED — new entries blocked"}</span>` : `<span>REAL Quick permission: ${livePermission.armed ? "ARMED" : "NOT ARMED — new entries blocked"}</span>`) : ""}
                 </div>
                 ${sourceSelect}
                 <form id="kittQuickSessionForm">
@@ -548,7 +565,7 @@
             ${liveArmPanel}
             ${liveDisarmPanel}
             ${sessionPanel}
-            <div class="kitt-quick-safety-note"><strong>${environment === "LIVE" ? "REAL LIVE ORDER EXECUTION IS DISABLED." : environment === "LIVE" ? "BROKER DEMO EXECUTION IS SWITCH-GATED." : "INTERNAL PAPER TRADING ONLY."}</strong> Broker Demo entries require a fresh authenticated MT5 Demo heartbeat, the EA Demo entry switch, approved KITT signals, broker-calculated volume, session ownership and account-wide risk checks. Real Live never submits orders.</div>
+            <div class="kitt-quick-safety-note"><strong>${environment === "LIVE" ? `KITT LIVE · MT5 ${bridgeMode} EXECUTION` : "KITT DEMO · VIRTUAL EXECUTION"}</strong> KITT Live entries require a fresh authenticated MT5 heartbeat, the matching EA account-mode switch, approved KITT signals, broker-calculated volume, session ownership and account-wide risk checks. REAL Quick entries additionally require explicit account-bound permission. KITT Demo never submits MT5 orders.</div>
         `;
     }
 
@@ -579,7 +596,7 @@
             : brokerMonitorActive ? "BROKER DEMO QUICK SESSION ACTIVE"
             : activeSession?.status === "UNKNOWN" ? "SESSION STATUS UNKNOWN"
             : brokerDemo ? "BROKER DEMO LONG WORKSPACE"
-            : realLive ? "REAL LIVE · MONITORING ONLY"
+            : realLive ? "BROKER REAL LONG WORKSPACE"
             : longActive ? "VIRTUAL LONG TRADING ACTIVE"
             : mode !== "AUTONOMOUS_DEMO" ? "MONITOR ONLY"
             : !profileEnabled ? "SIZING PROFILE REQUIRED" : "VIRTUAL LONG TRADING READY";
@@ -614,7 +631,10 @@
             bridge?.trading_allowed === true && bridge?.account_snapshot_usable === true &&
             String(bridge?.server || "").toLowerCase() === String(binding?.server_name || "").toLowerCase());
         const accountMode = String(bridge?.account_trade_mode || "UNKNOWN").toUpperCase();
-        const brokerEntryReady = brokerReady && accountMode === "DEMO" && bridge?.demo_entry_armed === true;
+        const brokerEntryReady = brokerReady && (
+            (accountMode === "DEMO" && bridge?.demo_entry_armed === true) ||
+            accountMode === "REAL"
+        );
         const brokerLabel = binding
             ? escapeHTML(binding.broker) + " · " + escapeHTML(binding.account_id) + " · " + escapeHTML(binding.server_name)
             : "No broker account paired";
@@ -626,19 +646,12 @@
         const ownershipLabel = ownership
             ? "Bound · Magic " + escapeHTML(ownership.magic_number) + " · " + escapeHTML(ownership.comment_tag)
             : "Not yet bound to this MT5 account";
-        if (realLive) {
-            return `
-                <div class="kitt-zone-card">
-                    <h3>Real Live Long monitoring</h3>
-                    <p>Read-only view of Long engine ownership and runtime state. Real-money Long entries, Quick entries and command delivery are disabled during validation.</p>
-                    <div class="kitt-risk-row"><span>Broker account</span><strong>${brokerLabel}</strong></div>
-                    <div class="kitt-risk-row"><span>Authenticated account mode</span><strong>${escapeHTML(accountMode)}</strong></div>
-                    <div class="kitt-risk-row"><span>Long ownership record</span><strong>${ownershipLabel}</strong></div>
-                    <div class="kitt-risk-row"><span>Long runtime</span><strong>MONITORING ONLY</strong></div>
-                    <div class="kitt-risk-row"><span>Real-money order permission</span><strong>DISABLED</strong></div>
-                    <p class="kitt-small-note">A Real MT5 account can be inspected here, but cannot inherit Demo execution permissions. Switch to Demo Live to test broker execution.</p>
-                </div>
-            `;
+        let liveLongPermission = { armed: false, configured_armed: false };
+        if (realLive && brokerReady) {
+            try {
+                const permissionResult = await api(liveProfilePath("long-execution/permission"), { noCache: true });
+                liveLongPermission = permissionResult.permission || liveLongPermission;
+            } catch (_) {}
         }
         let riskLimits = { risk_percent: 0.25, max_positions: 3, max_total_risk_percent: 1.0 };
         if (ownership) {
@@ -647,22 +660,33 @@
                 riskLimits = riskResult.risk_limits || riskLimits;
             } catch (_) {}
         }
-        if (brokerDemo) {
+        if (brokerDemo || realLive) {
             return `
                 <div class="kitt-zone-card">
-                    <h3>Broker Demo Long Trading</h3>
-                    <p>Independent MT5 Demo Long engine. It scans approved setups and manages only positions tagged to its immutable account ownership. Quick and Long retain separate ownership and risk limits.</p>
+                    <h3>${realLive ? "Broker REAL Long Trading" : "Broker DEMO Long Trading"}</h3>
+                    <p>Independent MT5 Long engine. It scans approved setups and manages only positions tagged to its immutable account ownership. Quick and Long retain separate ownership and risk limits; REAL entries require their own account-bound permission.</p>
                     <div class="kitt-current-mode">Broker account: <strong>${brokerLabel}</strong></div>
                     <div class="kitt-risk-row"><span>Terminal identity</span><strong>${brokerReady ? "Authenticated and matched" : "Not ready"}</strong></div>
                     <div class="kitt-risk-row"><span>MT5 account mode</span><strong>${escapeHTML(accountMode)}</strong></div>
-                    <div class="kitt-risk-row"><span>EA Demo entry switch</span><strong>${bridge?.demo_entry_armed === true ? "ARMED" : "DISARMED"}</strong></div>
+                    <div class="kitt-risk-row"><span>EA account-mode entry switch</span><strong>${accountMode === "DEMO" ? (bridge?.demo_entry_armed === true ? "DEMO ARMED" : "DEMO DISARMED") : (bridge?.live_long_entry_capable === true ? "REAL CAPABLE" : "REAL SWITCH OFF")}</strong></div>
+                    ${realLive ? `<div class="kitt-risk-row"><span>REAL Long permission</span><strong>${liveLongPermission.armed ? "ARMED" : "NOT ARMED"}</strong></div>` : ""}
                     <div class="kitt-risk-row"><span>Long ownership</span><strong>${ownershipLabel}</strong></div>
                     <div class="kitt-risk-row"><span>Runtime</span><strong>${runtimeLabel}</strong></div>
-                    <p class="kitt-small-note">${escapeHTML(activation.reason || "New entries require a fresh authenticated Demo heartbeat and all server-side risk gates.")}</p>
+                    <p class="kitt-small-note">${escapeHTML(activation.reason || "New entries require a fresh authenticated MT5 heartbeat, the matching EA switch and all server-side risk gates.")}</p>
                     <div class="kitt-zone-actions">
                         <button id="kittLongBind" type="button" ${brokerReady ? "" : "disabled"}>${ownership ? "Refresh Long ownership" : "Bind Long ownership"}</button>
                         <button id="kittLongActivation" type="button" ${canToggleLong ? "" : "disabled"}>${runtimeAction}</button>
                     </div>
+                    ${realLive ? (liveLongPermission.armed ? `
+                        <div class="kitt-zone-actions"><button id="kittLongLiveDisarm" type="button">Disarm REAL Long entries</button></div>
+                    ` : `
+                        <div class="kitt-zone-card">
+                            <h3>REAL Long entry permission</h3>
+                            <label>Risk per position (%) <input id="kittLongLiveRisk" type="number" min="0.01" max="0.25" step="0.01" value="0.25"></label>
+                            <label><input id="kittLongLiveConfirm" type="checkbox"> I explicitly authorize Long entries on this verified REAL account.</label>
+                            <button id="kittLongLiveArm" type="button">Arm REAL Long entries</button>
+                        </div>
+                    `) : ""}
                 </div>
                 <div class="kitt-zone-card">
                     <h3>Long-specific risk limits</h3>
@@ -673,7 +697,7 @@
                         <label>Maximum aggregate Long risk (%)<input id="kittLongMaxTotalRisk" type="number" min="${Number(riskLimits.risk_percent || 0.25)}" max="1" step="0.01" value="${Number(riskLimits.max_total_risk_percent || 1)}" required></label>
                         <button type="submit" ${ownership ? "" : "disabled"}>Save Long risk limits</button>
                     </form>
-                    <p class="kitt-small-note">Risk configuration does not arm the engine. Real Live account execution remains disabled.</p>
+                    <p class="kitt-small-note">Risk limits are separate from execution permission. REAL Long entries require the explicit permission above; DEMO entries require the EA DEMO switch. Per-position risk remains capped at 0.25%.</p>
                 </div>
             `;
         }
@@ -1325,6 +1349,44 @@ async function historyView() {
                     showMessage(error.message, true);
                 } finally {
                     bindLong.disabled = false;
+                }
+            });
+        }
+
+        const longLiveArm = $("kittLongLiveArm");
+        if (longLiveArm) {
+            longLiveArm.addEventListener("click", async () => {
+                const confirmed = $("kittLongLiveConfirm")?.checked === true;
+                const risk = Number($("kittLongLiveRisk")?.value || 0.25);
+                if (!confirmed) {
+                    showMessage("Confirm the REAL Long risk acknowledgement before arming.", true);
+                    return;
+                }
+                longLiveArm.disabled = true;
+                try {
+                    await api(liveProfilePath("long-execution/permission"), {
+                        method: "POST",
+                        body: JSON.stringify({ confirm_live_risk: true, risk_percent: risk })
+                    });
+                    showMessage("REAL Long permission armed for this exact MT5 account.");
+                    await renderTab();
+                } catch (error) {
+                    showMessage(error.message, true);
+                    longLiveArm.disabled = false;
+                }
+            });
+        }
+        const longLiveDisarm = $("kittLongLiveDisarm");
+        if (longLiveDisarm) {
+            longLiveDisarm.addEventListener("click", async () => {
+                longLiveDisarm.disabled = true;
+                try {
+                    await api(liveProfilePath("long-execution/permission"), { method: "DELETE" });
+                    showMessage("New REAL Long entries disarmed; protective management remains available.");
+                    await renderTab();
+                } catch (error) {
+                    showMessage(error.message, true);
+                    longLiveDisarm.disabled = false;
                 }
             });
         }
