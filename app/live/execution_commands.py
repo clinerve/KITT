@@ -1,8 +1,8 @@
 """Account-mode gated, risk-sized MT5 execution command queue.
 
-Broker order submission and position management are Demo-only. Every command
-must be bound to the authenticated MT5 terminal and the selected broker account.
-Real MT5 accounts are telemetry-only and cannot poll or acknowledge commands.
+KITT Live is the single MT5-connected workspace. The verified terminal account
+mode (DEMO or REAL) controls execution permissions; KITT Demo remains virtual.
+Every command is bound to the authenticated terminal and selected broker account.
 Signal delivery remains separate from order submission.
 """
 from __future__ import annotations
@@ -25,9 +25,9 @@ DEFAULT_RISK_PERCENT = 0.25
 MAX_RISK_PERCENT = 0.50
 MAX_MARGIN_FRACTION = 0.50
 
-# Validation hard-stop: MT5 command creation, delivery and position management
-# remain disabled until the complete Demo workflow has passed acceptance tests.
-BROKER_COMMANDS_ENABLED = False
+# Broker execution capability is available. Account-mode, terminal identity,
+# per-strategy permissions, risk checks and MT5-side switches remain mandatory.
+BROKER_COMMANDS_ENABLED = True
 
 
 def _require_broker_commands_enabled() -> None:
@@ -54,8 +54,17 @@ def _demo_terminal(binding: dict[str, Any], bridge: dict[str, Any]) -> bool:
 
 
 def _live_terminal(binding: dict[str, Any], bridge: dict[str, Any]) -> bool:
-    """Real-money execution is deliberately disabled; MT5 remains the sole gateway."""
-    return False
+    """Require an authenticated, usable REAL MT5 account on its exact binding."""
+    server = str(bridge.get("server") or "").strip().casefold()
+    return (
+        _matching_terminal(binding, bridge)
+        and bridge.get("account_trade_mode") == "REAL"
+        and bool(server)
+        and "demo" not in server
+        and "trial" not in server
+        and bridge.get("account_snapshot_usable") is True
+        and bridge.get("trading_allowed") is True
+    )
 
 
 def initialise_live_quick_permission_schema() -> None:
@@ -122,7 +131,7 @@ def read_live_quick_execution_permission(
         and str(result["server_name"]).casefold() == str(binding.get("server_name") or "").casefold()
     )
     mode_mismatch = bridge.get("account_trade_mode") in {"DEMO", "CONTEST"}
-    if result["armed"] and (not identity_matches or mode_mismatch or bridge.get("account_trade_mode") == "REAL"):
+    if result["armed"] and (not identity_matches or mode_mismatch or bridge.get("account_trade_mode") != "REAL"):
         with get_connection() as db:
             db.execute(
                 "UPDATE live_quick_execution_permissions SET armed=0, updated_at=? WHERE profile_id=?",
@@ -130,7 +139,7 @@ def read_live_quick_execution_permission(
             )
         result["armed"] = 0
         _invalidate_pending_live_quick_entries(
-            profile_id, "Real-account execution is disabled or the selected account identity changed; pending Quick entries were stopped."
+            profile_id, "The verified REAL account mode or selected account identity changed; pending Quick entries were stopped."
         )
     result["configured_armed"] = bool(result["armed"] and identity_matches)
     result["armed"] = bool(result["configured_armed"] and terminal_ready)
@@ -158,7 +167,7 @@ def arm_live_quick_execution(
     binding = get_profile_broker(profile_id)
     bridge = get_bridge_status(profile_id)
     if not _live_terminal(binding, bridge):
-        raise ValueError("Real-account execution is disabled; only a verified Demo MT5 terminal can authorize orders.")
+        raise ValueError("Live Quick permission requires a fresh authenticated REAL MT5 account on the selected broker binding.")
     now = _now().isoformat()
     with get_connection() as db:
         db.execute("""
@@ -191,12 +200,12 @@ def _execution_terminal(profile_id: str, binding: dict[str, Any], bridge: dict[s
 
 
 def _trading_terminal(profile_id: str, binding: dict[str, Any], bridge: dict[str, Any]) -> bool:
-    """Authorize a broker-bound Quick session only on the verified Demo account."""
+    """Authorize a broker-bound Quick session on the verified account mode."""
     return _execution_terminal(profile_id, binding, bridge)
 
 
 def _position_management_terminal(profile_id: str, binding: dict[str, Any], bridge: dict[str, Any]) -> bool:
-    """Permit protective position management only on the verified Demo MT5 account."""
+    """Permit protective position management on a verified DEMO or REAL MT5 account."""
     return _demo_terminal(binding, bridge) or _live_terminal(binding, bridge)
 
 
@@ -514,7 +523,7 @@ def ensure_no_unowned_pending_open_commands(profile_id: str, account_id: str) ->
 
 
 def queue_quick_session_entry(profile_id: str, session_id: str, signal_id: str) -> dict[str, Any]:
-    """Queue a session-owned Quick entry on Demo or an explicitly armed Live account."""
+    """Queue a session-owned Quick entry on a verified DEMO or explicitly armed REAL account."""
     _require_broker_commands_enabled()
     from app.services.quick_session_ownership import (
         get_quick_session_ownership, identify_session_positions, reconcile_quick_session_pnl,
@@ -534,7 +543,7 @@ def queue_quick_session_entry(profile_id: str, session_id: str, signal_id: str) 
     binding = get_profile_broker(profile_id)
     bridge = get_bridge_status(profile_id)
     if not _execution_terminal(profile_id, binding, bridge):
-        raise ValueError("Quick entries require a matching authenticated Demo MT5 terminal; Real-account execution is disabled.")
+        raise ValueError("Quick entries require a matching authenticated MT5 terminal and the correct account-mode permission.")
     if (
         bridge.get("broker") != ownership["broker"]
         or str(bridge.get("account_id") or "") != ownership["broker_account_id"]
@@ -695,7 +704,7 @@ def poll_demo_execution_commands(profile_id: str, *, terminal_id: str, limit: in
     binding = get_profile_broker(profile_id)
     bridge = get_bridge_status(profile_id)
     if not _position_management_terminal(profile_id, binding, bridge):
-        raise ValueError("A matching authenticated Demo MT5 terminal is required for command polling; Real-account execution is disabled.")
+        raise ValueError("A matching authenticated DEMO or REAL MT5 terminal is required for command polling.")
     live_armed = (
         bridge.get("account_trade_mode") == "REAL"
         and read_live_quick_execution_permission(profile_id).get("armed") is True
@@ -771,7 +780,7 @@ def poll_demo_execution_commands(profile_id: str, *, terminal_id: str, limit: in
             profile_id, bridge, delivery_history,
         )
         open_delivery_allowed = (
-            demo_entry_authorized
+            (demo_entry_authorized or (is_live and live_armed))
             and delivery_risk.get("new_positions_allowed") is True
             and protective_stops_clear
         )
@@ -1343,7 +1352,7 @@ def queue_demo_position_management(
     binding = get_profile_broker(profile_id)
     bridge = get_bridge_status(profile_id)
     if not _position_management_terminal(profile_id, binding, bridge):
-        raise ValueError("Real-account execution is disabled; position management requires a matching authenticated Demo MT5 terminal.")
+        raise ValueError("Position management requires a matching authenticated MT5 account and the corresponding EA account-mode switch.")
     position = next((p for p in bridge.get("positions", [])
                     if str(p.get("ticket")) == position_ticket), None)
     if not isinstance(position, dict):
@@ -1501,7 +1510,7 @@ def queue_long_trading_entry(profile_id: str, signal_id: str) -> dict[str, Any]:
     elif _demo_entry_terminal(binding, bridge):
         risk_percent = None
     else:
-        raise ValueError("Long entries require a verified Demo terminal with its EA entry switch armed.")
+        raise ValueError("Long entries require a verified DEMO terminal with its EA entry switch armed, or a separately armed REAL account permission.")
     if (bridge.get("broker") != ownership["broker"] or
         str(bridge.get("account_id") or "") != ownership["broker_account_id"] or
         str(bridge.get("server") or "").casefold() != ownership["server_name"].casefold()):
