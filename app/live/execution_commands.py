@@ -780,8 +780,7 @@ def poll_demo_execution_commands(profile_id: str, *, terminal_id: str, limit: in
             profile_id, bridge, delivery_history,
         )
         open_delivery_allowed = (
-            (demo_entry_authorized or (is_live and live_armed))
-            and delivery_risk.get("new_positions_allowed") is True
+            delivery_risk.get("new_positions_allowed") is True
             and protective_stops_clear
         )
     except Exception as risk_error:
@@ -842,7 +841,15 @@ def poll_demo_execution_commands(profile_id: str, *, terminal_id: str, limit: in
     for row in rows:
         item = dict(row)
         if item.get("command_type") == "OPEN":
-            if not open_delivery_allowed:
+            strategy_authorized = (
+                demo_entry_authorized
+                if not is_live
+                else (
+                    live_armed if item.get("owner_strategy") == "QUICK"
+                    else live_long_armed
+                )
+            )
+            if not open_delivery_allowed or not strategy_authorized:
                 continue
             try:
                 if assess_market_entry_readiness(str(item.get("symbol") or ""), bridge, direction=item.get("direction")).get("ready") is not True:
