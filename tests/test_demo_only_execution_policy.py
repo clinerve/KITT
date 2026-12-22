@@ -18,6 +18,8 @@ def _real_account():
         "trading_allowed": True,
         "connected": True,
         "authenticated": True,
+        "live_entry_capable": True,
+        "live_long_entry_capable": True,
     }
     return binding, bridge
 
