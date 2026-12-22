@@ -5,6 +5,11 @@ import pytest
 
 from app.services import quick_session_ownership as ownership
 
+@pytest.fixture(autouse=True)
+def enable_command_queue_for_ownership_lifecycle_tests(monkeypatch):
+    monkeypatch.setattr(ownership, "BROKER_COMMANDS_ENABLED", True)
+
+
 
 @pytest.fixture
 def isolated_db(tmp_path, monkeypatch):
@@ -793,7 +798,7 @@ def test_active_quick_reconciliation_fails_closed_for_missing_ownership(monkeypa
     assert result["order_submission_enabled"] is False
 
 
-def test_live_quick_session_binding_requires_explicit_execution_permission(isolated_db, monkeypatch):
+def test_live_quick_session_binding_requires_identity_but_not_execution_permission(isolated_db, monkeypatch):
     snapshot={
         "profile_id":"default","broker":"HEADWAY","account_id":"6475712",
         "server":"Headway-Live","account_trade_mode":"REAL",
@@ -804,12 +809,9 @@ def test_live_quick_session_binding_requires_explicit_execution_permission(isola
     monkeypatch.setattr(ownership,"get_profile_broker",lambda profile_id:{
         "broker":"HEADWAY","account_id":"6475712","server_name":"Headway-Live",
     })
-    monkeypatch.setattr(ownership,"_execution_terminal",lambda *args:False)
-    with pytest.raises(ValueError,match="explicitly armed matching REAL terminal"):
-        ownership.bind_quick_session_ownership(session_id,"default")
-    monkeypatch.setattr(ownership,"_execution_terminal",lambda *args:True)
     bound=ownership.bind_quick_session_ownership(session_id,"default")
     assert bound["server_name"]=="Headway-Live"
+    assert bound["broker_account_id"]=="6475712"
 
 
 def test_session_position_identity_accepts_origin_command_suffix(isolated_db, monkeypatch):
