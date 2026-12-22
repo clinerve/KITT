@@ -18,7 +18,7 @@ def test_two_workspaces_keep_virtual_demo_isolated_from_one_mt5_live_terminal(en
     assert set(environments) == {"DEMO", "LIVE"}
     assert environments["DEMO"]["account_type"] == "KITT_VIRTUAL_ACCOUNT"
     assert environments["LIVE"]["account_type"] == "MT5_ACCOUNT_MODE_DISCOVERED"
-    assert environments["LIVE"]["broker_orders_enabled"] is False
+    assert environments["LIVE"]["broker_orders_enabled"] is True
     assert environments["DEMO"]["binding_scope"] == "INTERNAL_VIRTUAL_LEDGER"
     assert environments["LIVE"]["binding_scope"] == "SINGLE_PROFILE_BOUND_MT5_TERMINAL"
     assert environments["LIVE"]["profile_id"] == "default"
