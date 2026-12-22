@@ -299,8 +299,10 @@ class BridgeHeartbeatRequest(BaseModel):
     terminal_connected: bool
     authenticated: bool
     trading_allowed: bool = False
-    # New-entry permission reported by the attached EA; legacy clients default disarmed.
+    # New-entry capabilities reported by the attached EA; legacy clients default disarmed.
     demo_entry_armed: bool = False
+    live_entry_capable: bool = False
+    live_long_entry_capable: bool = False
     account_trade_mode: Literal["DEMO", "CONTEST", "REAL", "UNKNOWN"] = "UNKNOWN"
     account_currency: str | None = Field(default=None, max_length=12)
     balance: float | None = Field(default=None, ge=0, allow_inf_nan=False)
