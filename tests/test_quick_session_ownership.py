@@ -7,6 +7,8 @@ from app.services import quick_session_ownership as ownership
 
 @pytest.fixture(autouse=True)
 def enable_command_queue_for_ownership_lifecycle_tests(monkeypatch):
+    from app.live import execution_commands
+    monkeypatch.setattr(execution_commands, "BROKER_COMMANDS_ENABLED", True)
     monkeypatch.setattr(ownership, "BROKER_COMMANDS_ENABLED", True)
 
 
