@@ -137,7 +137,7 @@ def test_batch_dispatch_attempts_each_pending_setup_independently(monkeypatch):
     assert result["considered"] == 3
     assert result["processed"] == 2
     assert result["rejected"] == 1
-    assert result["broker_orders_enabled"] is True
+    assert result["broker_orders_enabled"] is False
 
 
 def test_batch_dispatch_requires_autonomous_demo_permission(monkeypatch):
@@ -380,7 +380,7 @@ def test_automatic_setup_dispatch_uses_only_enabled_profile_values(monkeypatch):
         "leverage": 2, "account_id": "demo-1", "quick_session_id": None,
         "expected_source": None
     }
-    assert result["broker_orders_enabled"] is True
+    assert result["broker_orders_enabled"] is False
 
 
 def test_automatic_setup_dispatch_ignores_non_pending_setups():
@@ -424,7 +424,7 @@ def test_autonomous_dispatch_binds_new_virtual_demo_position_to_active_quick_ses
     assert captured["expected_source"] == "mt5_bridge:headway:6475712"
     assert result["quick_session_id"] == "quick-1"
     assert result["execution_mode"] == "VIRTUAL_DEMO_ONLY"
-    assert result["broker_orders_enabled"] is True
+    assert result["broker_orders_enabled"] is False
 
 
 def test_autonomous_dispatch_stops_when_quick_session_is_closing(monkeypatch):
@@ -454,7 +454,7 @@ def test_autonomous_dispatch_stops_when_quick_session_is_closing(monkeypatch):
         "id": "setup-2", "status": "PENDING",
     })
     assert result["status"] == "quick_session_closing"
-    assert result["broker_orders_enabled"] is True
+    assert result["broker_orders_enabled"] is False
 
 
 
@@ -492,7 +492,7 @@ def test_autonomous_dispatch_pauses_when_existing_quick_positions_have_stale_fee
     }, source="mt5_bridge:headway:6475712")
     assert result["status"] == "session_positions_unmonitored"
     assert result["feeds"]["EURUSD"]["status"] == "stale"
-    assert result["broker_orders_enabled"] is True
+    assert result["broker_orders_enabled"] is False
 
 
 
