@@ -351,6 +351,7 @@ def read_live_long_execution_permission(profile_id: str) -> dict[str, Any]:
         and str(row["account_id"]) == str(binding.get("account_id") or "")
         and str(row["server_name"]).casefold() == str(binding.get("server_name") or "").casefold())
     terminal_ready = bool(binding and _verified_real_terminal(binding, bridge))
+    ea_capable = bridge.get("live_long_entry_capable") is True
     configured_armed = bool(row and row["armed"] and identity_ok)
     if row and row["armed"] and (not identity_ok or not terminal_ready):
         with get_connection() as db:
@@ -358,9 +359,10 @@ def read_live_long_execution_permission(profile_id: str) -> dict[str, Any]:
                        (_now(), profile_id))
         configured_armed = False
     return {"profile_id": profile_id,
-            "armed": bool(configured_armed and terminal_ready),
+            "armed": bool(configured_armed and terminal_ready and ea_capable),
             "configured_armed": configured_armed,
             "terminal_ready": terminal_ready,
+            "ea_capable": ea_capable,
             "risk_percent": float(row["risk_percent"]) if row else DEFAULT_RISK_PERCENT,
             "account_mode": bridge.get("account_trade_mode", "UNKNOWN")}
 
@@ -388,8 +390,8 @@ def arm_live_long_execution(profile_id: str, *, armed: bool, risk_percent: float
         raise ValueError("Live Long risk must be between 0.01% and 0.25% per position.")
     binding = get_profile_broker(profile_id)
     bridge = get_bridge_status(profile_id)
-    if not _verified_real_terminal(binding, bridge):
-        raise ValueError("Live Long permission requires a fresh authenticated REAL MT5 account on the selected broker binding.")
+    if not _verified_real_terminal(binding, bridge) or bridge.get("live_long_entry_capable") is not True:
+        raise ValueError("Live Long permission requires a fresh authenticated REAL MT5 account and its EA REAL Long switch.")
     now = _now()
     with get_connection() as db:
         db.execute("""
