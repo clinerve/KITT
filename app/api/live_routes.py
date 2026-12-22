@@ -467,6 +467,14 @@ def set_quick_execution_permission(profile_id: str, payload: LiveQuickExecutionA
     return {"status": "success", "permission": permission}
 
 
+@router.get("/profiles/{profile_id}/long-execution/permission")
+def read_long_execution_permission(profile_id: str):
+    try:
+        return {"status": "success", "permission": read_live_long_execution_permission(profile_id)}
+    except ValueError as error:
+        raise HTTPException(status_code=409, detail=str(error)) from error
+
+
 @router.get("/profiles/{profile_id}/long-execution/activation")
 def read_long_execution_activation(profile_id: str):
     try:
