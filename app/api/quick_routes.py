@@ -75,15 +75,10 @@ def create_quick_session(account_id: str, payload: QuickSessionStartRequest):
             or str(bridge.get("server") or "").casefold() != str(broker_binding.get("server_name") or "").casefold()
         ):
             raise HTTPException(status_code=409, detail="A fresh authenticated, trading-enabled USD MT5 account is required.")
-        if bridge.get("account_trade_mode") != "DEMO":
+        if bridge.get("account_trade_mode") not in {"DEMO", "REAL"}:
             raise HTTPException(
                 status_code=409,
-                detail="Broker Quick Trading is restricted to an authenticated MT5 Demo account. Real-account execution is disabled.",
-            )
-        if bridge.get("demo_entry_armed") is not True:
-            raise HTTPException(
-                status_code=409,
-                detail="Enable the EA Demo entry switch and wait for a fresh authenticated MT5 heartbeat before starting broker Demo Quick Trading.",
+                detail="KITT Live requires an MT5 account whose mode is explicitly reported as DEMO or REAL.",
             )
         existing_kitt_positions = [
             position for position in bridge.get("positions", [])
@@ -124,18 +119,7 @@ def create_quick_session(account_id: str, payload: QuickSessionStartRequest):
                 pass
         raise HTTPException(status_code=409, detail=str(error)) from error
     broker_session = payload.execution_mode == "BROKER_MONITOR_ONLY"
-    demo_entry_authorized = bool(
-        broker_session
-        and bridge.get("account_trade_mode") == "DEMO"
-        and bridge.get("demo_entry_armed") is True
-        and bridge.get("connected") is True
-        and bridge.get("authenticated") is True
-        and bridge.get("trading_allowed") is True
-        and bridge.get("account_snapshot_usable") is True
-        and bridge.get("broker") == broker_binding.get("broker")
-        and str(bridge.get("account_id") or "") == str(broker_binding.get("account_id") or "")
-        and str(bridge.get("server") or "").casefold() == str(broker_binding.get("server_name") or "").casefold()
-    )
+    demo_entry_authorized = False
     return {
         "status": "success",
         "session": session,
