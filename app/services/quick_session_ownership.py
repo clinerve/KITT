@@ -12,7 +12,7 @@ from app.db.database import get_connection
 from app.live.accounts import get_profile_broker
 from app.live.bridge import get_bridge_deal_history, get_bridge_status
 from app.live.execution_commands import (
-    BROKER_COMMANDS_ENABLED,
+    BROKER_COMMANDS_ENABLED, _execution_terminal,
     queue_demo_position_management, queue_quick_session_entry,
 )
 from app.services.quick_trading import (
