@@ -274,12 +274,15 @@
     async function accountSetupView() {
         const brokerPanel = await brokerConnectionView();
         const selectedMode = document.querySelector(".mode-button.selected")?.dataset.mode || "demo";
-        const brokerDemo = selectedMode === "live" && String(state.bridge?.account_trade_mode || "").toUpperCase() === "DEMO";
-        const realLive = selectedMode === "live" && String(state.bridge?.account_trade_mode || "").toUpperCase() === "REAL";
+        let brokerDemo = false;
+        let realLive = false;
         const brokerWorkspace = selectedMode === "live";
         if (brokerWorkspace) {
             const bridgeResult = await api(liveProfilePath("bridge/status"), { noCache: true });
             const bridge = bridgeResult.bridge || {};
+            state.bridge = bridge;
+            brokerDemo = String(bridge.account_trade_mode || "").toUpperCase() === "DEMO";
+            realLive = String(bridge.account_trade_mode || "").toUpperCase() === "REAL";
             const currency = escapeHTML(bridge.account_currency || "—");
             const positions = Array.isArray(bridge.positions) ? bridge.positions : [];
             const status = bridge.connected === true && bridge.authenticated === true ? "AUTHENTICATED" : "OFFLINE / STALE";
