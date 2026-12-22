@@ -144,12 +144,12 @@ def initialise_environment_schema():
 
 
 def select_account_environment(environment: str, reason: str = "User selection"):
-    """Persist a workspace selection without treating it as account authentication or permission."""
+    """Persist one of the two KITT workspaces; MT5 account mode is discovered separately."""
     if not isinstance(environment, str):
         raise ValueError("Environment must be DEMO or LIVE.")
     environment = environment.strip().upper()
-    if environment not in {"DEMO", "DEMO_LIVE", "LIVE"}:
-        raise ValueError("Environment must be DEMO, DEMO_LIVE or LIVE.")
+    if environment not in {"DEMO", "LIVE"}:
+        raise ValueError("Environment must be DEMO or LIVE.")
 
     initialise_environment_schema()
     with connection() as db:
@@ -168,91 +168,71 @@ def select_account_environment(environment: str, reason: str = "User selection")
 
 
 def list_account_environments():
-    """Describe the shared account interface without implying a live connection."""
+    """Describe the two isolated workspaces; MT5 Demo/Real is an account attribute."""
     initialise_environment_schema()
     with connection() as db:
         row = db.execute(
             "SELECT selected_environment FROM kitt_environment_control WHERE id = 1"
         ).fetchone()
-    selected_environment = row["selected_environment"] if row else "DEMO"
-    if selected_environment not in {"DEMO", "DEMO_LIVE", "LIVE"}:
-        selected_environment = "DEMO"
+        stored = str(row["selected_environment"] if row else "DEMO").strip().upper()
+        selected_environment = "LIVE" if stored in {"DEMO_LIVE", "LIVE"} else "DEMO"
+        if stored != selected_environment:
+            db.execute(
+                """
+                UPDATE kitt_environment_control
+                SET selected_environment=?, reason=?, updated_at=?
+                WHERE id=1
+                """,
+                (selected_environment, "Migrated to the two-workspace model", now_iso()),
+            )
+            db.commit()
 
     return {
         "selected_environment": selected_environment,
         "environments": [
             {
                 "id": "DEMO",
-                "label": "Demo",
+                "label": "KITT Demo",
                 "available": True,
                 "selectable": True,
                 "connection_status": "INTERNAL",
-                "account_type": "VIRTUAL",
+                "account_type": "KITT_VIRTUAL_ACCOUNT",
                 "binding_scope": "INTERNAL_VIRTUAL_LEDGER",
                 "capabilities": [
-                    "account_overview",
-                    "positions",
-                    "history",
-                    "risk_controls",
-                    "performance",
+                    "account_overview", "positions", "history",
+                    "risk_controls", "performance", "quick_trading",
+                    "long_trading", "research", "training",
                 ],
                 "broker_orders_enabled": False,
-            },
-            {
-                "id": "DEMO_LIVE",
-                "label": "Demo Live",
-                "available": True,
-                "selectable": True,
-                "connection_status": "MT5_AUTHENTICATED_REQUIRED",
-                "account_type": "BROKER_DEMO_ACCOUNT",
-                "profile_id": "default",
-                "binding_scope": "PROFILE_BOUND_MT5_TERMINAL",
-                "trading_capability_enabled": True,
-                "execution_ready": False,
-                "capabilities": [
-                    "broker_account_overview",
-                    "market_data",
-                    "positions",
-                    "history",
-                    "quick_trading",
-                    "long_trading",
-                    "account_bound_risk_controls",
-                ],
-                "broker_orders_enabled": False,
-                "reason": (
-                    "Broker Demo workspace. The authenticated MT5 account must report DEMO; "
-                    "new entries additionally require the EA Demo switch, fresh telemetry, "
-                    "account-wide risk checks and separate Quick/Long ownership."
-                ),
             },
             {
                 "id": "LIVE",
-                "label": "Real Live",
+                "label": "KITT Live",
                 "available": True,
                 "selectable": True,
-                "connection_status": "TELEMETRY_ONLY",
-                "account_type": "REAL_BROKER_ACCOUNT",
-                "profile_id": "real-live",
-                "binding_scope": "PROFILE_BOUND_MT5_TERMINAL",
-                "trading_capability_enabled": False,
+                "connection_status": "MT5_CONNECTION_REQUIRED",
+                "account_type": "MT5_ACCOUNT_MODE_DISCOVERED",
+                "profile_id": "default",
+                "binding_scope": "SINGLE_PROFILE_BOUND_MT5_TERMINAL",
+                "trading_capability_enabled": True,
                 "execution_ready": False,
                 "capabilities": [
-                    "broker_account_overview",
-                    "market_data",
-                    "positions",
-                    "history",
-                    "risk_monitoring",
+                    "broker_account_overview", "market_data", "positions",
+                    "history", "quick_trading", "long_trading",
+                    "account_bound_risk_controls", "research", "training",
                 ],
                 "broker_orders_enabled": False,
                 "reason": (
-                    "Real Live is telemetry and monitoring only during validation. "
-                    "Real-money order creation, delivery and execution remain disabled."
+                    "KITT Live uses the single authenticated MT5 terminal. "
+                    "The terminal-reported account mode (DEMO or REAL) is displayed "
+                    "inside this workspace; broker order creation and delivery remain "
+                    "disabled during validation."
                 ),
             },
         ],
         "shared_intelligence": True,
         "virtual_demo_isolated_from_broker": True,
         "account_data_isolated": True,
-        "broker_demo_real_bindings_separate": True,
-        "broker_binding_model": "PROFILE_SCOPED_MT5_TERMINALS",
+        "broker_demo_real_bindings_separate": False,
+        "broker_binding_model": "SINGLE_PROFILE_MT5_TERMINAL",
     }
