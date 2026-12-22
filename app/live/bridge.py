@@ -334,7 +334,9 @@ def record_bridge_heartbeat(profile_id: str, payload: Any) -> dict[str, Any]:
                          "deal_history_audit_truncated": payload.deal_history_audit_truncated,
                          "deal_history_audit_lookback_hours": payload.deal_history_audit_lookback_hours,
                          "account_trade_mode": payload.account_trade_mode,
-                         "demo_entry_switch_reported": bool(getattr(payload, "demo_entry_armed", False))},
+                         "demo_entry_switch_reported": bool(getattr(payload, "demo_entry_armed", False)),
+                         "live_entry_switch_reported": bool(getattr(payload, "live_entry_capable", False)),
+                         "live_long_entry_switch_reported": bool(getattr(payload, "live_long_entry_capable", False))},
                         separators=(",", ":"), allow_nan=False)))
         for deal in deals:
             db.execute("""INSERT INTO live_bridge_deals (
@@ -382,8 +384,10 @@ def get_bridge_status(profile_id: str) -> dict[str, Any]:
     # Effective permission is fail-closed: legacy/missing telemetry, stale heartbeats,
     # identity mismatches, non-Demo accounts, and terminal trade-permission blocks disarm it.
     result["demo_entry_switch_reported"] = bool(market_snapshot.get("demo_entry_switch_reported", False))
-    # account_trade_mode is a first-class heartbeat column; preserve the value
-    # authenticated from MT5 rather than defaulting from the market snapshot.
+    result["live_entry_switch_reported"] = bool(market_snapshot.get("live_entry_switch_reported", False))
+    result["live_long_entry_switch_reported"] = bool(market_snapshot.get("live_long_entry_switch_reported", False))
+    # Account-mode-specific EA capabilities are authenticated heartbeat data.
+    # Old EAs default to false and therefore cannot authorize REAL entries.
     binding = get_profile_broker(profile_id)
     with get_connection() as db:
         deal_summary = db.execute(
@@ -427,7 +431,27 @@ def get_bridge_status(profile_id: str) -> dict[str, Any]:
                       and result.get("account_trade_mode") == "DEMO"
                       and bool(result.get("trading_allowed"))
                   ),
-                  heartbeat_age_seconds=round(age, 2), order_submission_enabled=False)
+                  live_entry_capable=bool(
+                      market_snapshot.get("live_entry_switch_reported", False)
+                      and connected
+                      and result.get("account_trade_mode") == "REAL"
+                      and bool(result.get("trading_allowed"))
+                  ),
+                  live_long_entry_capable=bool(
+                      market_snapshot.get("live_long_entry_switch_reported", False)
+                      and connected
+                      and result.get("account_trade_mode") == "REAL"
+                      and bool(result.get("trading_allowed"))
+                  ),
+                  heartbeat_age_seconds=round(age, 2),
+                  order_submission_enabled=bool(
+                      (market_snapshot.get("demo_entry_switch_reported", False)
+                       and result.get("account_trade_mode") == "DEMO")
+                      or (market_snapshot.get("live_entry_switch_reported", False)
+                          and result.get("account_trade_mode") == "REAL")
+                      or (market_snapshot.get("live_long_entry_switch_reported", False)
+                          and result.get("account_trade_mode") == "REAL")
+                  ))
     for instrument in result["instruments"]:
         raw_quote_age = time.time() - instrument["tick_time_msc"] / 1000.0
         quote_clock_valid = raw_quote_age >= -MAX_CLOCK_SKEW_SECONDS
@@ -452,6 +476,8 @@ def get_bridge_status(profile_id: str) -> dict[str, Any]:
         result["free_margin"] = None
         result["account_snapshot_usable"] = False
         result["demo_entry_armed"] = False
+        result["live_entry_capable"] = False
+        result["live_long_entry_capable"] = False
         result["deal_count"] = 0
         result["latest_deal_time_msc"] = None
         result["deal_history_truncated"] = True
