@@ -138,7 +138,7 @@ def test_quick_demo_runtime_refuses_broker_monitor_session(runtime_db):
         leverage_ceiling=10,
     )
     session = quick_trading.start_quick_session(
-        account["id"], 10, execution_mode="BROKER_MONITOR_ONLY",
+        account["id"], 10, execution_mode="BROKER_EXECUTION",
     )
     with pytest.raises(ValueError, match="VIRTUAL_DEMO"):
         quick_demo_runtime.process_quick_demo_session(session["id"], source=None)
