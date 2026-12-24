@@ -536,7 +536,7 @@ def _prepare_quick_entry(monkeypatch, *, live=False):
     now = datetime.now(timezone.utc)
     session = {
         "id": "quick-session-1", "status": "RUNNING",
-        "execution_mode": "BROKER_MONITOR_ONLY",
+        "execution_mode": "BROKER_EXECUTION",
         "deadline_at": (now + timedelta(minutes=20)).isoformat(),
     }
     ownership = {
@@ -1156,7 +1156,7 @@ def test_broker_replacement_quarantines_old_commands_even_if_profile_switches_ba
     with command_db() as db:
         db.execute(
             "INSERT INTO quick_trading_sessions VALUES (?,?,?,?,?,?,?)",
-            ("quick-a","broker:profile-a:12345","BROKER_MONITOR_ONLY","RUNNING",None,None,"old"),
+            ("quick-a","broker:profile-a:12345","BROKER_EXECUTION","RUNNING",None,None,"old"),
         )
     with command_db() as db:
         db.execute(
@@ -1339,7 +1339,7 @@ def test_active_broker_quick_session_blocks_generic_untagged_signal_orders(
         """)
         db.execute(
             "INSERT INTO quick_trading_sessions VALUES (?,?,?,?)",
-            ("quick-session-1", "broker:profile-a:12345", "BROKER_MONITOR_ONLY", "RUNNING"),
+            ("quick-session-1", "broker:profile-a:12345", "BROKER_EXECUTION", "RUNNING"),
         )
         db.execute(
             "INSERT INTO quick_session_execution_ownership VALUES (?,?)",
