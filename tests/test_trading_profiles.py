@@ -81,37 +81,39 @@ def _broker_demo(monkeypatch, *, mode="DEMO", demo_entry_armed=True):
     return bridge
 
 
-def test_broker_demo_quick_monitor_does_not_require_ea_execution_switch(monkeypatch):
+def test_broker_demo_quick_session_blocks_entries_when_ea_switch_is_disarmed(monkeypatch):
     _broker_demo(monkeypatch, demo_entry_armed=False)
     payload = QuickSessionStartRequest(
         profit_target=10,
-        execution_mode="BROKER_MONITOR_ONLY",
+        execution_mode="BROKER_EXECUTION",
         profile_id="default",
     )
 
     result = quick_routes.create_quick_session("6475712", payload)
     assert result["account_mode"] == "DEMO"
-    assert result["execution_enabled"] is False
+    assert result["execution_enabled"] is True
     assert result["order_submission_enabled"] is False
-    assert result["position_closure_enabled"] is False
+    assert result["position_closure_enabled"] is True
+    assert result["broker_commands_enabled"] is True
+    assert result["demo_entry_armed"] is False
 
 
 def test_broker_demo_quick_session_reports_validation_gate_truthfully(monkeypatch):
     _broker_demo(monkeypatch, demo_entry_armed=True)
     payload = QuickSessionStartRequest(
         profit_target=10,
-        execution_mode="BROKER_MONITOR_ONLY",
+        execution_mode="BROKER_EXECUTION",
         profile_id="default",
     )
 
     result = quick_routes.create_quick_session("6475712", payload)
 
     assert result["account_mode"] == "DEMO"
-    assert result["execution_enabled"] is False
-    assert result["order_submission_enabled"] is False
-    assert result["position_closure_enabled"] is False
-    assert result["broker_commands_enabled"] is False
-    assert result["demo_entry_armed"] is False
+    assert result["execution_enabled"] is True
+    assert result["order_submission_enabled"] is True
+    assert result["position_closure_enabled"] is True
+    assert result["broker_commands_enabled"] is True
+    assert result["demo_entry_armed"] is True
     assert result["live_quick_execution_armed"] is False
 
 
@@ -129,7 +131,7 @@ def test_broker_demo_quick_session_rejects_unusable_or_mismatched_snapshot(monke
     bridge[field] = value
     payload = QuickSessionStartRequest(
         profit_target=10,
-        execution_mode="BROKER_MONITOR_ONLY",
+        execution_mode="BROKER_EXECUTION",
         profile_id="default",
     )
 
@@ -144,7 +146,7 @@ def test_real_account_can_start_kitt_live_monitor_without_order_permission(monke
     _broker_demo(monkeypatch, mode="REAL", demo_entry_armed=True)
     payload = QuickSessionStartRequest(
         profit_target=10,
-        execution_mode="BROKER_MONITOR_ONLY",
+        execution_mode="BROKER_EXECUTION",
         profile_id="default",
     )
 
