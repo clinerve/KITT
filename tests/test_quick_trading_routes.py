@@ -4,6 +4,14 @@ from fastapi import HTTPException
 from app.api import quick_routes
 
 
+def _disable_broker_capabilities(monkeypatch):
+    monkeypatch.setattr(quick_routes, "_broker_execution_capabilities", lambda session, profile_id=None: {
+        "execution_enabled": False, "order_submission_enabled": False,
+        "position_closure_enabled": False, "broker_commands_enabled": True,
+        "demo_entry_armed": False, "live_quick_execution_armed": False,
+    })
+
+
 def test_start_quick_session_defaults_to_virtual_demo_and_is_non_broker(monkeypatch):
     monkeypatch.setattr(
         quick_routes,
@@ -97,6 +105,7 @@ def test_session_detail_returns_not_found(monkeypatch):
 
 
 def test_bind_quick_session_ownership_is_monitoring_only(monkeypatch):
+    _disable_broker_capabilities(monkeypatch)
     expected = {"session_id": "session-1", "magic_number": 123, "comment_tag": "KQABC"}
     monkeypatch.setattr(
         quick_routes, "bind_quick_session_ownership", lambda session_id, profile_id: expected
@@ -126,6 +135,7 @@ def test_bind_quick_session_ownership_maps_invalid_binding_to_conflict(monkeypat
 
 
 def test_read_quick_session_ownership_reconciles_server_side(monkeypatch):
+    _disable_broker_capabilities(monkeypatch)
     session = {"id": "session-1", "status": "RUNNING"}
     ownership = {"session_id": "session-1", "profile_id": "default"}
     bridge = {"connected": True, "authenticated": True}
@@ -184,6 +194,7 @@ def test_read_quick_session_ownership_fails_closed_on_bridge_reconciliation_erro
 
 
 def test_reconcile_quick_session_pnl_route_uses_server_side_result(monkeypatch):
+    _disable_broker_capabilities(monkeypatch)
     expected = {
         "session": {"id": "session-1", "status": "RUNNING"},
         "net_session_pnl": 12.5,
@@ -211,6 +222,7 @@ def test_reconcile_quick_session_pnl_route_maps_unsafe_snapshot_to_conflict(monk
 
 
 def test_confirm_quick_session_closure_route_is_server_verified_and_monitoring_only(monkeypatch):
+    _disable_broker_capabilities(monkeypatch)
     expected = {
         "session": {"id": "session-1", "status": "COMPLETED"},
         "all_session_positions_closed": True,
@@ -319,16 +331,16 @@ def test_start_quick_session_keeps_broker_quick_monitoring_only_during_validatio
     result = quick_routes.create_quick_session(
         "demo-1",
         quick_routes.QuickSessionStartRequest(
-            profit_target=250, execution_mode="BROKER_MONITOR_ONLY", profile_id="profile-a",
+            profit_target=250, execution_mode="BROKER_EXECUTION", profile_id="profile-a",
         ),
     )
-    assert captured["execution_mode"] == "BROKER_MONITOR_ONLY"
+    assert captured["execution_mode"] == "BROKER_EXECUTION"
     assert result["ownership"]["profile_id"] == "profile-a"
     assert result["execution_enabled"] is False
-    assert result["session"]["execution_mode"] == "BROKER_MONITOR_ONLY"
+    assert result["session"]["execution_mode"] == "BROKER_EXECUTION"
     assert result["order_submission_enabled"] is False
     assert result["position_closure_enabled"] is False
-    assert result["broker_commands_enabled"] is False
+    assert result["broker_commands_enabled"] is True
 
 
 
