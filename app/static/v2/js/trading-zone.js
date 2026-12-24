@@ -724,7 +724,7 @@
         }
         return '<div class="kitt-zone-card">' +
             '<h3>Long Trading — unattended setup mode</h3>' +
-            '<p>Virtual Long Trading monitors eligible buy and sell research setups for EURUSD and XAUUSD in the internal Demo ledger. Broker Long ownership and controls are available only in the separate Demo Live workspace.</p>' +
+            '<p>Virtual Long Trading monitors eligible buy and sell research setups for EURUSD and XAUUSD in the internal Demo ledger. MT5-connected Long ownership and controls are available in KITT Live; MT5 account mode and account-bound permissions govern execution.</p>' +
             '<div class="kitt-current-mode">Virtual Long Trading status: <strong>' + escapeHTML(status) + '</strong></div>' +
             '<p>Enable Autonomous Demo and save an enabled sizing profile to run the internal simulation. This mode does not submit MT5 orders.</p>' +
             '<p class="kitt-small-note">Saved virtual sizing profile: ' + (profileEnabled ? "ENABLED" : "DISABLED") + '. ' +
@@ -1004,7 +1004,7 @@ async function historyView() {
             }
             return `
                 <div class="kitt-zone-card">
-                    <h3>${realLive ? "Real Live exposure monitor" : "Broker Demo account risk monitor"}</h3>
+                    <h3>MT5 account exposure monitor</h3>
                     <div class="kitt-risk-row"><span>Account mode</span><strong>${escapeHTML(bridge.account_trade_mode || "UNKNOWN")}</strong></div>
                     <div class="kitt-risk-row"><span>Balance</span><strong>${bridge.balance == null ? "—" : currency + " " + Number(bridge.balance).toFixed(2)}</strong></div>
                     <div class="kitt-risk-row"><span>Equity</span><strong>${bridge.equity == null ? "—" : currency + " " + Number(bridge.equity).toFixed(2)}</strong></div>

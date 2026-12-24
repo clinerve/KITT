@@ -179,7 +179,7 @@
             <div><div class="quick-link-title">Market Analysis</div><div class="quick-link-desc">Inspect trend, structure, volatility and multi-timeframe evidence</div></div><span class="arrow">›</span>
           </button>
           <button class="quick-link" data-go="trading">
-            <div><div class="quick-link-title">Trading Zone</div><div class="quick-link-desc">Switch between internal paper trading, broker Demo and Real Live monitoring</div></div><span class="arrow">›</span>
+            <div><div class="quick-link-title">Trading Zone</div><div class="quick-link-desc">Switch between your KITT Demo paper account and the MT5-connected KITT Live account</div></div><span class="arrow">›</span>
           </button>
           <button class="quick-link" data-go="learning">
             <div><div class="quick-link-title">Learning & Performance</div><div class="quick-link-desc">Inspect historical evaluation and recorded outcomes</div></div><span class="arrow">›</span>
@@ -446,7 +446,7 @@
       metric("Free margin", brokerAccount.free_margin == null ? "—" : `${brokerCurrency} ${Number(brokerAccount.free_margin).toFixed(2)}`),
       metric("Used margin", brokerAccount.used_margin == null ? "—" : `${brokerCurrency} ${Number(brokerAccount.used_margin).toFixed(2)}`),
       metric("Open positions", Array.isArray(brokerAccount.positions) ? String(brokerAccount.positions.length) : "—"),
-      metric("EA Demo entry", brokerAccount.demo_entry_armed === true ? "ARMED" : "DISARMED")
+      metric(mt5AccountMode === "REAL" ? "REAL Quick permission" : "EA DEMO entry", mt5AccountMode === "REAL" ? "Account-bound" : brokerAccount.demo_entry_armed === true ? "ARMED" : "DISARMED")
     ].join("");
   }
   const brokerHealth = brokerAccount.connected === true && brokerAccount.authenticated === true
