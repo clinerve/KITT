@@ -126,9 +126,15 @@ def initialise_quick_session_schema() -> None:
                     )
                 """)
                 copy_columns = ", ".join(columns)
+                select_columns = ", ".join(
+                    "CASE WHEN execution_mode='BROKER_MONITOR_ONLY' "
+                    "THEN 'BROKER_EXECUTION' ELSE execution_mode END AS execution_mode"
+                    if name == "execution_mode" else name
+                    for name in columns
+                )
                 db.execute(
                     f"INSERT INTO quick_trading_sessions__new ({copy_columns}) "
-                    f"SELECT {copy_columns} FROM quick_trading_sessions"
+                    f"SELECT {select_columns} FROM quick_trading_sessions"
                 )
                 db.execute("DROP TABLE quick_trading_sessions")
                 db.execute(
