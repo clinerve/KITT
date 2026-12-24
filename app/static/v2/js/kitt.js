@@ -43,7 +43,6 @@
   const heading = document.getElementById("pageHeading");
   const breadcrumb = document.getElementById("pageBreadcrumb");
   const sidebar = document.getElementById("sidebar");
-  const realBanner = document.getElementById("realModeBanner");
 
   const state = {
     page: "overview",
@@ -62,7 +61,7 @@
     learningTab: "performance"
   };
 
-  const activeBrokerProfileId = () => state.mode === "real" ? "real-live" : "default";
+  const activeBrokerProfileId = () => "default";
   const liveProfilePath = route => `/live-api/profiles/${activeBrokerProfileId()}/${route}`;
   const quickProfilePath = route => `/quick-api/profiles/${activeBrokerProfileId()}/${route}`;
 
@@ -275,13 +274,13 @@
     const worker = value(5);
     const bridge = value(6)?.market || {};
     const brokerAccount = value(9)?.bridge || {};
-    const longRuntime = state.mode === "demo-live" ? (value(10)?.activation || {}) : {};
+    const longRuntime = state.mode === "live" ? (value(10)?.activation || {}) : {};
     let quickSessionResult = null;
     if (state.mode === "demo" && account?.account?.id) {
       quickSessionResult = await getJson(
         `/quick-api/accounts/${encodeURIComponent(account.account.id)}/sessions/active`
       ).catch(() => null);
-    } else if (state.mode === "demo-live") {
+    } else if (state.mode === "live") {
       quickSessionResult = await getJson(quickProfilePath("sessions/active")).catch(() => null);
     }
     const quickSession = quickSessionResult?.session || null;
@@ -461,15 +460,24 @@
       : "No active Quick session for this environment.");
     setText("overviewLongStatus", longRuntime.enabled === true ? "Active" : longRuntime.configured_enabled ? "Paused" : "Off");
     setText("overviewLongDetail", longRuntime.reason || "Broker Long runtime is not active.");
-    const brokerDemoSelected = state.mode === "demo-live";
-    setText("overviewEntryGateStatus", brokerDemoSelected && brokerAccount.demo_entry_armed === true ? "Armed" : "Blocked");
-    setText("overviewEntryGateDetail", !brokerDemoSelected
-      ? "Broker Demo entry permission applies only in Demo Live; internal Demo uses the virtual ledger and Real Live is read-only."
-      : brokerAccount.demo_entry_armed === true
-        ? "Fresh authenticated MT5 Demo entry switch is armed."
-        : "New broker Demo entries remain blocked until the EA reports its Demo switch armed.");
-    const engineWarnings = [brokerAccount.connected !== true, brokerAccount.demo_entry_armed !== true,
-      longRuntime.enabled !== true].filter(Boolean).length;
+    const liveWorkspace = state.mode === "live";
+    const mt5AccountMode = String(brokerAccount.account_trade_mode || "UNKNOWN").toUpperCase();
+    const demoEntryArmed = mt5AccountMode === "DEMO" && brokerAccount.demo_entry_armed === true;
+    setText("overviewEntryGateStatus", !liveWorkspace ? "Internal paper trading"
+      : mt5AccountMode === "DEMO" ? (demoEntryArmed ? "Armed" : "Blocked")
+      : mt5AccountMode === "REAL" ? "Account-bound permission" : "Awaiting MT5 identity");
+    setText("overviewEntryGateDetail", !liveWorkspace
+      ? "KITT Demo uses its independent virtual ledger. MT5 account data is not part of this workspace."
+      : mt5AccountMode === "DEMO"
+        ? (demoEntryArmed ? "Authenticated MT5 Demo switch is armed; server-side strategy and risk checks still apply."
+          : "New MT5 Demo entries require the EA Demo switch and server-side permissions.")
+        : mt5AccountMode === "REAL"
+          ? "The signed MT5 account is REAL. Quick and Long require separate account-bound permissions."
+          : "KITT is waiting for a fresh authenticated MT5 account snapshot.");
+    const engineWarnings = liveWorkspace
+      ? [brokerAccount.connected !== true, brokerAccount.authenticated !== true,
+         mt5AccountMode === "DEMO" && !demoEntryArmed].filter(Boolean).length
+      : 0;
     setText("overviewEnginesHealth", engineWarnings ? "Guarded" : "Ready");
 
     if (control?.control) {
@@ -722,14 +730,14 @@
     const target = document.getElementById("bridgeSetupCommands");
     if (!target) return;
     const profileId = activeBrokerProfileId();
-    const signerPort = state.mode === "real" ? 8766 : 8765;
+    const signerPort = 8765;
     const lines = [
       `Set-Location "C:\\Path\\To\\KITT"`,
       `.\\bridge_agent\\start-kitt-local.ps1 -ProfileId ${profileId} -SignerPort ${signerPort} -TerminalPath "C:\\Path\\To\\terminal64.exe"`,
       `MT5 EA ProfileId = "${profileId}"`,
       `MT5 EA AgentBaseUrl = "http://127.0.0.1:${signerPort}"`,
-      "Keep EnableDemoOrderExecution=false until the supervised Demo test is approved.",
-      "Real Live remains telemetry-only; all broker execution stays disabled."
+      "Keep the three MT5 execution capability switches enabled as configured.",
+      "KITT Live still requires fresh signed telemetry, account-bound Quick/Long permission and server-side risk checks."
     ];
     target.textContent = lines.join("\n");
   }
@@ -766,7 +774,7 @@
         pendingHost.innerHTML = '<p class="form-help">MT5 terminal identity is paired automatically after authenticated discovery. No manual approval or broker credentials are required.</p>';
       }
       updateBridgeSetupCommands();
-      setText("liveEnvironmentStatus", "Real Live telemetry-only profile");
+      setText("liveEnvironmentStatus", "KITT Live · single MT5-connected account");
       setText("liveAdapterStatus", binding.broker
         ? `${binding.broker} selected; direct MT5 EA connector`
         : "No broker selected");
@@ -775,8 +783,10 @@
         : bridgeData.bridge?.blocked_reason || "No bridge paired");
       const realAccountDetected = bridgeData.bridge?.account_trade_mode === "REAL" &&
         bridgeData.bridge?.connected === true && bridgeData.bridge?.authenticated === true;
-      setText("liveExecutionStatus", realAccountDetected ? "REAL ACCOUNT VERIFIED" : "REAL ACCOUNT NOT VERIFIED");
-      setText("liveOrderStatus", "Real-money order creation and delivery are disabled");
+      setText("liveExecutionStatus", bridgeData.bridge?.connected === true && bridgeData.bridge?.authenticated === true
+        ? `${bridgeData.bridge?.account_trade_mode || "UNKNOWN"} MT5 ACCOUNT VERIFIED`
+        : "MT5 ACCOUNT NOT VERIFIED");
+      setText("liveOrderStatus", "Execution is governed by the verified MT5 account mode and account-bound permissions");
       if (feedback) {
         feedback.textContent = binding.broker
           ? `Paired ${binding.broker} account ${binding.account_id} on ${binding.server_name || "unknown server"} · ${binding.connection_status || "NOT_CONNECTED"} · ${bridgeData.bridge?.account_trade_mode || "mode pending"}.`
@@ -788,8 +798,7 @@
   }
 
 function renderTrading() {
-    if (state.mode === "real") {
-      content.innerHTML = `
+    content.innerHTML = `
         ${intro(
           "REAL LIVE · TELEMETRY ONLY",
           "Real Live Monitoring",
@@ -809,14 +818,14 @@ function renderTrading() {
       return;
     }
 
-    const brokerDemo = state.mode === "demo-live";
+    const liveWorkspace = state.mode === "live";
     content.innerHTML = `
-      ${intro(
-        brokerDemo ? "BROKER DEMO · MT5 WORKSPACE" : "INTERNAL DEMO · PAPER TRADING",
-        brokerDemo ? "Demo Live Trading Zone" : "Trading Zone",
-        brokerDemo
-          ? "Operate Quick and Long Trading against the authenticated MT5 Demo account. Account mode is verified from MT5 telemetry; the EA Demo switch and server-side risk gates control new entries."
-          : "Manage the persistent internal paper-trading account. This ledger is separate from broker-connected MT5 Demo and Real Live accounts."
+${intro(
+        liveWorkspace ? "MT5-CONNECTED ACCOUNT" : "PERSONAL PAPER ACCOUNT",
+        "Trading Zone",
+        liveWorkspace
+          ? "KITT reads the signed-in MT5 account automatically. DEMO or REAL is an attribute of this one account, not a separate KITT workspace."
+          : "Manage your independent KITT Demo paper account. Its virtual capital, positions, history and performance are separate from MT5."
       )}
 
       <section id="kitt-trading-zone-mount">
@@ -1018,37 +1027,17 @@ function renderTrading() {
   async function loadEnvironmentContract() {
     try {
       const response = await fetch("/control-api/environments", {
-        headers: { "Accept": "application/json" },
-        cache: "no-store"
+        headers: { "Accept": "application/json" }, cache: "no-store"
       });
-      if (!response.ok) throw new Error("Environment status unavailable");
+      if (!response.ok) throw new Error("Workspace status unavailable");
       const data = await response.json();
-      const selectedMode = data.selected_environment === "LIVE" ? "real"
-        : data.selected_environment === "DEMO_LIVE" ? "demo-live" : "demo";
-      state.mode = selectedMode;
+      state.mode = data.selected_environment === "LIVE" ? "live" : "demo";
       document.querySelectorAll(".mode-button").forEach(item => {
-        item.classList.toggle("selected", item.dataset.mode === selectedMode);
+        item.classList.toggle("selected", item.dataset.mode === state.mode);
       });
-      realBanner.classList.toggle("hidden", selectedMode !== "real");
-      const live = (data.environments || []).find(item => item.id === "LIVE");
       if (state.page === "trading") renderTrading();
-      const realButton = document.querySelector('.mode-button[data-mode="real"]');
-      if (realButton) {
-        realButton.title = live?.selectable
-          ? "LIVE mode is enabled; broker connection is still required"
-          : "LIVE environment unavailable";
-        realButton.setAttribute("aria-label", live?.selectable
-          ? "LIVE account environment enabled; not connected"
-          : "LIVE account environment unavailable");
-      }
-      realBanner.querySelector("strong").textContent =
-        live?.selectable ? "LIVE MODE ENABLED — ACCOUNT NOT CONNECTED." : "LIVE MODE UNAVAILABLE.";
-      realBanner.querySelector("span").textContent =
-        live?.reason || "LIVE mode cannot currently be selected. Real order execution remains blocked.";
-    } catch (_) {
-      realBanner.querySelector("strong").textContent = "LIVE — STATUS UNAVAILABLE.";
-      realBanner.querySelector("span").textContent =
-        "KITT could not verify LIVE readiness. The environment remains non-executable until broker and risk checks pass.";
+    } catch (error) {
+      console.error("KITT workspace status unavailable:", error);
     }
   }
 
@@ -1056,18 +1045,14 @@ function renderTrading() {
 
   document.querySelectorAll(".mode-button").forEach(button => {
     button.addEventListener("click", async () => {
-      const requestedMode = button.dataset.mode;
-      const environment = requestedMode === "real" ? "LIVE"
-        : requestedMode === "demo-live" ? "DEMO_LIVE" : "DEMO";
+      const requestedMode = button.dataset.mode === "live" ? "live" : "demo";
+      const environment = requestedMode === "live" ? "LIVE" : "DEMO";
       button.disabled = true;
       try {
         const response = await fetch("/control-api/environments/select", {
           method: "PUT",
           headers: { "Content-Type": "application/json", "Accept": "application/json" },
-          body: JSON.stringify({
-            environment,
-            reason: `Operator selected ${environment} environment from the KITT workspace`
-          })
+          body: JSON.stringify({ environment, reason: `Operator selected KITT ${environment} workspace` })
         });
         const result = await response.json();
         if (!response.ok) throw new Error(result.detail || `HTTP ${response.status}`);
@@ -1075,16 +1060,13 @@ function renderTrading() {
         document.querySelectorAll(".mode-button").forEach(item => {
           item.classList.toggle("selected", item.dataset.mode === state.mode);
         });
-        realBanner.classList.toggle("hidden", state.mode !== "real");
         if (state.page === "trading") navigate("trading");
         else render();
       } catch (error) {
         document.querySelectorAll(".mode-button").forEach(item => {
           item.classList.toggle("selected", item.dataset.mode === state.mode);
         });
-        realBanner.classList.toggle("hidden", state.mode !== "real");
-        realBanner.querySelector("strong").textContent = "ENVIRONMENT SWITCH FAILED.";
-        realBanner.querySelector("span").textContent = error.message;
+        console.error("KITT workspace switch failed:", error);
       } finally {
         button.disabled = false;
       }
@@ -1123,7 +1105,7 @@ function renderTrading() {
   // list fresh while the operator is viewing the LIVE Trading Zone so a request
   // arriving after the initial render is not silently missed.
   window.setInterval(() => {
-    if ((state.mode === "real" || state.mode === "demo-live") &&
+    if (state.mode === "live" &&
         state.page === "trading" && document.getElementById("terminalPairingRequests")) {
       loadLiveTradingStatus();
     }

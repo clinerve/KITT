@@ -273,11 +273,11 @@
     }
 
     async function accountSetupView() {
-        const brokerPanel = await brokerConnectionView();
         const selectedMode = document.querySelector(".mode-button.selected")?.dataset.mode || "demo";
+        const brokerWorkspace = selectedMode === "live";
+        const brokerPanel = brokerWorkspace ? await brokerConnectionView() : "";
         let brokerDemo = false;
         let realLive = false;
-        const brokerWorkspace = selectedMode === "live";
         if (brokerWorkspace) {
             const bridgeResult = await api(liveProfilePath("bridge/status"), { noCache: true });
             const bridge = bridgeResult.bridge || {};
@@ -306,11 +306,11 @@
                     <div><span>Free margin</span><strong>${currency} ${bridge.free_margin == null ? "—" : Number(bridge.free_margin).toFixed(2)}</strong></div>
                     <div><span>Used margin</span><strong>${currency} ${bridge.used_margin == null ? "—" : Number(bridge.used_margin).toFixed(2)}</strong></div>
                     <div><span>Open MT5 positions</span><strong>${positions.length}</strong></div>
-                    <div><span>${realLive ? "REAL Quick permission" : "EA DEMO entry gate"}</span><strong>${realLive ? (quickPermission.armed ? "ARMED" : "NOT ARMED") : bridge.demo_entry_armed === true ? "ARMED" : "DISARMED"}</strong></div>
+                    <div><span>${realLive ? "REAL Quick permission" : brokerDemo ? "EA DEMO entry gate" : "Execution permission"}</span><strong>${realLive ? (quickPermission.armed ? "ARMED" : "NOT ARMED") : brokerDemo ? (bridge.demo_entry_armed === true ? "ARMED" : "DISARMED") : "AWAITING ACCOUNT MODE"}</strong></div>
                     ${realLive ? `<div><span>REAL Long permission</span><strong>${longPermission.armed ? "ARMED" : "NOT ARMED"}</strong></div>` : ""}
                 </div>
                 <div class="kitt-zone-card">
-                    <h3>${realLive ? "Broker REAL account state" : "Broker DEMO account state"}</h3>
+                    <h3>MT5 ${escapeHTML(bridge.account_trade_mode || "UNKNOWN")} account state</h3>
                     <div class="kitt-risk-row"><span>Terminal status</span><strong>${status}</strong></div>
                     <div class="kitt-risk-row"><span>MT5 account mode</span><strong>${escapeHTML(bridge.account_trade_mode || "UNKNOWN")}</strong></div>
                     <div class="kitt-risk-row"><span>Heartbeat age</span><strong>${bridge.heartbeat_age_seconds == null ? "—" : Number(bridge.heartbeat_age_seconds).toFixed(1) + " s"}</strong></div>
@@ -322,9 +322,8 @@
         }
         if (!state.account) {
             return `
-                ${brokerPanel}
                 <div class="kitt-zone-card">
-                    <h3>Create a virtual demo account</h3>
+                    <h3>Create your KITT Demo paper account</h3>
                     <p>
                         This account uses fictional capital and a local
                         simulation ledger. It is not a broker account.
@@ -395,7 +394,6 @@
         );
 
         return `
-            ${brokerPanel}
 <div class="kitt-account-summary">
     <div>
         <span>Virtual balance</span>
