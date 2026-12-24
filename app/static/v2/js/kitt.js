@@ -274,6 +274,7 @@
     const worker = value(5);
     const bridge = value(6)?.market || {};
     const brokerAccount = value(9)?.bridge || {};
+    const mt5AccountMode = String(brokerAccount.account_trade_mode || "UNKNOWN").toUpperCase();
     const longRuntime = state.mode === "live" ? (value(10)?.activation || {}) : {};
     let quickSessionResult = null;
     if (state.mode === "demo" && account?.account?.id) {
@@ -471,7 +472,6 @@
     setText("overviewLongStatus", longRuntime.enabled === true ? "Active" : longRuntime.configured_enabled ? "Paused" : "Off");
     setText("overviewLongDetail", longRuntime.reason || "Broker Long runtime is not active.");
     const liveWorkspace = state.mode === "live";
-    const mt5AccountMode = String(brokerAccount.account_trade_mode || "UNKNOWN").toUpperCase();
     const demoEntryArmed = mt5AccountMode === "DEMO" && brokerAccount.demo_entry_armed === true;
     setText("overviewEntryGateStatus", !liveWorkspace ? "Internal paper trading"
       : mt5AccountMode === "DEMO" ? (demoEntryArmed ? "Armed" : "Blocked")
