@@ -1023,7 +1023,7 @@ function renderTrading() {
       document.querySelectorAll(".mode-button").forEach(item => {
         item.classList.toggle("selected", item.dataset.mode === state.mode);
       });
-      if (state.page === "trading") renderTrading();
+      render();
     } catch (error) {
       console.error("KITT workspace status unavailable:", error);
     }
