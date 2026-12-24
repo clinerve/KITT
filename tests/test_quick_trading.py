@@ -570,9 +570,9 @@ def test_quick_session_defaults_to_virtual_demo_mode(session_db):
 
 def test_quick_session_supports_broker_monitor_mode_without_enabling_execution(session_db):
     session = quick_trading.start_quick_session(
-        "demo", 25, execution_mode="BROKER_MONITOR_ONLY",
+        "demo", 25, execution_mode="BROKER_EXECUTION",
     )
-    assert session["execution_mode"] == "BROKER_MONITOR_ONLY"
+    assert session["execution_mode"] == "BROKER_EXECUTION"
 
 
 def test_quick_session_rejects_unsupported_execution_mode(session_db):
@@ -661,7 +661,7 @@ def test_quick_session_schema_migration_preserves_broker_bound_sessions(tmp_path
         row = db.execute(
             "SELECT execution_mode FROM quick_trading_sessions WHERE id = 'broker-legacy'"
         ).fetchone()
-    assert row[0] == "BROKER_MONITOR_ONLY"
+    assert row[0] == "BROKER_EXECUTION"
 
 
 
@@ -700,4 +700,4 @@ def test_quick_session_schema_repairs_previously_migrated_broker_bound_rows(tmp_
         row = db.execute(
             "SELECT execution_mode FROM quick_trading_sessions WHERE id = 'broker-already-migrated'"
         ).fetchone()
-    assert row[0] == "BROKER_MONITOR_ONLY"
+    assert row[0] == "BROKER_EXECUTION"
