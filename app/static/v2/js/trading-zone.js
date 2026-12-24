@@ -604,7 +604,7 @@
         const profileEnabled = Boolean(state.sizingProfile?.enabled);
         const longActive = brokerWorkspace ? false : mode === "AUTONOMOUS_DEMO" && profileEnabled && !sessionActive;
         let status = quickActive ? "INTERNAL QUICK SESSION ACTIVE"
-            : brokerMonitorActive ? "BROKER DEMO QUICK SESSION ACTIVE"
+            : brokerMonitorActive ? "KITT LIVE QUICK SESSION ACTIVE"
             : activeSession?.status === "UNKNOWN" ? "SESSION STATUS UNKNOWN"
              : brokerWorkspace ? "KITT LIVE LONG TRADING"
             : longActive ? "VIRTUAL LONG TRADING ACTIVE"
