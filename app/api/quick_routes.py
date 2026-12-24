@@ -6,6 +6,7 @@ from app.services.demo_account import get_account
 from app.live.bridge import get_bridge_status
 from app.live.accounts import get_profile_broker
 from app.live.execution_commands import (
+    BROKER_COMMANDS_ENABLED, _execution_terminal, _position_management_terminal,
     ensure_no_unowned_pending_open_commands,
     queue_quick_session_entry,
     read_live_quick_execution_permission,
@@ -28,10 +29,55 @@ from app.services.quick_trading import (
 
 router = APIRouter(prefix="/quick-api", tags=["Quick Trading"])
 
+def _broker_execution_capabilities(
+    session: dict | None, profile_id: str | None = None,
+) -> dict:
+    """Report broker execution readiness from the current session and authenticated terminal."""
+    disabled = {
+        "execution_enabled": False,
+        "order_submission_enabled": False,
+        "position_closure_enabled": False,
+        "broker_commands_enabled": bool(BROKER_COMMANDS_ENABLED),
+        "demo_entry_armed": False,
+        "live_quick_execution_armed": False,
+    }
+    if not session or session.get("execution_mode") != "BROKER_EXECUTION":
+        return disabled
+    if not profile_id:
+        ownership = get_quick_session_ownership(str(session.get("id") or ""))
+        profile_id = str((ownership or {}).get("profile_id") or "")
+    if not profile_id or not BROKER_COMMANDS_ENABLED:
+        return disabled
+    try:
+        binding = get_profile_broker(profile_id)
+        bridge = get_bridge_status(profile_id)
+        management_ready = _position_management_terminal(profile_id, binding, bridge)
+        entry_ready = (
+            session.get("status") == "RUNNING"
+            and _execution_terminal(profile_id, binding, bridge)
+        )
+        live_permission = (
+            read_live_quick_execution_permission(profile_id, binding=binding, bridge=bridge)
+            if bridge.get("account_trade_mode") == "REAL" else {"armed": False}
+        )
+    except (ValueError, KeyError, TypeError):
+        return disabled
+    order_enabled = bool(entry_ready)
+    closure_enabled = bool(management_ready and session.get("status") in {"RUNNING", "CLOSING"})
+    return {
+        "execution_enabled": order_enabled,
+        "order_submission_enabled": order_enabled,
+        "position_closure_enabled": closure_enabled,
+        "broker_commands_enabled": bool(BROKER_COMMANDS_ENABLED),
+        "demo_entry_armed": bridge.get("demo_entry_armed") is True,
+        "live_quick_execution_armed": live_permission.get("armed") is True,
+    }
+
+
 
 class QuickSessionStartRequest(BaseModel):
     profit_target: float = Field(ge=10, le=500000, allow_inf_nan=False)
-    execution_mode: Literal["VIRTUAL_DEMO", "BROKER_MONITOR_ONLY"] = "VIRTUAL_DEMO"
+    execution_mode: Literal["VIRTUAL_DEMO", "BROKER_EXECUTION"] = "VIRTUAL_DEMO"
     profile_id: str | None = Field(default=None, min_length=1, max_length=80)
 
 
@@ -55,7 +101,7 @@ class QuickSessionSizingPreflightRequest(BaseModel):
 def create_quick_session(account_id: str, payload: QuickSessionStartRequest):
     profile_id = payload.profile_id
     broker_binding = None
-    if payload.execution_mode == "BROKER_MONITOR_ONLY":
+    if payload.execution_mode == "BROKER_EXECUTION":
         if not profile_id:
             raise HTTPException(status_code=422, detail="profile_id is required for broker-account Quick Trading.")
         broker_binding = get_profile_broker(profile_id)
@@ -107,7 +153,7 @@ def create_quick_session(account_id: str, payload: QuickSessionStartRequest):
             session_account_key, payload.profit_target,
             execution_mode=payload.execution_mode,
         )
-        if payload.execution_mode == "BROKER_MONITOR_ONLY" and profile_id:
+        if payload.execution_mode == "BROKER_EXECUTION" and profile_id:
             ownership = bind_quick_session_ownership(session["id"], profile_id)
         else:
             ownership = None
@@ -118,19 +164,18 @@ def create_quick_session(account_id: str, payload: QuickSessionStartRequest):
             except Exception:
                 pass
         raise HTTPException(status_code=409, detail=str(error)) from error
-    broker_session = payload.execution_mode == "BROKER_MONITOR_ONLY"
-    demo_entry_authorized = False
+    broker_session = payload.execution_mode == "BROKER_EXECUTION"
+    capabilities = _broker_execution_capabilities(session, profile_id) if broker_session else {
+        "execution_enabled": False, "order_submission_enabled": False,
+        "position_closure_enabled": False, "broker_commands_enabled": False,
+        "demo_entry_armed": False, "live_quick_execution_armed": False,
+    }
     return {
         "status": "success",
         "session": session,
         "ownership": ownership,
         "account_mode": (bridge.get("account_trade_mode") if broker_session else "VIRTUAL_DEMO"),
-        "execution_enabled": False,
-        "order_submission_enabled": False,
-        "position_closure_enabled": False,
-        "broker_commands_enabled": False,
-        "demo_entry_armed": demo_entry_authorized,
-        "live_quick_execution_armed": False,
+        **capabilities,
         "message": (
             "Virtual Demo Quick Trading session created."
             if session.get("execution_mode") == "VIRTUAL_DEMO"
@@ -146,7 +191,11 @@ def read_latest_broker_quick_session(profile_id: str):
     if not account_id:
         raise HTTPException(status_code=409, detail="No broker account is bound to this profile.")
     session_key = f"broker:{profile_id}:{account_id}"
-    return {"status":"success","session":get_latest_quick_session(session_key)}
+    session = get_latest_quick_session(session_key)
+    return {
+        "status": "success", "session": session,
+        **_broker_execution_capabilities(session, profile_id),
+    }
 
 
 @router.get("/accounts/{account_id}/sessions/latest")
@@ -181,14 +230,12 @@ def read_active_broker_quick_session(profile_id: str):
     if not binding.get("broker") or not binding.get("account_id"):
         raise HTTPException(status_code=409, detail="No broker account is bound to this profile.")
     account_key = f"broker:{profile_id}:{binding['account_id']}"
+    session = get_active_quick_session(account_key)
     return {
         "status": "success",
-        "session": get_active_quick_session(account_key),
+        "session": session,
         "account_mode": get_bridge_status(profile_id).get("account_trade_mode", "UNKNOWN"),
-        "execution_enabled": False,
-        "order_submission_enabled": False,
-        "position_closure_enabled": False,
-        "broker_commands_enabled": False,
+        **_broker_execution_capabilities(session, profile_id),
     }
 
 
@@ -197,10 +244,21 @@ def read_quick_session(session_id: str):
     session = get_quick_session(session_id)
     if session is None:
         raise HTTPException(status_code=404, detail="Quick Trading session was not found.")
+    ownership = (
+        get_quick_session_ownership(session_id)
+        if session.get("execution_mode") == "BROKER_EXECUTION" else None
+    )
     return {
         "status": "success",
         "session": session,
-        "execution_enabled": False,
+        **(
+            _broker_execution_capabilities(session, (ownership or {}).get("profile_id"))
+            if ownership else {
+                "execution_enabled": False,
+                "order_submission_enabled": False,
+                "position_closure_enabled": False,
+            }
+        ),
     }
 
 
@@ -214,12 +272,11 @@ def bind_quick_session_broker_ownership(
         ownership = bind_quick_session_ownership(session_id, payload.profile_id)
     except ValueError as error:
         raise HTTPException(status_code=409, detail=str(error)) from error
+    session = get_quick_session(session_id)
     return {
         "status": "success",
         "ownership": ownership,
-        "execution_enabled": False,
-        "order_submission_enabled": False,
-        "position_closure_enabled": False,
+        **_broker_execution_capabilities(session, payload.profile_id),
     }
 
 @router.get("/sessions/{session_id}/ownership")
@@ -244,9 +301,7 @@ def read_quick_session_broker_ownership(session_id: str):
         "status": "success",
         "ownership": ownership,
         "reconciliation": reconciliation,
-        "execution_enabled": False,
-        "order_submission_enabled": False,
-        "position_closure_enabled": False,
+        **_broker_execution_capabilities(session, ownership["profile_id"]),
     }
 
 
@@ -257,12 +312,12 @@ def reconcile_quick_session_broker_pnl(session_id: str):
         result = reconcile_quick_session_pnl(session_id)
     except ValueError as error:
         raise HTTPException(status_code=409, detail=str(error)) from error
+    session = result.get("session") or get_quick_session(session_id)
+    ownership = get_quick_session_ownership(session_id)
     return {
         "status": "success",
         "reconciliation": result,
-        "execution_enabled": False,
-        "order_submission_enabled": False,
-        "position_closure_enabled": False,
+        **_broker_execution_capabilities(session, (ownership or {}).get("profile_id")),
     }
 
 
@@ -272,12 +327,12 @@ def confirm_quick_session_broker_closure(session_id: str):
         result = confirm_quick_session_closure(session_id)
     except ValueError as error:
         raise HTTPException(status_code=409, detail=str(error)) from error
+    session = result.get("session") or get_quick_session(session_id)
+    ownership = get_quick_session_ownership(session_id)
     return {
         "status": "success",
         "closure": result,
-        "execution_enabled": False,
-        "order_submission_enabled": False,
-        "position_closure_enabled": False,
+        **_broker_execution_capabilities(session, (ownership or {}).get("profile_id")),
     }
 
 
@@ -313,12 +368,13 @@ def execute_quick_session_signal(session_id: str, payload: QuickSessionEntryRequ
     except ValueError as error:
         raise HTTPException(status_code=409, detail=str(error)) from error
     return {
-        "status": "accepted",
+        "status": "queued",
         "command": command,
         "quick_session_id": session_id,
         "account_mode": command.get("account_trade_mode", "BROKER_BOUND"),
-        "order_submission_enabled": False,
-        "execution_blocker": "BROKER_COMMANDS_DISABLED_DURING_VALIDATION",
+        "order_submission_enabled": bool(BROKER_COMMANDS_ENABLED),
+        "execution_blocker": None if BROKER_COMMANDS_ENABLED else "BROKER_COMMANDS_DISABLED_DURING_VALIDATION",
+        "broker_execution_status": "AWAITING_MT5_DELIVERY_AND_ACKNOWLEDGEMENT",
     }
 
 
@@ -333,8 +389,6 @@ def process_broker_quick_session(session_id: str):
         "status": "success",
         **result,
         "demo_only": False,
-        "execution_enabled": False,
-        "order_submission_enabled": False,
-        "position_closure_enabled": False,
-        "broker_commands_enabled": False,
+        "execution_enabled": bool(result.get("order_submission_enabled")),
+        "broker_commands_enabled": bool(BROKER_COMMANDS_ENABLED),
     }

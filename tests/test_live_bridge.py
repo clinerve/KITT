@@ -1291,3 +1291,42 @@ def test_bridge_accepts_current_and_historical_m5_batches_for_both_symbols():
             broker="HEADWAY", account_id="headway-account",
             terminal_connected=True, authenticated=True, candle_batches=overlapping,
         )
+
+
+def test_bridge_persists_real_quick_and_long_ea_capabilities():
+    import uuid
+    from app.api.live_routes import BridgeHeartbeatRequest
+    from app.db.database import get_connection
+    from app.live.accounts import bind_profile_broker, initialise_broker_profile_schema
+    from app.live.bridge import (
+        get_bridge_status, initialise_live_bridge_schema, record_bridge_heartbeat,
+    )
+
+    profile_id = "real-capabilities-" + uuid.uuid4().hex
+    initialise_broker_profile_schema()
+    initialise_live_bridge_schema()
+    try:
+        bind_profile_broker(
+            profile_id, "HEADWAY", "headway-real-capability-account",
+            server_name="Headway-Live", account_trade_mode="REAL",
+        )
+        payload = BridgeHeartbeatRequest(
+            broker="HEADWAY", account_id="headway-real-capability-account",
+            terminal_connected=True, authenticated=True, trading_allowed=True,
+            account_trade_mode="REAL", server="Headway-Live",
+            live_entry_capable=True, live_long_entry_capable=True,
+        )
+        result = record_bridge_heartbeat(profile_id, payload)
+        status = get_bridge_status(profile_id)
+        assert result["account_trade_mode"] == "REAL"
+        assert status["account_trade_mode"] == "REAL"
+        assert status["live_entry_switch_reported"] is True
+        assert status["live_long_entry_switch_reported"] is True
+        assert status["live_entry_capable"] is True
+        assert status["live_long_entry_capable"] is True
+        # EA capability is not the same as explicit server-side strategy arming.
+        assert result["order_submission_enabled"] is False
+    finally:
+        with get_connection() as db:
+            db.execute("DELETE FROM live_bridge_heartbeats WHERE profile_id = ?", (profile_id,))
+            db.execute("DELETE FROM live_broker_profiles WHERE profile_id = ?", (profile_id,))

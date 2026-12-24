@@ -24,7 +24,7 @@ def _dependencies(monkeypatch, status="RUNNING", bridge=None):
     session_id = str(uuid.uuid4())
     monkeypatch.setattr(
         ownership, "get_quick_session",
-        lambda requested: {"id": requested, "status": status, "execution_mode": "BROKER_MONITOR_ONLY"},
+        lambda requested: {"id": requested, "status": status, "execution_mode": "BROKER_EXECUTION"},
     )
     monkeypatch.setattr(
         ownership, "get_profile_broker",
@@ -206,7 +206,7 @@ def _pnl_dependencies(monkeypatch, *, status="RUNNING", bridge=None, history=Non
     session = {
         "id": "session-1",
         "status": status,
-        "execution_mode": "BROKER_MONITOR_ONLY",
+        "execution_mode": "BROKER_EXECUTION",
         "started_at": "2026-12-11T10:00:00+00:00",
     }
     binding = {
@@ -397,7 +397,7 @@ def test_confirm_closure_requires_fresh_reconciliation_and_flat_owned_positions(
 def test_confirm_closure_refuses_when_session_positions_remain(monkeypatch):
     monkeypatch.setattr(
         ownership, "get_quick_session",
-        lambda session_id: {"id": session_id, "status": "CLOSING", "execution_mode": "BROKER_MONITOR_ONLY"},
+        lambda session_id: {"id": session_id, "status": "CLOSING", "execution_mode": "BROKER_EXECUTION"},
     )
     monkeypatch.setattr(
         ownership, "reconcile_quick_session_pnl",
@@ -415,7 +415,7 @@ def test_confirm_closure_refuses_when_session_positions_remain(monkeypatch):
 def test_confirm_closure_requires_closing_session(monkeypatch, status):
     monkeypatch.setattr(
         ownership, "get_quick_session",
-        lambda session_id: {"id": session_id, "status": status, "execution_mode": "BROKER_MONITOR_ONLY"},
+        lambda session_id: {"id": session_id, "status": status, "execution_mode": "BROKER_EXECUTION"},
     )
     monkeypatch.setattr(
         ownership, "reconcile_quick_session_pnl",
@@ -466,7 +466,7 @@ def _sizing_bridge(positions=None):
 def _sizing_dependencies(monkeypatch, bridge):
     monkeypatch.setattr(
         ownership, "get_quick_session",
-        lambda session_id: {"id": session_id, "status": "RUNNING", "execution_mode": "BROKER_MONITOR_ONLY"},
+        lambda session_id: {"id": session_id, "status": "RUNNING", "execution_mode": "BROKER_EXECUTION"},
     )
     monkeypatch.setattr(
         ownership, "get_quick_session_ownership",
@@ -565,7 +565,7 @@ def test_virtual_demo_session_cannot_be_bound_to_broker(isolated_db, monkeypatch
             "id": requested, "status": "RUNNING", "execution_mode": "VIRTUAL_DEMO",
         },
     )
-    with pytest.raises(ValueError, match="BROKER_MONITOR_ONLY"):
+    with pytest.raises(ValueError, match="BROKER_EXECUTION"):
         ownership.bind_quick_session_ownership(session_id, "default")
 
 
@@ -578,12 +578,12 @@ def test_virtual_demo_session_cannot_reconcile_broker_pnl(monkeypatch):
             "started_at": "2026-12-11T10:00:00+00:00",
         },
     )
-    with pytest.raises(ValueError, match="BROKER_MONITOR_ONLY"):
+    with pytest.raises(ValueError, match="BROKER_EXECUTION"):
         ownership.reconcile_quick_session_pnl("session-1")
 
 
 def test_process_quick_broker_session_queues_closure_only_for_owned_demo_positions(monkeypatch):
-    session = {"id":"session-1","status":"CLOSING","execution_mode":"BROKER_MONITOR_ONLY"}
+    session = {"id":"session-1","status":"CLOSING","execution_mode":"BROKER_EXECUTION"}
     ownership_record = {
         "profile_id":"default","magic_number":12345,"comment_tag":"KQSESSION01",
     }
@@ -618,7 +618,7 @@ def test_process_quick_broker_session_queues_closure_only_for_owned_demo_positio
 
 
 def test_process_quick_broker_session_completes_only_after_broker_reports_flat(monkeypatch):
-    session = {"id":"session-1","status":"CLOSING","execution_mode":"BROKER_MONITOR_ONLY"}
+    session = {"id":"session-1","status":"CLOSING","execution_mode":"BROKER_EXECUTION"}
     completed={"id":"session-1","status":"COMPLETED"}
     monkeypatch.setattr(ownership,"get_quick_session",lambda session_id:session)
     monkeypatch.setattr(ownership,"reconcile_quick_session_pnl",lambda session_id:{
@@ -656,7 +656,7 @@ def test_quick_pnl_reconciliation_refuses_incomplete_position_snapshot(monkeypat
 
 def test_session_pnl_includes_close_deals_with_management_suffix(monkeypatch):
     _pnl_dependencies(monkeypatch)
-    session={"id":"session-1","status":"CLOSING","execution_mode":"BROKER_MONITOR_ONLY",
+    session={"id":"session-1","status":"CLOSING","execution_mode":"BROKER_EXECUTION",
              "started_at":"2026-12-11T10:00:00+00:00"}
     ownership_record={"profile_id":"default","broker":"HEADWAY","broker_account_id":"6475712",
                       "server_name":"Headway-Demo","magic_number":12345,"comment_tag":"KQSESSION01"}
@@ -694,8 +694,8 @@ def test_session_pnl_includes_close_deals_with_management_suffix(monkeypatch):
 
 def test_active_quick_reconciliation_updates_only_matching_profile_without_orders(monkeypatch):
     sessions = [
-        {"id": "quick-a", "account_id": "broker:default:6475712", "status": "RUNNING", "execution_mode": "BROKER_MONITOR_ONLY"},
-        {"id": "quick-b", "account_id": "broker:other:998877", "status": "CLOSING", "execution_mode": "BROKER_MONITOR_ONLY"},
+        {"id": "quick-a", "account_id": "broker:default:6475712", "status": "RUNNING", "execution_mode": "BROKER_EXECUTION"},
+        {"id": "quick-b", "account_id": "broker:other:998877", "status": "CLOSING", "execution_mode": "BROKER_EXECUTION"},
     ]
     owners = {
         "quick-a": {"profile_id": "default"},
@@ -735,7 +735,7 @@ def test_closing_quick_session_with_positions_blocks_recovery(monkeypatch):
         "app.services.quick_trading.list_active_quick_sessions",
         lambda mode: [{
             "id": "quick-closing", "account_id": "broker:default:6475712",
-            "status": "CLOSING", "execution_mode": "BROKER_MONITOR_ONLY",
+            "status": "CLOSING", "execution_mode": "BROKER_EXECUTION",
         }],
     )
     monkeypatch.setattr(
@@ -760,7 +760,7 @@ def test_flat_closing_quick_session_is_confirmed_without_order_submission(monkey
         "app.services.quick_trading.list_active_quick_sessions",
         lambda mode: [{
             "id": "quick-flat", "account_id": "broker:default:6475712",
-            "status": "CLOSING", "execution_mode": "BROKER_MONITOR_ONLY",
+            "status": "CLOSING", "execution_mode": "BROKER_EXECUTION",
         }],
     )
     monkeypatch.setattr(
@@ -829,3 +829,61 @@ def test_session_position_identity_accepts_origin_command_suffix(isolated_db, mo
     })
     assert result["owned_position_count"]==1
     assert result["ownership_verified"] is True
+
+def test_quick_session_schema_migrates_legacy_broker_sessions_without_losing_rows(
+    isolated_db,
+):
+    from app.db.database import get_connection
+    from app.services import quick_trading
+
+    with get_connection() as db:
+        db.execute("""
+            CREATE TABLE quick_trading_sessions (
+                id TEXT PRIMARY KEY,
+                account_id TEXT NOT NULL,
+                execution_mode TEXT NOT NULL DEFAULT 'VIRTUAL_DEMO'
+                    CHECK(execution_mode IN ('VIRTUAL_DEMO', 'BROKER_MONITOR_ONLY')),
+                profit_target REAL NOT NULL,
+                started_at TEXT NOT NULL,
+                deadline_at TEXT NOT NULL,
+                status TEXT NOT NULL CHECK(status IN
+                    ('RUNNING', 'CLOSING', 'COMPLETED', 'FAILED')),
+                realised_pnl REAL NOT NULL DEFAULT 0,
+                floating_pnl REAL NOT NULL DEFAULT 0,
+                costs REAL NOT NULL DEFAULT 0,
+                net_session_pnl REAL NOT NULL DEFAULT 0,
+                close_reason TEXT,
+                close_requested_at TEXT,
+                completed_at TEXT,
+                failure_reason TEXT,
+                created_at TEXT NOT NULL,
+                updated_at TEXT NOT NULL
+            )
+        """)
+        db.execute("""
+            INSERT INTO quick_trading_sessions (
+                id, account_id, execution_mode, profit_target, started_at,
+                deadline_at, status, created_at, updated_at
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+        """, (
+            "legacy-broker-session", "broker:default:6475712",
+            "BROKER_MONITOR_ONLY", 250.0,
+            "2026-12-24T10:00:00+00:00", "2026-12-24T10:30:00+00:00",
+            "RUNNING", "2026-12-24T10:00:00+00:00", "2026-12-24T10:00:00+00:00",
+        ))
+
+    quick_trading.initialise_quick_session_schema()
+
+    with get_connection() as db:
+        row = db.execute(
+            "SELECT * FROM quick_trading_sessions WHERE id=?",
+            ("legacy-broker-session",),
+        ).fetchone()
+        schema = db.execute(
+            "SELECT sql FROM sqlite_master WHERE type='table' AND name='quick_trading_sessions'"
+        ).fetchone()["sql"]
+        assert row["execution_mode"] == "BROKER_EXECUTION"
+        assert row["account_id"] == "broker:default:6475712"
+        assert "BROKER_EXECUTION" in schema
+        assert "BROKER_MONITOR_ONLY" not in schema
+

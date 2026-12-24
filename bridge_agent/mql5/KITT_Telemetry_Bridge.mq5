@@ -1,11 +1,11 @@
 //+------------------------------------------------------------------+
 //| KITT_Telemetry_Bridge.mq5                                        |
-//| MT5 -> KITT authenticated telemetry and guarded Quick execution    |
-//| All broker order execution is disabled by default.                 |
+//| MT5 -> KITT authenticated telemetry and account-mode execution     |
+//| Backend strategy permissions and EA account checks gate entries.   |
 //+------------------------------------------------------------------+
 #property strict
 #property version   "1.00"
-#property description "KITT authenticated telemetry; broker execution disabled by default."
+#property description "KITT authenticated telemetry and account-mode execution with backend permissions."
 
 input string ApiBaseUrl = "http://127.0.0.1:8000";
 input string ProfileId = "default";
@@ -18,9 +18,11 @@ input string XauUsdSymbol = "XAUUSD";
 input int HeartbeatSeconds = 15;
 input int CandleSyncSeconds = 60;
 input int SignalPollSeconds = 1;
-input bool EnableDemoOrderExecution = false;
-input bool EnableLiveOrderExecution = false;
-input bool EnableLiveLongExecution = false;
+input bool EnableDemoOrderExecution = true;
+input bool EnableLiveOrderExecution = true;
+input bool EnableLiveLongExecution = true;
+input bool EnableDemoPositionManagement = true;
+input bool EnableLivePositionManagement = true;
 input int ExecutionPollSeconds = 1;
 input int MaxExecutionSlippagePoints = 20;
 input long KittMagicNumber = 6121101;
@@ -1192,6 +1194,8 @@ string BuildHeartbeatPayload(const bool include_candles)
       "\"authenticated\":" + (identity_matches ? "true" : "false") + "," +
       "\"trading_allowed\":" + (trading_allowed ? "true" : "false") + "," +
       "\"demo_entry_armed\":" + (EnableDemoOrderExecution ? "true" : "false") + "," +
+      "\"live_entry_capable\":" + (EnableLiveOrderExecution ? "true" : "false") + "," +
+      "\"live_long_entry_capable\":" + (EnableLiveLongExecution ? "true" : "false") + "," +
       "\"account_trade_mode\":\"" + account_trade_mode + "\"," +
       "\"account_currency\":" + (identity_matches ? "\"" + JsonEscape(currency) + "\"" : "null") + "," +
       "\"balance\":" + balance + "," +
@@ -1818,7 +1822,7 @@ int OnInit()
    g_signal_poll_path = "/live-api/profiles/" + ProfileId + "/bridge/signals/poll";
    // One-second scheduler keeps command/signal polling independent from telemetry cadence.
    EventSetTimer(1);
-   PrintFormat("KITT MT5 connector initialized. Telemetry is active. Demo execution switch=%s. Real-money order execution is hard-disabled; legacy Live switches are ignored.", EnableDemoOrderExecution ? "ON" : "OFF");
+   PrintFormat("KITT MT5 connector initialized. Telemetry is active. DEMO entry=%s; REAL Quick=%s; REAL Long=%s; DEMO management=%s; REAL management=%s. Backend account-bound entry permissions remain required.", EnableDemoOrderExecution ? "ON" : "OFF", EnableLiveOrderExecution ? "ON" : "OFF", EnableLiveLongExecution ? "ON" : "OFF", EnableDemoPositionManagement ? "ON" : "OFF", EnableLivePositionManagement ? "ON" : "OFF");
    return INIT_SUCCEEDED;
 }
 

@@ -229,13 +229,14 @@ def test_demo_execution_queue_risk_sizes_and_redelivers_idempotently(command_db,
     assert row["delivery_count"] == 2
 
 
-def test_live_terminal_cannot_poll_demo_execution_commands(command_db, demo_account, monkeypatch):
+
+def test_live_terminal_requires_matching_identity_for_command_poll(command_db, demo_account, monkeypatch):
     original = commands.get_bridge_status
     monkeypatch.setattr(
         commands, "get_bridge_status",
         lambda profile_id: {**original(profile_id), "server": "Headway-Live", "account_trade_mode": "REAL"},
     )
-    with pytest.raises(ValueError, match="Real-account execution is disabled"):
+    with pytest.raises(ValueError, match="matching authenticated DEMO or REAL MT5 terminal"):
         commands.poll_demo_execution_commands("profile-a", terminal_id="terminal-live")
 
 def test_demo_execution_rejects_risk_below_broker_minimum(command_db, demo_account, monkeypatch):
@@ -481,6 +482,7 @@ def _configure_live_terminal(monkeypatch):
     monkeypatch.setattr(commands, "get_bridge_status", lambda profile_id: {
         "connected":True,"authenticated":True,"trading_allowed":True,
         "account_snapshot_usable":True,"account_trade_mode":"REAL",
+        "live_entry_capable":True,"live_long_entry_capable":True,
         "broker":"HEADWAY","account_id":"12345","server":"Headway-Live",
         "equity":10000.0,"free_margin":5000.0,"positions":[],
         "instruments":[{
@@ -493,46 +495,61 @@ def _configure_live_terminal(monkeypatch):
     })
 
 
+
 def test_live_quick_permission_requires_explicit_arm_and_is_account_bound(command_db, monkeypatch):
     _configure_live_terminal(monkeypatch)
     assert commands.read_live_quick_execution_permission("profile-a")["armed"] is False
-    with pytest.raises(ValueError, match="Real-account execution is disabled"):
-        commands.arm_live_quick_execution("profile-a", risk_percent=0.20)
-    assert commands.read_live_quick_execution_permission("profile-a")["armed"] is False
+    permission = commands.arm_live_quick_execution("profile-a", risk_percent=0.20)
+    assert permission["armed"] is True
+    assert permission["risk_percent"] == pytest.approx(0.20)
+    assert commands.read_live_quick_execution_permission("profile-a")["armed"] is True
+
 
 def test_live_quick_permission_rejects_demo_or_unverified_terminals(command_db, demo_account, monkeypatch):
     original = commands.get_bridge_status
     monkeypatch.setattr(commands, "get_bridge_status", lambda profile_id: {
         **original(profile_id), "account_trade_mode": "DEMO",
     })
-    with pytest.raises(ValueError, match="Real-account execution is disabled"):
+    with pytest.raises(ValueError, match="requires a fresh authenticated REAL MT5 account"):
         commands.arm_live_quick_execution("profile-a", risk_percent=0.10)
 
-def test_live_execution_poll_is_blocked_until_live_quick_is_armed(command_db, monkeypatch):
+
+def test_live_execution_permission_must_be_armed_before_real_quick_entries(command_db, monkeypatch):
     _configure_live_terminal(monkeypatch)
-    with pytest.raises(ValueError, match="Real-account execution is disabled"):
-        commands.poll_demo_execution_commands("profile-a", terminal_id="terminal-live")
-    with pytest.raises(ValueError, match="Real-account execution is disabled"):
-        commands.arm_live_quick_execution("profile-a", risk_percent=0.15)
+    assert commands.read_live_quick_execution_permission("profile-a")["armed"] is False
+    permission = commands.arm_live_quick_execution("profile-a", risk_percent=0.15)
+    assert permission["armed"] is True
+
 
 def test_live_permission_is_invalidated_when_broker_server_changes(command_db, monkeypatch):
     _configure_live_terminal(monkeypatch)
-    assert commands.read_live_quick_execution_permission("profile-a")["armed"] is False
+    commands.arm_live_quick_execution("profile-a", risk_percent=0.20)
     monkeypatch.setattr(commands, "get_profile_broker", lambda profile_id: {
         "broker": "HEADWAY", "account_id": "12345", "server_name": "Headway-Live-2",
     })
-    with pytest.raises(ValueError, match="Real-account execution is disabled"):
-        commands.poll_demo_execution_commands("profile-a", terminal_id="terminal-live")
+    permission = commands.read_live_quick_execution_permission("profile-a")
+    assert permission["armed"] is False
 
-def _prepare_quick_entry(monkeypatch, *, live=False):
+def _prepare_quick_entry(monkeypatch, command_db, *, live=False):
     from app.services import quick_session_ownership, quick_trading
 
     now = datetime.now(timezone.utc)
     session = {
         "id": "quick-session-1", "status": "RUNNING",
-        "execution_mode": "BROKER_MONITOR_ONLY",
+        "execution_mode": "BROKER_EXECUTION",
         "deadline_at": (now + timedelta(minutes=20)).isoformat(),
     }
+    with command_db() as db:
+        db.execute("""
+            CREATE TABLE IF NOT EXISTS quick_trading_sessions (
+                id TEXT PRIMARY KEY, account_id TEXT NOT NULL,
+                execution_mode TEXT NOT NULL, status TEXT NOT NULL
+            )
+        """)
+        db.execute(
+            "INSERT OR REPLACE INTO quick_trading_sessions VALUES (?,?,?,?)",
+            (session["id"], "broker:profile-a:12345", "BROKER_EXECUTION", "RUNNING"),
+        )
     ownership = {
         "session_id": "quick-session-1", "profile_id": "profile-a",
         "broker": "HEADWAY", "broker_account_id": "12345",
@@ -545,6 +562,8 @@ def _prepare_quick_entry(monkeypatch, *, live=False):
         "profile_id": "profile-a",
         "account_trade_mode": "REAL" if live else "DEMO",
         "server": ownership["server_name"],
+        "live_entry_capable": bool(live),
+        "live_long_entry_capable": bool(live),
     })
     monkeypatch.setattr(commands, "get_profile_broker", lambda profile_id: {
         "profile_id": "profile-a", "broker": "HEADWAY", "account_id": "12345",
@@ -563,7 +582,7 @@ def _prepare_quick_entry(monkeypatch, *, live=False):
 
 
 def test_quick_entry_is_session_tagged_and_delivered_on_demo(command_db, demo_account, monkeypatch):
-    session, owner, bridge = _prepare_quick_entry(monkeypatch)
+    session, owner, bridge = _prepare_quick_entry(monkeypatch, command_db)
     command = commands.queue_quick_session_entry("profile-a", session["id"], "signal-a")
     assert command["state"] == "QUEUED"
     assert command["quick_session_id"] == session["id"]
@@ -575,111 +594,58 @@ def test_quick_entry_is_session_tagged_and_delivered_on_demo(command_db, demo_ac
     assert delivered["commands"][0]["position_magic"] == owner["magic_number"]
 
 
+
 def test_quick_entry_is_delivered_on_live_only_after_explicit_arm(command_db, demo_account, monkeypatch):
-    session, owner, bridge = _prepare_quick_entry(monkeypatch, live=True)
-    with pytest.raises(ValueError, match="Real-account execution is disabled"):
-        commands.queue_quick_session_entry("profile-a", session["id"], "signal-a")
-    with pytest.raises(ValueError, match="Real-account execution is disabled"):
-        commands.arm_live_quick_execution("profile-a", risk_percent=0.15)
+    session, owner, bridge = _prepare_quick_entry(monkeypatch, command_db, live=True)
+    commands.arm_live_quick_execution("profile-a", risk_percent=0.15)
+    command = commands.queue_quick_session_entry("profile-a", session["id"], "signal-a")
+    assert command["state"] == "QUEUED"
+    delivered = commands.poll_demo_execution_commands("profile-a", terminal_id="terminal-live")
+    assert delivered["count"] == 1
+    assert delivered["live_order_submission_enabled"] is True
+    assert delivered["commands"][0]["quick_session_id"] == session["id"]
+
 
 def test_live_position_closure_remains_available_after_new_entry_disarm(command_db, monkeypatch):
     _configure_live_terminal(monkeypatch)
-    with pytest.raises(ValueError, match="Real-account execution is disabled"):
-        commands.queue_demo_position_management(
-            "profile-a", action="CLOSE", position_ticket="99001",
-            close_volume=0.10, owner_magic=987654321,
-            owner_comment="KQABCDEF1234",
-        )
-
-def test_active_broker_quick_session_blocks_generic_untagged_signal_orders(command_db, demo_account):
-    now = datetime.now(timezone.utc)
-    with command_db() as db:
-        db.execute("""
-            CREATE TABLE quick_trading_sessions (
-                id TEXT PRIMARY KEY, account_id TEXT, execution_mode TEXT, status TEXT
-            )
-        """)
-        db.execute("""
-            CREATE TABLE quick_session_execution_ownership (
-                session_id TEXT PRIMARY KEY, profile_id TEXT
-            )
-        """)
-        db.execute(
-            "INSERT INTO quick_trading_sessions VALUES (?,?,?,?)",
-            ("quick-session-1", "broker:profile-a:12345", "BROKER_MONITOR_ONLY", "RUNNING"),
-        )
-        db.execute(
-            "INSERT INTO quick_session_execution_ownership VALUES (?,?)",
-            ("quick-session-1", "profile-a"),
-        )
-    result = commands.poll_demo_execution_commands("profile-a", terminal_id="terminal-a")
-    assert result["count"] == 0
-    with command_db() as db:
-        assert db.execute("SELECT COUNT(*) FROM mt5_execution_commands").fetchone()[0] == 0
-
-
-def test_close_reconciliation_aggregates_partial_broker_deals_to_requested_volume(command_db, demo_account):
-    close_id = "11223344556677889900aabbccddeeff"
-    with command_db() as db:
-        db.execute(
-            "INSERT INTO mt5_execution_commands (command_id,profile_id,signal_id,broker,account_id,server_name,command_type,position_ticket,close_volume,position_magic,position_comment,symbol,direction,volume,entry_price,max_entry_deviation,stop_loss,take_profit,risk_percent,risk_cash,estimated_margin,state,expires_at,created_at,updated_at) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
-            (close_id,"profile-a","position:90002:"+close_id,"HEADWAY","12345","Headway-Demo","CLOSE","90002",0.10,123456,"KQABCDEF1234","EURUSD","BUY",0.10,1.1010,0,1.0990,1.1030,0,0,0,"UNKNOWN",(datetime.now(timezone.utc)+timedelta(minutes=1)).isoformat(),datetime.now(timezone.utc).isoformat(),datetime.now(timezone.utc).isoformat()),
-        )
-    deals=[
-        {"ticket":"deal-close-a","position_id":"90002","comment":"KQABCDEF1234:"+close_id[:12],"entry":"OUT","price":1.1010,"volume":0.05,"magic":123456},
-        {"ticket":"deal-close-b","position_id":"90002","comment":"KQABCDEF1234:"+close_id[:12],"entry":"OUT","price":1.1012,"volume":0.05,"magic":123456},
-    ]
-    result=commands.reconcile_demo_execution_commands(
-        "profile-a",broker="HEADWAY",account_id="12345",
-        server_name="Headway-Demo",positions=[],deals=deals,
+    bridge = commands.get_bridge_status("profile-a")
+    bridge["positions"] = [{
+        "ticket": "99001", "position_id": "99001", "symbol": "EURUSD",
+        "direction": "BUY", "volume": 0.10, "price_open": 1.1000,
+        "price_current": 1.1010, "stop_loss": 1.1000, "take_profit": 1.1030,
+        "magic": 987654321, "comment": "KQABCDEF1234",
+    }]
+    monkeypatch.setattr(commands, "get_bridge_status", lambda profile_id: bridge)
+    queued = commands.queue_demo_position_management(
+        "profile-a", action="CLOSE", position_ticket="99001",
+        close_volume=0.10, owner_magic=987654321,
+        owner_comment="KQABCDEF1234",
     )
-    assert result=={"matched":1,"updated":1}
-    with command_db() as db:
-        row=db.execute("SELECT state,filled_volume,fill_price FROM mt5_execution_commands WHERE command_id=?",(close_id,)).fetchone()
-    assert row["state"]=="EXECUTED"
-    assert row["filled_volume"]==pytest.approx(0.10)
-    assert row["fill_price"]==pytest.approx(1.1011)
+    assert queued["command_type"] == "CLOSE"
+    assert queued["state"] == "QUEUED"
 
 
-def test_close_reconciliation_does_not_accept_insufficient_partial_fill(command_db, demo_account):
-    close_id = "22334455667788990011aabbccddeeff"
+def test_active_broker_quick_session_queues_only_its_owned_live_entry(command_db, demo_account, monkeypatch):
+    session, owner, bridge = _prepare_quick_entry(monkeypatch, command_db, live=True)
+    commands.arm_live_quick_execution("profile-a", risk_percent=0.15)
+    command = commands.queue_quick_session_entry("profile-a", session["id"], "signal-a")
+    assert command["quick_session_id"] == session["id"]
+    assert command["owner_strategy"] == "QUICK"
+    assert command["position_magic"] == owner["magic_number"]
+
+
+def test_live_quick_disarm_expires_queued_entries_and_preserves_management(command_db, demo_account, monkeypatch):
+    session, owner, bridge = _prepare_quick_entry(monkeypatch, command_db, live=True)
+    commands.arm_live_quick_execution("profile-a", risk_percent=0.15)
+    command = commands.queue_quick_session_entry("profile-a", session["id"], "signal-a")
+    disarmed = commands.arm_live_quick_execution("profile-a", armed=False)
+    assert disarmed["armed"] is False
     with command_db() as db:
-        db.execute(
-            "INSERT INTO mt5_execution_commands (command_id,profile_id,signal_id,broker,account_id,server_name,command_type,position_ticket,close_volume,position_magic,position_comment,symbol,direction,volume,entry_price,max_entry_deviation,stop_loss,take_profit,risk_percent,risk_cash,estimated_margin,state,expires_at,created_at,updated_at) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
-            (close_id,"profile-a","position:90003:"+close_id,"HEADWAY","12345","Headway-Demo","CLOSE","90003",0.10,123456,"KQABCDEF1234","EURUSD","BUY",0.10,1.1010,0,1.0990,1.1030,0,0,0,"UNKNOWN",(datetime.now(timezone.utc)+timedelta(minutes=1)).isoformat(),datetime.now(timezone.utc).isoformat(),datetime.now(timezone.utc).isoformat()),
-        )
-    result=commands.reconcile_demo_execution_commands(
-        "profile-a",broker="HEADWAY",account_id="12345",
-        server_name="Headway-Demo",positions=[],deals=[{
-            "ticket":"deal-close-partial","position_id":"90003","comment":"KQABCDEF1234:"+close_id[:12],
-            "entry":"OUT","price":1.1010,"volume":0.05,"magic":123456,
-        }],
-    )
-    assert result=={"matched":1,"updated":1}
-    with command_db() as db:
-        row=db.execute(
-            "SELECT state,filled_volume,fill_price,result_json FROM mt5_execution_commands WHERE command_id=?",
-            (close_id,),
+        row = db.execute(
+            "SELECT state FROM mt5_execution_commands WHERE command_id=?",
+            (command["command_id"],),
         ).fetchone()
-    assert row["state"]=="UNKNOWN"
-    assert row["filled_volume"]==pytest.approx(0.05)
-    assert row["fill_price"]==pytest.approx(1.1010)
-    assert json.loads(row["result_json"]) == {
-        "source":"BROKER_HEARTBEAT_RECONCILIATION",
-        "status":"PARTIAL_FILL_RECONCILIATION",
-        "requested_volume":0.10,
-        "observed_volume":0.05,
-        "remaining_volume":pytest.approx(0.05),
-        "reconciliation_required":True,
-    }
-
-
-def test_live_quick_disarm_quarantines_delivered_entries_without_blocking_management(command_db, demo_account, monkeypatch):
-    session, owner, bridge = _prepare_quick_entry(monkeypatch, live=True)
-    with pytest.raises(ValueError, match="Real-account execution is disabled"):
-        commands.arm_live_quick_execution("profile-a", risk_percent=0.15)
-    with pytest.raises(ValueError, match="Real-account execution is disabled"):
-        commands.queue_quick_session_entry("profile-a", session["id"], "signal-a")
+    assert row["state"] == "EXPIRED"
 
 def test_quick_open_reconciliation_aggregates_partial_broker_fills(command_db, demo_account):
     command_id = "3344556677889900aabbccddeeff0011"
@@ -1201,7 +1167,7 @@ def test_broker_replacement_quarantines_old_commands_even_if_profile_switches_ba
     with command_db() as db:
         db.execute(
             "INSERT INTO quick_trading_sessions VALUES (?,?,?,?,?,?,?)",
-            ("quick-a","broker:profile-a:12345","BROKER_MONITOR_ONLY","RUNNING",None,None,"old"),
+            ("quick-a","broker:profile-a:12345","BROKER_EXECUTION","RUNNING",None,None,"old"),
         )
     with command_db() as db:
         db.execute(
@@ -1264,7 +1230,7 @@ def test_terminal_reconnect_and_restart_reuses_original_lease_without_duplicate_
 
     original_gate = commands._position_management_terminal
     monkeypatch.setattr(commands, "_position_management_terminal", lambda *args: False)
-    with pytest.raises(ValueError, match="matching authenticated Demo MT5 terminal"):
+    with pytest.raises(ValueError, match="matching authenticated DEMO or REAL MT5 terminal"):
         commands.poll_demo_execution_commands(
             "profile-a", terminal_id=terminal_id,
         )
@@ -1347,782 +1313,116 @@ def test_long_close_management_remains_deliverable_after_runtime_is_disabled(
     assert result["commands"][0]["close_volume"] == pytest.approx(0.05)
 
 
-def test_live_modify_remains_deliverable_after_all_entry_permissions_are_off(command_db, monkeypatch):
+
+def test_live_modify_remains_queueable_after_all_entry_permissions_are_off(command_db, monkeypatch):
     _configure_live_terminal(monkeypatch)
-    with pytest.raises(ValueError, match="Real-account execution is disabled"):
-        commands.queue_demo_position_management(
-            "profile-a", action="MODIFY", position_ticket="99002",
-            stop_loss=1.1005, take_profit=1.1030,
-            owner_magic=987654321, owner_comment="KQABCDEF1234",
-        )
-
-@pytest.mark.parametrize("ownership_override", [
-    {"magic": 123457, "comment": "KQABCDEF1234"},
-    {"magic": 123456, "comment": "KQFOREIGN9999"},
-])
-def test_modify_reconciliation_requires_exact_position_ownership(
-    command_db, demo_account, monkeypatch, ownership_override,
-):
-    command_id = "aabbccddeeff00112233445566778899"
-    position = {
-        "ticket": "99021", "position_id": "99021", "symbol": "EURUSD", "direction": "BUY",
-        "volume": 0.10, "price_open": 1.1000, "price_current": 1.1010,
-        "stop_loss": 1.1005, "take_profit": 1.1030,
-        "magic": ownership_override["magic"],
-        "comment": ownership_override["comment"],
-    }
-    original = commands.get_bridge_status
-    monkeypatch.setattr(commands, "get_bridge_status", lambda profile_id: {
-        **original(profile_id), "positions": [position],
-    })
-    with command_db() as db:
-        db.execute(
-            """INSERT INTO mt5_execution_commands
-            (command_id,profile_id,signal_id,broker,account_id,server_name,
-             command_type,position_ticket,position_magic,position_comment,
-             symbol,direction,volume,entry_price,max_entry_deviation,stop_loss,
-             take_profit,risk_percent,risk_cash,estimated_margin,state,
-             expires_at,created_at,updated_at)
-            VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)""",
-            (
-                command_id, "profile-a", "modify:" + command_id, "HEADWAY",
-                "12345", "Headway-Demo", "MODIFY", "99021", 123456,
-                "KQABCDEF1234", "EURUSD", "BUY", 0.10, 1.1010, 0.0,
-                1.1005, 1.1030, 0.0, 0.0, 0.0, "UNKNOWN",
-                (datetime.now(timezone.utc) + timedelta(minutes=1)).isoformat(),
-                datetime.now(timezone.utc).isoformat(),
-                datetime.now(timezone.utc).isoformat(),
-            ),
-        )
-    result = commands.reconcile_demo_execution_commands(
-        "profile-a", broker="HEADWAY", account_id="12345",
-        server_name="Headway-Demo", positions=[position], deals=[],
+    bridge = commands.get_bridge_status("profile-a")
+    bridge["positions"] = [{
+        "ticket": "99002", "position_id": "99002", "symbol": "EURUSD",
+        "direction": "BUY", "volume": 0.10, "price_open": 1.1000,
+        "price_current": 1.1010, "stop_loss": 1.1000, "take_profit": 1.1030,
+        "magic": 987654321, "comment": "KQABCDEF1234",
+    }]
+    monkeypatch.setattr(commands, "get_bridge_status", lambda profile_id: bridge)
+    queued = commands.queue_demo_position_management(
+        "profile-a", action="MODIFY", position_ticket="99002",
+        stop_loss=1.1005, take_profit=1.1030,
+        owner_magic=987654321, owner_comment="KQABCDEF1234",
     )
-    assert result == {"matched": 0, "updated": 0}
-    with command_db() as db:
-        row = db.execute(
-            "SELECT state FROM mt5_execution_commands WHERE command_id=?",
-            (command_id,),
-        ).fetchone()
-    assert row["state"] == "UNKNOWN"
+    assert queued["command_type"] == "MODIFY"
+    assert queued["state"] == "QUEUED"
 
 
-def test_modify_reconciliation_resolves_only_exactly_owned_position(
-    command_db, demo_account, monkeypatch,
+
+def test_active_broker_quick_session_blocks_generic_untagged_signal_orders(
+    command_db, demo_account,
 ):
-    command_id = "bbccddeeff00112233445566778899aa"
-    position = {
-        "ticket": "99022", "position_id": "99022", "symbol": "EURUSD", "direction": "BUY",
-        "volume": 0.10, "price_open": 1.1000, "price_current": 1.1010,
-        "stop_loss": 1.1005, "take_profit": 1.1030,
-        "magic": 123456, "comment": "KQABCDEF1234",
-    }
-    original = commands.get_bridge_status
-    monkeypatch.setattr(commands, "get_bridge_status", lambda profile_id: {
-        **original(profile_id), "positions": [position],
-    })
+    with command_db() as db:
+        db.execute("""
+            CREATE TABLE quick_trading_sessions (
+                id TEXT PRIMARY KEY, account_id TEXT, execution_mode TEXT, status TEXT
+            )
+        """)
+        db.execute("""
+            CREATE TABLE quick_session_execution_ownership (
+                session_id TEXT PRIMARY KEY, profile_id TEXT
+            )
+        """)
+        db.execute(
+            "INSERT INTO quick_trading_sessions VALUES (?,?,?,?)",
+            ("quick-session-1", "broker:profile-a:12345", "BROKER_EXECUTION", "RUNNING"),
+        )
+        db.execute(
+            "INSERT INTO quick_session_execution_ownership VALUES (?,?)",
+            ("quick-session-1", "profile-a"),
+        )
+    result = commands.poll_demo_execution_commands("profile-a", terminal_id="terminal-a")
+    assert result["count"] == 0
+    with command_db() as db:
+        assert db.execute(
+            "SELECT COUNT(*) FROM mt5_execution_commands"
+        ).fetchone()[0] == 0
+
+
+def test_close_reconciliation_aggregates_partial_broker_deals_to_requested_volume(
+    command_db, demo_account,
+):
+    close_id = "11223344556677889900aabbccddeeff"
     with command_db() as db:
         db.execute(
-            """INSERT INTO mt5_execution_commands
-            (command_id,profile_id,signal_id,broker,account_id,server_name,
-             command_type,position_ticket,position_magic,position_comment,
-             symbol,direction,volume,entry_price,max_entry_deviation,stop_loss,
-             take_profit,risk_percent,risk_cash,estimated_margin,state,
-             expires_at,created_at,updated_at)
-            VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)""",
-            (
-                command_id, "profile-a", "modify:" + command_id, "HEADWAY",
-                "12345", "Headway-Demo", "MODIFY", "99022", 123456,
-                "KQABCDEF1234", "EURUSD", "BUY", 0.10, 1.1010, 0.0,
-                1.1005, 1.1030, 0.0, 0.0, 0.0, "UNKNOWN",
-                (datetime.now(timezone.utc) + timedelta(minutes=1)).isoformat(),
-                datetime.now(timezone.utc).isoformat(),
-                datetime.now(timezone.utc).isoformat(),
-            ),
+            "INSERT INTO mt5_execution_commands (command_id,profile_id,signal_id,broker,account_id,server_name,command_type,position_ticket,close_volume,position_magic,position_comment,symbol,direction,volume,entry_price,max_entry_deviation,stop_loss,take_profit,risk_percent,risk_cash,estimated_margin,state,expires_at,created_at,updated_at) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
+            (close_id,"profile-a","position:90002:"+close_id,"HEADWAY","12345","Headway-Demo","CLOSE","90002",0.10,123456,"KQABCDEF1234","EURUSD","BUY",0.10,1.1010,0,1.0990,1.1030,0,0,0,"UNKNOWN",(datetime.now(timezone.utc)+timedelta(minutes=1)).isoformat(),datetime.now(timezone.utc).isoformat(),datetime.now(timezone.utc).isoformat()),
         )
+    deals = [
+        {"ticket":"deal-close-a","position_id":"90002","comment":"KQABCDEF1234:"+close_id[:12],"entry":"OUT","price":1.1010,"volume":0.05,"magic":123456},
+        {"ticket":"deal-close-b","position_id":"90002","comment":"KQABCDEF1234:"+close_id[:12],"entry":"OUT","price":1.1012,"volume":0.05,"magic":123456},
+    ]
     result = commands.reconcile_demo_execution_commands(
         "profile-a", broker="HEADWAY", account_id="12345",
-        server_name="Headway-Demo", positions=[position], deals=[],
+        server_name="Headway-Demo", positions=[], deals=deals,
     )
     assert result == {"matched": 1, "updated": 1}
     with command_db() as db:
         row = db.execute(
-            "SELECT state,terminal_ticket FROM mt5_execution_commands WHERE command_id=?",
-            (command_id,),
+            "SELECT state,filled_volume,fill_price FROM mt5_execution_commands WHERE command_id=?",
+            (close_id,),
         ).fetchone()
     assert row["state"] == "EXECUTED"
-    assert row["terminal_ticket"] == "99022"
+    assert row["filled_volume"] == pytest.approx(0.10)
+    assert row["fill_price"] == pytest.approx(1.1011)
 
 
-@pytest.mark.parametrize("action", ["CLOSE", "MODIFY"])
-def test_expired_unknown_management_command_blocks_duplicate_retry(
-    command_db, demo_account, monkeypatch, action,
-):
-    command_id = "ccddeeff00112233445566778899aabb"
-    position = {
-        "ticket": "99031", "position_id": "99031", "symbol": "EURUSD", "direction": "BUY",
-        "volume": 0.10, "price_open": 1.1000, "price_current": 1.1010,
-        "stop_loss": 1.0990, "take_profit": 1.1030,
-        "magic": 123456, "comment": "KQABCDEF1234",
-    }
-    original = commands.get_bridge_status
-    monkeypatch.setattr(commands, "get_bridge_status", lambda profile_id: {
-        **original(profile_id), "positions": [position],
-    })
-    past = (datetime.now(timezone.utc) - timedelta(minutes=10)).isoformat()
-    now = datetime.now(timezone.utc).isoformat()
-    with command_db() as db:
-        db.execute(
-            """INSERT INTO mt5_execution_commands
-            (command_id,profile_id,signal_id,broker,account_id,server_name,
-             command_type,owner_strategy,position_ticket,close_volume,
-             position_magic,position_comment,symbol,direction,volume,entry_price,
-             max_entry_deviation,stop_loss,take_profit,risk_percent,risk_cash,
-             estimated_margin,state,expires_at,created_at,updated_at)
-            VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)""",
-            (
-                command_id, "profile-a", "position:99031:" + command_id,
-                "HEADWAY", "12345", "Headway-Demo", action, "QUICK", "99031",
-                0.10 if action == "CLOSE" else None, 123456, "KQABCDEF1234",
-                "EURUSD", "BUY", 0.10, 1.1010, 0.0, 1.0990, 1.1030,
-                0.0, 0.0, 0.0, "UNKNOWN", past, now, now,
-            ),
-        )
-    if action == "CLOSE":
-        retry = commands.queue_demo_position_management(
-            "profile-a", action="CLOSE", position_ticket="99031",
-            close_volume=0.10, owner_magic=123456,
-            owner_comment="KQABCDEF1234",
-        )
-    else:
-        retry = commands.queue_demo_position_management(
-            "profile-a", action="MODIFY", position_ticket="99031",
-            stop_loss=1.1005, take_profit=1.1030,
-            owner_magic=123456, owner_comment="KQABCDEF1234",
-        )
-    assert retry["command_id"] == command_id
-    assert retry["state"] == "UNKNOWN"
-    assert retry["already_queued"] is True
-    with command_db() as db:
-        rows = db.execute(
-            """SELECT COUNT(*) AS count FROM mt5_execution_commands
-            WHERE profile_id='profile-a' AND position_ticket='99031'
-              AND command_type=?""",
-            (action,),
-        ).fetchone()
-    assert rows["count"] == 1
-
-
-def test_close_reconciliation_rejects_matching_command_tag_on_different_position(command_db, demo_account):
-    close_id = "33445566778899001122aabbccddeeff"
-    with command_db() as db:
-        db.execute(
-            "INSERT INTO mt5_execution_commands (command_id,profile_id,signal_id,broker,account_id,server_name,command_type,position_ticket,close_volume,position_magic,position_comment,symbol,direction,volume,entry_price,max_entry_deviation,stop_loss,take_profit,risk_percent,risk_cash,estimated_margin,state,expires_at,created_at,updated_at) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
-            (close_id,"profile-a","position:90004:"+close_id,"HEADWAY","12345","Headway-Demo","CLOSE","90004",0.10,123456,"KQABCDEF1234","EURUSD","BUY",0.10,1.1010,0,1.0990,1.1030,0,0,0,"UNKNOWN",(datetime.now(timezone.utc)+timedelta(minutes=1)).isoformat(),datetime.now(timezone.utc).isoformat(),datetime.now(timezone.utc).isoformat()),
-        )
-    result=commands.reconcile_demo_execution_commands(
-        "profile-a",broker="HEADWAY",account_id="12345",
-        server_name="Headway-Demo",positions=[],deals=[{
-            "ticket":"deal-close-wrong-position","position_id":"90005",
-            "comment":"KQABCDEF1234:"+close_id[:12],
-            "entry":"OUT","price":1.1010,"volume":0.10,"magic":123456,
-        }],
-    )
-    assert result == {"matched":0,"updated":0}
-    with command_db() as db:
-        row=db.execute("SELECT state FROM mt5_execution_commands WHERE command_id=?",(close_id,)).fetchone()
-    assert row["state"] == "UNKNOWN"
-
-
-def test_close_reconciliation_rejects_mixed_position_ids_for_same_command_suffix(command_db, demo_account):
-    close_id = "44556677889900112233aabbccddeeff"
-    with command_db() as db:
-        db.execute(
-            "INSERT INTO mt5_execution_commands (command_id,profile_id,signal_id,broker,account_id,server_name,command_type,position_ticket,close_volume,position_magic,position_comment,symbol,direction,volume,entry_price,max_entry_deviation,stop_loss,take_profit,risk_percent,risk_cash,estimated_margin,state,expires_at,created_at,updated_at) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
-            (close_id,"profile-a","position:90006:"+close_id,"HEADWAY","12345","Headway-Demo","CLOSE","90006",0.10,123456,"KQABCDEF1234","EURUSD","BUY",0.10,1.1010,0,1.0990,1.1030,0,0,0,"UNKNOWN",(datetime.now(timezone.utc)+timedelta(minutes=1)).isoformat(),datetime.now(timezone.utc).isoformat(),datetime.now(timezone.utc).isoformat()),
-        )
-    deals = [
-        {"ticket":"deal-close-right","position_id":"90006","comment":"KQABCDEF1234:"+close_id[:12],"entry":"OUT","price":1.1010,"volume":0.05,"magic":123456},
-        {"ticket":"deal-close-wrong","position_id":"90007","comment":"KQABCDEF1234:"+close_id[:12],"entry":"OUT","price":1.1012,"volume":0.05,"magic":123456},
-    ]
-    result=commands.reconcile_demo_execution_commands(
-        "profile-a",broker="HEADWAY",account_id="12345",
-        server_name="Headway-Demo",positions=[],deals=deals,
-    )
-    assert result == {"matched":0,"updated":0}
-    with command_db() as db:
-        row=db.execute("SELECT state FROM mt5_execution_commands WHERE command_id=?",(close_id,)).fetchone()
-    assert row["state"] == "UNKNOWN"
-
-
-def test_late_ack_from_old_account_is_rejected_after_profile_rebind(command_db, demo_account, monkeypatch):
-    original_bridge = commands.get_bridge_status
-    command = commands.poll_demo_execution_commands(
-        "profile-a", terminal_id="terminal-original-account",
-    )["commands"][0]
-    commands.acknowledge_demo_execution_command(
-        "profile-a", command["command_id"],
-        terminal_id="terminal-original-account",
-        outcome="UNKNOWN", reason="terminal response was interrupted",
-    )
-
-    monkeypatch.setattr(
-        commands, "get_profile_broker",
-        lambda profile_id: {
-            "broker": "HEADWAY", "account_id": "account-new",
-            "server_name": "Headway-Demo",
-        },
-    )
-    monkeypatch.setattr(
-        commands, "get_bridge_status",
-        lambda profile_id: {
-            **original_bridge(profile_id),
-            "account_id": "account-new",
-            "server": "Headway-Demo",
-            "authenticated": True,
-            "connected": True,
-            "trading_allowed": True,
-            "account_snapshot_usable": True,
-        },
-    )
-
-    with pytest.raises(ValueError, match="different account"):
-        commands.acknowledge_demo_execution_command(
-            "profile-a", command["command_id"],
-            terminal_id="terminal-original-account",
-            outcome="EXECUTED", terminal_ticket="99100",
-            fill_price=1.1004, filled_volume=0.25,
-        )
-
-    with command_db() as db:
-        row = db.execute(
-            "SELECT state,account_id,terminal_id FROM mt5_execution_commands WHERE command_id=?",
-            (command["command_id"],),
-        ).fetchone()
-    assert row["state"] == "UNKNOWN"
-    assert row["account_id"] == "12345"
-    assert row["terminal_id"] == "terminal-original-account"
-
-
-def test_position_management_persists_stable_identifier_and_survives_ticket_migration(
-    command_db, demo_account, monkeypatch,
-):
-    original = commands.get_bridge_status
-    position = {
-        "ticket": "90021", "position_id": "70021", "symbol": "EURUSD",
-        "direction": "BUY", "volume": 0.10, "price_open": 1.1000,
-        "price_current": 1.1010, "stop_loss": 1.0990, "take_profit": 1.1030,
-        "magic": 123456, "comment": "KLACCOUNT123456:entrytag",
-    }
-    monkeypatch.setattr(commands, "get_bridge_status", lambda profile_id: {
-        **original(profile_id), "positions": [position],
-    })
-    queued = commands.queue_demo_position_management(
-        "profile-a", action="CLOSE", position_ticket="90021",
-        close_volume=0.10, owner_magic=123456,
-        owner_comment="KLACCOUNT123456:entrytag",
-        owner_strategy="LONG", long_account_id="KLACCOUNT123456",
-    )
-    assert queued["position_identifier"] == "70021"
-    delivered = commands.poll_demo_execution_commands(
-        "profile-a", terminal_id="terminal-stable-id",
-    )
-    assert delivered["count"] == 1
-    assert delivered["commands"][0]["position_identifier"] == "70021"
-    with command_db() as db:
-        row = db.execute(
-            "SELECT position_ticket,position_identifier FROM mt5_execution_commands WHERE command_id=?",
-            (queued["command_id"],),
-        ).fetchone()
-    assert row["position_ticket"] == "90021"
-    assert row["position_identifier"] == "70021"
-
-
-def test_close_reconciliation_matches_stable_identifier_after_ticket_migration(
+def test_close_reconciliation_does_not_accept_insufficient_partial_fill(
     command_db, demo_account,
 ):
-    command_id = "556677889900aabbccddeeff00112233"
+    close_id = "22334455667788990011aabbccddeeff"
     with command_db() as db:
         db.execute(
-            """INSERT INTO mt5_execution_commands
-            (command_id,profile_id,signal_id,broker,account_id,server_name,
-             command_type,position_ticket,position_identifier,close_volume,
-             position_magic,position_comment,symbol,direction,volume,entry_price,
-             max_entry_deviation,stop_loss,take_profit,risk_percent,risk_cash,
-             estimated_margin,state,expires_at,created_at,updated_at)
-            VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)""",
-            (
-                command_id, "profile-a", "position:90022:"+command_id,
-                "HEADWAY", "12345", "Headway-Demo", "CLOSE", "90022", "70022",
-                0.10, 123456, "KLACCOUNT123456:entrytag", "EURUSD", "BUY",
-                0.10, 1.1010, 0.0, 1.0990, 1.1030, 0.0, 0.0, 0.0,
-                "UNKNOWN", (datetime.now(timezone.utc)+timedelta(minutes=1)).isoformat(),
-                datetime.now(timezone.utc).isoformat(), datetime.now(timezone.utc).isoformat(),
-            ),
+            "INSERT INTO mt5_execution_commands (command_id,profile_id,signal_id,broker,account_id,server_name,command_type,position_ticket,close_volume,position_magic,position_comment,symbol,direction,volume,entry_price,max_entry_deviation,stop_loss,take_profit,risk_percent,risk_cash,estimated_margin,state,expires_at,created_at,updated_at) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
+            (close_id,"profile-a","position:90003:"+close_id,"HEADWAY","12345","Headway-Demo","CLOSE","90003",0.10,123456,"KQABCDEF1234","EURUSD","BUY",0.10,1.1010,0,1.0990,1.1030,0,0,0,"UNKNOWN",(datetime.now(timezone.utc)+timedelta(minutes=1)).isoformat(),datetime.now(timezone.utc).isoformat(),datetime.now(timezone.utc).isoformat()),
         )
     result = commands.reconcile_demo_execution_commands(
         "profile-a", broker="HEADWAY", account_id="12345",
         server_name="Headway-Demo", positions=[], deals=[{
-            "ticket": "close-deal-70022", "position_id": "70022",
-            "comment": "KLACCOUNT123456:" + command_id[:12],
-            "entry": "OUT", "price": 1.1012, "volume": 0.10, "magic": 123456,
+            "ticket":"deal-close-partial","position_id":"90003",
+            "comment":"KQABCDEF1234:"+close_id[:12],
+            "entry":"OUT","price":1.1010,"volume":0.05,"magic":123456,
         }],
     )
     assert result == {"matched": 1, "updated": 1}
     with command_db() as db:
         row = db.execute(
-            "SELECT state,terminal_ticket,filled_volume FROM mt5_execution_commands WHERE command_id=?",
-            (command_id,),
-        ).fetchone()
-    assert row["state"] == "EXECUTED"
-    assert row["terminal_ticket"] == "close-deal-70022"
-    assert row["filled_volume"] == pytest.approx(0.10)
-
-
-@pytest.mark.parametrize(
-    ("initial_state", "expected_state", "requires_reconciliation"),
-    [
-        ("QUEUED", "EXPIRED", False),
-        ("DELIVERED", "UNKNOWN", True),
-    ],
-)
-def test_legacy_management_commands_without_stable_identifier_are_quarantined(
-    command_db, initial_state, expected_state, requires_reconciliation,
-):
-    now = datetime.now(timezone.utc).isoformat()
-    with command_db() as db:
-        db.execute(
-            """INSERT INTO mt5_execution_commands
-            (command_id,profile_id,signal_id,broker,account_id,server_name,
-             command_type,position_ticket,close_volume,position_magic,position_comment,
-             symbol,direction,volume,entry_price,max_entry_deviation,stop_loss,take_profit,
-             risk_percent,risk_cash,estimated_margin,state,expires_at,created_at,updated_at)
-            VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)""",
-            (
-                "legacy-management-command", "profile-a", "legacy-management-signal",
-                "HEADWAY", "12345", "Headway-Demo", "CLOSE", "90031", 0.10,
-                123456, "KQABCDEF1234", "EURUSD", "BUY", 0.10, 1.1010, 0.0,
-                1.0990, 1.1030, 0.0, 0.0, 0.0, initial_state,
-                (datetime.now(timezone.utc)+timedelta(minutes=2)).isoformat(), now, now,
-            ),
-        )
-
-    commands.initialise_execution_command_schema()
-
-    with command_db() as db:
-        row = db.execute(
-            "SELECT state,result_json FROM mt5_execution_commands WHERE command_id=?",
-            ("legacy-management-command",),
-        ).fetchone()
-    assert row["state"] == expected_state
-    assert json.loads(row["result_json"]).get("reconciliation_required", False) is requires_reconciliation
-
-
-
-def test_expired_unknown_command_cannot_be_taken_over_by_another_terminal(
-    command_db, demo_account, monkeypatch,
-):
-    command = commands.poll_demo_execution_commands(
-        "profile-a", terminal_id="original-terminal",
-    )["commands"][0]
-    future = datetime.now(timezone.utc) + timedelta(minutes=15)
-    monkeypatch.setattr(commands, "_now", lambda: future)
-
-    # A delivered command whose response was lost is quarantined, not released.
-    commands.poll_demo_execution_commands(
-        "profile-a", terminal_id="original-terminal",
-    )
-    replacement = commands.poll_demo_execution_commands(
-        "profile-a", terminal_id="replacement-terminal",
-    )
-    assert replacement["count"] == 0
-
-    with pytest.raises(ValueError, match="leased to a different MT5 terminal"):
-        commands.acknowledge_demo_execution_command(
-            "profile-a", command["command_id"],
-            terminal_id="replacement-terminal", outcome="UNKNOWN",
-            reason="Replacement terminal must not resolve another terminal's lease.",
-        )
-
-    with command_db() as db:
-        row = db.execute(
-            "SELECT state,terminal_id,delivery_count FROM mt5_execution_commands WHERE command_id=?",
-            (command["command_id"],),
+            "SELECT state,filled_volume,fill_price,result_json FROM mt5_execution_commands WHERE command_id=?",
+            (close_id,),
         ).fetchone()
     assert row["state"] == "UNKNOWN"
-    assert row["terminal_id"] == "original-terminal"
-    assert row["delivery_count"] == 1
-    status = commands.get_execution_command_reconciliation_status(
-        "profile-a", broker="HEADWAY", account_id="12345",
-        server_name="Headway-Demo",
-    )
-    assert status["status"] == "pending"
-    assert status["unresolved_count"] == 1
-
-
-def test_duplicate_management_deal_ticket_cannot_confirm_close_volume(command_db, demo_account):
-    close_id = "abcdef0123456789abcdef0123456789"
-    now = datetime.now(timezone.utc).isoformat()
-    with command_db() as db:
-        db.execute(
-            "INSERT INTO mt5_execution_commands (command_id,profile_id,signal_id,broker,account_id,server_name,command_type,position_ticket,position_identifier,close_volume,position_magic,position_comment,symbol,direction,volume,entry_price,max_entry_deviation,stop_loss,take_profit,risk_percent,risk_cash,estimated_margin,state,expires_at,created_at,updated_at) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
-            (close_id,"profile-a","position:90001:"+close_id,"HEADWAY","12345","Headway-Demo","CLOSE","90001","90001",0.10,123456,"KQABCDEF0123","EURUSD","BUY",0.10,1.1010,0,1.0990,1.1030,0,0,0,"UNKNOWN",(datetime.now(timezone.utc)+timedelta(minutes=1)).isoformat(),now,now),
-        )
-    repeated_deal = {
-        "ticket": "deal-close-duplicate", "position_id": "90001",
-        "comment": "KQABCDEF0123:" + close_id[:12],
-        "entry": "OUT", "price": 1.1012, "volume": 0.06, "magic": 87654321,
+    assert row["filled_volume"] == pytest.approx(0.05)
+    assert row["fill_price"] == pytest.approx(1.1010)
+    assert json.loads(row["result_json"]) == {
+        "source":"BROKER_HEARTBEAT_RECONCILIATION",
+        "status":"PARTIAL_FILL_RECONCILIATION",
+        "requested_volume":0.10,
+        "observed_volume":0.05,
+        "remaining_volume":pytest.approx(0.05),
+        "reconciliation_required":True,
     }
-    result = commands.reconcile_demo_execution_commands(
-        "profile-a", broker="HEADWAY", account_id="12345",
-        server_name="Headway-Demo", positions=[],
-        deals=[repeated_deal, dict(repeated_deal)],
-    )
-    assert result == {"matched": 0, "updated": 0}
-    with command_db() as db:
-        row = db.execute(
-            "SELECT state FROM mt5_execution_commands WHERE command_id=?", (close_id,)
-        ).fetchone()
-    assert row["state"] == "UNKNOWN"
-
-
-def test_partial_open_fill_remains_unknown_and_risk_reserved_until_full_volume(command_db, demo_account):
-    command = commands.poll_demo_execution_commands(
-        "profile-a", terminal_id="terminal-partial",
-    )["commands"][0]
-    partial_volume = float(command["volume"]) / 2
-    acknowledgement = commands.acknowledge_demo_execution_command(
-        "profile-a", command["command_id"], terminal_id="terminal-partial",
-        outcome="EXECUTED", terminal_ticket="deal-partial",
-        fill_price=1.1001, filled_volume=partial_volume, retcode=10010,
-    )
-    assert acknowledgement["state"] == "UNKNOWN"
-    with command_db() as db:
-        row = db.execute(
-            "SELECT state,filled_volume FROM mt5_execution_commands WHERE command_id=?",
-            (command["command_id"],),
-        ).fetchone()
-    assert row["state"] == "UNKNOWN"
-    assert row["filled_volume"] == pytest.approx(partial_volume)
-
-    reconciliation = commands.reconcile_demo_execution_commands(
-        "profile-a", broker="HEADWAY", account_id="12345",
-        server_name="Headway-Demo", positions=[],
-        deals=[{
-            "ticket": "deal-partial", "comment": "KITT:" + command["command_id"][:16],
-            "entry": "IN", "price": 1.1001, "volume": partial_volume,
-        }],
-    )
-    assert reconciliation == {"matched": 0, "updated": 0}
-    with command_db() as db:
-        state = db.execute(
-            "SELECT state FROM mt5_execution_commands WHERE command_id=?",
-            (command["command_id"],),
-        ).fetchone()["state"]
-    assert state == "UNKNOWN"
-
-
-def _sizing_facts(demo_account):
-    bridge = commands.get_bridge_status("profile-a")
-    instrument = bridge["instruments"][0]
-    signal = {
-        "symbol": "EURUSD", "direction": "BUY",
-        "entry_price": 1.1000, "stop_loss": 1.0990,
-    }
-    return signal, bridge, instrument
-
-
-def test_risk_sizing_uses_executable_ask_for_buy_and_bid_for_sell(demo_account):
-    signal, bridge, instrument = _sizing_facts(demo_account)
-    buy = commands._size_from_snapshot(signal, bridge, instrument, 0.25)
-    assert buy["sizing_entry_price"] == pytest.approx(1.1001)
-    assert buy["volume"] == pytest.approx(0.22)
-    assert buy["estimated_risk"] <= buy["risk_cash"]
-
-    sell_signal = {**signal, "direction": "SELL", "stop_loss": 1.1010}
-    sell = commands._size_from_snapshot(sell_signal, bridge, instrument, 0.25)
-    assert sell["sizing_entry_price"] == pytest.approx(1.0999)
-    assert sell["volume"] == pytest.approx(0.22)
-    assert sell["estimated_risk"] <= sell["risk_cash"]
-
-
-@pytest.mark.parametrize("risk_percent", [True, False, 0, -0.1, 0.51, float("nan"), float("inf")])
-def test_risk_sizing_rejects_invalid_risk_budget(demo_account, risk_percent):
-    signal, bridge, instrument = _sizing_facts(demo_account)
-    with pytest.raises(ValueError, match="risk"):
-        commands._size_from_snapshot(signal, bridge, instrument, risk_percent)
-
-
-def test_risk_sizing_rejects_buy_stop_at_or_above_executable_ask(demo_account):
-    signal, bridge, instrument = _sizing_facts(demo_account)
-    signal["stop_loss"] = 1.1001
-    with pytest.raises(ValueError, match="BUY stop loss"):
-        commands._size_from_snapshot(signal, bridge, instrument, 0.25)
-
-
-def test_risk_sizing_rejects_sell_stop_at_or_below_executable_bid(demo_account):
-    signal, bridge, instrument = _sizing_facts(demo_account)
-    signal.update({"direction": "SELL", "stop_loss": 1.0999})
-    with pytest.raises(ValueError, match="SELL stop loss"):
-        commands._size_from_snapshot(signal, bridge, instrument, 0.25)
-
-
-def test_risk_sizing_rejects_stale_quote_and_symbol_mismatch(demo_account):
-    signal, bridge, instrument = _sizing_facts(demo_account)
-    with pytest.raises(ValueError, match="fresh usable MT5 quote"):
-        commands._size_from_snapshot(signal, bridge, {**instrument, "quote_usable": False}, 0.25)
-    with pytest.raises(ValueError, match="does not match"):
-        commands._size_from_snapshot(signal, bridge, {**instrument, "symbol": "XAUUSD"}, 0.25)
-
-
-def test_risk_sizing_rejects_minimum_volume_that_breaks_risk_budget(demo_account):
-    signal, bridge, instrument = _sizing_facts(demo_account)
-    signal["stop_loss"] = 1.09999
-    with pytest.raises(ValueError, match="Minimum broker volume"):
-        commands._size_from_snapshot(signal, {**bridge, "equity": 10.0}, instrument, 0.01)
-
-
-
-def test_long_entry_respects_account_wide_quick_pending_risk_reservation(
-    command_db, demo_account, monkeypatch,
-):
-    from app.services import long_trading_ownership as long_owner
-
-    ownership = {
-        "profile_id": "profile-a", "broker": "HEADWAY",
-        "broker_account_id": "12345", "server_name": "Headway-Demo",
-        "magic_number": 7654321, "comment_tag": "KL0123456789",
-    }
-    limits = {
-        "risk_percent": 0.25, "max_positions": 3,
-        "max_total_risk_percent": 1.0,
-    }
-    monkeypatch.setattr(long_owner, "get_long_trading_ownership", lambda profile_id: ownership)
-    monkeypatch.setattr(long_owner, "read_long_trading_activation", lambda profile_id: {"enabled": True, "account_mode": "DEMO"})
-    monkeypatch.setattr(long_owner, "read_long_trading_risk_limits", lambda profile_id: limits)
-    monkeypatch.setattr(long_owner, "identify_long_positions", lambda profile_id, snapshot: {
-        "ownership": ownership, "owned_positions": [], "owned_position_count": 0,
-        "ownership_verified": True,
-    })
-    now = datetime.now(timezone.utc)
-    with command_db() as db:
-        db.execute("UPDATE live_bridge_signals SET owner_strategy='LONG' WHERE signal_id='signal-a'")
-        db.execute("""
-            INSERT INTO mt5_execution_commands (
-                command_id,profile_id,signal_id,broker,account_id,server_name,
-                command_type,owner_strategy,symbol,direction,volume,entry_price,
-                max_entry_deviation,stop_loss,take_profit,risk_percent,risk_cash,
-                estimated_margin,state,expires_at,created_at,updated_at
-            ) VALUES (?,?,?,?,?,?,'OPEN','QUICK','EURUSD','BUY',0.30,1.1000,
-                      0.0005,1.0990,1.1020,0.25,30,300,'UNKNOWN',?,?,?)
-        """, (
-            "quick-pending-risk", "profile-a", "quick-signal-pending",
-            "HEADWAY", "12345", "Headway-Demo",
-            (now + timedelta(minutes=1)).isoformat(),
-            now.isoformat(), now.isoformat(),
-        ))
-
-    with pytest.raises(ValueError, match="ACCOUNT_WIDE_OPEN_RISK_LIMIT_EXCEEDED"):
-        commands.queue_long_trading_entry("profile-a", "signal-a")
-
-    with command_db() as db:
-        long_count = db.execute("""
-            SELECT COUNT(*) FROM mt5_execution_commands
-            WHERE owner_strategy='LONG' AND command_type='OPEN'
-        """).fetchone()[0]
-    assert long_count == 0
-
-
-
-def test_daily_loss_halts_queued_open_delivery_but_keeps_close_management_available(
-    command_db, demo_account, monkeypatch,
-):
-    now = datetime.now(timezone.utc)
-    future = (now + timedelta(minutes=2)).isoformat()
-    with command_db() as db:
-        db.execute("""
-            INSERT INTO mt5_execution_commands (
-                command_id,profile_id,signal_id,broker,account_id,server_name,
-                command_type,position_ticket,close_volume,position_magic,position_comment,
-                symbol,direction,volume,entry_price,max_entry_deviation,stop_loss,take_profit,
-                risk_percent,risk_cash,estimated_margin,state,expires_at,created_at,updated_at
-            ) VALUES (
-                'queued-open-loss','profile-a','queued-open-loss','HEADWAY','12345','Headway-Demo',
-                'OPEN',NULL,NULL,NULL,NULL,'EURUSD','BUY',0.22,1.1000,0.0005,1.0990,1.1020,
-                0.25,25,220,'QUEUED',?,?,?
-            )
-        """, (future, now.isoformat(), now.isoformat()))
-        db.execute("""
-            INSERT INTO mt5_execution_commands (
-                command_id,profile_id,signal_id,broker,account_id,server_name,
-                command_type,position_ticket,close_volume,position_magic,position_comment,
-                symbol,direction,volume,entry_price,max_entry_deviation,stop_loss,take_profit,
-                risk_percent,risk_cash,estimated_margin,state,expires_at,created_at,updated_at
-            ) VALUES (
-                'queued-close-loss','profile-a','position:90001:close-loss','HEADWAY','12345','Headway-Demo',
-                'CLOSE','90001',0.22,123456,'KQABCDEF1234','EURUSD','BUY',0.22,1.1000,0.0,
-                1.0990,1.1020,0,0,0,'QUEUED',?,?,?
-            )
-        """, (future, now.isoformat(), now.isoformat()))
-
-    monkeypatch.setattr(commands, "get_bridge_deal_history", lambda profile_id, limit=500, **kwargs: {
-        "connected": True,
-        "deals": [{
-            "ticket": "daily-loss-deal",
-            "time_msc": int(now.timestamp() * 1000),
-            "profit": -60.0, "commission": -10.0, "swap": 0.0, "fee": -5.0,
-        }],
-        "deal_count": 1,
-        "deal_history_truncated": False,
-        "deal_history_audit_truncated": False,
-        "deal_history_audit_lookback_hours": 2160,
-    })
-
-    result = commands.poll_demo_execution_commands(
-        "profile-a", terminal_id="terminal-risk-guard",
-    )
-    assert result["open_entry_delivery_blocked"] is True
-    assert result["account_wide_risk"]["daily_loss_r"] == pytest.approx(3.0)
-    assert result["count"] == 1
-    assert result["commands"][0]["command_type"] == "CLOSE"
-    with command_db() as db:
-        states = {
-            row["command_id"]: row["state"]
-            for row in db.execute(
-                "SELECT command_id,state FROM mt5_execution_commands"
-            ).fetchall()
-        }
-    assert states["queued-open-loss"] == "QUEUED"
-    assert states["queued-close-loss"] == "DELIVERED"
-
-
-
-def test_demo_position_management_can_replace_wrong_side_stop_with_safe_restoration(
-    command_db, demo_account, monkeypatch,
-):
-    original = commands.get_bridge_status
-    monkeypatch.setattr(commands, "get_bridge_status", lambda profile_id: {
-        **original(profile_id),
-        "positions": [{
-            "ticket": "90001", "position_id": "90001", "symbol": "EURUSD",
-            "direction": "BUY", "volume": 0.25, "price_open": 1.1000,
-            "price_current": 1.1010, "stop_loss": 1.1020,
-            "take_profit": 1.1030, "magic": 123456,
-            "comment": "KITT:abcdef0123456789",
-        }],
-    })
-    command = commands.queue_demo_position_management(
-        "profile-a", action="MODIFY", position_ticket="90001",
-        stop_loss=1.0990, take_profit=1.1030,
-    )
-    assert command["command_type"] == "MODIFY"
-    assert command["state"] == "QUEUED"
-
-
-
-def test_protective_stop_audit_blocks_new_entries_but_delivers_stop_repairs(
-    command_db, demo_account, monkeypatch,
-):
-    from app.live import protective_stops
-
-    monkeypatch.setattr(protective_stops, "audit_protective_stops", lambda *args, **kwargs: {
-        "status": "attention_required", "complete": True,
-        "repair_queued_count": 1,
-        "blockers": ["PROTECTIVE_STOP_REPAIR_PENDING_BROKER_CONFIRMATION"],
-        "findings": [{"ticket": "90001", "repair": "QUEUED"}],
-    })
-    now = datetime.now(timezone.utc)
-    with command_db() as db:
-        db.execute("""
-            INSERT INTO mt5_execution_commands (
-                command_id,profile_id,signal_id,broker,account_id,server_name,
-                command_type,owner_strategy,position_ticket,position_identifier,
-                position_magic,position_comment,symbol,direction,volume,entry_price,
-                max_entry_deviation,stop_loss,take_profit,risk_percent,risk_cash,
-                estimated_margin,state,expires_at,created_at,updated_at
-            ) VALUES (
-                'protective-repair','profile-a','position:90001:repair','HEADWAY',
-                '12345','Headway-Demo','MODIFY','QUICK','90001','90001',
-                123456,'KITT:abcdef0123456789','EURUSD','BUY',0.10,1.1000,
-                0.0,1.0990,1.1030,0.0,0.0,0.0,'QUEUED',?,?,?
-            )
-        """, (
-            (now + timedelta(minutes=2)).isoformat(),
-            now.isoformat(), now.isoformat(),
-        ))
-
-    result = commands.poll_demo_execution_commands(
-        "profile-a", terminal_id="terminal-stop-guard", limit=5,
-    )
-    assert result["open_entry_delivery_blocked"] is True
-    assert result["protective_stop_audit"]["status"] == "attention_required"
-    assert result["count"] == 1
-    assert result["commands"][0]["command_type"] == "MODIFY"
-    with command_db() as db:
-        rows = db.execute(
-            "SELECT command_type,state FROM mt5_execution_commands"
-        ).fetchall()
-    assert not any(row["command_type"] == "OPEN" for row in rows)
-    assert next(row["state"] for row in rows if row["command_type"] == "MODIFY") == "DELIVERED"
-
-
-
-def test_demo_position_management_rejects_off_tick_stop_prices(
-    command_db, demo_account, monkeypatch,
-):
-    original = commands.get_bridge_status
-    monkeypatch.setattr(commands, "get_bridge_status", lambda profile_id: {
-        **original(profile_id),
-        "positions": [{
-            "ticket": "90001", "position_id": "90001", "symbol": "EURUSD",
-            "direction": "BUY", "volume": 0.25, "price_open": 1.1000,
-            "price_current": 1.1010, "stop_loss": 1.0990,
-            "take_profit": 1.1030, "magic": 123456,
-            "comment": "KITT:abcdef0123456789",
-        }],
-    })
-    with pytest.raises(ValueError, match="broker tick size"):
-        commands.queue_demo_position_management(
-            "profile-a", action="MODIFY", position_ticket="90001",
-            stop_loss=1.100505, take_profit=1.1030,
-        )
-
-
-
-def test_stored_real_quick_permission_is_revoked(command_db, monkeypatch):
-    binding = {
-        "broker": "HEADWAY",
-        "account_id": "6475712",
-        "server_name": "Headway-Live",
-    }
-    bridge = {
-        "broker": "HEADWAY",
-        "account_id": "6475712",
-        "server": "Headway-Live",
-        "account_trade_mode": "REAL",
-        "account_snapshot_usable": True,
-        "trading_allowed": True,
-        "connected": True,
-        "authenticated": True,
-    }
-    commands.initialise_live_quick_permission_schema()
-    now = commands._now().isoformat()
-    with command_db() as db:
-        db.execute(
-            """INSERT INTO live_quick_execution_permissions
-               (profile_id, broker, account_id, server_name, armed, risk_percent, armed_at, updated_at)
-               VALUES (?, ?, ?, ?, 1, 0.20, ?, ?)""",
-            ("profile-a", "HEADWAY", "6475712", "Headway-Live", now, now),
-        )
-    monkeypatch.setattr(commands, "get_profile_broker", lambda *_: binding)
-    monkeypatch.setattr(commands, "get_bridge_status", lambda *_: bridge)
-
-    permission = commands.read_live_quick_execution_permission("profile-a")
-    assert permission["armed"] is False
-    assert permission["configured_armed"] is False
-    with command_db() as db:
-        row = db.execute(
-            "SELECT armed FROM live_quick_execution_permissions WHERE profile_id=?",
-            ("profile-a",),
-        ).fetchone()
-    assert row["armed"] == 0

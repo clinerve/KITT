@@ -4,6 +4,14 @@ from fastapi import HTTPException
 from app.api import quick_routes
 
 
+def _disable_broker_capabilities(monkeypatch):
+    monkeypatch.setattr(quick_routes, "_broker_execution_capabilities", lambda session, profile_id=None: {
+        "execution_enabled": False, "order_submission_enabled": False,
+        "position_closure_enabled": False, "broker_commands_enabled": True,
+        "demo_entry_armed": False, "live_quick_execution_armed": False,
+    })
+
+
 def test_start_quick_session_defaults_to_virtual_demo_and_is_non_broker(monkeypatch):
     monkeypatch.setattr(
         quick_routes,
@@ -96,7 +104,11 @@ def test_session_detail_returns_not_found(monkeypatch):
     assert error.value.status_code == 404
 
 
-def test_bind_quick_session_ownership_is_monitoring_only(monkeypatch):
+def test_bind_quick_session_ownership_reports_capabilities(monkeypatch):
+    _disable_broker_capabilities(monkeypatch)
+    monkeypatch.setattr(quick_routes, "get_quick_session", lambda session_id: {
+        "id": session_id, "status": "RUNNING", "execution_mode": "BROKER_EXECUTION",
+    })
     expected = {"session_id": "session-1", "magic_number": 123, "comment_tag": "KQABC"}
     monkeypatch.setattr(
         quick_routes, "bind_quick_session_ownership", lambda session_id, profile_id: expected
@@ -126,6 +138,7 @@ def test_bind_quick_session_ownership_maps_invalid_binding_to_conflict(monkeypat
 
 
 def test_read_quick_session_ownership_reconciles_server_side(monkeypatch):
+    _disable_broker_capabilities(monkeypatch)
     session = {"id": "session-1", "status": "RUNNING"}
     ownership = {"session_id": "session-1", "profile_id": "default"}
     bridge = {"connected": True, "authenticated": True}
@@ -184,6 +197,7 @@ def test_read_quick_session_ownership_fails_closed_on_bridge_reconciliation_erro
 
 
 def test_reconcile_quick_session_pnl_route_uses_server_side_result(monkeypatch):
+    _disable_broker_capabilities(monkeypatch)
     expected = {
         "session": {"id": "session-1", "status": "RUNNING"},
         "net_session_pnl": 12.5,
@@ -191,6 +205,10 @@ def test_reconcile_quick_session_pnl_route_uses_server_side_result(monkeypatch):
     }
     monkeypatch.setattr(
         quick_routes, "reconcile_quick_session_pnl", lambda session_id: expected
+    )
+    monkeypatch.setattr(
+        quick_routes, "get_quick_session_ownership",
+        lambda session_id: {"profile_id": "default"},
     )
     result = quick_routes.reconcile_quick_session_broker_pnl("session-1")
     assert result["reconciliation"] == expected
@@ -211,6 +229,7 @@ def test_reconcile_quick_session_pnl_route_maps_unsafe_snapshot_to_conflict(monk
 
 
 def test_confirm_quick_session_closure_route_is_server_verified_and_monitoring_only(monkeypatch):
+    _disable_broker_capabilities(monkeypatch)
     expected = {
         "session": {"id": "session-1", "status": "COMPLETED"},
         "all_session_positions_closed": True,
@@ -218,6 +237,10 @@ def test_confirm_quick_session_closure_route_is_server_verified_and_monitoring_o
         "position_closure_enabled": False,
     }
     monkeypatch.setattr(quick_routes, "confirm_quick_session_closure", lambda session_id: expected)
+    monkeypatch.setattr(
+        quick_routes, "get_quick_session_ownership",
+        lambda session_id: {"profile_id": "default"},
+    )
     result = quick_routes.confirm_quick_session_broker_closure("session-1")
     assert result["closure"] == expected
     assert result["execution_enabled"] is False
@@ -319,16 +342,17 @@ def test_start_quick_session_keeps_broker_quick_monitoring_only_during_validatio
     result = quick_routes.create_quick_session(
         "demo-1",
         quick_routes.QuickSessionStartRequest(
-            profit_target=250, execution_mode="BROKER_MONITOR_ONLY", profile_id="profile-a",
+            profit_target=250, execution_mode="BROKER_EXECUTION", profile_id="profile-a",
         ),
     )
-    assert captured["execution_mode"] == "BROKER_MONITOR_ONLY"
+    assert captured["execution_mode"] == "BROKER_EXECUTION"
     assert result["ownership"]["profile_id"] == "profile-a"
-    assert result["execution_enabled"] is False
-    assert result["session"]["execution_mode"] == "BROKER_MONITOR_ONLY"
-    assert result["order_submission_enabled"] is False
-    assert result["position_closure_enabled"] is False
-    assert result["broker_commands_enabled"] is False
+    assert result["execution_enabled"] is True
+    assert result["session"]["execution_mode"] == "BROKER_EXECUTION"
+    assert result["order_submission_enabled"] is True
+    assert result["position_closure_enabled"] is True
+    assert result["broker_commands_enabled"] is True
+    assert result["demo_entry_armed"] is True
 
 
 
@@ -344,3 +368,26 @@ def test_latest_quick_session_route_returns_final_session_without_enabling_execu
     assert result["execution_enabled"] is False
     assert result["order_submission_enabled"] is False
     assert result["position_closure_enabled"] is False
+
+def test_broker_execution_capabilities_require_verified_terminal_and_entry_permission(monkeypatch):
+    session = {"id": "session-1", "status": "RUNNING", "execution_mode": "BROKER_EXECUTION"}
+    binding = {"broker": "HEADWAY", "account_id": "6475712", "server_name": "Headway-Demo"}
+    bridge = {
+        "account_trade_mode": "DEMO",
+        "connected": True,
+        "authenticated": True,
+        "demo_entry_armed": True,
+    }
+    monkeypatch.setattr(quick_routes, "get_profile_broker", lambda profile_id: binding)
+    monkeypatch.setattr(quick_routes, "get_bridge_status", lambda profile_id: bridge)
+    monkeypatch.setattr(quick_routes, "_position_management_terminal", lambda *args: True)
+    monkeypatch.setattr(quick_routes, "_execution_terminal", lambda *args: True)
+
+    result = quick_routes._broker_execution_capabilities(session, "default")
+
+    assert result["execution_enabled"] is True
+    assert result["order_submission_enabled"] is True
+    assert result["position_closure_enabled"] is True
+    assert result["broker_commands_enabled"] is True
+    assert result["demo_entry_armed"] is True
+
