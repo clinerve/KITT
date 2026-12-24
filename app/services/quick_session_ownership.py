@@ -52,8 +52,8 @@ def _resolve_identity(session_id: str, profile_id: str) -> dict[str, str]:
         raise ValueError("Quick Trading session was not found.")
     if session.get("status") != "RUNNING":
         raise ValueError("Only a RUNNING Quick Trading session can be bound to a broker account.")
-    if session.get("execution_mode") != "BROKER_MONITOR_ONLY":
-        raise ValueError("Broker ownership can only be bound to a BROKER_MONITOR_ONLY session.")
+    if session.get("execution_mode") != "BROKER_EXECUTION":
+        raise ValueError("Broker ownership can only be bound to a BROKER_EXECUTION session.")
     binding = get_profile_broker(profile_id)
     broker = str(binding.get("broker") or "").upper()
     account_id = str(binding.get("account_id") or "")
@@ -210,8 +210,8 @@ def reconcile_quick_session_pnl(session_id: str) -> dict[str, Any]:
         raise ValueError("Quick Trading session was not found.")
     if session.get("status") not in {"RUNNING", "CLOSING"}:
         raise ValueError("Only an active Quick Trading session can reconcile P/L.")
-    if session.get("execution_mode") != "BROKER_MONITOR_ONLY":
-        raise ValueError("Broker P/L reconciliation requires a BROKER_MONITOR_ONLY session.")
+    if session.get("execution_mode") != "BROKER_EXECUTION":
+        raise ValueError("Broker P/L reconciliation requires a BROKER_EXECUTION session.")
 
     ownership = get_quick_session_ownership(session_id)
     if ownership is None:
@@ -341,8 +341,8 @@ def process_quick_broker_session(session_id: str) -> dict[str, Any]:
     session = get_quick_session(session_id)
     if session is None:
         raise ValueError("Quick Trading session was not found.")
-    if session.get("execution_mode") != "BROKER_MONITOR_ONLY":
-        raise ValueError("Broker session processing requires a BROKER_MONITOR_ONLY session.")
+    if session.get("execution_mode") != "BROKER_EXECUTION":
+        raise ValueError("Broker session processing requires a BROKER_EXECUTION session.")
     if session.get("status") not in {"RUNNING", "CLOSING"}:
         return {"session": session, "status": session["status"].lower(),
                 "close_commands": [], "order_submission_enabled": False}
@@ -436,7 +436,7 @@ def reconcile_active_quick_broker_sessions(profile_id: str) -> dict[str, Any]:
         raise ValueError("A broker profile is required for Quick reconciliation.")
     results: list[dict[str, Any]] = []
     profile_prefix = f"broker:{profile_id}:"
-    for session in list_active_quick_sessions("BROKER_MONITOR_ONLY"):
+    for session in list_active_quick_sessions("BROKER_EXECUTION"):
         session_id = str(session.get("id") or "")
         account_key = str(session.get("account_id") or "")
         # Broker Quick session account keys are profile-scoped. Do not let
@@ -502,7 +502,7 @@ def process_active_quick_broker_sessions() -> dict[str, Any]:
     """Run target/deadline and account-bound closure management for active broker Quick sessions."""
     from app.services.quick_trading import list_active_quick_sessions
 
-    sessions = list_active_quick_sessions("BROKER_MONITOR_ONLY")
+    sessions = list_active_quick_sessions("BROKER_EXECUTION")
     results: list[dict[str, Any]] = []
     for session in sessions:
         try:
@@ -566,8 +566,8 @@ def calculate_quick_session_sizing_preflight(
         raise ValueError("Quick Trading session was not found.")
     if session.get("status") != "RUNNING":
         raise ValueError("Sizing preflight requires a RUNNING Quick Trading session.")
-    if session.get("execution_mode") != "BROKER_MONITOR_ONLY":
-        raise ValueError("Broker sizing preflight requires a BROKER_MONITOR_ONLY session.")
+    if session.get("execution_mode") != "BROKER_EXECUTION":
+        raise ValueError("Broker sizing preflight requires a BROKER_EXECUTION session.")
     ownership = get_quick_session_ownership(session_id)
     if ownership is None:
         raise ValueError("Quick Trading session has no persisted broker ownership identity.")
