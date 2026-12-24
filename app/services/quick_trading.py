@@ -149,7 +149,6 @@ def initialise_quick_session_schema() -> None:
                 raise
             finally:
                 db.execute(f"PRAGMA foreign_keys={foreign_keys}")
-        else:
         db.execute("""
             CREATE UNIQUE INDEX IF NOT EXISTS idx_quick_session_one_active
             ON quick_trading_sessions(account_id)
