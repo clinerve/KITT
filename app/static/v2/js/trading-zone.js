@@ -463,15 +463,15 @@
 
         if (state.quickEnvironment !== environment) {
             state.quickEnvironment = environment;
-            state.quickSource = environment === "DEMO" ? "VIRTUAL_DEMO" : "BROKER_MONITOR_ONLY";
+            state.quickSource = environment === "DEMO" ? "VIRTUAL_DEMO" : "BROKER_EXECUTION";
         }
-        if (environment !== "DEMO") state.quickSource = "BROKER_MONITOR_ONLY";
+        if (environment !== "DEMO") state.quickSource = "BROKER_EXECUTION";
         if (state.quickSource === "VIRTUAL_DEMO" && !virtualAvailable && brokerAvailable) {
-            state.quickSource = "BROKER_MONITOR_ONLY";
+            state.quickSource = "BROKER_EXECUTION";
         }
 
         let activeResult = { session: null };
-        if (environment === "LIVE" && state.quickSource === "BROKER_MONITOR_ONLY" && binding?.account_id) {
+        if (environment === "LIVE" && state.quickSource === "BROKER_EXECUTION" && binding?.account_id) {
             activeResult = await api(quickProfilePath("sessions/active"));
         } else if (state.quickSource === "VIRTUAL_DEMO" && state.account) {
             activeResult = await api(`/quick-api/accounts/${encodeURIComponent(state.account.id)}/sessions/active`);
@@ -482,7 +482,7 @@
         if (!displaySession && state.quickSource === "VIRTUAL_DEMO" && state.account) {
             const latest = await api(`/quick-api/accounts/${encodeURIComponent(state.account.id)}/sessions/latest`);
             displaySession = latest.session || null;
-        } else if (!displaySession && environment === "LIVE" && state.quickSource === "BROKER_MONITOR_ONLY" && binding?.account_id) {
+        } else if (!displaySession && environment === "LIVE" && state.quickSource === "BROKER_EXECUTION" && binding?.account_id) {
             const latest = await api(quickProfilePath("sessions/latest"));
             displaySession = latest.session || null;
         }
@@ -501,15 +501,15 @@
                     <div><span>Time remaining</span><strong id="kittQuickRemaining" data-status="${escapeHTML(displaySession.status)}" data-remaining="${Number(displaySession.remaining_seconds || 0)}">${Math.floor(Number(displaySession.remaining_seconds || 0) / 60).toString().padStart(2, "0")}:${(Number(displaySession.remaining_seconds || 0) % 60).toString().padStart(2, "0")}</strong></div>
                     <div><span>Deadline</span><strong>${escapeHTML(new Date(displaySession.deadline_at).toLocaleString())}</strong></div>
                 </div>
-                <p class="kitt-small-note">Execution mode: ${escapeHTML(displaySession.execution_mode || "VIRTUAL_DEMO")}. Broker sessions track only positions tagged to this session's immutable MT5 identity.</p>
+                <p class="kitt-small-note">Execution mode: ${escapeHTML(displaySession.execution_mode || "VIRTUAL_DEMO")}. Broker sessions submit approved orders and manage only positions tagged to this session's immutable MT5 identity.</p>
             </div>
         ` : `<div class="kitt-quick-session-empty">No active Quick Trading session for this account.</div>`;
 
         let sourceOptions = "";
         if (environment === "LIVE") {
             sourceOptions = brokerAvailable
-                ? `<option value="BROKER_MONITOR_ONLY" selected>MT5 ${bridgeMode} · ${escapeHTML(binding.broker)} ${escapeHTML(binding.account_id)}</option>`
-                : `<option value="BROKER_MONITOR_ONLY" selected disabled>MT5 account · waiting for authenticated terminal</option>`;
+                ? `<option value="BROKER_EXECUTION" selected>MT5 ${bridgeMode} · ${escapeHTML(binding.broker)} ${escapeHTML(binding.account_id)}</option>`
+                : `<option value="BROKER_EXECUTION" selected disabled>MT5 account · waiting for authenticated terminal</option>`;
         } else {
             sourceOptions = virtualAvailable
                 ? `<option value="VIRTUAL_DEMO" selected>Internal KITT paper account</option>`
@@ -548,7 +548,7 @@
             <label>Quick Trading account
                 <select name="quick_source" id="kittQuickSource">${sourceOptions}</select>
             </label>
-        ` : `<input type="hidden" name="quick_source" value="BROKER_MONITOR_ONLY">`;
+        ` : `<input type="hidden" name="quick_source" value="BROKER_EXECUTION">`;
         const canStart = state.quickSource === "VIRTUAL_DEMO"
             ? virtualAvailable
             : environment === "LIVE" && brokerAvailable;
@@ -602,11 +602,11 @@
         }
         const sessionActive = Boolean(activeSession && ["RUNNING", "CLOSING"].includes(activeSession.status));
         const quickActive = Boolean(sessionActive && activeSession.execution_mode === "VIRTUAL_DEMO");
-        const brokerMonitorActive = Boolean(sessionActive && activeSession.execution_mode === "BROKER_MONITOR_ONLY");
+        const brokerExecutionActive = Boolean(sessionActive && activeSession.execution_mode === "BROKER_EXECUTION");
         const profileEnabled = Boolean(state.sizingProfile?.enabled);
         const longActive = brokerWorkspace ? false : mode === "AUTONOMOUS_DEMO" && profileEnabled && !sessionActive;
         let status = quickActive ? "INTERNAL QUICK SESSION ACTIVE"
-            : brokerMonitorActive ? "KITT LIVE QUICK SESSION ACTIVE"
+            : brokerExecutionActive ? "KITT LIVE QUICK SESSION ACTIVE"
             : activeSession?.status === "UNKNOWN" ? "SESSION STATUS UNKNOWN"
              : brokerWorkspace ? "KITT LIVE LONG TRADING"
             : longActive ? "VIRTUAL LONG TRADING ACTIVE"
@@ -614,7 +614,7 @@
             : !profileEnabled ? "SIZING PROFILE REQUIRED" : "VIRTUAL LONG TRADING READY";
         const sessionNotice = quickActive
             ? '<p class="kitt-small-note">Quick Trading session ' + escapeHTML(activeSession.status) + ' is active. Virtual Long Trading waits until the Quick session ends.</p>'
-            : brokerMonitorActive
+            : brokerExecutionActive
                 ? '<p class="kitt-small-note">A broker-bound Quick session is active. Its MT5 entries and protective closures remain isolated from Long Trading.</p>'
                 : activeSession?.status === "UNKNOWN"
                     ? '<p class="kitt-small-note">Active session status could not be verified. New virtual entries remain subject to the server-side session guard.</p>'
@@ -1233,7 +1233,7 @@ async function historyView() {
                     const form = new FormData(quickForm);
                     const target = Number(form.get("profit_target"));
                     const source = String(form.get("quick_source") || state.quickSource || "VIRTUAL_DEMO");
-                    if (source === "BROKER_MONITOR_ONLY") {
+                    if (source === "BROKER_EXECUTION") {
                         const bindingResult = await api(liveProfilePath("broker"));
                         const accountId = bindingResult.binding?.account_id;
                         if (!accountId) throw new Error("No broker account is bound to this profile.");
@@ -1241,11 +1241,11 @@ async function historyView() {
                             method: "POST",
                             body: JSON.stringify({
                                 profit_target: target,
-                                execution_mode: "BROKER_MONITOR_ONLY",
+                                execution_mode: "BROKER_EXECUTION",
                                 profile_id: brokerProfileId()
                             })
                         });
-                        showMessage("Broker Quick Trading session started. New entries require approved KITT signals and the account-specific execution gates.");
+                        showMessage("KITT Live Quick execution session started. Approved signals are queued for the authenticated MT5 terminal and remain subject to account-specific execution gates.");
                     } else {
                         if (!state.account?.id) throw new Error("Create a USD virtual Demo account first.");
                         await api(`/quick-api/accounts/${encodeURIComponent(state.account.id)}/sessions`, {
