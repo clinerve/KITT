@@ -149,6 +149,18 @@ def initialise_quick_session_schema() -> None:
                 raise
             finally:
                 db.execute(f"PRAGMA foreign_keys={foreign_keys}")
+        ownership_table = db.execute(
+            "SELECT 1 FROM sqlite_master WHERE type='table' "
+            "AND name='quick_session_execution_ownership'"
+        ).fetchone()
+        if ownership_table is not None:
+            db.execute("""
+                UPDATE quick_trading_sessions
+                SET execution_mode='BROKER_EXECUTION'
+                WHERE id IN (
+                    SELECT session_id FROM quick_session_execution_ownership
+                )
+            """)
         db.execute("""
             CREATE UNIQUE INDEX IF NOT EXISTS idx_quick_session_one_active
             ON quick_trading_sessions(account_id)
