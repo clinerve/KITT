@@ -530,7 +530,7 @@ def test_live_permission_is_invalidated_when_broker_server_changes(command_db, m
     permission = commands.read_live_quick_execution_permission("profile-a")
     assert permission["armed"] is False
 
-def _prepare_quick_entry(monkeypatch, *, live=False):
+def _prepare_quick_entry(monkeypatch, command_db, *, live=False):
     from app.services import quick_session_ownership, quick_trading
 
     now = datetime.now(timezone.utc)
@@ -539,6 +539,16 @@ def _prepare_quick_entry(monkeypatch, *, live=False):
         "execution_mode": "BROKER_EXECUTION",
         "deadline_at": (now + timedelta(minutes=20)).isoformat(),
     }
+    with command_db() as db:
+        db.execute("""
+            CREATE TABLE IF NOT EXISTS quick_trading_sessions (
+                id TEXT PRIMARY KEY, execution_mode TEXT NOT NULL, status TEXT NOT NULL
+            )
+        """)
+        db.execute(
+            "INSERT OR REPLACE INTO quick_trading_sessions VALUES (?,?,?)",
+            (session["id"], "BROKER_EXECUTION", "RUNNING"),
+        )
     ownership = {
         "session_id": "quick-session-1", "profile_id": "profile-a",
         "broker": "HEADWAY", "broker_account_id": "12345",
@@ -571,7 +581,7 @@ def _prepare_quick_entry(monkeypatch, *, live=False):
 
 
 def test_quick_entry_is_session_tagged_and_delivered_on_demo(command_db, demo_account, monkeypatch):
-    session, owner, bridge = _prepare_quick_entry(monkeypatch)
+    session, owner, bridge = _prepare_quick_entry(monkeypatch, command_db)
     command = commands.queue_quick_session_entry("profile-a", session["id"], "signal-a")
     assert command["state"] == "QUEUED"
     assert command["quick_session_id"] == session["id"]
@@ -585,7 +595,7 @@ def test_quick_entry_is_session_tagged_and_delivered_on_demo(command_db, demo_ac
 
 
 def test_quick_entry_is_delivered_on_live_only_after_explicit_arm(command_db, demo_account, monkeypatch):
-    session, owner, bridge = _prepare_quick_entry(monkeypatch, live=True)
+    session, owner, bridge = _prepare_quick_entry(monkeypatch, command_db, live=True)
     commands.arm_live_quick_execution("profile-a", risk_percent=0.15)
     command = commands.queue_quick_session_entry("profile-a", session["id"], "signal-a")
     assert command["state"] == "QUEUED"
@@ -615,7 +625,7 @@ def test_live_position_closure_remains_available_after_new_entry_disarm(command_
 
 
 def test_active_broker_quick_session_queues_only_its_owned_live_entry(command_db, demo_account, monkeypatch):
-    session, owner, bridge = _prepare_quick_entry(monkeypatch, live=True)
+    session, owner, bridge = _prepare_quick_entry(monkeypatch, command_db, live=True)
     commands.arm_live_quick_execution("profile-a", risk_percent=0.15)
     command = commands.queue_quick_session_entry("profile-a", session["id"], "signal-a")
     assert command["quick_session_id"] == session["id"]
@@ -624,7 +634,7 @@ def test_active_broker_quick_session_queues_only_its_owned_live_entry(command_db
 
 
 def test_live_quick_disarm_expires_queued_entries_and_preserves_management(command_db, demo_account, monkeypatch):
-    session, owner, bridge = _prepare_quick_entry(monkeypatch, live=True)
+    session, owner, bridge = _prepare_quick_entry(monkeypatch, command_db, live=True)
     commands.arm_live_quick_execution("profile-a", risk_percent=0.15)
     command = commands.queue_quick_session_entry("profile-a", session["id"], "signal-a")
     disarmed = commands.arm_live_quick_execution("profile-a", armed=False)
