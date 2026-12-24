@@ -433,15 +433,17 @@
         const environment = selectedMode === "live" ? "LIVE" : "DEMO";
         let binding = null;
         let bridge = null;
-        try {
-            const [bindingResult, bridgeResult] = await Promise.all([
-                api(liveProfilePath("broker")),
-                api(liveProfilePath("bridge/status"))
-            ]);
-            binding = bindingResult.binding || null;
-            bridge = bridgeResult.bridge || null;
-        } catch (_) {
-            // A missing broker pairing must not block Virtual Demo Quick Trading.
+        if (environment === "LIVE") {
+            try {
+                const [bindingResult, bridgeResult] = await Promise.all([
+                    api(liveProfilePath("broker")),
+                    api(liveProfilePath("bridge/status"))
+                ]);
+                binding = bindingResult.binding || null;
+                bridge = bridgeResult.bridge || null;
+            } catch (_) {
+                // A missing MT5 pairing keeps KITT Live visible but blocks broker entries.
+            }
         }
 
         const brokerIdentityVerified = Boolean(
