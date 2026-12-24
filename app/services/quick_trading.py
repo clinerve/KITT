@@ -141,11 +141,6 @@ def initialise_quick_session_schema() -> None:
                     "ALTER TABLE quick_trading_sessions__new "
                     "RENAME TO quick_trading_sessions"
                 )
-                db.execute("""
-                    UPDATE quick_trading_sessions
-                    SET execution_mode='BROKER_EXECUTION'
-                    WHERE execution_mode='BROKER_EXECUTION'
-                """)
                 for statement in index_sql + trigger_sql:
                     db.execute(statement)
                 db.commit()
@@ -155,11 +150,6 @@ def initialise_quick_session_schema() -> None:
             finally:
                 db.execute(f"PRAGMA foreign_keys={foreign_keys}")
         else:
-            db.execute("""
-                UPDATE quick_trading_sessions
-                SET execution_mode='BROKER_EXECUTION'
-                WHERE execution_mode='BROKER_EXECUTION'
-            """)
         db.execute("""
             CREATE UNIQUE INDEX IF NOT EXISTS idx_quick_session_one_active
             ON quick_trading_sessions(account_id)
