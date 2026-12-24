@@ -65,7 +65,7 @@ def _broker_execution_capabilities(
     order_enabled = bool(entry_ready)
     closure_enabled = bool(management_ready and session.get("status") in {"RUNNING", "CLOSING"})
     return {
-        "execution_enabled": bool(order_enabled or closure_enabled),
+        "execution_enabled": order_enabled,
         "order_submission_enabled": order_enabled,
         "position_closure_enabled": closure_enabled,
         "broker_commands_enabled": bool(BROKER_COMMANDS_ENABLED),
@@ -389,8 +389,6 @@ def process_broker_quick_session(session_id: str):
         "status": "success",
         **result,
         "demo_only": False,
-        "execution_enabled": bool(
-            result.get("order_submission_enabled") or result.get("position_closure_enabled")
-        ),
+        "execution_enabled": bool(result.get("order_submission_enabled")),
         "broker_commands_enabled": bool(BROKER_COMMANDS_ENABLED),
     }
