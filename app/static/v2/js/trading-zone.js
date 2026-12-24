@@ -273,11 +273,11 @@
     }
 
     async function accountSetupView() {
-        const brokerPanel = await brokerConnectionView();
         const selectedMode = document.querySelector(".mode-button.selected")?.dataset.mode || "demo";
+        const brokerWorkspace = selectedMode === "live";
+        const brokerPanel = brokerWorkspace ? await brokerConnectionView() : "";
         let brokerDemo = false;
         let realLive = false;
-        const brokerWorkspace = selectedMode === "live";
         if (brokerWorkspace) {
             const bridgeResult = await api(liveProfilePath("bridge/status"), { noCache: true });
             const bridge = bridgeResult.bridge || {};
@@ -310,7 +310,7 @@
                     ${realLive ? `<div><span>REAL Long permission</span><strong>${longPermission.armed ? "ARMED" : "NOT ARMED"}</strong></div>` : ""}
                 </div>
                 <div class="kitt-zone-card">
-                    <h3>${realLive ? "Broker REAL account state" : "Broker DEMO account state"}</h3>
+                    <h3>MT5 account state</h3>
                     <div class="kitt-risk-row"><span>Terminal status</span><strong>${status}</strong></div>
                     <div class="kitt-risk-row"><span>MT5 account mode</span><strong>${escapeHTML(bridge.account_trade_mode || "UNKNOWN")}</strong></div>
                     <div class="kitt-risk-row"><span>Heartbeat age</span><strong>${bridge.heartbeat_age_seconds == null ? "—" : Number(bridge.heartbeat_age_seconds).toFixed(1) + " s"}</strong></div>
@@ -322,9 +322,8 @@
         }
         if (!state.account) {
             return `
-                ${brokerPanel}
                 <div class="kitt-zone-card">
-                    <h3>Create a virtual demo account</h3>
+                    <h3>Create your KITT Demo paper account</h3>
                     <p>
                         This account uses fictional capital and a local
                         simulation ledger. It is not a broker account.
@@ -395,7 +394,6 @@
         );
 
         return `
-            ${brokerPanel}
 <div class="kitt-account-summary">
     <div>
         <span>Virtual balance</span>
@@ -608,8 +606,7 @@
         let status = quickActive ? "INTERNAL QUICK SESSION ACTIVE"
             : brokerMonitorActive ? "BROKER DEMO QUICK SESSION ACTIVE"
             : activeSession?.status === "UNKNOWN" ? "SESSION STATUS UNKNOWN"
-            : brokerDemo ? "BROKER DEMO LONG WORKSPACE"
-            : realLive ? "BROKER REAL LONG WORKSPACE"
+             : brokerWorkspace ? "KITT LIVE LONG TRADING"
             : longActive ? "VIRTUAL LONG TRADING ACTIVE"
             : mode !== "AUTONOMOUS_DEMO" ? "MONITOR ONLY"
             : !profileEnabled ? "SIZING PROFILE REQUIRED" : "VIRTUAL LONG TRADING READY";
@@ -639,8 +636,7 @@
                 activation = results[3].activation || activation;
                 status = quickActive ? "BROKER QUICK SESSION ACTIVE"
                     : activeSession?.status === "UNKNOWN" ? "SESSION STATUS UNKNOWN"
-                    : brokerDemo ? "BROKER DEMO LONG WORKSPACE"
-                    : realLive ? "BROKER REAL LONG WORKSPACE"
+                     : brokerWorkspace ? "KITT LIVE LONG TRADING"
                     : "MT5 ACCOUNT MODE UNAVAILABLE";
             } catch (error) {
                 activation = { ...activation, reason: error.message || "Broker status is unavailable." };
@@ -683,7 +679,7 @@
         if (brokerDemo || realLive) {
             return `
                 <div class="kitt-zone-card">
-                    <h3>${realLive ? "Broker REAL Long Trading" : "Broker DEMO Long Trading"}</h3>
+                    <h3>KITT Live Long Trading</h3>
                     <p>Independent MT5 Long engine. It scans approved setups and manages only positions tagged to its immutable account ownership. Quick and Long retain separate ownership and risk limits; REAL entries require their own account-bound permission.</p>
                     <div class="kitt-current-mode">Broker account: <strong>${brokerLabel}</strong></div>
                     <div class="kitt-risk-row"><span>Terminal identity</span><strong>${brokerReady ? "Authenticated and matched" : "Not ready"}</strong></div>
