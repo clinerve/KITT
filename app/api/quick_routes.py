@@ -191,7 +191,11 @@ def read_latest_broker_quick_session(profile_id: str):
     if not account_id:
         raise HTTPException(status_code=409, detail="No broker account is bound to this profile.")
     session_key = f"broker:{profile_id}:{account_id}"
-    return {"status":"success","session":get_latest_quick_session(session_key)}
+    session = get_latest_quick_session(session_key)
+    return {
+        "status": "success", "session": session,
+        **_broker_execution_capabilities(session, profile_id),
+    }
 
 
 @router.get("/accounts/{account_id}/sessions/latest")
@@ -240,10 +244,21 @@ def read_quick_session(session_id: str):
     session = get_quick_session(session_id)
     if session is None:
         raise HTTPException(status_code=404, detail="Quick Trading session was not found.")
+    ownership = (
+        get_quick_session_ownership(session_id)
+        if session.get("execution_mode") == "BROKER_EXECUTION" else None
+    )
     return {
         "status": "success",
         "session": session,
-        "execution_enabled": False,
+        **(
+            _broker_execution_capabilities(session, (ownership or {}).get("profile_id"))
+            if ownership else {
+                "execution_enabled": False,
+                "order_submission_enabled": False,
+                "position_closure_enabled": False,
+            }
+        ),
     }
 
 
