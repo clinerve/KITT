@@ -561,7 +561,7 @@
                 <p>Set a net-profit target and a maximum 30-minute window. KITT stops new entries at the target or deadline, then manages only positions owned by this Quick session. KITT Demo uses its internal virtual ledger; KITT Live uses the verified MT5 DEMO or REAL account and its matching permissions.</p>
                 <div class="kitt-quick-account-state">
                     <strong>${environment === "LIVE" ? `KITT LIVE · MT5 ${bridgeMode}` : "KITT DEMO · VIRTUAL ACCOUNT"}</strong>
-                    <span>${accountVisible ? `${escapeHTML(binding.broker)} · ${escapeHTML(binding.account_id)} · ${escapeHTML(bridge.server)}` : environment === "LIVE" ? "No verified Real account" : virtualAvailable ? "Internal paper account available" : "Create an internal Demo account or pair an MT5 Demo account."}</span>
+                    <span>${accountVisible ? `${escapeHTML(binding.broker)} · ${escapeHTML(binding.account_id)} · ${escapeHTML(bridge.server)}` : environment === "LIVE" ? "No verified MT5 account" : virtualAvailable ? "Internal paper account available" : "Create an internal Demo account or pair an MT5 Demo account."}</span>
                     ${environment === "LIVE" ? (bridgeMode === "DEMO" ? `<span>EA DEMO entry switch: ${bridge?.demo_entry_armed === true ? "ARMED" : "DISARMED — new entries blocked"}</span>` : `<span>EA REAL Quick switch: ${bridge?.live_entry_capable === true ? "ON" : "OFF"}</span><span>REAL Quick permission: ${livePermission.armed ? "ARMED" : "NOT ARMED — new entries blocked"}</span>`) : ""}
                 </div>
                 ${sourceSelect}
