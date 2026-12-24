@@ -33,45 +33,126 @@ def _parse(value: str) -> datetime:
 
 
 def initialise_quick_session_schema() -> None:
+    """Create the session ledger and safely migrate broker sessions to execution mode."""
+    create_sql = """
+        CREATE TABLE IF NOT EXISTS quick_trading_sessions (
+            id TEXT PRIMARY KEY,
+            account_id TEXT NOT NULL,
+            execution_mode TEXT NOT NULL DEFAULT 'VIRTUAL_DEMO'
+                CHECK(execution_mode IN ('VIRTUAL_DEMO', 'BROKER_EXECUTION')),
+            profit_target REAL NOT NULL,
+            started_at TEXT NOT NULL,
+            deadline_at TEXT NOT NULL,
+            status TEXT NOT NULL CHECK(status IN
+                ('RUNNING', 'CLOSING', 'COMPLETED', 'FAILED')),
+            realised_pnl REAL NOT NULL DEFAULT 0,
+            floating_pnl REAL NOT NULL DEFAULT 0,
+            costs REAL NOT NULL DEFAULT 0,
+            net_session_pnl REAL NOT NULL DEFAULT 0,
+            close_reason TEXT,
+            close_requested_at TEXT,
+            completed_at TEXT,
+            failure_reason TEXT,
+            created_at TEXT NOT NULL,
+            updated_at TEXT NOT NULL
+        )
+    """
     with get_connection() as db:
-        db.execute("""
-            CREATE TABLE IF NOT EXISTS quick_trading_sessions (
-                id TEXT PRIMARY KEY,
-                account_id TEXT NOT NULL,
-                execution_mode TEXT NOT NULL DEFAULT 'VIRTUAL_DEMO'
-                    CHECK(execution_mode IN ('VIRTUAL_DEMO', 'BROKER_MONITOR_ONLY')),
-                profit_target REAL NOT NULL,
-                started_at TEXT NOT NULL,
-                deadline_at TEXT NOT NULL,
-                status TEXT NOT NULL CHECK(status IN
-                    ('RUNNING', 'CLOSING', 'COMPLETED', 'FAILED')),
-                realised_pnl REAL NOT NULL DEFAULT 0,
-                floating_pnl REAL NOT NULL DEFAULT 0,
-                costs REAL NOT NULL DEFAULT 0,
-                net_session_pnl REAL NOT NULL DEFAULT 0,
-                close_reason TEXT,
-                close_requested_at TEXT,
-                completed_at TEXT,
-                failure_reason TEXT,
-                created_at TEXT NOT NULL,
-                updated_at TEXT NOT NULL
-            )
-        """)
-        columns = {row["name"] for row in db.execute("PRAGMA table_info(quick_trading_sessions)").fetchall()}
+        db.execute(create_sql)
+        columns = [row["name"] for row in db.execute(
+            "PRAGMA table_info(quick_trading_sessions)"
+        ).fetchall()]
         if "execution_mode" not in columns:
             db.execute(
-                "ALTER TABLE quick_trading_sessions ADD COLUMN execution_mode TEXT NOT NULL DEFAULT 'VIRTUAL_DEMO'"
+                "ALTER TABLE quick_trading_sessions "
+                "ADD COLUMN execution_mode TEXT NOT NULL DEFAULT 'VIRTUAL_DEMO'"
             )
-        ownership_table = db.execute(
-            "SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'quick_session_execution_ownership'"
+            columns.append("execution_mode")
+
+        schema_row = db.execute(
+            "SELECT sql FROM sqlite_master WHERE type='table' AND name='quick_trading_sessions'"
         ).fetchone()
-        if ownership_table:
+        table_sql = str(schema_row["sql"] or "") if schema_row else ""
+        if "BROKER_EXECUTION" not in table_sql:
+            known_columns = {
+                "id", "account_id", "execution_mode", "profit_target", "started_at",
+                "deadline_at", "status", "realised_pnl", "floating_pnl", "costs",
+                "net_session_pnl", "close_reason", "close_requested_at", "completed_at",
+                "failure_reason", "created_at", "updated_at",
+            }
+            unexpected = set(columns) - known_columns
+            if unexpected:
+                raise RuntimeError(
+                    "Quick session schema migration stopped; unexpected columns require a reviewed migration: "
+                    + ", ".join(sorted(unexpected))
+                )
+            index_sql = [
+                row["sql"] for row in db.execute(
+                    "SELECT sql FROM sqlite_master WHERE type='index' "
+                    "AND tbl_name='quick_trading_sessions' AND sql IS NOT NULL"
+                ).fetchall()
+            ]
+            trigger_sql = [
+                row["sql"] for row in db.execute(
+                    "SELECT sql FROM sqlite_master WHERE type='trigger' "
+                    "AND tbl_name='quick_trading_sessions' AND sql IS NOT NULL"
+                ).fetchall()
+            ]
+            foreign_keys = int(db.execute("PRAGMA foreign_keys").fetchone()[0])
+            db.execute("PRAGMA foreign_keys=OFF")
+            try:
+                db.execute("BEGIN IMMEDIATE")
+                db.execute("""
+                    CREATE TABLE quick_trading_sessions__new (
+                        id TEXT PRIMARY KEY,
+                        account_id TEXT NOT NULL,
+                        execution_mode TEXT NOT NULL DEFAULT 'VIRTUAL_DEMO'
+                            CHECK(execution_mode IN ('VIRTUAL_DEMO', 'BROKER_EXECUTION')),
+                        profit_target REAL NOT NULL,
+                        started_at TEXT NOT NULL,
+                        deadline_at TEXT NOT NULL,
+                        status TEXT NOT NULL CHECK(status IN
+                            ('RUNNING', 'CLOSING', 'COMPLETED', 'FAILED')),
+                        realised_pnl REAL NOT NULL DEFAULT 0,
+                        floating_pnl REAL NOT NULL DEFAULT 0,
+                        costs REAL NOT NULL DEFAULT 0,
+                        net_session_pnl REAL NOT NULL DEFAULT 0,
+                        close_reason TEXT,
+                        close_requested_at TEXT,
+                        completed_at TEXT,
+                        failure_reason TEXT,
+                        created_at TEXT NOT NULL,
+                        updated_at TEXT NOT NULL
+                    )
+                """)
+                copy_columns = ", ".join(columns)
+                db.execute(
+                    f"INSERT INTO quick_trading_sessions__new ({copy_columns}) "
+                    f"SELECT {copy_columns} FROM quick_trading_sessions"
+                )
+                db.execute("DROP TABLE quick_trading_sessions")
+                db.execute(
+                    "ALTER TABLE quick_trading_sessions__new "
+                    "RENAME TO quick_trading_sessions"
+                )
+                db.execute("""
+                    UPDATE quick_trading_sessions
+                    SET execution_mode='BROKER_EXECUTION'
+                    WHERE execution_mode='BROKER_EXECUTION'
+                """)
+                for statement in index_sql + trigger_sql:
+                    db.execute(statement)
+                db.commit()
+            except Exception:
+                db.rollback()
+                raise
+            finally:
+                db.execute(f"PRAGMA foreign_keys={foreign_keys}")
+        else:
             db.execute("""
                 UPDATE quick_trading_sessions
-                SET execution_mode = 'BROKER_MONITOR_ONLY'
-                WHERE id IN (
-                    SELECT session_id FROM quick_session_execution_ownership
-                )
+                SET execution_mode='BROKER_EXECUTION'
+                WHERE execution_mode='BROKER_EXECUTION'
             """)
         db.execute("""
             CREATE UNIQUE INDEX IF NOT EXISTS idx_quick_session_one_active
@@ -82,7 +163,6 @@ def initialise_quick_session_schema() -> None:
             CREATE INDEX IF NOT EXISTS idx_quick_sessions_account_started
             ON quick_trading_sessions(account_id, started_at)
         """)
-
 
 def _session_dict(row: Any) -> dict[str, Any] | None:
     if row is None:
@@ -115,8 +195,8 @@ def start_quick_session(
     if not math.isfinite(target) or not MIN_PROFIT_TARGET_USD <= target <= MAX_PROFIT_TARGET_USD:
         raise ValueError("Profit target must be between $10 and $500,000.")
     mode = str(execution_mode or "").strip().upper()
-    if mode not in {"VIRTUAL_DEMO", "BROKER_MONITOR_ONLY"}:
-        raise ValueError("Quick Trading execution mode must be VIRTUAL_DEMO or BROKER_MONITOR_ONLY.")
+    if mode not in {"VIRTUAL_DEMO", "BROKER_EXECUTION"}:
+        raise ValueError("Quick Trading execution mode must be VIRTUAL_DEMO or BROKER_EXECUTION.")
     started = now or _now()
     timestamp = _iso(started)
     deadline = started.astimezone(timezone.utc) + timedelta(seconds=MAX_SESSION_SECONDS)
@@ -203,7 +283,7 @@ def list_active_quick_sessions(execution_mode: str | None = None) -> list[dict[s
             ).fetchall()
         else:
             mode = str(execution_mode).strip().upper()
-            if mode not in {"VIRTUAL_DEMO", "BROKER_MONITOR_ONLY"}:
+            if mode not in {"VIRTUAL_DEMO", "BROKER_EXECUTION"}:
                 raise ValueError("Unsupported Quick Trading execution mode.")
             rows = db.execute(
                 """SELECT * FROM quick_trading_sessions
