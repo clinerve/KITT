@@ -829,3 +829,61 @@ def test_session_position_identity_accepts_origin_command_suffix(isolated_db, mo
     })
     assert result["owned_position_count"]==1
     assert result["ownership_verified"] is True
+
+def test_quick_session_schema_migrates_legacy_broker_sessions_without_losing_rows(
+    isolated_db,
+):
+    from app.db.database import get_connection
+    from app.services import quick_trading
+
+    with get_connection() as db:
+        db.execute("""
+            CREATE TABLE quick_trading_sessions (
+                id TEXT PRIMARY KEY,
+                account_id TEXT NOT NULL,
+                execution_mode TEXT NOT NULL DEFAULT 'VIRTUAL_DEMO'
+                    CHECK(execution_mode IN ('VIRTUAL_DEMO', 'BROKER_MONITOR_ONLY')),
+                profit_target REAL NOT NULL,
+                started_at TEXT NOT NULL,
+                deadline_at TEXT NOT NULL,
+                status TEXT NOT NULL CHECK(status IN
+                    ('RUNNING', 'CLOSING', 'COMPLETED', 'FAILED')),
+                realised_pnl REAL NOT NULL DEFAULT 0,
+                floating_pnl REAL NOT NULL DEFAULT 0,
+                costs REAL NOT NULL DEFAULT 0,
+                net_session_pnl REAL NOT NULL DEFAULT 0,
+                close_reason TEXT,
+                close_requested_at TEXT,
+                completed_at TEXT,
+                failure_reason TEXT,
+                created_at TEXT NOT NULL,
+                updated_at TEXT NOT NULL
+            )
+        """)
+        db.execute("""
+            INSERT INTO quick_trading_sessions (
+                id, account_id, execution_mode, profit_target, started_at,
+                deadline_at, status, created_at, updated_at
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+        """, (
+            "legacy-broker-session", "broker:default:6475712",
+            "BROKER_MONITOR_ONLY", 250.0,
+            "2026-12-24T10:00:00+00:00", "2026-12-24T10:30:00+00:00",
+            "RUNNING", "2026-12-24T10:00:00+00:00", "2026-12-24T10:00:00+00:00",
+        ))
+
+    quick_trading.initialise_quick_session_schema()
+
+    with get_connection() as db:
+        row = db.execute(
+            "SELECT * FROM quick_trading_sessions WHERE id=?",
+            ("legacy-broker-session",),
+        ).fetchone()
+        schema = db.execute(
+            "SELECT sql FROM sqlite_master WHERE type='table' AND name='quick_trading_sessions'"
+        ).fetchone()["sql"]
+        assert row["execution_mode"] == "BROKER_EXECUTION"
+        assert row["account_id"] == "broker:default:6475712"
+        assert "BROKER_EXECUTION" in schema
+        assert "BROKER_MONITOR_ONLY" not in schema
+
