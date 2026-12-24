@@ -257,11 +257,11 @@
       getJson("/demo-api/accounts/current"),
       getJson("/control-api/mode"),
       getJson("/scheduler-api/worker"),
-      getJson(liveProfilePath("market")),
+      state.mode === "live" ? getJson(liveProfilePath("market")) : Promise.resolve(null),
       getJson("/feed-api/market-session/EURUSD"),
       getJson("/feed-api/market-session/XAUUSD"),
-      getJson(liveProfilePath("bridge/status")),
-      getJson(liveProfilePath("long-execution/activation"))
+      state.mode === "live" ? getJson(liveProfilePath("bridge/status")) : Promise.resolve(null),
+      state.mode === "live" ? getJson(liveProfilePath("long-execution/activation")) : Promise.resolve(null)
     ]);
     const value = (index) => results[index].status === "fulfilled"
       ? results[index].value : null;
