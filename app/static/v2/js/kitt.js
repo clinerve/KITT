@@ -428,32 +428,42 @@
       setText("overviewLedgerStatus", "Unavailable");
     }
 
-    const brokerIdentityKnown = Boolean(brokerAccount.broker && brokerAccount.account_id);
-    setText("overviewBrokerValue", brokerIdentityKnown
-      ? `${brokerAccount.broker} · ${brokerAccount.account_id}`
-      : "Not paired");
-    setText("overviewBrokerNote", brokerIdentityKnown
-      ? `${brokerAccount.account_trade_mode || "UNKNOWN"} · ${brokerAccount.server || "server unavailable"}`
-      : "Attach the signed MT5 bridge to pair an account.");
-    const brokerCurrency = brokerAccount.account_currency || "—";
-    const brokerMetrics = document.getElementById("overviewBrokerMetrics");
-    if (brokerMetrics) {
-      const metric = (label, value) => `<div><span>${label}</span><strong>${value}</strong></div>`;
-      brokerMetrics.innerHTML = [
-        metric("Balance", brokerAccount.balance == null ? "—" : `${brokerCurrency} ${Number(brokerAccount.balance).toFixed(2)}`),
-        metric("Equity", brokerAccount.equity == null ? "—" : `${brokerCurrency} ${Number(brokerAccount.equity).toFixed(2)}`),
-        metric("Free margin", brokerAccount.free_margin == null ? "—" : `${brokerCurrency} ${Number(brokerAccount.free_margin).toFixed(2)}`),
-        metric("Used margin", brokerAccount.used_margin == null ? "—" : `${brokerCurrency} ${Number(brokerAccount.used_margin).toFixed(2)}`),
-        metric("Open positions", Array.isArray(brokerAccount.positions) ? String(brokerAccount.positions.length) : "—"),
-        metric("EA Demo entry", brokerAccount.demo_entry_armed === true ? "ARMED" : "DISARMED")
-      ].join("");
+    if (state.mode === "live") {
+  const brokerIdentityKnown = Boolean(brokerAccount.broker && brokerAccount.account_id);
+  setText("overviewBrokerValue", brokerIdentityKnown
+    ? `${brokerAccount.broker} · ${brokerAccount.account_id}`
+    : "Not paired");
+  setText("overviewBrokerNote", brokerIdentityKnown
+    ? `${brokerAccount.account_trade_mode || "UNKNOWN"} · ${brokerAccount.server || "server unavailable"}`
+    : "Attach the signed MT5 bridge to pair an account.");
+  const brokerCurrency = brokerAccount.account_currency || "—";
+  const brokerMetrics = document.getElementById("overviewBrokerMetrics");
+  if (brokerMetrics) {
+    const metric = (label, value) => `<div><span>${label}</span><strong>${value}</strong></div>`;
+    brokerMetrics.innerHTML = [
+      metric("Balance", brokerAccount.balance == null ? "—" : `${brokerCurrency} ${Number(brokerAccount.balance).toFixed(2)}`),
+      metric("Equity", brokerAccount.equity == null ? "—" : `${brokerCurrency} ${Number(brokerAccount.equity).toFixed(2)}`),
+      metric("Free margin", brokerAccount.free_margin == null ? "—" : `${brokerCurrency} ${Number(brokerAccount.free_margin).toFixed(2)}`),
+      metric("Used margin", brokerAccount.used_margin == null ? "—" : `${brokerCurrency} ${Number(brokerAccount.used_margin).toFixed(2)}`),
+      metric("Open positions", Array.isArray(brokerAccount.positions) ? String(brokerAccount.positions.length) : "—"),
+      metric("EA Demo entry", brokerAccount.demo_entry_armed === true ? "ARMED" : "DISARMED")
+    ].join("");
+  }
+  const brokerHealth = brokerAccount.connected === true && brokerAccount.authenticated === true
+    ? "Authenticated" : brokerAccount.status || "Not connected";
+  setText("overviewBrokerHealth", brokerHealth);
+  setText("overviewBrokerFreshness", brokerAccount.heartbeat_age_seconds == null
+    ? "No verified heartbeat age available."
+    : `Last authenticated heartbeat ${Number(brokerAccount.heartbeat_age_seconds).toFixed(1)} seconds ago · ${brokerAccount.blocked_reason || ""}`);
+  
+    } else {
+      setText("overviewBrokerValue", "Separate from KITT Demo");
+      setText("overviewBrokerNote", "MT5 account details are displayed only in KITT Live.");
+      const brokerMetrics = document.getElementById("overviewBrokerMetrics");
+      if (brokerMetrics) brokerMetrics.innerHTML = "";
+      setText("overviewBrokerHealth", "Isolated");
+      setText("overviewBrokerFreshness", "KITT Demo does not read or display MT5 account data.");
     }
-    const brokerHealth = brokerAccount.connected === true && brokerAccount.authenticated === true
-      ? "Authenticated" : brokerAccount.status || "Not connected";
-    setText("overviewBrokerHealth", brokerHealth);
-    setText("overviewBrokerFreshness", brokerAccount.heartbeat_age_seconds == null
-      ? "No verified heartbeat age available."
-      : `Last authenticated heartbeat ${Number(brokerAccount.heartbeat_age_seconds).toFixed(1)} seconds ago · ${brokerAccount.blocked_reason || ""}`);
     setText("overviewQuickStatus", quickSession?.status || "No session");
     setText("overviewQuickDetail", quickSession
       ? `Net P/L ${Number(quickSession.net_session_pnl || 0).toFixed(2)} USD · target ${Number(quickSession.profit_target || 0).toFixed(2)} USD`
@@ -732,8 +742,8 @@
     const profileId = activeBrokerProfileId();
     const signerPort = 8765;
     const lines = [
-      `Set-Location "C:\\Path\\To\\KITT"`,
-      `.\\bridge_agent\\start-kitt-local.ps1 -ProfileId ${profileId} -SignerPort ${signerPort} -TerminalPath "C:\\Path\\To\\terminal64.exe"`,
+      `$Repo = "$env:USERPROFILE\\Documents\\KITT-live-workspace"`,
+      `& "$Repo\\bridge_agent\\start-kitt-local.ps1" -ApiPort 8000 -SignerPort ${signerPort} -ProfileId ${profileId} -TerminalPath "C:\\Program Files\\MetaTrader 5\\terminal64.exe"`,
       `MT5 EA ProfileId = "${profileId}"`,
       `MT5 EA AgentBaseUrl = "http://127.0.0.1:${signerPort}"`,
       "Keep the three MT5 execution capability switches enabled as configured.",
@@ -781,8 +791,6 @@
       setText("liveBridgeStatus", bridgeData.bridge?.connected
         ? `Bridge connected · ${bridgeData.bridge?.account_trade_mode || "Unknown"} account`
         : bridgeData.bridge?.blocked_reason || "No bridge paired");
-      const realAccountDetected = bridgeData.bridge?.account_trade_mode === "REAL" &&
-        bridgeData.bridge?.connected === true && bridgeData.bridge?.authenticated === true;
       setText("liveExecutionStatus", bridgeData.bridge?.connected === true && bridgeData.bridge?.authenticated === true
         ? `${bridgeData.bridge?.account_trade_mode || "UNKNOWN"} MT5 ACCOUNT VERIFIED`
         : "MT5 ACCOUNT NOT VERIFIED");
@@ -798,29 +806,9 @@
   }
 
 function renderTrading() {
-    content.innerHTML = `
-        ${intro(
-          "REAL LIVE · TELEMETRY ONLY",
-          "Real Live Monitoring",
-          "Inspect a real MT5 account's authenticated balance, equity, margin, open positions and deal history. Real-money order creation, command delivery and execution are disabled during validation."
-        )}
-        <div class="notice" style="margin-bottom:16px">
-          <strong>REAL-MONEY EXECUTION DISABLED.</strong>
-          This workspace is read-only. It cannot start broker entries or activate Quick/Long execution. Broker Demo execution tests belong in Demo Live.
-        </div>
-        <section id="kitt-trading-zone-mount">
-          <div class="card">
-            <h3>Loading Real Live account monitor</h3>
-            <p class="card-subtitle">Reading authenticated MT5 account and position telemetry.</p>
-          </div>
-        </section>
-      `;
-      return;
-    }
-
     const liveWorkspace = state.mode === "live";
     content.innerHTML = `
-${intro(
+      ${intro(
         liveWorkspace ? "MT5-CONNECTED ACCOUNT" : "PERSONAL PAPER ACCOUNT",
         "Trading Zone",
         liveWorkspace
@@ -832,12 +820,12 @@ ${intro(
         <div class="card">
           <h3>Loading Trading Zone</h3>
           <p class="card-subtitle">
-            Connecting to KITT's local demo-account services.
+            ${liveWorkspace ? "Reading the authenticated MT5 account." : "Connecting to KITT's local paper-account services."}
           </p>
         </div>
       </section>
     `;
-}
+  }
 
   
   function renderLearning() {
