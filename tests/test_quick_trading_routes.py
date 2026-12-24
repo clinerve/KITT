@@ -104,8 +104,11 @@ def test_session_detail_returns_not_found(monkeypatch):
     assert error.value.status_code == 404
 
 
-def test_bind_quick_session_ownership_is_monitoring_only(monkeypatch):
+def test_bind_quick_session_ownership_reports_capabilities(monkeypatch):
     _disable_broker_capabilities(monkeypatch)
+    monkeypatch.setattr(quick_routes, "get_quick_session", lambda session_id: {
+        "id": session_id, "status": "RUNNING", "execution_mode": "BROKER_EXECUTION",
+    })
     expected = {"session_id": "session-1", "magic_number": 123, "comment_tag": "KQABC"}
     monkeypatch.setattr(
         quick_routes, "bind_quick_session_ownership", lambda session_id, profile_id: expected
@@ -203,6 +206,10 @@ def test_reconcile_quick_session_pnl_route_uses_server_side_result(monkeypatch):
     monkeypatch.setattr(
         quick_routes, "reconcile_quick_session_pnl", lambda session_id: expected
     )
+    monkeypatch.setattr(
+        quick_routes, "get_quick_session_ownership",
+        lambda session_id: {"profile_id": "default"},
+    )
     result = quick_routes.reconcile_quick_session_broker_pnl("session-1")
     assert result["reconciliation"] == expected
     assert result["execution_enabled"] is False
@@ -230,6 +237,10 @@ def test_confirm_quick_session_closure_route_is_server_verified_and_monitoring_o
         "position_closure_enabled": False,
     }
     monkeypatch.setattr(quick_routes, "confirm_quick_session_closure", lambda session_id: expected)
+    monkeypatch.setattr(
+        quick_routes, "get_quick_session_ownership",
+        lambda session_id: {"profile_id": "default"},
+    )
     result = quick_routes.confirm_quick_session_broker_closure("session-1")
     assert result["closure"] == expected
     assert result["execution_enabled"] is False
