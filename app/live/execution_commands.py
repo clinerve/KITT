@@ -453,7 +453,7 @@ def _create_for_signal(profile_id: str, signal: dict[str, Any], risk_percent: fl
                 JOIN quick_trading_sessions q ON q.id=o.session_id
                 WHERE o.profile_id=? AND o.broker=? AND o.broker_account_id=?
                   AND o.server_name=? AND q.status IN ('RUNNING','CLOSING')
-                  AND q.execution_mode='BROKER_MONITOR_ONLY'
+                  AND q.execution_mode='BROKER_EXECUTION'
                 ORDER BY q.started_at DESC LIMIT 1
             """, (profile_id, binding["broker"], str(binding["account_id"]),
                   str(bridge["server"]))).fetchone()
@@ -538,7 +538,7 @@ def queue_quick_session_entry(profile_id: str, session_id: str, signal_id: str) 
     session = get_quick_session(session_id)
     if not session or session.get("status") != "RUNNING":
         raise ValueError("Quick Trading session is not RUNNING; no new entries are allowed.")
-    if session.get("execution_mode") != "BROKER_MONITOR_ONLY":
+    if session.get("execution_mode") != "BROKER_EXECUTION":
         raise ValueError("Broker Quick entries require a broker-bound Quick session.")
     ownership = get_quick_session_ownership(session_id)
     if not ownership or ownership.get("profile_id") != profile_id:
@@ -566,6 +566,8 @@ def queue_quick_session_entry(profile_id: str, session_id: str, signal_id: str) 
     if signal_row is None:
         raise ValueError("Approved MT5 signal was not found for this profile.")
     signal = dict(signal_row)
+    if signal.get("owner_strategy") not in {None, "QUICK"}:
+        raise ValueError("Quick Trading cannot execute a signal owned by another strategy.")
     if signal.get("state") != "ACKNOWLEDGED":
         raise ValueError("The MT5 terminal must acknowledge this approved signal before Quick execution.")
     if signal.get("broker") != ownership["broker"] or str(signal.get("account_id")) != ownership["broker_account_id"]:
@@ -679,7 +681,7 @@ def _has_active_broker_quick_session(profile_id: str) -> bool:
             return False
         row = db.execute("""
             SELECT 1 FROM quick_trading_sessions
-            WHERE substr(account_id,1,?)=? AND execution_mode='BROKER_MONITOR_ONLY'
+            WHERE substr(account_id,1,?)=? AND execution_mode='BROKER_EXECUTION'
               AND status IN ('RUNNING','CLOSING')
             LIMIT 1
         """, (len(prefix), prefix)).fetchone()
@@ -823,10 +825,15 @@ def poll_demo_execution_commands(profile_id: str, *, terminal_id: str, limit: in
                     OR EXISTS (
                         SELECT 1 FROM quick_trading_sessions q
                         WHERE q.id=mt5_execution_commands.quick_session_id
+                          AND q.execution_mode='BROKER_EXECUTION'
                           AND q.status='RUNNING'
                     )
                   )
             """
+        else:
+            # Session-bound OPEN commands cannot be verified without the
+            # Quick session ledger; continue allowing non-OPEN management.
+            query += " AND (command_type!='OPEN' OR quick_session_id IS NULL) "
         query += """
             ORDER BY CASE WHEN command_type='OPEN' THEN 1 ELSE 0 END ASC,
                      created_at ASC LIMIT ?
