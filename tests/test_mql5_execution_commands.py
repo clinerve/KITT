@@ -542,12 +542,13 @@ def _prepare_quick_entry(monkeypatch, command_db, *, live=False):
     with command_db() as db:
         db.execute("""
             CREATE TABLE IF NOT EXISTS quick_trading_sessions (
-                id TEXT PRIMARY KEY, execution_mode TEXT NOT NULL, status TEXT NOT NULL
+                id TEXT PRIMARY KEY, account_id TEXT NOT NULL,
+                execution_mode TEXT NOT NULL, status TEXT NOT NULL
             )
         """)
         db.execute(
-            "INSERT OR REPLACE INTO quick_trading_sessions VALUES (?,?,?)",
-            (session["id"], "BROKER_EXECUTION", "RUNNING"),
+            "INSERT OR REPLACE INTO quick_trading_sessions VALUES (?,?,?,?)",
+            (session["id"], "broker:profile-a:12345", "BROKER_EXECUTION", "RUNNING"),
         )
     ownership = {
         "session_id": "quick-session-1", "profile_id": "profile-a",
