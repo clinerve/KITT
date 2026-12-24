@@ -356,3 +356,26 @@ def test_latest_quick_session_route_returns_final_session_without_enabling_execu
     assert result["execution_enabled"] is False
     assert result["order_submission_enabled"] is False
     assert result["position_closure_enabled"] is False
+
+def test_broker_execution_capabilities_require_verified_terminal_and_entry_permission(monkeypatch):
+    session = {"id": "session-1", "status": "RUNNING", "execution_mode": "BROKER_EXECUTION"}
+    binding = {"broker": "HEADWAY", "account_id": "6475712", "server_name": "Headway-Demo"}
+    bridge = {
+        "account_trade_mode": "DEMO",
+        "connected": True,
+        "authenticated": True,
+        "demo_entry_armed": True,
+    }
+    monkeypatch.setattr(quick_routes, "get_profile_broker", lambda profile_id: binding)
+    monkeypatch.setattr(quick_routes, "get_bridge_status", lambda profile_id: bridge)
+    monkeypatch.setattr(quick_routes, "_position_management_terminal", lambda *args: True)
+    monkeypatch.setattr(quick_routes, "_execution_terminal", lambda *args: True)
+
+    result = quick_routes._broker_execution_capabilities(session, "default")
+
+    assert result["execution_enabled"] is True
+    assert result["order_submission_enabled"] is True
+    assert result["position_closure_enabled"] is True
+    assert result["broker_commands_enabled"] is True
+    assert result["demo_entry_armed"] is True
+
