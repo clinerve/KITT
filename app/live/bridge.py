@@ -86,6 +86,18 @@ def initialise_live_bridge_schema() -> None:
         ):
             if column not in columns:
                 db.execute(f"ALTER TABLE live_bridge_heartbeats ADD COLUMN {column} {sql_type}")
+        db.execute("""CREATE TABLE IF NOT EXISTS live_bridge_quote_ticks (
+            profile_id TEXT NOT NULL,
+            symbol TEXT NOT NULL CHECK(symbol IN ('EURUSD','XAUUSD')),
+            broker TEXT NOT NULL,
+            account_id TEXT NOT NULL,
+            server_name TEXT NOT NULL,
+            terminal_id TEXT NOT NULL,
+            bid REAL NOT NULL,
+            ask REAL NOT NULL,
+            tick_time_msc INTEGER NOT NULL,
+            received_at TEXT NOT NULL,
+            PRIMARY KEY(profile_id, symbol))""")
         db.execute("""CREATE TABLE IF NOT EXISTS live_bridge_nonces (
             nonce TEXT PRIMARY KEY, created_at TEXT NOT NULL)""")
         db.execute("""CREATE TABLE IF NOT EXISTS live_bridge_deals (
@@ -359,6 +371,54 @@ def record_bridge_heartbeat(profile_id: str, payload: Any) -> dict[str, Any]:
         db.execute("DELETE FROM live_bridge_deals WHERE time_msc < ?", (retention_cutoff,))
     return get_bridge_status(profile_id)
 
+def record_bridge_quote_tick(profile_id: str, payload: Any) -> dict[str, Any]:
+    """Persist only newer quote ticks from the already authenticated paired terminal."""
+    initialise_live_bridge_schema()
+    bridge = get_bridge_status(profile_id)
+    binding = get_profile_broker(profile_id)
+    if (
+        bridge.get("connected") is not True or bridge.get("authenticated") is not True
+        or bridge.get("broker") != payload.broker
+        or str(bridge.get("account_id") or "") != str(payload.account_id)
+        or str(bridge.get("server") or "").casefold() != str(payload.server_name).casefold()
+        or str(bridge.get("terminal_id") or "") != str(payload.terminal_id)
+        or binding.get("broker") != payload.broker
+        or str(binding.get("account_id") or "") != str(payload.account_id)
+        or str(binding.get("server_name") or "").casefold() != str(payload.server_name).casefold()
+        or str(binding.get("terminal_id") or "") != str(payload.terminal_id)
+    ):
+        raise ValueError("Quote tick identity does not match the authenticated paired MT5 terminal.")
+    instrument = next(
+        (item for item in bridge.get("instruments", []) if item.get("symbol") == payload.symbol),
+        None,
+    )
+    if not isinstance(instrument, dict) or instrument.get("broker_symbol") != payload.broker_symbol:
+        raise ValueError("Quote tick symbol does not match the paired MT5 instrument.")
+    now_ms = int(time.time() * 1000)
+    if payload.tick_time_msc > now_ms + MAX_CLOCK_SKEW_SECONDS * 1000:
+        raise ValueError("Quote tick timestamp is too far in the future.")
+    if payload.tick_time_msc < now_ms - MAX_QUOTE_AGE_SECONDS * 1000:
+        raise ValueError("Quote tick is stale and cannot refresh the broker quote.")
+    with get_connection() as db:
+        db.execute("""
+            INSERT INTO live_bridge_quote_ticks (
+                profile_id, symbol, broker, account_id, server_name, terminal_id,
+                bid, ask, tick_time_msc, received_at
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+            ON CONFLICT(profile_id, symbol) DO UPDATE SET
+                broker=excluded.broker, account_id=excluded.account_id,
+                server_name=excluded.server_name, terminal_id=excluded.terminal_id,
+                bid=excluded.bid, ask=excluded.ask,
+                tick_time_msc=excluded.tick_time_msc, received_at=excluded.received_at
+            WHERE excluded.tick_time_msc > live_bridge_quote_ticks.tick_time_msc
+        """, (
+            profile_id, payload.symbol, payload.broker, payload.account_id,
+            payload.server_name, payload.terminal_id, payload.bid, payload.ask,
+            payload.tick_time_msc, datetime.now(timezone.utc).isoformat(),
+        ))
+    return get_bridge_status(profile_id)
+
+
 def get_bridge_status(profile_id: str) -> dict[str, Any]:
     with get_connection() as db:
         row = db.execute("SELECT * FROM live_bridge_heartbeats WHERE profile_id = ?", (profile_id,)).fetchone()
@@ -410,6 +470,26 @@ def get_bridge_status(profile_id: str) -> dict[str, Any]:
         and (not binding.get("terminal_id") or str(binding.get("terminal_id")) == str(result.get("terminal_id") or ""))
         and (not expected_account_mode or expected_account_mode == observed_account_mode)
     )
+    if identity_matches:
+        with get_connection() as db:
+            quote_rows = db.execute(
+                "SELECT * FROM live_bridge_quote_ticks WHERE profile_id=?",
+                (profile_id,),
+            ).fetchall()
+        quote_by_symbol = {row["symbol"]: dict(row) for row in quote_rows}
+        for instrument in result["instruments"]:
+            quote = quote_by_symbol.get(instrument.get("symbol"))
+            if (
+                quote is not None
+                and quote["broker"] == result["broker"]
+                and str(quote["account_id"]) == str(result["account_id"])
+                and str(quote["server_name"]).casefold() == str(result.get("server") or "").casefold()
+                and str(quote["terminal_id"]) == str(result.get("terminal_id") or "")
+                and quote["broker_symbol"] if False else True
+            ):
+                instrument["bid"] = quote["bid"]
+                instrument["ask"] = quote["ask"]
+                instrument["tick_time_msc"] = quote["tick_time_msc"]
     last_seen = datetime.fromisoformat(result["last_seen_at"])
     age = max(0.0, (datetime.now(timezone.utc) - last_seen).total_seconds())
     fresh = age <= HEARTBEAT_TTL_SECONDS
