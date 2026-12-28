@@ -175,6 +175,14 @@ def configured_mt5_account(server) -> dict:
     return account
 
 
+class KITTSignerHTTPServer(ThreadingHTTPServer):
+    # MT5 may issue closely spaced signing requests while discovery, heartbeat,
+    # and polling timers converge. Keep a modest local accept backlog so a
+    # short burst does not become a loopback connection refusal.
+    request_queue_size = 32
+    daemon_threads = True
+
+
 class Handler(BaseHTTPRequestHandler):
     def _send_response(self, status: int, output: bytes) -> None:
         # A timed-out MT5 WebRequest can close the socket before the signer
@@ -249,7 +257,7 @@ def main(argv: list[str] | None = None) -> None:
     except Exception as exc:
         raise SystemExit(f"KITT signer could not establish the configured MT5 terminal session: {exc}") from exc
 
-    server = ThreadingHTTPServer(("127.0.0.1", port), Handler)
+    server = KITTSignerHTTPServer(("127.0.0.1", port), Handler)
     server.secret, server.profile = secret, profile
     server.terminal_id = account["terminal_id"]
     print(
