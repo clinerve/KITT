@@ -13,7 +13,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from threading import Lock
 
-ROUTE = re.compile(r"^/live-api/profiles/(?P<profile>[A-Za-z0-9_-]{1,64})/bridge/(?P<route>discovery|heartbeat|signals/poll|signals/ack|execution/poll|execution/ack)$")
+ROUTE = re.compile(r"^/live-api/profiles/(?P<profile>[A-Za-z0-9_-]{1,64})/bridge/(?P<route>discovery|heartbeat|quote|signals/poll|signals/ack|execution/poll|execution/ack)$")
 NONCE = re.compile(r"^[A-Za-z0-9_-]{16,128}$")
 MAX_BODY = 8 * 1024 * 1024
 MT5_LOCK = Lock()
@@ -79,11 +79,12 @@ def validate(data: dict, secret: str, profile: str, account: dict, now: int | No
     if not login.isdigit() or not server or not broker:
         raise ValueError("MT5 account unavailable or broker unrecognized")
     route_name = route.group("route")
-    if route_name in {"discovery", "heartbeat"}:
-        if (str(payload.get("account_id") or "") != login or payload.get("server") != server
+    if route_name in {"discovery", "heartbeat", "quote"}:
+        observed_server = payload.get("server_name") if route_name == "quote" else payload.get("server")
+        if (str(payload.get("account_id") or "") != login or observed_server != server
                 or payload.get("broker") != broker):
             raise ValueError(f"{route_name} identity does not match active MT5 account")
-    if route_name in {"discovery", "heartbeat", "signals/poll", "signals/ack", "execution/poll", "execution/ack"}:
+    if route_name in {"discovery", "heartbeat", "quote", "signals/poll", "signals/ack", "execution/poll", "execution/ack"}:
         expected_terminal_id = str(account.get("terminal_id") or "")
         supplied_terminal_id = str(payload.get("terminal_id") or "")
         if (not re.fullmatch(r"[0-9a-f]{32}", expected_terminal_id)
