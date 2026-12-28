@@ -38,7 +38,7 @@ def test_live_is_one_workspace_and_mt5_account_mode_is_discovered(monkeypatch, t
     assert live["execution_ready"] is False
     assert live["account_type"] == "MT5_ACCOUNT_MODE_DISCOVERED"
     assert live["connection_status"] == "MT5_CONNECTION_REQUIRED"
-    assert live["broker_orders_enabled"] is False
+    assert live["broker_orders_enabled"] is True
     assert live["profile_id"] == "default"
     assert live["binding_scope"] == "SINGLE_PROFILE_BOUND_MT5_TERMINAL"
     assert result["account_data_isolated"] is True

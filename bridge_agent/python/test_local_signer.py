@@ -34,6 +34,32 @@ class SignerTests(unittest.TestCase):
         self.assertEqual(result, signature("x" * 40, "123", request["nonce"], "POST",
                                            request["path"], request["body"].encode()))
 
+    def test_valid_authenticated_quote_tick_signature(self):
+        request = self.request("quote", {
+            "broker": "HEADWAY", "account_id": "6475712",
+            "terminal_id": "a" * 32, "server_name": "Headway-Demo",
+            "symbol": "XAUUSD", "broker_symbol": "XAUUSD",
+            "bid": 2300.0, "ask": 2300.1, "tick_time_msc": 1765380000000,
+        })
+        result = validate(request, "x" * 40, "default", self.account, now=123)
+        self.assertEqual(len(result), 64)
+
+    def test_quote_tick_rejects_another_terminal_or_server(self):
+        request = self.request("quote", {
+            "broker": "HEADWAY", "account_id": "6475712",
+            "terminal_id": "b" * 32, "server_name": "Headway-Demo",
+            "symbol": "XAUUSD", "broker_symbol": "XAUUSD",
+            "bid": 2300.0, "ask": 2300.1, "tick_time_msc": 1765380000000,
+        })
+        with self.assertRaisesRegex(ValueError, "terminal identity"):
+            validate(request, "x" * 40, "default", self.account, now=123)
+        payload = json.loads(request["body"])
+        payload["terminal_id"] = "a" * 32
+        payload["server_name"] = "Headway-Live"
+        request["body"] = json.dumps(payload, separators=(",", ":"))
+        with self.assertRaisesRegex(ValueError, "quote identity"):
+            validate(request, "x" * 40, "default", self.account, now=123)
+
     def test_valid_demo_discovery_signature(self):
         request = self.request("discovery", {
             "broker": "HEADWAY", "account_id": "6475712",

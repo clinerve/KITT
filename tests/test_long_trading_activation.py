@@ -37,6 +37,8 @@ def long_db(tmp_path, monkeypatch):
         "account_snapshot_usable": True,
         "trading_allowed": True,
         "demo_entry_armed": True,
+        "live_entry_capable": True,
+        "live_long_entry_capable": True,
     }
     monkeypatch.setattr(ownership, "get_profile_broker", lambda profile_id: binding)
     monkeypatch.setattr(ownership, "get_bridge_status", lambda profile_id: bridge)
@@ -82,7 +84,7 @@ def test_long_real_activation_requires_its_separate_permission(long_db):
     binding["server_name"] = "Headway-Live"
     with ownership.get_connection() as db:
         db.execute("UPDATE long_trading_account_ownership SET broker_account_id='live-100',server_name='Headway-Live'")
-    with pytest.raises(ValueError, match="Real-account execution is disabled"):
+    with pytest.raises(ValueError, match="REAL Long activation requires its own explicitly armed account-bound permission"):
         ownership.set_long_trading_activation("profile-a", enabled=True)
 
 
@@ -126,7 +128,7 @@ def test_long_demo_runtime_pauses_during_disconnect_and_resumes_after_same_accou
 
 
 
-def test_stored_real_long_permission_is_revoked(long_db):
+def test_stored_real_long_permission_is_valid_only_on_matching_real_account(long_db):
     binding, bridge = long_db
     binding.update({"account_id": "live-100", "server_name": "Headway-Live"})
     bridge.update({
@@ -143,16 +145,37 @@ def test_stored_real_long_permission_is_revoked(long_db):
         )
 
     permission = ownership.read_live_long_execution_permission("profile-a")
+    assert permission["armed"] is True
+    assert permission["configured_armed"] is True
+    assert permission["terminal_ready"] is True
+
+    # A mode/account mismatch revokes the stored permission instead of carrying
+    # it across to another MT5 account mode.
+    bridge.update({"account_trade_mode": "DEMO", "server": "Headway-Demo"})
+    permission = ownership.read_live_long_execution_permission("profile-a")
     assert permission["armed"] is False
     assert permission["configured_armed"] is False
-    with pytest.raises(ValueError, match="Real-account execution is disabled"):
-        ownership.arm_live_long_execution("profile-a", armed=True, risk_percent=0.20)
     with ownership.get_connection() as db:
         row = db.execute(
             "SELECT armed FROM live_long_execution_permissions WHERE profile_id='profile-a'"
         ).fetchone()
     assert row["armed"] == 0
 
+
+def test_live_long_permission_can_be_armed_only_on_verified_real_terminal(long_db):
+    binding, bridge = long_db
+    binding.update({"account_id": "live-200", "server_name": "Headway-Live"})
+    bridge.update({
+        "account_id": "live-200",
+        "server": "Headway-Live",
+        "account_trade_mode": "REAL",
+    })
+    permission = ownership.arm_live_long_execution(
+        "profile-a", armed=True, risk_percent=0.20
+    )
+    assert permission["armed"] is True
+    assert permission["risk_percent"] == pytest.approx(0.20)
+    assert ownership.read_live_long_execution_permission("profile-a")["armed"] is True
 
 
 def test_disabling_long_expires_undelivered_entries_but_quarantines_delivered_ones(long_db):

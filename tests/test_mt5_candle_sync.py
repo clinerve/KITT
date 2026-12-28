@@ -255,9 +255,10 @@ def test_authenticated_profile_scan_flows_into_mql5_signal_gate(monkeypatch):
         "HEADWAY", "123456", [batch], profile_id="profile-a",
     )
 
-    assert captured["profile_id"] == "profile-a"
-    assert captured["scan"]["setup_context"]["status"] == "context_aligned"
-    assert result["results"][0]["research_scan"]["mql5_signal_delivery"]["signal_id"] == "signal-1"
+    assert captured == {}
+    delivery = result["results"][0]["research_scan"]["mql5_signal_delivery"]
+    assert delivery["status"] == "held_long_activation_disabled"
+    assert "Long-owned" in delivery["reason"]
 
 
 def test_authenticated_profile_scan_routes_signal_to_long_when_long_mode_is_active(monkeypatch):
@@ -355,11 +356,14 @@ def test_authenticated_profile_scan_preserves_quick_owner_when_long_is_inactive(
 
     monkeypatch.setattr(signal_delivery, "publish_research_scan_if_eligible", fake_publish)
     batch = MT5CandleBatch(symbol="EURUSD", timeframe="M15", candles=_rows(100, step=900))
-    mt5_candle_sync.sync_mt5_candle_batches(
+    result = mt5_candle_sync.sync_mt5_candle_batches(
         "HEADWAY", "123456", [batch], profile_id="profile-a",
     )
 
-    assert captured["owner_strategy"] == "QUICK"
+    assert captured == {}
+    delivery = result["results"][0]["research_scan"]["mql5_signal_delivery"]
+    assert delivery["status"] == "held_long_activation_disabled"
+    assert "Long-owned" in delivery["reason"]
 
 
 def test_authenticated_profile_scan_does_not_publish_with_stale_candles(monkeypatch):

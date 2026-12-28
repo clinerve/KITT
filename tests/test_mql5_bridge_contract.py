@@ -236,22 +236,26 @@ def test_mql5_signal_parser_validates_account_risk_and_acknowledges_without_trad
     assert "PositionClose(" not in source
 
 
-def test_execution_module_is_demo_only_and_preserves_legacy_live_placeholders():
+def test_execution_module_supports_verified_demo_and_real_account_modes():
     source = (SOURCE.parent / "KITT_DemoExecution.mqh").read_text(encoding="utf-8")
     bridge_source = SOURCE.read_text(encoding="utf-8")
     assert "EnableDemoOrderExecution" in source
-    assert "input bool EnableDemoOrderExecution = false;" in bridge_source
-    assert "input bool EnableLiveOrderExecution = false;" in bridge_source
-    assert "input bool EnableLiveLongExecution = false;" in bridge_source
+    assert "input bool EnableDemoOrderExecution = true;" in bridge_source
+    assert "input bool EnableLiveOrderExecution = true;" in bridge_source
+    assert "input bool EnableLiveLongExecution = true;" in bridge_source
     assert "ACCOUNT_TRADE_MODE_DEMO" in source
-    assert "ACCOUNT_TRADE_MODE_REAL" not in source
-    assert "live_ok" not in source
+    assert "ACCOUNT_TRADE_MODE_REAL" in source
+    assert "real_ok" in source
     assert "KITT_ExecutionAllowed()" in source
     assert "bool KITT_PositionManagementAllowed()" in source
-    assert "return demo_account && account_identity && terminal_ready;" in source
+    assert "return KITT_ExecutionAllowed();" in source
+    assert "EnableLiveLongExecution" in source
+    assert "EnableDemoPositionManagement" in source
+    assert "EnableLivePositionManagement" in source
+    assert "return (demo_account || real_account) && account_identity && terminal_ready;" in source
     assert "ExpectedAccountLogin" in source
     assert "ExpectedServerName" in source
-    assert "Real-money order execution is hard-disabled" in bridge_source
+    assert "Backend account-bound entry permissions remain required." in bridge_source
 
 def test_demo_execution_module_source_has_balanced_delimiters():
     source = (SOURCE.parent / "KITT_DemoExecution.mqh").read_text(encoding="utf-8")
@@ -618,3 +622,15 @@ def test_mql5_stop_recovery_replaces_only_missing_or_wrong_side_stops():
     assert 'new_sl<=tick.ask' in modify
     assert 'tick.bid-new_sl<distance' in modify
     assert 'new_sl-tick.ask<distance' in modify
+
+
+def test_mql5_timer_prioritizes_position_management_before_slow_telemetry():
+    source = SOURCE.read_text(encoding="utf-8")
+    timer = source[source.index("void OnTimer()"):source.index("void OnTick()")]
+    command_poll = timer.index("KITT_PollDemoExecution();")
+    signal_poll = timer.index("SendSignalPoll();")
+    heartbeat = timer.index("SendHeartbeat()")
+    quote_tick = timer.index("SendQuickQuoteTick();")
+    assert command_poll < signal_poll < heartbeat < quote_tick
+    assert "EventSetTimer(1);" in source
+    assert "g_quote_tick_path = \"/live-api/profiles/\" + ProfileId + \"/bridge/quote\";" in source

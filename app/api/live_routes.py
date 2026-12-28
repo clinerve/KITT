@@ -11,7 +11,7 @@ from app.live.broker import (
 from app.live.bridge import (
     BridgeAuthenticationError, consume_bridge_nonce, get_bridge_deal_history,
     get_bridge_market_status, get_bridge_status, record_bridge_heartbeat,
-    verify_bridge_signature,
+    verify_bridge_signature, record_bridge_quote_tick,
 )
 from app.services.market_sessions import (get_market_session, get_market_session_from_bridge, record_market_session_state, record_market_recovery_evidence)
 from app.live.accounts import (DEFAULT_PROFILE_ID, bind_profile_broker, get_profile_broker,
@@ -111,6 +111,25 @@ class InstrumentSnapshot(BaseModel):
             raise ValueError("Instrument volume constraints are inconsistent.")
         if self.trade_session_known and self.trade_session_open is None:
             raise ValueError("A known broker trade session must include its open/closed state.")
+        return self
+
+
+class BridgeQuoteTickRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    broker: Literal["EXNESS", "HEADWAY"]
+    account_id: str = Field(min_length=1, max_length=120)
+    terminal_id: str = Field(min_length=16, max_length=128)
+    server_name: str = Field(min_length=1, max_length=120)
+    symbol: Literal["EURUSD", "XAUUSD"]
+    broker_symbol: str = Field(min_length=1, max_length=40)
+    bid: float = Field(gt=0, allow_inf_nan=False)
+    ask: float = Field(gt=0, allow_inf_nan=False)
+    tick_time_msc: int = Field(gt=0)
+
+    @model_validator(mode="after")
+    def validate_quote(self):
+        if not math.isfinite(self.bid) or not math.isfinite(self.ask) or self.ask < self.bid:
+            raise ValueError("Quote tick bid/ask values are invalid.")
         return self
 
 
@@ -299,8 +318,10 @@ class BridgeHeartbeatRequest(BaseModel):
     terminal_connected: bool
     authenticated: bool
     trading_allowed: bool = False
-    # New-entry permission reported by the attached EA; legacy clients default disarmed.
+    # New-entry capabilities reported by the attached EA; legacy clients default disarmed.
     demo_entry_armed: bool = False
+    live_entry_capable: bool = False
+    live_long_entry_capable: bool = False
     account_trade_mode: Literal["DEMO", "CONTEST", "REAL", "UNKNOWN"] = "UNKNOWN"
     account_currency: str | None = Field(default=None, max_length=12)
     balance: float | None = Field(default=None, ge=0, allow_inf_nan=False)
@@ -467,6 +488,14 @@ def set_quick_execution_permission(profile_id: str, payload: LiveQuickExecutionA
     return {"status": "success", "permission": permission}
 
 
+@router.get("/profiles/{profile_id}/long-execution/permission")
+def read_long_execution_permission(profile_id: str):
+    try:
+        return {"status": "success", "permission": read_live_long_execution_permission(profile_id)}
+    except ValueError as error:
+        raise HTTPException(status_code=409, detail=str(error)) from error
+
+
 @router.get("/profiles/{profile_id}/long-execution/activation")
 def read_long_execution_activation(profile_id: str):
     try:
@@ -612,6 +641,41 @@ def broker_deal_history_is_complete(payload: BridgeHeartbeatRequest, history: di
         and deal_count <= 10000
         and len(deals) == deal_count
     )
+
+
+@router.post("/profiles/{profile_id}/bridge/quote")
+async def bridge_quote_tick(profile_id: str, payload: BridgeQuoteTickRequest, request: Request):
+    """Accept a small signed quote update without resending account/deal telemetry."""
+    timestamp = request.headers.get("X-KITT-Timestamp", "")
+    nonce = request.headers.get("X-KITT-Nonce", "")
+    signature = request.headers.get("X-KITT-Signature", "")
+    raw_body = await request.body()
+    try:
+        verify_bridge_signature(
+            settings.LIVE_BRIDGE_SHARED_SECRET, timestamp, nonce,
+            request.method, request.url.path, raw_body, signature,
+        )
+        consume_bridge_nonce(nonce)
+    except BridgeAuthenticationError as error:
+        raise HTTPException(status_code=401, detail=str(error))
+    from app.live.accounts import get_profile_broker_binding
+    binding = get_profile_broker_binding(profile_id)
+    if not binding.get("terminal_id"):
+        raise HTTPException(status_code=409, detail="An approved MT5 terminal pairing is required.")
+    try:
+        bridge = record_bridge_quote_tick(profile_id, payload)
+    except ValueError as error:
+        raise HTTPException(status_code=409, detail=str(error))
+    instrument = next(
+        (item for item in bridge.get("instruments", []) if item.get("symbol") == payload.symbol),
+        {},
+    )
+    return {
+        "status": "accepted",
+        "symbol": payload.symbol,
+        "tick_time_msc": payload.tick_time_msc,
+        "quote_usable": instrument.get("quote_usable") is True,
+    }
 
 
 @router.post("/profiles/{profile_id}/bridge/heartbeat")

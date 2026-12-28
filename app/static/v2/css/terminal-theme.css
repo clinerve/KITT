@@ -66,7 +66,6 @@ body { background:var(--bg)!important; color:var(--text)!important; }
 .kitt-zone-message { color:#8ce0bd!important; background:#102d27!important; border-color:#245744!important; }
 .kitt-zone-message.error { color:#ff9da6!important; background:#351c28!important; border-color:#6b3442!important; }
 .notice,.kitt-quick-safety-note { color:#f0ca83!important; background:#302719!important; border-color:#594528!important; }
-.real-mode-banner { color:#f0ca83!important; background:#302719!important; border-color:#594528!important; }
 .pill { color:#b9c8db!important; background:#1a293c!important; }
 .pill.green { color:#7be0b6!important; background:#12362d!important; }
 .pill.red { color:#ff9ca5!important; background:#3b202a!important; }

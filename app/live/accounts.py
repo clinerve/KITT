@@ -199,7 +199,7 @@ def _quarantine_profile_execution_commands(db, profile_id: str, now: str) -> Non
             UPDATE quick_trading_sessions
             SET status='CLOSING', close_reason='BROKER_ACCOUNT_CHANGED',
                 close_requested_at=COALESCE(close_requested_at,?), updated_at=?
-            WHERE substr(account_id,1,?)=? AND execution_mode='BROKER_MONITOR_ONLY'
+            WHERE substr(account_id,1,?)=? AND execution_mode='BROKER_EXECUTION'
               AND status='RUNNING'
         """, (now, now, len(prefix), prefix))
 

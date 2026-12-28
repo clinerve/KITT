@@ -182,5 +182,5 @@ if ($TerminalPath) {
     Write-Host "MT5:     $TerminalPath"
 }
 Write-Host "Logs:    $logDir"
-Write-Host "Broker order execution remains disabled by the EA default switches."
+Write-Host "MT5 execution switches remain enabled as configured; KITT still enforces signed account identity, account-mode permissions, strategy ownership and server-side risk checks."
 Write-Host "Attach the KITT EA to one XAUUSD chart once, then save that MT5 chart profile/template for restoration after restart."

@@ -1,21 +1,27 @@
 // KITT MT5 execution transport. Included by KITT_Telemetry_Bridge.mq5.
-// Broker execution is demo-only. Real accounts may provide telemetry but never orders.
+// KITT Live supports DEMO and REAL accounts. The backend separately authorizes
+// new entries per account and strategy; these EA switches are capability gates.
 bool KITT_ExecutionAllowed()
 {
    string server = AccountInfoString(ACCOUNT_SERVER);
+   string actual_server = server;
    StringToLower(server);
-   bool demo_ok = EnableDemoOrderExecution &&
-      AccountInfoInteger(ACCOUNT_TRADE_MODE) == ACCOUNT_TRADE_MODE_DEMO &&
+   long mode = AccountInfoInteger(ACCOUNT_TRADE_MODE);
+   bool demo_ok = mode == ACCOUNT_TRADE_MODE_DEMO &&
+      EnableDemoOrderExecution &&
       (StringFind(server, "demo") >= 0 || StringFind(server, "trial") >= 0);
-   return demo_ok &&
+   bool real_ok = mode == ACCOUNT_TRADE_MODE_REAL &&
+      (EnableLiveOrderExecution || EnableLiveLongExecution) &&
+      StringFind(server, "demo") < 0 && StringFind(server, "trial") < 0;
+   return (demo_ok || real_ok) &&
       TerminalInfoInteger(TERMINAL_CONNECTED) &&
       TerminalInfoInteger(TERMINAL_TRADE_ALLOWED) &&
       MQLInfoInteger(MQL_TRADE_ALLOWED) &&
       AccountInfoInteger(ACCOUNT_TRADE_ALLOWED) &&
       AccountInfoInteger(ACCOUNT_TRADE_EXPERT) &&
       IntegerToString(AccountInfoInteger(ACCOUNT_LOGIN)) == ExpectedAccountLogin &&
-      AccountInfoString(ACCOUNT_SERVER) == ExpectedServerName &&
-      AccountInfoString(ACCOUNT_SERVER) != "";
+      actual_server == ExpectedServerName &&
+      actual_server != "";
 }
 
 bool KITT_DemoExecutionAllowed()
@@ -25,16 +31,24 @@ bool KITT_DemoExecutionAllowed()
 
 bool KITT_PositionManagementAllowed()
 {
+   // Protective management is independent of new-entry permissions. This
+   // keeps KITT-owned positions manageable after Quick/Long entry disarm.
    string server=AccountInfoString(ACCOUNT_SERVER);
+   string actual_server=server;
    StringToLower(server);
-   bool demo_account=AccountInfoInteger(ACCOUNT_TRADE_MODE)==ACCOUNT_TRADE_MODE_DEMO &&
+   long mode=AccountInfoInteger(ACCOUNT_TRADE_MODE);
+   bool demo_account=mode==ACCOUNT_TRADE_MODE_DEMO &&
+      EnableDemoPositionManagement &&
       (StringFind(server,"demo")>=0 || StringFind(server,"trial")>=0);
+   bool real_account=mode==ACCOUNT_TRADE_MODE_REAL &&
+      EnableLivePositionManagement &&
+      StringFind(server,"demo")<0 && StringFind(server,"trial")<0;
    bool account_identity=(IntegerToString(AccountInfoInteger(ACCOUNT_LOGIN))==ExpectedAccountLogin &&
-      AccountInfoString(ACCOUNT_SERVER)==ExpectedServerName && server!="");
+      actual_server==ExpectedServerName && actual_server!="");
    bool terminal_ready=TerminalInfoInteger(TERMINAL_CONNECTED) &&
       TerminalInfoInteger(TERMINAL_TRADE_ALLOWED) && MQLInfoInteger(MQL_TRADE_ALLOWED) &&
       AccountInfoInteger(ACCOUNT_TRADE_ALLOWED) && AccountInfoInteger(ACCOUNT_TRADE_EXPERT);
-   return demo_account && account_identity && terminal_ready;
+   return (demo_account || real_account) && account_identity && terminal_ready;
 }
 
 string KITT_TerminalInstanceId()
@@ -146,7 +160,8 @@ bool KITT_ManageDemoPosition(const string json,const string action)
    string expiry_date=StringSubstr(expiry,0,10);
    StringReplace(expiry_date,"-",".");
    datetime expires=StringToTime(expiry_date+" "+StringSubstr(expiry,11,5));
-   expires-=(TimeLocal()-TimeGMT());
+   // StringToTime parses the ISO UTC command expiry on the terminal's time basis.
+   // Do not subtract the local/GMT offset: expiry comparisons below use TimeGMT().
    ulong requested_ticket=(ulong)StringToInteger(ticket_text);
    long position_identifier=(long)StringToInteger(position_identifier_text);
    ulong ticket=0;
@@ -381,9 +396,13 @@ bool KITT_ExecuteDemoCommand(const string json)
       KITT_SendExecutionAck(id,"REJECTED","",0,0,0,"Quick command cannot use Long ownership tags.");
       return false;
    }
-   if(!KITT_ExecutionAllowed())
+   bool strategy_switch_allowed = KITT_ExecutionAllowed() &&
+      (owner_strategy == "LONG"
+         ? (AccountInfoInteger(ACCOUNT_TRADE_MODE) != ACCOUNT_TRADE_MODE_REAL || EnableLiveLongExecution)
+         : (AccountInfoInteger(ACCOUNT_TRADE_MODE) != ACCOUNT_TRADE_MODE_REAL || EnableLiveOrderExecution));
+   if(!strategy_switch_allowed)
    {
-      KITT_SendExecutionAck(id,"REJECTED","",0,0,0,"EA entry switch or account-mode permission is disabled.");
+      KITT_SendExecutionAck(id,"REJECTED","",0,0,0,"EA strategy switch or account-mode permission is disabled.");
       return false;
    }
    if((owner_strategy!="QUICK" && owner_strategy!="LONG") ||
@@ -402,7 +421,6 @@ bool KITT_ExecuteDemoCommand(const string json)
    string date_part = StringSubstr(expiry,0,10);
    StringReplace(date_part,"-",".");
    datetime expires = StringToTime(date_part+" "+StringSubstr(expiry,11,5));
-   expires -= (TimeLocal()-TimeGMT());
    if(expires <= 0 || TimeGMT() >= expires)
    {
       KITT_SendExecutionAck(id,"REJECTED","",0,0,0,"Execution command expired.");

@@ -1,0 +1,88 @@
+KITT LIVE — STARTUP GUIDE
+=========================
+
+This guide starts the KITT Live workspace from the dedicated worktree.
+Do not use the original Documents\KITT folder for this workspace.
+
+1. BEFORE STARTING
+------------------
+- Open MetaTrader 5 and sign in to the account you want KITT to read.
+- Attach the KITT Telemetry Bridge EA to one XAUUSD M5 chart.
+- Keep the three EA capability switches enabled as configured:
+  EnableDemoOrderExecution = true
+  EnableLiveOrderExecution = true
+  EnableLiveLongExecution = true
+- KITT reads the broker, account number, server and DEMO/REAL account mode
+  from authenticated MT5 telemetry. DEMO/REAL are account attributes inside
+  the single KITT Live workspace; they are not separate KITT workspaces.
+- Never paste MT5 credentials or .env secrets into the dashboard or logs.
+
+2. START KITT
+-------------
+Open PowerShell and run:
+
+$Repo = "$env:USERPROFILE\Documents\KITT-live-workspace"
+$Terminal = "C:\Program Files\MetaTrader 5\terminal64.exe"
+& "$Repo\bridge_agent\start-kitt-local.ps1" -ApiPort 8000 -SignerPort 8765 -ProfileId default -TerminalPath $Terminal
+
+The launcher checks the active MT5 account, starts or reuses the local API,
+and starts or reuses the loopback signer. It does not submit a broker order.
+
+3. VERIFY THE API
+-----------------
+Run:
+
+Invoke-RestMethod "http://127.0.0.1:8000/status" | Format-List *
+
+Expected API identity:
+system  : KITT
+status  : online
+version : 0.1.0
+
+The signer listens on 127.0.0.1:8765. It is not a normal browser health page;
+the launcher verifies its listener and process identity.
+
+4. OPEN KITT
+------------
+Open the login page:
+
+Start-Process "http://127.0.0.1:8000/login"
+
+After signing in, the dashboard is:
+
+http://127.0.0.1:8000/dashboard/v2
+
+Use the two workspaces:
+- DEMO: create and use your independent KITT personal paper account.
+- LIVE: KITT reads the account currently signed in through MT5.
+
+5. REFRESH AFTER A CODE UPDATE
+------------------------------
+After updating the worktree from GitHub, hard-refresh the dashboard with
+Ctrl+F5 so the browser loads the updated HTML, JavaScript and CSS.
+
+6. LOGS AND TROUBLESHOOTING
+---------------------------
+Logs are stored under:
+
+$Repo\logs\local-bridge
+
+Files:
+- api.stderr.log
+- api.stdout.log
+- signer-default-8765.stderr.log
+- signer-default-8765.stdout.log
+
+If startup fails, inspect the relevant log. Do not share .env contents,
+passwords, HMAC secrets or other credentials.
+
+7. EXECUTION STATUS
+-------------------
+The EA capability switches are enabled. Actual broker entries still require
+a fresh signed MT5 heartbeat, matching account and terminal identity,
+the correct DEMO/REAL account-mode permission, explicit strategy ownership
+where required, valid quotes, protective SL/TP and all server-side risk checks.
+
+KITT startup is not permission to place a trade. Do not use a REAL account
+for execution until the system has passed validation and you explicitly
+authorize that activity.

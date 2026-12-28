@@ -308,18 +308,23 @@ def poll_signals(profile_id: str, *, limit: int = 10) -> dict[str, Any]:
     signals = []
     for row in candidates:
         item = dict(row)
-        lifecycle = get_setup_lifecycle(item["setup_id"])
-        lifecycle_status = str((lifecycle or {}).get("status") or "").upper()
         rejection_reason = ""
-        if item["broker"] != binding["broker"] or str(item["account_id"]) != str(binding["account_id"]):
-            rejection_reason = "Profile broker/account binding changed after this signal was created."
-        elif str(item.get("server_name") or "").casefold() != str(bridge.get("server") or "").strip().casefold():
-            rejection_reason = "Profile MT5 server binding changed after this signal was created."
-        elif lifecycle_status not in {"PENDING", "ACTIVE"}:
-            rejection_reason = (
-                "KITT setup lifecycle is missing or no longer eligible "
-                f"(status={lifecycle_status or 'MISSING'})."
-            )
+        owner_strategy = str(item.get("owner_strategy") or "").upper()
+        if owner_strategy not in {"QUICK", "LONG"}:
+            rejection_reason = "Signal has no valid strategy owner."
+        elif owner_strategy == "LONG":
+            lifecycle = get_setup_lifecycle(item["setup_id"])
+            lifecycle_status = str((lifecycle or {}).get("status") or "").upper()
+            if lifecycle_status not in {"PENDING", "ACTIVE"}:
+                rejection_reason = (
+                    "KITT Long setup lifecycle is missing or no longer eligible "
+                    f"(status={lifecycle_status or 'MISSING'})."
+                )
+        if not rejection_reason:
+            if item["broker"] != binding["broker"] or str(item["account_id"]) != str(binding["account_id"]):
+                rejection_reason = "Profile broker/account binding changed after this signal was created."
+            elif str(item.get("server_name") or "").casefold() != str(bridge.get("server") or "").strip().casefold():
+                rejection_reason = "Profile MT5 server binding changed after this signal was created."
 
         readiness = assess_market_entry_readiness(item["symbol"], bridge, direction=item.get("direction"))
         if readiness.get("ready") is not True:

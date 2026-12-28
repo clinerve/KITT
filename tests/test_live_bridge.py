@@ -1291,3 +1291,113 @@ def test_bridge_accepts_current_and_historical_m5_batches_for_both_symbols():
             broker="HEADWAY", account_id="headway-account",
             terminal_connected=True, authenticated=True, candle_batches=overlapping,
         )
+
+
+def test_bridge_persists_real_quick_and_long_ea_capabilities():
+    import uuid
+    from app.api.live_routes import BridgeHeartbeatRequest
+    from app.db.database import get_connection
+    from app.live.accounts import bind_profile_broker, initialise_broker_profile_schema
+    from app.live.bridge import (
+        get_bridge_status, initialise_live_bridge_schema, record_bridge_heartbeat,
+    )
+
+    profile_id = "real-capabilities-" + uuid.uuid4().hex
+    initialise_broker_profile_schema()
+    initialise_live_bridge_schema()
+    try:
+        bind_profile_broker(
+            profile_id, "HEADWAY", "headway-real-capability-account",
+            server_name="Headway-Live", account_trade_mode="REAL",
+        )
+        payload = BridgeHeartbeatRequest(
+            broker="HEADWAY", account_id="headway-real-capability-account",
+            terminal_connected=True, authenticated=True, trading_allowed=True,
+            account_trade_mode="REAL", server="Headway-Live",
+            live_entry_capable=True, live_long_entry_capable=True,
+        )
+        result = record_bridge_heartbeat(profile_id, payload)
+        status = get_bridge_status(profile_id)
+        assert result["account_trade_mode"] == "REAL"
+        assert status["account_trade_mode"] == "REAL"
+        assert status["live_entry_switch_reported"] is True
+        assert status["live_long_entry_switch_reported"] is True
+        assert status["live_entry_capable"] is True
+        assert status["live_long_entry_capable"] is True
+        # EA capability is not the same as explicit server-side strategy arming.
+        assert result["order_submission_enabled"] is False
+    finally:
+        with get_connection() as db:
+            db.execute("DELETE FROM live_bridge_heartbeats WHERE profile_id = ?", (profile_id,))
+            db.execute("DELETE FROM live_broker_profiles WHERE profile_id = ?", (profile_id,))
+
+
+def test_authenticated_quote_tick_updates_live_bridge_quote_without_heartbeat():
+    import time
+    import uuid
+    from app.api.live_routes import BridgeHeartbeatRequest, BridgeQuoteTickRequest
+    from app.db.database import get_connection
+    from app.live.accounts import bind_profile_broker, initialise_broker_profile_schema
+    from app.live.bridge import (
+        get_bridge_status, initialise_live_bridge_schema,
+        record_bridge_heartbeat, record_bridge_quote_tick,
+    )
+
+    profile_id = "quote-test-" + uuid.uuid4().hex
+    terminal_id = "terminal-instance-quote-test"
+    initialise_broker_profile_schema()
+    initialise_live_bridge_schema()
+    try:
+        bind_profile_broker(
+            profile_id, "HEADWAY", "quote-account-001",
+            server_name="Headway-Demo", terminal_id=terminal_id,
+            account_trade_mode="DEMO",
+        )
+        now_ms = int(time.time() * 1000)
+        heartbeat = BridgeHeartbeatRequest(
+            broker="HEADWAY", account_id="quote-account-001",
+            terminal_id=terminal_id, terminal_connected=True, authenticated=True,
+            trading_allowed=True, account_currency="USD", balance=100.0,
+            equity=100.0, leverage=100, used_margin=0.0, free_margin=100.0,
+            server="Headway-Demo", account_trade_mode="DEMO",
+            instruments=[{
+                "symbol": "XAUUSD", "broker_symbol": "XAUUSD",
+                "bid": 2300.0, "ask": 2300.2, "tick_time_msc": now_ms,
+                "digits": 2, "point": 0.01, "trade_tick_size": 0.01,
+                "trade_tick_value": 1.0, "volume_min": 0.01,
+                "volume_max": 100.0, "volume_step": 0.01,
+                "trade_mode": 4, "visible": True,
+            }],
+            positions=[], positions_truncated=False,
+        )
+        record_bridge_heartbeat(profile_id, heartbeat)
+        quote = BridgeQuoteTickRequest(
+            broker="HEADWAY", account_id="quote-account-001",
+            terminal_id=terminal_id, server_name="Headway-Demo",
+            symbol="XAUUSD", broker_symbol="XAUUSD",
+            bid=2301.0, ask=2301.1, tick_time_msc=now_ms + 1,
+        )
+        updated = record_bridge_quote_tick(profile_id, quote)
+        instrument = next(x for x in updated["instruments"] if x["symbol"] == "XAUUSD")
+        assert instrument["bid"] == 2301.0
+        assert instrument["ask"] == 2301.1
+        assert instrument["tick_time_msc"] == now_ms + 1
+        assert instrument["quote_usable"] is True
+
+        older = quote.model_copy(update={
+            "bid": 2299.0, "ask": 2299.1, "tick_time_msc": now_ms,
+        })
+        unchanged = record_bridge_quote_tick(profile_id, older)
+        instrument = next(x for x in unchanged["instruments"] if x["symbol"] == "XAUUSD")
+        assert instrument["bid"] == 2301.0
+        assert instrument["tick_time_msc"] == now_ms + 1
+
+        wrong_terminal = quote.model_copy(update={"terminal_id": "b" * 32})
+        with pytest.raises(ValueError, match="identity"):
+            record_bridge_quote_tick(profile_id, wrong_terminal)
+    finally:
+        with get_connection() as db:
+            db.execute("DELETE FROM live_bridge_quote_ticks WHERE profile_id=?", (profile_id,))
+            db.execute("DELETE FROM live_bridge_deals WHERE profile_id=?", (profile_id,))
+            db.execute("DELETE FROM live_bridge_heartbeats WHERE profile_id=?", (profile_id,))
+            db.execute("DELETE FROM live_broker_profiles WHERE profile_id=?", (profile_id,))
