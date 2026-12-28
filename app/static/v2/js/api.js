@@ -29,7 +29,7 @@
 
        
 const rootApiPattern =
-    /^\/(?:feed-api|demo-api|setup-api|research-api|research|orchestrator-api|runtime-api|activity-api|control-api|live-api)(?:\/|$)/;
+    /^\/(?:feed-api|demo-api|quick-api|setup-api|research-api|research|orchestrator-api|runtime-api|activity-api|control-api|live-api|scheduler-api)(?:\/|$)/;
 
 
         const url = rootApiPattern.test(endpoint)
