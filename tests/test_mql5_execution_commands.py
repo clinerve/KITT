@@ -581,6 +581,20 @@ def _prepare_quick_entry(monkeypatch, command_db, *, live=False):
     return session, ownership, bridge
 
 
+def test_quick_entry_does_not_depend_on_research_setup_lifecycle(command_db, demo_account, monkeypatch):
+    session, owner, bridge = _prepare_quick_entry(monkeypatch, command_db)
+
+    def research_lifecycle_must_not_be_called(setup_id):
+        raise AssertionError("Quick execution must not query Long/Research setup lifecycle")
+
+    monkeypatch.setattr(commands, "get_setup_lifecycle", research_lifecycle_must_not_be_called)
+    command = commands.queue_quick_session_entry("profile-a", session["id"], "signal-a")
+
+    assert command["state"] == "QUEUED"
+    assert command["owner_strategy"] == "QUICK"
+    assert command["quick_session_id"] == session["id"]
+
+
 def test_quick_entry_is_session_tagged_and_delivered_on_demo(command_db, demo_account, monkeypatch):
     session, owner, bridge = _prepare_quick_entry(monkeypatch, command_db)
     command = commands.queue_quick_session_entry("profile-a", session["id"], "signal-a")
