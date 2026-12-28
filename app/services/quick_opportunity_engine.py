@@ -41,7 +41,7 @@ def _validate_candles(rows: list[dict[str, Any]], minimum: int) -> list[dict[str
             raise ValueError("Candles must be strictly chronological.")
         previous = stamp
         o, h, low, close = (_number(row, key) for key in ("open", "high", "low", "close"))
-        if high < max(o, close, low) or low > min(o, close):
+        if h < max(o, close, low) or low > min(o, close):
             raise ValueError("Candle OHLC geometry is invalid.")
     return result
 
@@ -195,13 +195,10 @@ def scan_quick_opportunity(
         if risk <= spread * 2.0:
             continue
         opposing = [z for z in zones if z["kind"] in ({"RESISTANCE", "SUPPLY"} if direction == "BUY" else {"SUPPORT", "DEMAND"})]
-        targets = [
-            (z["low"] if direction == "BUY" else z["high"])
-            for z in opposing
-            if (z["low"] if direction == "BUY" else z["high"]) > entry if direction == "BUY"
-        ] if direction == "BUY" else [
-            z["high"] for z in opposing if z["high"] < entry
-        ]
+        if direction == "BUY":
+            targets = [z["low"] for z in opposing if z["low"] > entry]
+        else:
+            targets = [z["high"] for z in opposing if z["high"] < entry]
         target = (min(targets) if direction == "BUY" else max(targets)) if targets else (
             entry + risk * 1.5 if direction == "BUY" else entry - risk * 1.5
         )
