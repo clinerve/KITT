@@ -608,6 +608,58 @@ def test_quick_entry_is_session_tagged_and_delivered_on_demo(command_db, demo_ac
     assert delivered["commands"][0]["position_magic"] == owner["magic_number"]
 
 
+def test_quick_entry_concurrency_is_serialized_and_repeated_signal_is_idempotent(
+    command_db, demo_account, monkeypatch,
+):
+    from concurrent.futures import ThreadPoolExecutor
+
+    session, owner, bridge = _prepare_quick_entry(monkeypatch, command_db)
+    with command_db() as db:
+        db.execute(
+            """INSERT INTO live_bridge_signals (
+                signal_id,profile_id,owner_strategy,broker,account_id,setup_id,
+                risk_assessment_json,symbol,direction,entry_price,stop_loss,target_1,
+                state,expires_at,created_at
+            ) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)""",
+            (
+                "signal-b", "profile-a", "QUICK", "HEADWAY", "12345", "setup-b",
+                json.dumps({"atr": 0.001}), "EURUSD", "BUY", 1.1000, 1.0990,
+                1.1020, "ACKNOWLEDGED",
+                (datetime.now(timezone.utc) + timedelta(minutes=10)).isoformat(),
+                datetime.now(timezone.utc).isoformat(),
+            ),
+        )
+
+    def attempt(signal_id):
+        try:
+            return ("queued", commands.queue_quick_session_entry(
+                "profile-a", session["id"], signal_id,
+            ))
+        except ValueError as error:
+            return ("blocked", str(error))
+
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        results = list(pool.map(attempt, ("signal-a", "signal-b")))
+
+    queued = [value for status, value in results if status == "queued"]
+    blocked = [value for status, value in results if status == "blocked"]
+    assert len(queued) == 1
+    assert len(blocked) == 1
+    assert "already pending broker confirmation" in blocked[0]
+
+    repeated = commands.queue_quick_session_entry(
+        "profile-a", session["id"], queued[0]["signal_id"],
+    )
+    assert repeated["command_id"] == queued[0]["command_id"]
+    with command_db() as db:
+        count = db.execute(
+            "SELECT COUNT(*) AS count FROM mt5_execution_commands "
+            "WHERE profile_id=? AND quick_session_id=? AND command_type='OPEN'",
+            ("profile-a", session["id"]),
+        ).fetchone()["count"]
+    assert count == 1
+
+
 
 def test_quick_entry_is_delivered_on_live_only_after_explicit_arm(command_db, demo_account, monkeypatch):
     session, owner, bridge = _prepare_quick_entry(monkeypatch, command_db, live=True)
