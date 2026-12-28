@@ -479,9 +479,11 @@
         state.quickSession = activeResult.session || null;
         const session = state.quickSession;
         let quickRuntimeSession = null;
+        let quickRuntimeLastAt = null;
         if (session && state.quickSource === "BROKER_EXECUTION") {
             try {
                 const worker = await api("/scheduler-api/worker", { noCache: true });
+                quickRuntimeLastAt = worker.last_broker_quick_at || null;
                 const results = worker.last_broker_quick_result?.results || [];
                 quickRuntimeSession = results.find(item =>
                     item.session?.id === session.id || item.session_id === session.id
@@ -529,7 +531,7 @@
                         <p>Scanner: ${escapeHTML(quickScanSummary)}</p>
                         <p>Signals queued: ${quickEntryCommands.length} · Entry rejections: ${quickEntryRejections.length} · Candidates checked: ${Number(quickRuntimeSession?.entry_candidates_seen || 0)}</p>
                         ${quickEntryRejections.length ? `<ul>${quickEntryRejections.slice(0, 3).map(item => `<li>${escapeHTML(item.reason || "Entry rejected")}</li>`).join("")}</ul>` : ""}
-                        <p class="kitt-small-note">Last processing cycle: ${escapeHTML(quickRuntimeSession ? (quickRuntimeSession.updated_at || "completed") : "not yet reported")}. A valid setup is not forced; no order is sent unless every broker and risk gate passes.</p>
+                        <p class="kitt-small-note">Last processing cycle: ${escapeHTML(quickRuntimeLastAt || "not yet reported")}. A valid setup is not forced; no order is sent unless every broker and risk gate passes.</p>
                     </div>
                 ` : ""}
             </div>
