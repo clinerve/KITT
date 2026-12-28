@@ -86,6 +86,10 @@ def test_quick_scanner_detects_supply_displacement_and_sell_rejection():
     m5 = _candles(40, base=1991.0, step_seconds=300)
     for row in m5:
         row.update({"high": 1992.0, "low": 1990.5})
+    # Keep the post-impulse retest inside the proximal half of the supply
+    # zone; a full traversal through the distal edge invalidates the zone.
+    for row in m5[36:]:
+        row.update({"high": 1991.8, "low": 1991.0})
     m5[35].update({
         "open": 1991.0, "high": 1991.1, "low": 1988.5, "close": 1988.8,
     })
