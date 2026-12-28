@@ -275,13 +275,13 @@ def scan_quick_opportunity(
         # are treated as consumed rather than infinitely stronger.
         touch_score = 10 if touches in {2, 3} else 4 if touches == 1 else -5
         score = (
-            25
+            20
             + (15 if zone["displacement"] else 0)
             + touch_score
             + 15  # rejection candle
             + 15  # micro-structure break
-            + (12 if sweep else 0)
-            + (8 if trend_aligned else 0)
+            + (10 if sweep else 0)
+            + (5 if trend_aligned else 0)
             + (5 if round_level else 0)
             + (5 if zone["age_bars"] <= 18 else 0)
         )
