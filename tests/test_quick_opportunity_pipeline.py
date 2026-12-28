@@ -38,7 +38,7 @@ def test_quick_pipeline_publishes_independent_quick_owned_candidate(monkeypatch)
         "source": "mt5_ea:headway:6475712",
     }
     assessment = {"decision": "approved_for_delivery", "execution_enabled": False,
-                  "checks": {"zone": True}}
+                  "checks": {"zone": True}, "reward_risk": 1.27}
     monkeypatch.setattr(pipeline, "scan_quick_opportunity", lambda **kwargs: {
         "status": "candidate", "setup": setup, "risk_assessment": assessment,
     })
