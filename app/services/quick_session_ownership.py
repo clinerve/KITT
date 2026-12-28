@@ -12,9 +12,10 @@ from app.db.database import get_connection
 from app.live.accounts import get_profile_broker
 from app.live.bridge import get_bridge_deal_history, get_bridge_status
 from app.live.execution_commands import (
-    BROKER_COMMANDS_ENABLED, _execution_terminal,
+    BROKER_COMMANDS_ENABLED, _demo_terminal, _execution_terminal,
     queue_demo_position_management, queue_quick_session_entry,
 )
+from app.live.signal_delivery import _matching_terminal
 from app.services.quick_trading import (
     calculate_bridge_aware_volume, complete_quick_session,
     derive_broker_sizing_inputs, evaluate_quick_session, get_quick_session,
@@ -394,7 +395,29 @@ def process_quick_broker_session(session_id: str) -> dict[str, Any]:
         raise ValueError("Quick Trading session has no persisted broker ownership identity.")
     binding = get_profile_broker(ownership["profile_id"])
     bridge = get_bridge_status(ownership["profile_id"])
+    demo_terminal_ready = _demo_terminal(binding, bridge)
+    terminal_identity_matches = _matching_terminal(binding, bridge)
     entry_authorized = BROKER_COMMANDS_ENABLED and _execution_terminal(ownership["profile_id"], binding, bridge)
+    entry_gate_blockers: list[str] = []
+    if not BROKER_COMMANDS_ENABLED:
+        entry_gate_blockers.append("BROKER_COMMANDS_DISABLED")
+    if bridge.get("account_trade_mode") != "DEMO":
+        entry_gate_blockers.append("HEADWAY_DEMO_ACCOUNT_MODE_NOT_VERIFIED")
+    if bridge.get("connected") is not True or bridge.get("authenticated") is not True:
+        entry_gate_blockers.append("MT5_TERMINAL_NOT_AUTHENTICATED")
+    if not terminal_identity_matches:
+        entry_gate_blockers.append("MT5_TERMINAL_IDENTITY_MISMATCH")
+    if bridge.get("account_snapshot_usable") is not True:
+        entry_gate_blockers.append("MT5_ACCOUNT_SNAPSHOT_INCOMPLETE")
+    if bridge.get("trading_allowed") is not True:
+        entry_gate_blockers.append("MT5_TRADING_NOT_ALLOWED")
+    server_name = str(bridge.get("server") or "").casefold()
+    if not ("demo" in server_name or "trial" in server_name):
+        entry_gate_blockers.append("MT5_SERVER_NOT_VERIFIED_AS_DEMO")
+    if demo_terminal_ready and bridge.get("demo_entry_armed") is not True:
+        entry_gate_blockers.append("EA_DEMO_ENTRY_SWITCH_NOT_ARMED")
+    if entry_authorized:
+        entry_gate_blockers = []
     quick_opportunity: dict[str, Any] = {"status": "held", "reason": "QUICK_SCANNER_NOT_RUN"}
     try:
         from app.services.quick_opportunity_pipeline import scan_and_publish_quick_opportunity
@@ -442,12 +465,13 @@ def process_quick_broker_session(session_id: str) -> dict[str, Any]:
         "entry_rejections": entry_rejections,
         "entry_candidates_seen": len(candidates),
         "entry_authorized": entry_authorized,
+        "entry_gate_blockers": entry_gate_blockers,
+        "demo_entry_armed": bridge.get("demo_entry_armed") is True,
+        "terminal_ready": bool(demo_terminal_ready),
         "order_submission_enabled": entry_authorized,
         "position_closure_enabled": bool(BROKER_COMMANDS_ENABLED),
-        "execution_blocker": (
-            None if entry_authorized
-            else "ENTRY_GATE_CLOSED" if BROKER_COMMANDS_ENABLED
-            else "BROKER_COMMANDS_DISABLED_DURING_VALIDATION"
+        "execution_blocker": None if entry_authorized else (
+            entry_gate_blockers[0] if entry_gate_blockers else "ENTRY_GATE_CLOSED"
         ),
     }
 
