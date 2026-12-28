@@ -100,8 +100,30 @@ bool HmacSha256(const string unused_secret, const string canonical, string &hex_
    char request_body[]; int copied=StringToCharArray(request_json,request_body,0,WHOLE_ARRAY,CP_UTF8);
    if(copied<=0) return false; ArrayResize(request_body,copied-1);
    char response_body[]; string response_headers;
-   int status=WebRequest("POST",AgentBaseUrl+"/sign","Content-Type: application/json\r\n",HttpTimeoutMilliseconds,request_body,response_body,response_headers);
-   if(status!=200) { string signer_rejection=CharArrayToString(response_body,0,WHOLE_ARRAY,CP_UTF8); if(StringLen(signer_rejection)>500) signer_rejection=StringSubstr(signer_rejection,0,500); PrintFormat("KITT local signer rejected request: HTTP=%d error=%d reason=%s",status,GetLastError(),signer_rejection); return false; }
+   int status=-1;
+   int request_error=0;
+   // A loopback socket can occasionally fail before the signer accepts the
+   // request. Retrying the identical signing envelope is safe: the signer is
+   // stateless and the backend nonce is consumed only after the API accepts it.
+   for(int attempt=0; attempt<2; attempt++)
+   {
+      ResetLastError();
+      status=WebRequest("POST",AgentBaseUrl+"/sign","Content-Type: application/json\r\n",HttpTimeoutMilliseconds,request_body,response_body,response_headers);
+      request_error=GetLastError();
+      if(status==200 || (status!=-1 && status!=1001))
+         break;
+      if(attempt==0)
+         Sleep(150);
+   }
+   if(status!=200)
+   {
+      string signer_rejection=CharArrayToString(response_body,0,WHOLE_ARRAY,CP_UTF8);
+      if(StringLen(signer_rejection)>500) signer_rejection=StringSubstr(signer_rejection,0,500);
+      string failure_kind=(status==-1 || status==1001 ? "transport" : "signer_http");
+      PrintFormat("KITT local signer %s failure: status=%d last_error=%d request_bytes=%d reason=%s",
+                  failure_kind,status,request_error,ArraySize(request_body),signer_rejection);
+      return false;
+   }
    hex_digest=CharArrayToString(response_body,0,WHOLE_ARRAY,CP_UTF8);
    StringTrimLeft(hex_digest); StringTrimRight(hex_digest);
    return StringLen(hex_digest)==64;
