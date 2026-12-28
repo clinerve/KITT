@@ -288,6 +288,7 @@ def test_poll_rejects_setup_invalidated_after_publication(signal_db, monkeypatch
     published = delivery.publish_approved_signal(
         "profile-a", approved_setup(),
         risk_assessment=approved_risk_assessment(), approval_ref="risk-009",
+        owner_strategy="LONG",
     )
     monkeypatch.setattr(
         delivery, "get_setup_lifecycle",
