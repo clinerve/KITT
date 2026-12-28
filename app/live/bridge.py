@@ -485,7 +485,6 @@ def get_bridge_status(profile_id: str) -> dict[str, Any]:
                 and str(quote["account_id"]) == str(result["account_id"])
                 and str(quote["server_name"]).casefold() == str(result.get("server") or "").casefold()
                 and str(quote["terminal_id"]) == str(result.get("terminal_id") or "")
-                and quote["broker_symbol"] if False else True
             ):
                 instrument["bid"] = quote["bid"]
                 instrument["ask"] = quote["ask"]
