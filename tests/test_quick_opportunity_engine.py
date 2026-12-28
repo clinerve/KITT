@@ -79,3 +79,27 @@ def test_quick_scanner_is_fail_closed_when_spread_is_excessive():
     )
     assert result["status"] == "held"
     assert result["reason"] == "SPREAD_TOO_WIDE"
+
+
+def test_quick_scanner_detects_supply_displacement_and_sell_rejection():
+    now = datetime(2026, 12, 28, 10, 40, tzinfo=timezone.utc)
+    m5 = _candles(40, base=1991.0, step_seconds=300)
+    for row in m5:
+        row.update({"high": 1992.0, "low": 1990.5})
+    m5[35].update({
+        "open": 1991.0, "high": 1991.1, "low": 1988.5, "close": 1988.8,
+    })
+    m1 = _candles(30)
+    m1[-2].update({"open": 1991.6, "high": 1991.8, "low": 1991.4, "close": 1991.7})
+    m1[-1].update({"open": 1991.5, "high": 1992.0, "low": 1991.0, "close": 1991.3})
+    result = scan_quick_opportunity(
+        symbol="XAUUSD", m1_candles=m1, m5_candles=m5,
+        bid=1991.70, ask=1991.72,
+        tick_time_msc=int(now.timestamp() * 1000),
+        point=0.01, source="mt5_ea:headway:123", now=now,
+    )
+    assert result["status"] == "candidate"
+    assert result["setup"]["direction"] == "SELL"
+    assert result["setup"]["zone"]["kind"] == "SUPPLY"
+    assert result["setup"]["stop_loss"] > result["setup"]["entry_price"]
+    assert result["risk_assessment"]["reward_risk"] >= 1.25
