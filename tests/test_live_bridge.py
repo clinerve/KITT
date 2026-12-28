@@ -1383,6 +1383,18 @@ def test_authenticated_quote_tick_updates_live_bridge_quote_without_heartbeat():
         assert instrument["ask"] == 2301.1
         assert instrument["tick_time_msc"] == now_ms + 1
         assert instrument["quote_usable"] is True
+
+        older = quote.model_copy(update={
+            "bid": 2299.0, "ask": 2299.1, "tick_time_msc": now_ms,
+        })
+        unchanged = record_bridge_quote_tick(profile_id, older)
+        instrument = next(x for x in unchanged["instruments"] if x["symbol"] == "XAUUSD")
+        assert instrument["bid"] == 2301.0
+        assert instrument["tick_time_msc"] == now_ms + 1
+
+        wrong_terminal = quote.model_copy(update={"terminal_id": "b" * 32})
+        with pytest.raises(ValueError, match="identity"):
+            record_bridge_quote_tick(profile_id, wrong_terminal)
     finally:
         with get_connection() as db:
             db.execute("DELETE FROM live_bridge_quote_ticks WHERE profile_id=?", (profile_id,))
