@@ -49,9 +49,12 @@ datetime g_last_signal_poll = 0;
 datetime g_last_execution_poll = 0;
 datetime g_last_heartbeat_success = 0;
 datetime g_last_heartbeat_attempt = 0;
+datetime g_last_quote_tick_attempt = 0;
+long g_last_quote_tick_msc = 0;
 string g_api_url = "";
 string g_endpoint_path = "";
 string g_signal_poll_path = "";
+string g_quote_tick_path = "";
 
 
 // Convert UTF-8 text to bytes without the trailing NUL.
@@ -1326,6 +1329,66 @@ bool SendTerminalDiscovery()
    return false;
 }
 
+bool SendQuickQuoteTick()
+{
+   if(!TerminalInfoInteger(TERMINAL_CONNECTED) ||
+      IntegerToString(AccountInfoInteger(ACCOUNT_LOGIN)) != ExpectedAccountLogin ||
+      AccountInfoString(ACCOUNT_SERVER) != ExpectedServerName)
+      return false;
+
+   MqlTick tick;
+   if(!SymbolInfoTick(XauUsdSymbol, tick) || tick.bid <= 0 ||
+      tick.ask < tick.bid || tick.time_msc <= 0 ||
+      tick.time_msc <= g_last_quote_tick_msc)
+      return false;
+
+   string terminal_id = KITT_TerminalInstanceId();
+   string account_id = IntegerToString(AccountInfoInteger(ACCOUNT_LOGIN));
+   string server_name = AccountInfoString(ACCOUNT_SERVER);
+   string payload = "{\"broker\":\"" + JsonEscape(DetectBrokerCode()) +
+      "\",\"account_id\":\"" + JsonEscape(account_id) +
+      "\",\"terminal_id\":\"" + JsonEscape(terminal_id) +
+      "\",\"server_name\":\"" + JsonEscape(server_name) +
+      "\",\"symbol\":\"XAUUSD\",\"broker_symbol\":\"" +
+      JsonEscape(XauUsdSymbol) + "\",\"bid\":" + DoubleToString(tick.bid, 10) +
+      ",\"ask\":" + DoubleToString(tick.ask, 10) +
+      ",\"tick_time_msc\":" + IntegerToString(tick.time_msc) + "}";
+
+   long timestamp = (long)TimeGMT();
+   g_nonce_counter++;
+   string nonce = IntegerToString(timestamp) + "-" +
+      IntegerToString((long)GetTickCount64()) + "-" + IntegerToString(g_nonce_counter);
+   string canonical = IntegerToString(timestamp) + "\\n" + nonce + "\\nPOST\\n" +
+      g_quote_tick_path + "\\n" + payload;
+   string signature = "";
+   if(!HmacSha256("", canonical, signature))
+      return false;
+
+   char request_body[];
+   int copied = StringToCharArray(payload, request_body, 0, WHOLE_ARRAY, CP_UTF8);
+   if(copied <= 0)
+      return false;
+   ArrayResize(request_body, copied - 1);
+   char response_body[];
+   string response_headers;
+   string headers = "Content-Type: application/json\\r\\n" +
+      "X-KITT-Timestamp: " + IntegerToString(timestamp) + "\\r\\n" +
+      "X-KITT-Nonce: " + nonce + "\\r\\n" +
+      "X-KITT-Signature: " + signature + "\\r\\n";
+   ResetLastError();
+   int timeout_ms = (int)MathMax(1000, MathMin(HttpTimeoutMilliseconds, 2000));
+   int status = WebRequest("POST", g_api_url + g_quote_tick_path, headers,
+      timeout_ms, request_body, response_body, response_headers);
+   if(status < 200 || status >= 300)
+   {
+      PrintFormat("KITT quote tick rejected; HTTP=%d error=%d", status, GetLastError());
+      return false;
+   }
+   g_last_quote_tick_msc = tick.time_msc;
+   return true;
+}
+
+
 bool SendHeartbeat()
 {
    if(!RefreshServerUtcOffset())
@@ -1842,6 +1905,7 @@ int OnInit()
 
    g_endpoint_path = "/live-api/profiles/" + ProfileId + "/bridge/heartbeat";
    g_signal_poll_path = "/live-api/profiles/" + ProfileId + "/bridge/signals/poll";
+   g_quote_tick_path = "/live-api/profiles/" + ProfileId + "/bridge/quote";
    // One-second scheduler keeps command/signal polling independent from telemetry cadence.
    EventSetTimer(1);
    PrintFormat("KITT MT5 connector initialized. Telemetry is active. DEMO entry=%s; REAL Quick=%s; REAL Long=%s; DEMO management=%s; REAL management=%s. Backend account-bound entry permissions remain required.", EnableDemoOrderExecution ? "ON" : "OFF", EnableLiveOrderExecution ? "ON" : "OFF", EnableLiveLongExecution ? "ON" : "OFF", EnableDemoPositionManagement ? "ON" : "OFF", EnableLivePositionManagement ? "ON" : "OFF");
@@ -1863,6 +1927,16 @@ void OnTimer()
       g_last_heartbeat_attempt = now;
       if(SendHeartbeat())
          g_last_heartbeat_success = now;
+   }
+
+   // Lightweight signed XAUUSD quote updates are independent of the
+   // heavier account/deal/candle heartbeat. At most one request per second.
+   if(g_last_heartbeat_success > 0 &&
+      (now - g_last_heartbeat_success) <= 90 &&
+      (g_last_quote_tick_attempt == 0 || (now - g_last_quote_tick_attempt) >= 1))
+   {
+      g_last_quote_tick_attempt = now;
+      SendQuickQuoteTick();
    }
 
    // Poll independently at a short interval; never use a stale terminal session.
