@@ -400,6 +400,7 @@ def process_quick_broker_session(session_id: str) -> dict[str, Any]:
         candidates = db.execute("""
             SELECT signal_id FROM live_bridge_signals
             WHERE profile_id=? AND broker=? AND account_id=?
+              AND owner_strategy='QUICK'
               AND state='ACKNOWLEDGED' AND expires_at>?
             ORDER BY created_at ASC LIMIT 10
         """, (
