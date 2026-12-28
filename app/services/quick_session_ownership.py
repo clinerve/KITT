@@ -420,23 +420,33 @@ def process_quick_broker_session(session_id: str) -> dict[str, Any]:
             ownership["broker_account_id"], now_iso,
         )).fetchall()
     entry_commands: list[dict[str, Any]] = []
-    for candidate in (candidates if entry_authorized else []):
-        try:
-            entry_commands.append(queue_quick_session_entry(
-                ownership["profile_id"], session_id, str(candidate["signal_id"])
-            ))
-        except ValueError:
-            # Invalid, stale, duplicate-symbol or over-limit candidates remain auditable and are skipped.
-            continue
+    entry_rejections: list[dict[str, str]] = []
+    if entry_authorized:
+        for candidate in candidates:
+            signal_id = str(candidate["signal_id"])
+            try:
+                entry_commands.append(queue_quick_session_entry(
+                    ownership["profile_id"], session_id, signal_id
+                ))
+            except ValueError as error:
+                # Keep rejected candidates visible; never weaken the execution gates.
+                entry_rejections.append({
+                    "signal_id": signal_id,
+                    "reason": str(error)[:240],
+                })
     return {
         "status": "running", "session": session,
         "reconciliation": reconciliation, "close_commands": [],
         "quick_opportunity": quick_opportunity,
         "entry_commands": entry_commands,
+        "entry_rejections": entry_rejections,
+        "entry_candidates_seen": len(candidates),
+        "entry_authorized": entry_authorized,
         "order_submission_enabled": entry_authorized,
         "position_closure_enabled": bool(BROKER_COMMANDS_ENABLED),
         "execution_blocker": (
-            None if BROKER_COMMANDS_ENABLED
+            None if entry_authorized
+            else "ENTRY_GATE_CLOSED" if BROKER_COMMANDS_ENABLED
             else "BROKER_COMMANDS_DISABLED_DURING_VALIDATION"
         ),
     }
