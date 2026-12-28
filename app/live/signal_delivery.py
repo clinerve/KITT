@@ -320,10 +320,11 @@ def poll_signals(profile_id: str, *, limit: int = 10) -> dict[str, Any]:
                     "KITT Long setup lifecycle is missing or no longer eligible "
                     f"(status={lifecycle_status or 'MISSING'})."
                 )
-        if not rejection_reason and (item["broker"] != binding["broker"] or str(item["account_id"]) != str(binding["account_id"])):
-            rejection_reason = "Profile broker/account binding changed after this signal was created."
-        elif str(item.get("server_name") or "").casefold() != str(bridge.get("server") or "").strip().casefold():
-            rejection_reason = "Profile MT5 server binding changed after this signal was created."
+        if not rejection_reason:
+            if item["broker"] != binding["broker"] or str(item["account_id"]) != str(binding["account_id"]):
+                rejection_reason = "Profile broker/account binding changed after this signal was created."
+            elif str(item.get("server_name") or "").casefold() != str(bridge.get("server") or "").strip().casefold():
+                rejection_reason = "Profile MT5 server binding changed after this signal was created."
 
         readiness = assess_market_entry_readiness(item["symbol"], bridge, direction=item.get("direction"))
         if readiness.get("ready") is not True:
