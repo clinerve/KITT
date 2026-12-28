@@ -566,17 +566,17 @@ def queue_quick_session_entry(profile_id: str, session_id: str, signal_id: str) 
     if signal_row is None:
         raise ValueError("Approved MT5 signal was not found for this profile.")
     signal = dict(signal_row)
-    if signal.get("owner_strategy") not in {None, "QUICK"}:
-        raise ValueError("Quick Trading cannot execute a signal owned by another strategy.")
+    if signal.get("owner_strategy") != "QUICK":
+        raise ValueError("Quick Trading requires an explicitly Quick-owned opportunity; unowned or Long-owned signals are not executable.")
     if signal.get("state") != "ACKNOWLEDGED":
         raise ValueError("The MT5 terminal must acknowledge this approved signal before Quick execution.")
     if signal.get("broker") != ownership["broker"] or str(signal.get("account_id")) != ownership["broker_account_id"]:
         raise ValueError("Signal broker/account does not match the Quick session.")
     if any(position.get("symbol") == signal.get("symbol") for position in bridge.get("positions", [])):
         raise ValueError("An existing position on this instrument must be closed before a Quick entry can be opened.")
-    lifecycle = get_setup_lifecycle(signal["setup_id"])
-    if str((lifecycle or {}).get("status") or "").upper() not in {"PENDING", "ACTIVE"}:
-        raise ValueError("Setup lifecycle is no longer eligible for Quick execution.")
+    # QUICK opportunities have their own lifecycle; Research setup lifecycle
+    # is exclusively a LONG Trading concern. Signal state/expiry and broker
+    # acknowledgement below remain mandatory for both execution safety and delivery.
     instrument = next((item for item in bridge.get("instruments", []) if item.get("symbol") == signal["symbol"]), None)
     if not isinstance(instrument, dict) or instrument.get("quote_usable") is not True:
         raise ValueError("A fresh usable quote is required for a Quick entry.")
