@@ -1,0 +1,78 @@
+from datetime import datetime, timedelta, timezone
+
+import pytest
+
+from app.services.quick_opportunity_engine import scan_quick_opportunity
+
+
+def _candles(count, *, base=1990.0, step_seconds=60):
+    start = datetime(2026, 12, 28, 10, 0, tzinfo=timezone.utc)
+    rows = []
+    for index in range(count):
+        stamp = (start + timedelta(seconds=index * step_seconds)).isoformat()
+        rows.append({
+            "timestamp": stamp, "open": base, "high": base + 0.2,
+            "low": base - 0.2, "close": base, "volume": 10, "is_closed": 1,
+        })
+    return rows
+
+
+def test_quick_scanner_requires_fresh_quote():
+    now = datetime(2026, 12, 28, 10, 40, tzinfo=timezone.utc)
+    m1 = _candles(30)
+    m5 = _candles(40, step_seconds=300)
+    result = scan_quick_opportunity(
+        symbol="XAUUSD", m1_candles=m1, m5_candles=m5,
+        bid=1990.0, ask=1990.02,
+        tick_time_msc=int((now - timedelta(seconds=10)).timestamp() * 1000),
+        point=0.01, source="mt5_ea:headway:123", now=now,
+    )
+    assert result["status"] == "held"
+    assert result["reason"] == "QUOTE_STALE"
+
+
+def test_quick_scanner_rejects_unclosed_candles():
+    now = datetime(2026, 12, 28, 10, 40, tzinfo=timezone.utc)
+    m1 = _candles(30)
+    m1[-1]["is_closed"] = 0
+    with pytest.raises(ValueError, match="closed candles only"):
+        scan_quick_opportunity(
+            symbol="XAUUSD", m1_candles=m1, m5_candles=_candles(40, step_seconds=300),
+            bid=1990.0, ask=1990.02,
+            tick_time_msc=int(now.timestamp() * 1000),
+            point=0.01, source="mt5_ea:headway:123", now=now,
+        )
+
+
+def test_quick_scanner_detects_retested_support_with_rejection_and_break():
+    now = datetime(2026, 12, 28, 10, 40, tzinfo=timezone.utc)
+    m5 = _candles(40, step_seconds=300)
+    for index in (8, 20, 32):
+        m5[index]["low"] = 1989.0
+    m1 = _candles(30)
+    m1[-2].update({"open": 1989.9, "high": 1990.2, "low": 1989.8, "close": 1990.0})
+    m1[-1].update({"open": 1990.1, "high": 1990.7, "low": 1989.42, "close": 1990.5})
+    result = scan_quick_opportunity(
+        symbol="XAUUSD", m1_candles=m1, m5_candles=m5,
+        bid=1990.0, ask=1990.02,
+        tick_time_msc=int(now.timestamp() * 1000),
+        point=0.01, source="mt5_ea:headway:123", now=now,
+    )
+    assert result["status"] == "candidate"
+    assert result["setup"]["direction"] == "BUY"
+    assert result["setup"]["timeframe"] == "M1"
+    assert result["setup"]["stop_loss"] < result["setup"]["entry_price"]
+    assert result["risk_assessment"]["reward_risk"] >= 1.25
+    assert result["risk_assessment"]["execution_enabled"] is False
+    assert result["setup"]["expires_at"]
+
+
+def test_quick_scanner_is_fail_closed_when_spread_is_excessive():
+    now = datetime(2026, 12, 28, 10, 40, tzinfo=timezone.utc)
+    with pytest.raises(ValueError):
+        scan_quick_opportunity(
+            symbol="XAUUSD", m1_candles=_candles(30), m5_candles=_candles(40, step_seconds=300),
+            bid=1990.0, ask=1992.0,
+            tick_time_msc=int(now.timestamp() * 1000),
+            point=0.01, source="mt5_ea:headway:123", now=now,
+        )
