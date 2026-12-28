@@ -478,6 +478,18 @@
         }
         state.quickSession = activeResult.session || null;
         const session = state.quickSession;
+        let quickRuntimeSession = null;
+        if (session && state.quickSource === "BROKER_EXECUTION") {
+            try {
+                const worker = await api("/scheduler-api/worker", { noCache: true });
+                const results = worker.last_broker_quick_result?.results || [];
+                quickRuntimeSession = results.find(item =>
+                    item.session?.id === session.id || item.session_id === session.id
+                ) || null;
+            } catch (_) {
+                // Keep the session visible if runtime diagnostics are temporarily unavailable.
+            }
+        }
         let displaySession = session;
         if (!displaySession && state.quickSource === "VIRTUAL_DEMO" && state.account) {
             const latest = await api(`/quick-api/accounts/${encodeURIComponent(state.account.id)}/sessions/latest`);
@@ -486,6 +498,14 @@
             const latest = await api(quickProfilePath("sessions/latest"));
             displaySession = latest.session || null;
         }
+        const quickOpportunity = quickRuntimeSession?.quick_opportunity || null;
+        const quickEntryCommands = quickRuntimeSession?.entry_commands || [];
+        const quickEntryRejections = quickRuntimeSession?.entry_rejections || [];
+        const quickScanSummary = quickOpportunity
+            ? (quickOpportunity.status === "published"
+                ? `Published ${quickOpportunity.direction || "approved"} ${quickOpportunity.symbol || "Quick"} signal`
+                : quickOpportunity.reason || quickOpportunity.error || quickOpportunity.status || "No scanner detail")
+            : "Waiting for first broker Quick processing cycle";
         const sessionPanel = displaySession ? `
             <div class="kitt-quick-session">
                 <div class="kitt-quick-session-heading">
@@ -502,6 +522,16 @@
                     <div><span>Deadline</span><strong>${escapeHTML(new Date(displaySession.deadline_at).toLocaleString())}</strong></div>
                 </div>
                 <p class="kitt-small-note">Execution mode: ${escapeHTML(displaySession.execution_mode || "VIRTUAL_DEMO")}. Broker sessions submit approved orders and manage only positions tagged to this session's immutable MT5 identity.</p>
+                ${displaySession.execution_mode === "BROKER_EXECUTION" ? `
+                    <div class="kitt-quick-runtime">
+                        <strong>Broker Quick execution monitor</strong>
+                        <p>Entry gate: ${activeResult.entry_gate_ready === true ? "READY" : "BLOCKED"} · Terminal: ${activeResult.terminal_ready === true ? "READY" : "NOT READY"}</p>
+                        <p>Scanner: ${escapeHTML(quickScanSummary)}</p>
+                        <p>Signals queued: ${quickEntryCommands.length} · Entry rejections: ${quickEntryRejections.length} · Candidates checked: ${Number(quickRuntimeSession?.entry_candidates_seen || 0)}</p>
+                        ${quickEntryRejections.length ? `<ul>${quickEntryRejections.slice(0, 3).map(item => `<li>${escapeHTML(item.reason || "Entry rejected")}</li>`).join("")}</ul>` : ""}
+                        <p class="kitt-small-note">Last processing cycle: ${escapeHTML(quickRuntimeSession ? (quickRuntimeSession.updated_at || "completed") : "not yet reported")}. A valid setup is not forced; no order is sent unless every broker and risk gate passes.</p>
+                    </div>
+                ` : ""}
             </div>
         ` : `<div class="kitt-quick-session-empty">No active Quick Trading session for this account.</div>`;
 
