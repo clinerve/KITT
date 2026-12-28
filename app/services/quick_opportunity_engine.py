@@ -1,4 +1,4 @@
-""""Independent, closed-candle Quick price-action opportunity scanner.
+"""Independent, closed-candle Quick price-action opportunity scanner.
 
 The scanner combines multi-touch support/resistance, displacement supply/demand,
 liquidity sweeps, rejection candles, micro-structure breaks and M5 trend context.
