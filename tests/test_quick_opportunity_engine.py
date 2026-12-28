@@ -53,10 +53,10 @@ def test_quick_scanner_detects_retested_support_with_rejection_and_break():
         m5[index]["low"] = 1989.8
     m1 = _candles(30)
     m1[-2].update({"open": 1989.8, "high": 1989.95, "low": 1989.7, "close": 1989.9})
-    m1[-1].update({"open": 1989.9, "high": 1990.1, "low": 1989.66, "close": 1990.0})
+    m1[-1].update({"open": 1989.9, "high": 1990.1, "low": 1989.70, "close": 1990.0})
     result = scan_quick_opportunity(
         symbol="XAUUSD", m1_candles=m1, m5_candles=m5,
-        bid=1990.0, ask=1990.02,
+        bid=1989.84, ask=1989.86,
         tick_time_msc=int(now.timestamp() * 1000),
         point=0.01, source="mt5_ea:headway:123", now=now,
     )
