@@ -7,6 +7,7 @@ broker execution remain separate gates.
 from __future__ import annotations
 
 from datetime import datetime, timedelta, timezone
+import hashlib
 import math
 from typing import Any
 
@@ -216,7 +217,8 @@ def scan_quick_opportunity(
     score, risk, direction, zone, entry, stop, target = max(candidates, key=lambda x: (x[0], -x[1]))
     candle_stamp = str(last["timestamp"])
     zone_key = f'{zone["kind"]}:{zone["low"]:.8f}:{zone["high"]:.8f}'
-    setup_id = f"quick-{symbol.lower()}-{direction.lower()}-{abs(hash((candle_stamp, zone_key))) :x}"
+    fingerprint = hashlib.sha256(f"{symbol}|{direction}|{candle_stamp}|{zone_key}".encode()).hexdigest()[:20]
+    setup_id = f"quick-{symbol.lower()}-{direction.lower()}-{fingerprint}"
     return {
         "status": "candidate",
         "setup": {
