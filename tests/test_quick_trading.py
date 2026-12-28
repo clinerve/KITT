@@ -18,8 +18,25 @@ def test_session_target_range_and_hard_deadline(session_db):
         quick_trading.start_quick_session("demo", 9, now=now)
     session = quick_trading.start_quick_session("demo", 10, now=now)
     assert session["status"] == "RUNNING"
-    assert datetime.fromisoformat(session["deadline_at"]) - now == timedelta(minutes=30)
+    assert datetime.fromisoformat(session["deadline_at"]) - now == timedelta(minutes=1)
     assert session["profit_target"] == 10
+
+
+@pytest.mark.parametrize(
+    ("target", "expected_seconds"),
+    [
+        (10, 60),
+        (1000, 300),
+        (10000, 900),
+        (50000, 3600),
+        (500000, 3600),
+    ],
+)
+def test_session_duration_scales_with_profit_target(session_db, target, expected_seconds):
+    session = quick_trading.start_quick_session("demo", target)
+    started = datetime.fromisoformat(session["started_at"])
+    deadline = datetime.fromisoformat(session["deadline_at"])
+    assert (deadline - started).total_seconds() == expected_seconds
 
 
 def test_one_active_session_per_account(session_db):
@@ -384,7 +401,7 @@ def test_session_clock_reports_remaining_seconds(session_db, monkeypatch):
     monkeypatch.setattr(quick_trading, "_now", lambda: fixed_now)
     session = quick_trading.start_quick_session("demo", 10, now=fixed_now)
     assert session["elapsed_seconds"] == 0
-    assert session["remaining_seconds"] == 1800
+    assert session["remaining_seconds"] == 60
 
 
 
