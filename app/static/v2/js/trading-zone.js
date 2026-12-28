@@ -508,6 +508,7 @@
                 ? `Published ${quickOpportunity.direction || "approved"} ${quickOpportunity.symbol || "Quick"} signal`
                 : quickOpportunity.reason || quickOpportunity.error || quickOpportunity.status || "No scanner detail")
             : "Waiting for first broker Quick processing cycle";
+        const quickExecutionBlockers = quickRuntimeSession?.entry_gate_blockers || [];
         const quickExecutionBlocker = quickRuntimeSession?.execution_blocker ||
             (activeResult.entry_gate_ready === true ? null : "ENTRY_GATE_NOT_READY");
         const sessionPanel = displaySession ? `
@@ -529,7 +530,10 @@
                 ${displaySession.execution_mode === "BROKER_EXECUTION" ? `
                     <div class="kitt-quick-runtime">
                         <strong>Broker Quick execution monitor</strong>
-                        <p>Entry gate: ${activeResult.entry_gate_ready === true ? "READY" : "BLOCKED"} · Terminal: ${activeResult.terminal_ready === true ? "READY" : "NOT READY"} · ${escapeHTML(quickExecutionBlocker || "No current blocker")}</p>
+                        <p>Entry gate: ${activeResult.entry_gate_ready === true ? "READY" : "BLOCKED"} · Position-management terminal: ${activeResult.terminal_ready === true ? "READY" : "NOT READY"}</p>
+                        <p>Demo entry switch: ${quickRuntimeSession ? (quickRuntimeSession.demo_entry_armed === true ? "ARMED" : "NOT ARMED") : (activeResult.demo_entry_armed === true ? "ARMED" : "NOT REPORTED")}</p>
+                        <p>Execution blocker: ${escapeHTML(quickExecutionBlocker || "None")}</p>
+                        ${quickExecutionBlockers.length ? `<ul>${quickExecutionBlockers.map(item => `<li>${escapeHTML(item)}</li>`).join("")}</ul>` : ""}
                         <p>Scanner: ${escapeHTML(quickScanSummary)}</p>
                         <p>Signals queued: ${quickEntryCommands.length} · Entry rejections: ${quickEntryRejections.length} · Acknowledged signals: ${Number(quickRuntimeSession?.entry_candidates_seen || 0)}</p>
                         ${quickEntryRejections.length ? `<ul>${quickEntryRejections.slice(0, 3).map(item => `<li>${escapeHTML(item.reason || "Entry rejected")}</li>`).join("")}</ul>` : ""}
