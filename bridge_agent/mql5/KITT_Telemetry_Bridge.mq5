@@ -1358,8 +1358,8 @@ bool SendQuickQuoteTick()
    g_nonce_counter++;
    string nonce = IntegerToString(timestamp) + "-" +
       IntegerToString((long)GetTickCount64()) + "-" + IntegerToString(g_nonce_counter);
-   string canonical = IntegerToString(timestamp) + "\\n" + nonce + "\\nPOST\\n" +
-      g_quote_tick_path + "\\n" + payload;
+   string canonical = IntegerToString(timestamp) + "\n" + nonce + "\nPOST\n" +
+      g_quote_tick_path + "\n" + payload;
    string signature = "";
    if(!HmacSha256("", canonical, signature))
       return false;
@@ -1371,10 +1371,10 @@ bool SendQuickQuoteTick()
    ArrayResize(request_body, copied - 1);
    char response_body[];
    string response_headers;
-   string headers = "Content-Type: application/json\\r\\n" +
-      "X-KITT-Timestamp: " + IntegerToString(timestamp) + "\\r\\n" +
-      "X-KITT-Nonce: " + nonce + "\\r\\n" +
-      "X-KITT-Signature: " + signature + "\\r\\n";
+   string headers = "Content-Type: application/json\r\n" +
+      "X-KITT-Timestamp: " + IntegerToString(timestamp) + "\r\n" +
+      "X-KITT-Nonce: " + nonce + "\r\n" +
+      "X-KITT-Signature: " + signature + "\r\n";
    ResetLastError();
    int timeout_ms = (int)MathMax(1000, MathMin(HttpTimeoutMilliseconds, 2000));
    int status = WebRequest("POST", g_api_url + g_quote_tick_path, headers,
