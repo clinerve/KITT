@@ -68,6 +68,13 @@ def test_quick_scanner_detects_retested_support_with_rejection_and_break():
     assert result["risk_assessment"]["execution_enabled"] is False
     assert "LIQUIDITY_SWEEP_RECLAIM" in result["setup"]["confluences"]
     assert result["setup"]["m5_bias"] == "NEUTRAL"
+    repeated = scan_quick_opportunity(
+        symbol="XAUUSD", m1_candles=m1, m5_candles=m5,
+        bid=1989.84, ask=1989.86,
+        tick_time_msc=int(now.timestamp() * 1000),
+        point=0.01, source="mt5_ea:headway:123", now=now,
+    )
+    assert repeated["setup"]["id"] == result["setup"]["id"]
     assert result["setup"]["expires_at"]
 
 
@@ -109,3 +116,31 @@ def test_quick_scanner_detects_supply_displacement_and_sell_rejection():
     assert result["setup"]["zone"]["kind"] == "SUPPLY"
     assert result["setup"]["stop_loss"] > result["setup"]["entry_price"]
     assert result["risk_assessment"]["reward_risk"] >= 1.25
+
+
+
+def test_liquidity_sweep_requires_pierce_and_reclaim():
+    from app.services.quick_opportunity_engine import _liquidity_sweep
+
+    rows = _candles(10)
+    rows[-1].update({
+        "open": 1990.0, "high": 1990.2, "low": 1989.5, "close": 1990.1,
+    })
+    assert _liquidity_sweep(rows, "BUY") is True
+    rows[-1]["close"] = 1989.6
+    assert _liquidity_sweep(rows, "BUY") is False
+
+
+def test_displacement_supply_zone_is_discarded_after_distal_boundary_breach():
+    from app.services.quick_opportunity_engine import _atr, _displacement_zones
+
+    rows = _candles(40, base=1991.0, step_seconds=300)
+    for row in rows:
+        row.update({"high": 1992.0, "low": 1990.5})
+    rows[35].update({
+        "open": 1991.0, "high": 1991.1, "low": 1988.5, "close": 1988.8,
+    })
+    for row in rows[36:]:
+        row.update({"high": 1992.2, "low": 1991.0})
+    zones = _displacement_zones(rows, _atr(rows))
+    assert not any(zone["kind"] == "SUPPLY" for zone in zones)
