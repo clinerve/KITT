@@ -1920,6 +1920,17 @@ void OnDeinit(const int reason)
 void OnTimer()
 {
    datetime now = TimeLocal();
+   bool bridge_recent = (g_last_heartbeat_success > 0 &&
+                         (now - g_last_heartbeat_success) <= 90);
+
+   // Give position management and command acknowledgement priority. These
+   // requests run before the slower account/deal heartbeat and quote update.
+   if(bridge_recent)
+      KITT_PollDemoExecution();
+
+   if(bridge_recent)
+      SendSignalPoll();
+
    bool heartbeat_due = (g_last_heartbeat_attempt == 0 ||
                          (now - g_last_heartbeat_attempt) >= HeartbeatSeconds);
    if(heartbeat_due)
@@ -1929,19 +1940,8 @@ void OnTimer()
          g_last_heartbeat_success = now;
    }
 
-   // Keep signal and execution-command polling ahead of quote telemetry.
-   // A quote POST may wait up to two seconds; it must not delay order ACKs or
-   // protective position-management commands on the one-second scheduler.
-   if(g_last_heartbeat_success > 0 &&
-      (now - g_last_heartbeat_success) <= 90)
-      SendSignalPoll();
-
-   if(g_last_heartbeat_success > 0 &&
-      (now - g_last_heartbeat_success) <= 90)
-      KITT_PollDemoExecution();
-
-   // Lightweight signed XAUUSD quote updates are independent of the
-   // heavier account/deal/candle heartbeat. At most one request per second.
+   // Signed XAUUSD quote updates are independent from full account telemetry.
+   // At most one quote POST per second; execution polling remains first.
    if(g_last_heartbeat_success > 0 &&
       (now - g_last_heartbeat_success) <= 90 &&
       (g_last_quote_tick_attempt == 0 || (now - g_last_quote_tick_attempt) >= 1))
