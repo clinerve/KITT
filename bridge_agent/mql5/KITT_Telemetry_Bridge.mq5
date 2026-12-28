@@ -1929,6 +1929,17 @@ void OnTimer()
          g_last_heartbeat_success = now;
    }
 
+   // Keep signal and execution-command polling ahead of quote telemetry.
+   // A quote POST may wait up to two seconds; it must not delay order ACKs or
+   // protective position-management commands on the one-second scheduler.
+   if(g_last_heartbeat_success > 0 &&
+      (now - g_last_heartbeat_success) <= 90)
+      SendSignalPoll();
+
+   if(g_last_heartbeat_success > 0 &&
+      (now - g_last_heartbeat_success) <= 90)
+      KITT_PollDemoExecution();
+
    // Lightweight signed XAUUSD quote updates are independent of the
    // heavier account/deal/candle heartbeat. At most one request per second.
    if(g_last_heartbeat_success > 0 &&
@@ -1938,15 +1949,6 @@ void OnTimer()
       g_last_quote_tick_attempt = now;
       SendQuickQuoteTick();
    }
-
-   // Poll independently at a short interval; never use a stale terminal session.
-   if(g_last_heartbeat_success > 0 &&
-      (now - g_last_heartbeat_success) <= 90)
-      SendSignalPoll();
-
-   if(g_last_heartbeat_success > 0 &&
-      (now - g_last_heartbeat_success) <= 90)
-      KITT_PollDemoExecution();
 }
 
 void OnTick()
