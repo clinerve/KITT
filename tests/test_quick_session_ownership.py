@@ -887,3 +887,66 @@ def test_quick_session_schema_migrates_legacy_broker_sessions_without_losing_row
         assert "BROKER_EXECUTION" in schema
         assert "BROKER_MONITOR_ONLY" not in schema
 
+
+
+
+def test_process_quick_broker_session_selects_only_quick_owned_candidates(isolated_db, monkeypatch):
+    from datetime import timedelta
+
+    session_id = _dependencies(monkeypatch)
+    session = {
+        "id": session_id, "status": "RUNNING",
+        "execution_mode": "BROKER_EXECUTION",
+    }
+    ownership_record = {
+        "profile_id": "default", "broker": "HEADWAY",
+        "broker_account_id": "6475712", "server_name": "Headway-Demo",
+    }
+    monkeypatch.setattr(ownership, "get_quick_session", lambda requested: session)
+    monkeypatch.setattr(
+        ownership, "reconcile_quick_session_pnl",
+        lambda requested: {"session": session, "net_session_pnl": 0.0},
+    )
+    monkeypatch.setattr(
+        ownership, "get_quick_session_ownership",
+        lambda requested: ownership_record,
+    )
+    monkeypatch.setattr(ownership, "_execution_terminal", lambda *args: True)
+
+    now = datetime.now(timezone.utc)
+    expires = (now + timedelta(minutes=2)).isoformat()
+    with ownership.get_connection() as db:
+        db.execute("""
+            CREATE TABLE live_bridge_signals (
+                signal_id TEXT PRIMARY KEY, profile_id TEXT, broker TEXT,
+                account_id TEXT, owner_strategy TEXT, state TEXT,
+                expires_at TEXT, created_at TEXT
+            )
+        """)
+        # More than the processor's ten-row batch of Long signals must not
+        # starve a valid Quick candidate from the same broker account.
+        for index in range(10):
+            db.execute("""
+                INSERT INTO live_bridge_signals VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+            """, (
+                f"long-{index}", "default", "HEADWAY", "6475712",
+                "LONG", "ACKNOWLEDGED", expires, now.isoformat(),
+            ))
+        db.execute("""
+            INSERT INTO live_bridge_signals VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+        """, (
+            "quick-1", "default", "HEADWAY", "6475712",
+            "QUICK", "ACKNOWLEDGED", expires, now.isoformat(),
+        ))
+
+    queued = []
+    monkeypatch.setattr(
+        ownership, "queue_quick_session_entry",
+        lambda profile_id, requested_session, signal_id: (
+            queued.append(signal_id) or {"signal_id": signal_id}
+        ),
+    )
+    result = ownership.process_quick_broker_session(session_id)
+
+    assert queued == ["quick-1"]
+    assert [item["signal_id"] for item in result["entry_commands"]] == ["quick-1"]
