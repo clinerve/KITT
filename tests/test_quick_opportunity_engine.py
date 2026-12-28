@@ -23,7 +23,7 @@ def test_quick_scanner_requires_fresh_quote():
     m5 = _candles(40, step_seconds=300)
     result = scan_quick_opportunity(
         symbol="XAUUSD", m1_candles=m1, m5_candles=m5,
-        bid=1990.0, ask=1990.02,
+        bid=1989.94, ask=1989.96,
         tick_time_msc=int((now - timedelta(seconds=10)).timestamp() * 1000),
         point=0.01, source="mt5_ea:headway:123", now=now,
     )
@@ -46,12 +46,14 @@ def test_quick_scanner_rejects_unclosed_candles():
 
 def test_quick_scanner_detects_retested_support_with_rejection_and_break():
     now = datetime(2026, 12, 28, 10, 40, tzinfo=timezone.utc)
-    m5 = _candles(40, step_seconds=300)
+    m5 = _candles(40, base=1991.0, step_seconds=300)
+    for row in m5:
+        row.update({"high": 1992.0, "low": 1990.5})
     for index in (8, 20, 32):
-        m5[index]["low"] = 1989.0
+        m5[index]["low"] = 1989.8
     m1 = _candles(30)
-    m1[-2].update({"open": 1989.9, "high": 1990.2, "low": 1989.8, "close": 1990.0})
-    m1[-1].update({"open": 1990.1, "high": 1990.7, "low": 1989.42, "close": 1990.5})
+    m1[-2].update({"open": 1989.8, "high": 1989.95, "low": 1989.7, "close": 1989.9})
+    m1[-1].update({"open": 1989.9, "high": 1990.1, "low": 1989.66, "close": 1990.0})
     result = scan_quick_opportunity(
         symbol="XAUUSD", m1_candles=m1, m5_candles=m5,
         bid=1990.0, ask=1990.02,
@@ -69,10 +71,11 @@ def test_quick_scanner_detects_retested_support_with_rejection_and_break():
 
 def test_quick_scanner_is_fail_closed_when_spread_is_excessive():
     now = datetime(2026, 12, 28, 10, 40, tzinfo=timezone.utc)
-    with pytest.raises(ValueError):
-        scan_quick_opportunity(
-            symbol="XAUUSD", m1_candles=_candles(30), m5_candles=_candles(40, step_seconds=300),
-            bid=1990.0, ask=1992.0,
-            tick_time_msc=int(now.timestamp() * 1000),
-            point=0.01, source="mt5_ea:headway:123", now=now,
-        )
+    result = scan_quick_opportunity(
+        symbol="XAUUSD", m1_candles=_candles(30), m5_candles=_candles(40, step_seconds=300),
+        bid=1990.0, ask=1992.0,
+        tick_time_msc=int(now.timestamp() * 1000),
+        point=0.01, source="mt5_ea:headway:123", now=now,
+    )
+    assert result["status"] == "held"
+    assert result["reason"] == "SPREAD_TOO_WIDE"
