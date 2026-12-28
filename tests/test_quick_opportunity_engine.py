@@ -52,7 +52,7 @@ def test_quick_scanner_detects_retested_support_with_rejection_and_break():
     for index in (8, 20, 32):
         m5[index]["low"] = 1989.8
     m1 = _candles(30)
-    m1[-2].update({"open": 1989.8, "high": 1989.95, "low": 1989.7, "close": 1989.9})
+    m1[-2].update({"open": 1989.8, "high": 1989.95, "low": 1989.75, "close": 1989.9})
     m1[-1].update({"open": 1989.9, "high": 1990.1, "low": 1989.70, "close": 1990.0})
     result = scan_quick_opportunity(
         symbol="XAUUSD", m1_candles=m1, m5_candles=m5,
@@ -66,6 +66,8 @@ def test_quick_scanner_detects_retested_support_with_rejection_and_break():
     assert result["setup"]["stop_loss"] < result["setup"]["entry_price"]
     assert result["risk_assessment"]["reward_risk"] >= 1.25
     assert result["risk_assessment"]["execution_enabled"] is False
+    assert "LIQUIDITY_SWEEP_RECLAIM" in result["setup"]["confluences"]
+    assert result["setup"]["m5_bias"] == "NEUTRAL"
     assert result["setup"]["expires_at"]
 
 
