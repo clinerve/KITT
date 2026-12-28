@@ -622,3 +622,15 @@ def test_mql5_stop_recovery_replaces_only_missing_or_wrong_side_stops():
     assert 'new_sl<=tick.ask' in modify
     assert 'tick.bid-new_sl<distance' in modify
     assert 'new_sl-tick.ask<distance' in modify
+
+
+def test_mql5_timer_prioritizes_position_management_before_slow_telemetry():
+    source = SOURCE.read_text(encoding="utf-8")
+    timer = source[source.index("void OnTimer()"):source.index("void OnTick()")]
+    command_poll = timer.index("KITT_PollDemoExecution();")
+    signal_poll = timer.index("SendSignalPoll();")
+    heartbeat = timer.index("SendHeartbeat()")
+    quote_tick = timer.index("SendQuickQuoteTick();")
+    assert command_poll < signal_poll < heartbeat < quote_tick
+    assert "EventSetTimer(1);" in source
+    assert "g_quote_tick_path = \"/live-api/profiles/\" + ProfileId + \"/bridge/quote\";" in source
