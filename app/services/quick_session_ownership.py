@@ -395,6 +395,18 @@ def process_quick_broker_session(session_id: str) -> dict[str, Any]:
     binding = get_profile_broker(ownership["profile_id"])
     bridge = get_bridge_status(ownership["profile_id"])
     entry_authorized = BROKER_COMMANDS_ENABLED and _execution_terminal(ownership["profile_id"], binding, bridge)
+    quick_opportunity: dict[str, Any] = {"status": "held", "reason": "QUICK_SCANNER_NOT_RUN"}
+    try:
+        from app.services.quick_opportunity_pipeline import scan_and_publish_quick_opportunity
+        quick_opportunity = scan_and_publish_quick_opportunity(
+            ownership["profile_id"], symbol="XAUUSD",
+        )
+    except Exception as opportunity_error:
+        # Opportunity discovery must not interrupt independent position
+        # reconciliation or the guarded closure lifecycle.
+        quick_opportunity = {
+            "status": "error", "error": str(opportunity_error)[:240],
+        }
     now_iso = datetime.now(timezone.utc).isoformat()
     with get_connection() as db:
         candidates = db.execute("""
@@ -419,6 +431,7 @@ def process_quick_broker_session(session_id: str) -> dict[str, Any]:
     return {
         "status": "running", "session": session,
         "reconciliation": reconciliation, "close_commands": [],
+        "quick_opportunity": quick_opportunity,
         "entry_commands": entry_commands,
         "order_submission_enabled": entry_authorized,
         "position_closure_enabled": bool(BROKER_COMMANDS_ENABLED),
