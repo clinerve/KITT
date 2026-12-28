@@ -11,7 +11,31 @@ from app.db.database import get_connection
 
 MIN_PROFIT_TARGET_USD = 10.0
 MAX_PROFIT_TARGET_USD = 500_000.0
-MAX_SESSION_SECONDS = 30 * 60
+MAX_SESSION_SECONDS = 60 * 60
+MIN_SESSION_SECONDS = 60
+
+
+def calculate_quick_session_duration_seconds(profit_target_usd: float) -> int:
+    """Scale the maximum session window across the agreed profit-target tiers.
+
+    $10 -> 1 min; $1,000 -> 5 min; $10,000 -> 15 min;
+    $50,000-$500,000 -> 60 min. Interpolate linearly between tiers.
+    """
+    target = float(profit_target_usd)
+    if not math.isfinite(target) or not MIN_PROFIT_TARGET_USD <= target <= MAX_PROFIT_TARGET_USD:
+        raise ValueError("Profit target must be between $10 and $500,000.")
+    tiers = (
+        (10.0, 60.0),
+        (1_000.0, 5 * 60.0),
+        (10_000.0, 15 * 60.0),
+        (50_000.0, 60 * 60.0),
+        (500_000.0, 60 * 60.0),
+    )
+    for (lower_target, lower_seconds), (upper_target, upper_seconds) in zip(tiers, tiers[1:]):
+        if target <= upper_target:
+            fraction = (target - lower_target) / (upper_target - lower_target)
+            return int(round(lower_seconds + fraction * (upper_seconds - lower_seconds)))
+    return MAX_SESSION_SECONDS
 ACTIVE_STATUSES = frozenset({"RUNNING", "CLOSING"})
 
 
@@ -206,7 +230,8 @@ def start_quick_session(
         raise ValueError("Quick Trading execution mode must be VIRTUAL_DEMO or BROKER_EXECUTION.")
     started = now or _now()
     timestamp = _iso(started)
-    deadline = started.astimezone(timezone.utc) + timedelta(seconds=MAX_SESSION_SECONDS)
+    session_duration_seconds = calculate_quick_session_duration_seconds(target)
+    deadline = started.astimezone(timezone.utc) + timedelta(seconds=session_duration_seconds)
     session_id = str(uuid.uuid4())
     expire_quick_sessions(now=started)
     initialise_quick_session_schema()
