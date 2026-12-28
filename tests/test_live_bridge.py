@@ -1348,12 +1348,11 @@ def test_authenticated_quote_tick_updates_live_bridge_quote_without_heartbeat():
     initialise_broker_profile_schema()
     initialise_live_bridge_schema()
     try:
-        bind_profile_broker(profile_id, "HEADWAY", "quote-account-001", server_name="Headway-Demo")
-        with get_connection() as db:
-            db.execute(
-                "UPDATE live_broker_profiles SET terminal_id=? WHERE profile_id=?",
-                (terminal_id, profile_id),
-            )
+        bind_profile_broker(
+            profile_id, "HEADWAY", "quote-account-001",
+            server_name="Headway-Demo", terminal_id=terminal_id,
+            account_trade_mode="DEMO",
+        )
         now_ms = int(time.time() * 1000)
         heartbeat = BridgeHeartbeatRequest(
             broker="HEADWAY", account_id="quote-account-001",
