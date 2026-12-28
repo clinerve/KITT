@@ -280,11 +280,26 @@ def sync_mt5_candle_batches(
                     "error": str(scan_error)[:300],
                 }
 
+            # Quick has its own M1 price-action pipeline. It is deliberately
+            # outside the Research/Long scan and is invoked only on fresh
+            # XAUUSD M1 candle batches.
+            quick_opportunity: dict[str, Any] = {"status": "not_applicable"}
+            if profile_id and symbol == "XAUUSD" and timeframe == "M1":
+                try:
+                    from app.services.quick_opportunity_pipeline import scan_and_publish_quick_opportunity
+                    quick_opportunity = scan_and_publish_quick_opportunity(profile_id, symbol=symbol)
+                except Exception as quick_error:
+                    quick_opportunity = {
+                        "status": "error",
+                        "error": str(quick_error)[:300],
+                    }
+
             results.append({
                 "symbol": symbol,
                 "timeframe": timeframe,
                 "status": "warning" if quality["warnings"] else "healthy",
                 "research_scan": research_scan,
+                "quick_opportunity": quick_opportunity,
                 "demo_runtime": demo_runtime,
                 "received": len(candles),
                 "quality": quality,
