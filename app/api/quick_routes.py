@@ -32,47 +32,55 @@ router = APIRouter(prefix="/quick-api", tags=["Quick Trading"])
 def _broker_execution_capabilities(
     session: dict | None, profile_id: str | None = None,
 ) -> dict:
-    """Report broker execution readiness from the current session and authenticated terminal."""
+    """Report terminal readiness separately from session-authorized execution."""
     disabled = {
         "execution_enabled": False,
         "order_submission_enabled": False,
         "position_closure_enabled": False,
         "broker_commands_enabled": bool(BROKER_COMMANDS_ENABLED),
+        "terminal_ready": False,
+        "entry_gate_ready": False,
         "demo_entry_armed": False,
         "live_quick_execution_armed": False,
     }
-    if not session or session.get("execution_mode") != "BROKER_EXECUTION":
-        return disabled
-    if not profile_id:
+    if not profile_id and session:
         ownership = get_quick_session_ownership(str(session.get("id") or ""))
         profile_id = str((ownership or {}).get("profile_id") or "")
-    if not profile_id or not BROKER_COMMANDS_ENABLED:
+    if not profile_id:
         return disabled
     try:
         binding = get_profile_broker(profile_id)
         bridge = get_bridge_status(profile_id)
         management_ready = _position_management_terminal(profile_id, binding, bridge)
-        entry_ready = (
-            session.get("status") == "RUNNING"
-            and _execution_terminal(profile_id, binding, bridge)
-        )
+        entry_gate_ready = _execution_terminal(profile_id, binding, bridge)
         live_permission = (
             read_live_quick_execution_permission(profile_id, binding=binding, bridge=bridge)
             if bridge.get("account_trade_mode") == "REAL" else {"armed": False}
         )
     except (ValueError, KeyError, TypeError):
         return disabled
-    order_enabled = bool(entry_ready)
-    closure_enabled = bool(management_ready and session.get("status") in {"RUNNING", "CLOSING"})
+
+    has_broker_session = bool(
+        session and session.get("execution_mode") == "BROKER_EXECUTION"
+    )
+    session_running = bool(has_broker_session and session.get("status") == "RUNNING")
+    order_enabled = bool(
+        BROKER_COMMANDS_ENABLED and session_running and entry_gate_ready
+    )
+    closure_enabled = bool(
+        BROKER_COMMANDS_ENABLED and has_broker_session and management_ready
+        and session.get("status") in {"RUNNING", "CLOSING"}
+    )
     return {
         "execution_enabled": order_enabled,
         "order_submission_enabled": order_enabled,
         "position_closure_enabled": closure_enabled,
         "broker_commands_enabled": bool(BROKER_COMMANDS_ENABLED),
+        "terminal_ready": bool(management_ready),
+        "entry_gate_ready": bool(entry_gate_ready),
         "demo_entry_armed": bridge.get("demo_entry_armed") is True,
         "live_quick_execution_armed": live_permission.get("armed") is True,
     }
-
 
 
 class QuickSessionStartRequest(BaseModel):
