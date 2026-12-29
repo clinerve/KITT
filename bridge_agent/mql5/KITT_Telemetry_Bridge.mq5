@@ -1342,6 +1342,22 @@ bool SendQuickQuoteTick()
       tick.time_msc <= g_last_quote_tick_msc)
       return false;
 
+   datetime m1_bar_time = iTime(XauUsdSymbol, PERIOD_M1, 0);
+   double m1_open = iOpen(XauUsdSymbol, PERIOD_M1, 0);
+   double m1_high = iHigh(XauUsdSymbol, PERIOD_M1, 0);
+   double m1_low = iLow(XauUsdSymbol, PERIOD_M1, 0);
+   double m1_close = iClose(XauUsdSymbol, PERIOD_M1, 0);
+   if(m1_bar_time <= 0 || g_server_utc_offset_seconds <= 0 ||
+      !IsFinitePositive(m1_open) || !IsFinitePositive(m1_high) ||
+      !IsFinitePositive(m1_low) || !IsFinitePositive(m1_close) ||
+      m1_high < MathMax(MathMax(m1_open, m1_close), m1_low) ||
+      m1_low > MathMin(m1_open, m1_close))
+      return false;
+   long m1_candle_time_msc = ((long)m1_bar_time - g_server_utc_offset_seconds) * 1000;
+   if(m1_candle_time_msc <= 0 || m1_candle_time_msc > tick.time_msc ||
+      tick.time_msc - m1_candle_time_msc > 62000)
+      return false;
+
    string terminal_id = KITT_TerminalInstanceId();
    string account_id = IntegerToString(AccountInfoInteger(ACCOUNT_LOGIN));
    string server_name = AccountInfoString(ACCOUNT_SERVER);
@@ -1352,7 +1368,12 @@ bool SendQuickQuoteTick()
       "\",\"symbol\":\"XAUUSD\",\"broker_symbol\":\"" +
       JsonEscape(XauUsdSymbol) + "\",\"bid\":" + DoubleToString(tick.bid, 10) +
       ",\"ask\":" + DoubleToString(tick.ask, 10) +
-      ",\"tick_time_msc\":" + IntegerToString(tick.time_msc) + "}";
+      ",\"tick_time_msc\":" + IntegerToString(tick.time_msc) +
+      ",\"m1_candle_time_msc\":" + IntegerToString(m1_candle_time_msc) +
+      ",\"m1_open\":" + DoubleToString(m1_open, 10) +
+      ",\"m1_high\":" + DoubleToString(m1_high, 10) +
+      ",\"m1_low\":" + DoubleToString(m1_low, 10) +
+      ",\"m1_close\":" + DoubleToString(m1_close, 10) + "}";
 
    long timestamp = (long)TimeGMT();
    g_nonce_counter++;
