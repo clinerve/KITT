@@ -371,11 +371,12 @@ def test_active_quick_session_manager_requires_explicit_positions_snapshot(
             **original(profile_id), "positions_snapshot_present": False,
         },
     )
-    result = quick_position_management.process_quick_session_position_exits(
-        session["id"], opportunity=None,
-    )
-    assert result["status"] == "blocked"
-    assert "complete MT5 broker snapshot" in result["error"]
+    with pytest.raises(
+        ValueError, match="fresh authenticated complete MT5 broker snapshot"
+    ):
+        quick_position_management.process_quick_session_position_exits(
+            session["id"], opportunity=None,
+        )
 
 
 def test_active_quick_session_manager_blocks_exit_without_cost_estimate_samples(
