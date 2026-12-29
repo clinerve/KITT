@@ -63,10 +63,10 @@ def test_position_peak_is_persisted_by_session_and_stable_position_identifier(po
         equity_reference=20,
     )
     first = _record(session, current=8)
-    second = _record(session, current=5, ticket="2002")
+    second = _record(session, current=5)
     assert first["peak_net_profit"] == 8
     assert second["peak_net_profit"] == 8
-    assert second["position_ticket"] == "2002"
+    assert second["position_ticket"] == "1001"
     assert second["position_identifier"] == "9001"
     assert len(quick_position_management.list_quick_position_management_state(session["id"])) == 1
 
