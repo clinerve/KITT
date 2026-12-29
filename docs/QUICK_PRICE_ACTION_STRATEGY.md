@@ -49,7 +49,7 @@ Lot size must be recalculated from current equity and free margin, broker tick-v
 ## Execution boundary during validation
 
 - Quick signal generation and strategy evaluation are separate from broker order submission.
-- `QUICK_ENTRY_SUBMISSION_ENABLED` is false in this validation branch.
+- `BROKER_ORDER_SUBMISSION_ENABLED` and `QUICK_ENTRY_SUBMISSION_ENABLED` are both false in this validation branch. Quick and Long entry creation/delivery are blocked; position-management commands remain available.
 - Position-management capability is kept separate from entry permission.
 - No live permission is armed and no broker order is submitted by this work.
 - The broker queue remains protected by authenticated account identity, session ownership, MT5 acknowledgement, broker volume/margin checks and account-wide exposure controls.
