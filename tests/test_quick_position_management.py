@@ -58,7 +58,7 @@ def position_state_db(tmp_path, monkeypatch):
                 *[
                     {
                         "ticket": str(500 + index), "position_id": str(9001 + index),
-                        "symbol": "XAUUSD", "profit": 0.0, "commission": 0.0,
+                        "symbol": "XAUUSD", "direction": "BUY", "profit": 0.0, "commission": 0.0,
                         "swap": 0.0, "fee": 0.0, "volume": 0.01,
                         "entry": "OUT", "magic": 12345,
                         "comment": f"KQTEST:calibration-{index}",
@@ -101,13 +101,13 @@ def _history_fixture(*, truncated=False):
         "deal_count": 2,
         "deals": [
             {
-                "ticket": "501", "position_id": "9001", "symbol": "XAUUSD",
+                "ticket": "501", "position_id": "9001", "symbol": "XAUUSD", "direction": "BUY",
                 "profit": 0.0, "commission": -0.5, "swap": 0.0, "fee": -0.1,
                 "volume": 0.01, "entry": "IN",
                 "magic": 12345, "comment": "KQTEST:entry", "time_msc": 1798552801000,
             },
             {
-                "ticket": "502", "position_id": "9001", "symbol": "XAUUSD",
+                "ticket": "502", "position_id": "9001", "symbol": "XAUUSD", "direction": "BUY",
                 "profit": 3.0, "commission": -0.25, "swap": -0.05, "fee": -0.1,
                 "volume": 0.005, "entry": "OUT",
                 "magic": 12345, "comment": "KQTEST:partial-close", "time_msc": 1798552810000,
@@ -250,7 +250,7 @@ def test_position_observation_requires_a_verified_exit_cost_estimate(position_st
         lambda *args, **kwargs: {
             "connected": True, "deal_history_truncated": False, "deal_count": 1,
             "deals": [{
-                "ticket": "500", "position_id": "9001", "symbol": "XAUUSD",
+                "ticket": "500", "position_id": "9001", "symbol": "XAUUSD", "direction": "BUY",
                 "profit": 0.0, "commission": 0.0, "swap": 0.0, "fee": 0.0,
                 "volume": 0.01, "entry": "IN", "magic": 12345,
                 "comment": "KQTEST:entry", "time_msc": 1798552801000,
@@ -353,7 +353,7 @@ def test_active_quick_session_manager_blocks_exit_without_cost_estimate_samples(
         lambda *args, **kwargs: {
             "connected": True, "deal_history_truncated": False, "deal_count": 1,
             "deals": [{
-                "ticket": "500", "position_id": "9001", "symbol": "XAUUSD",
+                "ticket": "500", "position_id": "9001", "symbol": "XAUUSD", "direction": "BUY",
                 "profit": 0.0, "commission": 0.0, "swap": 0.0, "fee": 0.0,
                 "volume": 0.01, "entry": "IN", "magic": 12345,
                 "comment": "KQTEST:entry", "time_msc": 1798552801000,
@@ -398,25 +398,25 @@ def test_exit_costs_can_use_complete_audited_history_from_prior_quick_sessions(
         "deal_count": 4,
         "deals": [
             {
-                "ticket": "601", "position_id": "9001", "symbol": "XAUUSD",
+                "ticket": "601", "position_id": "9001", "symbol": "XAUUSD", "direction": "BUY",
                 "profit": 0.0, "commission": -0.2, "swap": 0.0, "fee": 0.0,
                 "volume": 0.01, "entry": "IN", "magic": 12345,
                 "comment": "KQTEST:entry", "time_msc": 1798552801000,
             },
             {
-                "ticket": "701", "position_id": "8001", "symbol": "XAUUSD",
+                "ticket": "701", "position_id": "8001", "symbol": "XAUUSD", "direction": "BUY",
                 "profit": 0.0, "commission": -0.1, "swap": 0.0, "fee": 0.0,
                 "volume": 0.01, "entry": "OUT", "magic": 67890,
                 "comment": "KQOLD:exit-1", "time_msc": 1798000000000,
             },
             {
-                "ticket": "702", "position_id": "8002", "symbol": "XAUUSD",
+                "ticket": "702", "position_id": "8002", "symbol": "XAUUSD", "direction": "BUY",
                 "profit": 0.0, "commission": -0.2, "swap": 0.0, "fee": 0.0,
                 "volume": 0.02, "entry": "OUT", "magic": 67890,
                 "comment": "KQOLD:exit-2", "time_msc": 1798000001000,
             },
             {
-                "ticket": "703", "position_id": "8003", "symbol": "XAUUSD",
+                "ticket": "703", "position_id": "8003", "symbol": "XAUUSD", "direction": "BUY",
                 "profit": 0.0, "commission": -0.3, "swap": 0.0, "fee": 0.0,
                 "volume": 0.03, "entry": "OUT", "magic": 67890,
                 "comment": "KQOLD:exit-3", "time_msc": 1798000002000,
@@ -458,7 +458,7 @@ def test_incomplete_audit_history_cannot_supply_prior_session_exit_cost_samples(
         "deal_count": 4,
         "deals": [
             {
-                "ticket": "601", "position_id": "9001", "symbol": "XAUUSD",
+                "ticket": "601", "position_id": "9001", "symbol": "XAUUSD", "direction": "BUY",
                 "profit": 0.0, "commission": 0.0, "swap": 0.0, "fee": 0.0,
                 "volume": 0.01, "entry": "IN", "magic": 12345,
                 "comment": "KQTEST:entry", "time_msc": 1798552801000,
@@ -466,7 +466,7 @@ def test_incomplete_audit_history_cannot_supply_prior_session_exit_cost_samples(
             *[
                 {
                     "ticket": str(700 + index), "position_id": str(8000 + index),
-                    "symbol": "XAUUSD", "profit": 0.0, "commission": -0.1,
+                    "symbol": "XAUUSD", "direction": "BUY", "profit": 0.0, "commission": -0.1,
                     "swap": 0.0, "fee": 0.0, "volume": 0.01, "entry": "OUT",
                     "magic": 67890, "comment": f"KQOLD:exit-{index}",
                     "time_msc": 1798000000000 + index,
