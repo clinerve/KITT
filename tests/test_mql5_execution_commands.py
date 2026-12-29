@@ -363,11 +363,65 @@ def test_demo_position_management_queues_tightening_stop_and_partial_close(comma
     )
     assert closed["command_type"] == "CLOSE"
     assert closed["requested_volume"] == pytest.approx(0.10)
+    assert closed["state"] == "QUEUED"
+    with command_db() as db:
+        rows = db.execute("""
+            SELECT command_type, state, result_json FROM mt5_execution_commands
+            ORDER BY created_at
+        """).fetchall()
+    assert [(row["command_type"], row["state"]) for row in rows] == [
+        ("MODIFY", "EXPIRED"), ("CLOSE", "QUEUED"),
+    ]
+    assert "Superseded by a higher-priority position CLOSE" in rows[0]["result_json"]
     delivered = commands.poll_demo_execution_commands("profile-a", terminal_id="terminal-a", limit=5)
-    by_type = {item["command_type"]: item for item in delivered["commands"]}
+    assert [item["command_type"] for item in delivered["commands"]] == ["CLOSE"]
+    assert delivered["commands"][0]["close_volume"] == pytest.approx(0.10)
+
+
+def test_delivered_position_modify_blocks_conflicting_close_until_reconciled(
+    command_db, demo_account, monkeypatch,
+):
+    original = commands.get_bridge_status
+    monkeypatch.setattr(commands, "get_bridge_status", lambda profile_id: {
+        **original(profile_id),
+        "positions": [{
+            "ticket": "90001", "position_id": "90001", "symbol": "EURUSD", "direction": "BUY",
+            "volume": 0.25, "price_open": 1.1000, "price_current": 1.1010,
+            "stop_loss": 1.0990, "take_profit": 1.1030, "magic": 123456,
+            "comment": "KITT:abcdef0123456789",
+        }],
+    })
+    commands.queue_demo_position_management(
+        "profile-a", action="MODIFY", position_ticket="90001", stop_loss=1.1005,
+    )
+    delivered = commands.poll_demo_execution_commands("profile-a", terminal_id="terminal-a", limit=5)
     assert delivered["commands"][0]["command_type"] == "MODIFY"
-    assert by_type["MODIFY"]["position_ticket"] == "90001"
-    assert by_type["CLOSE"]["close_volume"] == pytest.approx(0.10)
+    with pytest.raises(ValueError, match="unresolved MODIFY command"):
+        commands.queue_demo_position_management(
+            "profile-a", action="CLOSE", position_ticket="90001", close_volume=0.10,
+        )
+
+
+def test_pending_position_close_blocks_new_stop_modification(
+    command_db, demo_account, monkeypatch,
+):
+    original = commands.get_bridge_status
+    monkeypatch.setattr(commands, "get_bridge_status", lambda profile_id: {
+        **original(profile_id),
+        "positions": [{
+            "ticket": "90001", "position_id": "90001", "symbol": "EURUSD", "direction": "BUY",
+            "volume": 0.25, "price_open": 1.1000, "price_current": 1.1010,
+            "stop_loss": 1.0990, "take_profit": 1.1030, "magic": 123456,
+            "comment": "KITT:abcdef0123456789",
+        }],
+    })
+    commands.queue_demo_position_management(
+        "profile-a", action="CLOSE", position_ticket="90001", close_volume=0.10,
+    )
+    with pytest.raises(ValueError, match="pending CLOSE command"):
+        commands.queue_demo_position_management(
+            "profile-a", action="MODIFY", position_ticket="90001", stop_loss=1.1005,
+        )
 
 
 def test_demo_position_management_refuses_looser_stop_and_oversized_close(command_db, demo_account, monkeypatch):
