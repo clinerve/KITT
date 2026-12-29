@@ -735,8 +735,6 @@ def poll_demo_execution_commands(profile_id: str, *, terminal_id: str, limit: in
     if not _position_management_terminal(profile_id, binding, bridge):
         raise ValueError("A matching authenticated DEMO or REAL MT5 terminal is required for command polling.")
     broker_entry_authorized = _execution_terminal(profile_id, binding, bridge)
-    live_armed = broker_entry_authorized
-    is_live = bridge.get("account_trade_mode") == "REAL"
     try:
         from app.services.long_trading_ownership import (
             read_live_long_execution_permission, read_long_trading_activation,
@@ -942,7 +940,7 @@ def poll_demo_execution_commands(profile_id: str, *, terminal_id: str, limit: in
         "position_management_enabled": True,
         "order_submission_enabled": (
             BROKER_ORDER_SUBMISSION_ENABLED
-            and (broker_entry_authorized or (is_live and live_long_armed))
+            and (broker_entry_authorized or long_entry_authorized)
         ),
         "broker_order_submission_enabled": BROKER_ORDER_SUBMISSION_ENABLED and broker_entry_authorized,
         "broker_entry_armed": broker_entry_authorized,
