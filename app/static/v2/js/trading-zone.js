@@ -288,7 +288,7 @@
             const positions = Array.isArray(bridge.positions) ? bridge.positions : [];
             const status = bridge.connected === true && bridge.authenticated === true ? "AUTHENTICATED" : "OFFLINE / STALE";
             let longPermission = { armed: false };
-            if (realLive) {
+            if (brokerDemo || realLive) {
                 try {
                     const permission = await api(liveProfilePath("long-execution/permission"), { noCache: true });
                     longPermission = permission?.permission || longPermission;
@@ -678,10 +678,7 @@
             bridge?.trading_allowed === true && bridge?.account_snapshot_usable === true &&
             String(bridge?.server || "").toLowerCase() === String(binding?.server_name || "").toLowerCase());
         const accountMode = String(bridge?.account_trade_mode || "UNKNOWN").toUpperCase();
-        const brokerEntryReady = brokerReady && (
-            (accountMode === "DEMO" && bridge?.demo_entry_armed === true) ||
-            (accountMode === "REAL" && bridge?.live_long_entry_capable === true)
-        );
+        const brokerEntryReady = brokerReady && bridge?.broker_entry_armed === true;
         const brokerLabel = binding
             ? escapeHTML(binding.broker) + " · " + escapeHTML(binding.account_id) + " · " + escapeHTML(binding.server_name)
             : "No broker account paired";
@@ -694,7 +691,7 @@
             ? "Bound · Magic " + escapeHTML(ownership.magic_number) + " · " + escapeHTML(ownership.comment_tag)
             : "Not yet bound to this MT5 account";
         let liveLongPermission = { armed: false, configured_armed: false };
-        if (realLive && brokerReady) {
+        if ((brokerDemo || realLive) && brokerReady) {
             try {
                 const permissionResult = await api(liveProfilePath("long-execution/permission"), { noCache: true });
                 liveLongPermission = permissionResult.permission || liveLongPermission;
@@ -711,12 +708,12 @@
             return `
                 <div class="kitt-zone-card">
                     <h3>KITT Live Long Trading</h3>
-                    <p>Independent MT5 Long engine. It scans approved setups and manages only positions tagged to its immutable account ownership. Quick and Long retain separate ownership and risk limits; REAL entries require their own account-bound permission.</p>
+                    <p>Independent MT5 Long engine. It scans approved setups and manages only positions tagged to its immutable account ownership. Quick and Long retain separate ownership and risk limits; broker DEMO and REAL accounts use the same execution implementation.</p>
                     <div class="kitt-current-mode">Broker account: <strong>${brokerLabel}</strong></div>
                     <div class="kitt-risk-row"><span>Terminal identity</span><strong>${brokerReady ? "Authenticated and matched" : "Not ready"}</strong></div>
                     <div class="kitt-risk-row"><span>MT5 account mode</span><strong>${escapeHTML(accountMode)}</strong></div>
-                    <div class="kitt-risk-row"><span>EA account-mode entry switch</span><strong>${accountMode === "DEMO" ? (bridge?.demo_entry_armed === true ? "DEMO ARMED" : "DEMO DISARMED") : (bridge?.live_long_entry_capable === true ? "REAL LONG SWITCH ON" : "REAL LONG SWITCH OFF")}</strong></div>
-                    ${realLive ? `<div class="kitt-risk-row"><span>REAL Long permission</span><strong>${liveLongPermission.armed ? "ARMED" : "NOT ARMED"}</strong></div>` : ""}
+                    <div class="kitt-risk-row"><span>Unified broker entry switch</span><strong>${bridge?.broker_entry_armed === true ? "ARMED" : "DISARMED"}</strong></div>
+                    ${brokerDemo || realLive ? `<div class="kitt-risk-row"><span>Long strategy permission</span><strong>${liveLongPermission.armed ? "ARMED" : "NOT ARMED"}</strong></div>` : ""}
                     <div class="kitt-risk-row"><span>Long ownership</span><strong>${ownershipLabel}</strong></div>
                     <div class="kitt-risk-row"><span>Runtime</span><strong>${runtimeLabel}</strong></div>
                     <p class="kitt-small-note">${escapeHTML(activation.reason || "New entries require a fresh authenticated MT5 heartbeat, the matching EA switch and all server-side risk gates.")}</p>
@@ -724,15 +721,15 @@
                         <button id="kittLongBind" type="button" ${brokerReady ? "" : "disabled"}>${ownership ? "Refresh Long ownership" : "Bind Long ownership"}</button>
                         <button id="kittLongActivation" type="button" ${canToggleLong ? "" : "disabled"}>${runtimeAction}</button>
                     </div>
-                    ${realLive ? (liveLongPermission.configured_armed ? `
-                        <div class="kitt-zone-actions"><button id="kittLongLiveDisarm" type="button">Disarm REAL Long entries</button></div>
+                    ${brokerDemo || realLive ? (liveLongPermission.configured_armed ? `
+                        <div class="kitt-zone-actions"><button id="kittLongLiveDisarm" type="button">Disarm Long entries</button></div>
                     ` : `
                         <div class="kitt-zone-card">
-                            <h3>REAL Long entry permission</h3>
+                            <h3>Long strategy entry permission</h3>
                             <label>Risk per position (%) <input id="kittLongLiveRisk" type="number" min="0.01" max="0.25" step="0.01" value="0.25"></label>
-                            <label><input id="kittLongLiveConfirm" type="checkbox"> I explicitly authorize Long entries on this verified REAL account.</label>
-                            <button id="kittLongLiveArm" type="button" ${bridge?.live_long_entry_capable === true ? "" : "disabled"}>Arm REAL Long entries</button>
-                            <p class="kitt-small-note">${bridge?.live_long_entry_capable === true ? "EA REAL Long switch is available." : "Enable EnableLiveLongExecution in the MT5 EA before arming this permission."}</p>
+                            <label><input id="kittLongLiveConfirm" type="checkbox"> I authorize Long entries on this authenticated broker account.</label>
+                            <button id="kittLongLiveArm" type="button" ${bridge?.broker_entry_armed === true ? "" : "disabled"}>Arm Long entries</button>
+                            <p class="kitt-small-note">${bridge?.broker_entry_armed === true ? "Unified MT5 broker-entry switch is available." : "Enable EnableBrokerOrderExecution in the MT5 EA before arming this permission."}</p>
                         </div>
                     `) : ""}
                 </div>
@@ -745,7 +742,7 @@
                         <label>Maximum aggregate Long risk (%)<input id="kittLongMaxTotalRisk" type="number" min="${Number(riskLimits.risk_percent || 0.25)}" max="1" step="0.01" value="${Number(riskLimits.max_total_risk_percent || 1)}" required></label>
                         <button type="submit" ${ownership ? "" : "disabled"}>Save Long risk limits</button>
                     </form>
-                    <p class="kitt-small-note">Risk limits are separate from execution permission. REAL Long entries require the explicit permission above; DEMO entries require the EA DEMO switch. Per-position risk remains capped at 0.25%.</p>
+                    <p class="kitt-small-note">Risk limits are separate from execution permission. Broker DEMO and REAL entries use the same unified MT5 switch and account-bound Long permission. Per-position risk remains capped at 0.25%.</p>
                 </div>
             `;
         }
