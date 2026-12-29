@@ -54,7 +54,7 @@ def record_quick_position_observation(
     volume: float,
     current_net_profit: float,
     selected_tier: str | None = None,
-    continue_beyond_d: bool = False,
+    runner_evidence: dict[str, Any] | None = None,
     protective_stop_triggered: bool = False,
     session_target_reached: bool = False,
     session_deadline_reached: bool = False,
@@ -123,7 +123,7 @@ def record_quick_position_observation(
             protective_stop_triggered=protective_stop_triggered,
             session_target_reached=session_target_reached,
             session_deadline_reached=session_deadline_reached,
-            continue_beyond_d=continue_beyond_d,
+            runner_evidence=runner_evidence,
         )
         db.execute("""
             INSERT INTO quick_position_management_state (
