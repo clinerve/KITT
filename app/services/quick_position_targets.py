@@ -1,15 +1,15 @@
-"""Equity-responsive A/B/C/D profit objectives for independent Quick positions.
+"""Direct equity-percentage A/B/C/D profit objectives for Quick positions.
 
-The caller supplies the per-position equity objective percentage. Tier
-percentages are fractions of that objective, not fractions of account equity.
-This module never changes stop-risk or lot sizing.
+Each tier is a percentage of the account equity itself. Position volume is
+independent: it converts the monetary objective into a broker price distance.
+This module does not choose lot size or alter stop-risk.
 """
 from __future__ import annotations
 
 import math
 from typing import Any
 
-TIER_FRACTIONS = {"A": 0.15, "B": 0.25, "C": 0.50, "D": 1.00}
+TIER_EQUITY_PERCENTAGES = {"A": 15.0, "B": 25.0, "C": 50.0, "D": 100.0}
 TIER_ORDER = ("A", "B", "C", "D")
 
 
@@ -29,7 +29,6 @@ def _positive(value: Any, name: str, *, allow_zero: bool = False) -> float:
 def calculate_quick_position_target_ladder(
     *,
     equity: float,
-    position_target_percent: float,
     entry_price: float,
     direction: str,
     volume: float,
@@ -37,15 +36,14 @@ def calculate_quick_position_target_ladder(
     tick_value_per_lot: float,
     estimated_round_trip_costs: float = 0.0,
 ) -> dict[str, Any]:
-    """Convert an equity-relative net objective into four broker-price targets.
+    """Convert direct equity-percentage profit objectives into broker prices.
 
-    A/B/C/D represent 15/25/50/100 percent of the position's net objective.
-    For example, if the configured position objective is 0.1% of equity,
-    D equals 0.1% of equity; D is not 100% of the account balance.
-    Costs are added back to each gross price objective.
+    A/B/C/D are 15/25/50/100 percent of account equity, respectively.
+    Volume is solely the position's broker lot size and determines the price
+    distance required to reach each monetary objective. Estimated round-trip
+    costs are added to each tier's gross price objective.
     """
     equity_value = _positive(equity, "equity")
-    target_percent = _positive(position_target_percent, "position_target_percent")
     entry = _positive(entry_price, "entry_price")
     position_volume = _positive(volume, "volume")
     tick = _positive(tick_size, "tick_size")
@@ -55,13 +53,10 @@ def calculate_quick_position_target_ladder(
     if side not in {"BUY", "SELL"}:
         raise ValueError("direction must be BUY or SELL.")
 
-    net_objective = equity_value * target_percent / 100.0
-    if not math.isfinite(net_objective) or net_objective <= 0:
-        raise ValueError("Equity-relative position objective is invalid.")
-
     ladder: dict[str, dict[str, float]] = {}
     for tier in TIER_ORDER:
-        net_target = net_objective * TIER_FRACTIONS[tier]
+        equity_percent = TIER_EQUITY_PERCENTAGES[tier]
+        net_target = equity_value * equity_percent / 100.0
         gross_target = net_target + costs
         ticks_required = gross_target / (position_volume * tick_value)
         price_distance = ticks_required * tick
@@ -69,6 +64,7 @@ def calculate_quick_position_target_ladder(
         if not math.isfinite(target_price) or target_price <= 0:
             raise ValueError("Calculated target price is invalid for this contract.")
         ladder[tier] = {
+            "equity_percent": equity_percent,
             "net_profit_objective": round(net_target, 8),
             "gross_profit_objective": round(gross_target, 8),
             "price": target_price,
@@ -76,11 +72,9 @@ def calculate_quick_position_target_ladder(
 
     return {
         "equity": equity_value,
-        "position_target_percent": target_percent,
-        "net_position_objective": round(net_objective, 8),
-        "estimated_round_trip_costs": costs,
         "direction": side,
         "volume": position_volume,
+        "estimated_round_trip_costs": costs,
         "targets": ladder,
     }
 
