@@ -123,6 +123,7 @@ def record_quick_position_observation(
             protective_stop_triggered=protective_stop_triggered,
             session_target_reached=session_target_reached,
             session_deadline_reached=session_deadline_reached,
+            position_direction=direction,
             runner_evidence=runner_evidence,
         )
         db.execute("""
