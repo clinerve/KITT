@@ -386,6 +386,31 @@ def preflight_quick_session_sizing(
 
 @router.post("/sessions/{session_id}/execute-signal")
 def execute_quick_session_signal(session_id: str, payload: QuickSessionEntryRequest):
+    # This endpoint is also callable outside the 5-second scheduler cycle.
+    # Re-run the independent position manager here so direct signal requests
+    # cannot bypass a blocked or pending per-position exit.
+    try:
+        from app.services.quick_position_management import process_quick_session_position_exits
+        position_exit = process_quick_session_position_exits(session_id)
+    except Exception as error:
+        raise HTTPException(
+            status_code=409,
+            detail=f"Quick position-management preflight is blocked: {str(error)[:220]}",
+        ) from error
+    close_decision = any(
+        isinstance(item, dict) and item.get("decision") == "CLOSE"
+        for item in position_exit.get("decisions", [])
+    )
+    if (
+        position_exit.get("status") == "blocked"
+        or position_exit.get("close_commands")
+        or close_decision
+        or position_exit.get("blocked_positions")
+    ):
+        raise HTTPException(
+            status_code=409,
+            detail="Quick entries are held while an owned-position exit is pending or position management is blocked.",
+        )
     try:
         command = queue_quick_session_entry(payload.profile_id, session_id, payload.signal_id)
     except ValueError as error:
