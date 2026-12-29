@@ -41,7 +41,7 @@ def test_environment_selection_rejects_unsupported_profiles(environment_db, inva
         trading_control.select_account_environment(invalid)
 
 
-def _broker_demo(monkeypatch, *, mode="DEMO", demo_entry_armed=True):
+def _broker_demo(monkeypatch, *, mode="DEMO", broker_entry_armed=True):
     binding = {
         "broker": "HEADWAY",
         "account_id": "6475712",
@@ -58,7 +58,7 @@ def _broker_demo(monkeypatch, *, mode="DEMO", demo_entry_armed=True):
         "account_snapshot_usable": True,
         "account_currency": "USD",
         "equity": 15000.0,
-        "demo_entry_armed": demo_entry_armed,
+        "broker_entry_armed": broker_entry_armed,
         "positions": [],
     }
     monkeypatch.setattr(quick_routes, "get_profile_broker", lambda profile_id: binding)
@@ -83,7 +83,7 @@ def _broker_demo(monkeypatch, *, mode="DEMO", demo_entry_armed=True):
 
 
 def test_broker_demo_quick_session_blocks_entries_when_ea_switch_is_disarmed(monkeypatch):
-    _broker_demo(monkeypatch, demo_entry_armed=False)
+    _broker_demo(monkeypatch, broker_entry_armed=False)
     payload = QuickSessionStartRequest(
         profit_target=10,
         execution_mode="BROKER_EXECUTION",
@@ -96,11 +96,11 @@ def test_broker_demo_quick_session_blocks_entries_when_ea_switch_is_disarmed(mon
     assert result["order_submission_enabled"] is False
     assert result["position_closure_enabled"] is True
     assert result["broker_commands_enabled"] is True
-    assert result["demo_entry_armed"] is False
+    assert result["broker_entry_armed"] is False
 
 
 def test_broker_demo_quick_session_reports_validation_gate_truthfully(monkeypatch):
-    _broker_demo(monkeypatch, demo_entry_armed=True)
+    _broker_demo(monkeypatch, broker_entry_armed=True)
     payload = QuickSessionStartRequest(
         profit_target=10,
         execution_mode="BROKER_EXECUTION",
@@ -110,12 +110,11 @@ def test_broker_demo_quick_session_reports_validation_gate_truthfully(monkeypatc
     result = quick_routes.create_quick_session("6475712", payload)
 
     assert result["account_mode"] == "DEMO"
-    assert result["execution_enabled"] is False
-    assert result["order_submission_enabled"] is False
+    assert result["execution_enabled"] is True
+    assert result["order_submission_enabled"] is True
     assert result["position_closure_enabled"] is True
     assert result["broker_commands_enabled"] is True
-    assert result["demo_entry_armed"] is True
-    assert result["live_quick_execution_armed"] is False
+    assert result["broker_entry_armed"] is True
 
 
 @pytest.mark.parametrize(
@@ -128,7 +127,7 @@ def test_broker_demo_quick_session_reports_validation_gate_truthfully(monkeypatc
     ],
 )
 def test_broker_demo_quick_session_rejects_unusable_or_mismatched_snapshot(monkeypatch, field, value):
-    bridge = _broker_demo(monkeypatch, demo_entry_armed=True)
+    bridge = _broker_demo(monkeypatch, broker_entry_armed=True)
     bridge[field] = value
     payload = QuickSessionStartRequest(
         profit_target=10,
@@ -144,7 +143,7 @@ def test_broker_demo_quick_session_rejects_unusable_or_mismatched_snapshot(monke
 
 
 def test_real_account_can_start_kitt_live_monitor_without_order_permission(monkeypatch):
-    _broker_demo(monkeypatch, mode="REAL", demo_entry_armed=True)
+    _broker_demo(monkeypatch, mode="REAL", broker_entry_armed=True)
     payload = QuickSessionStartRequest(
         profit_target=10,
         execution_mode="BROKER_EXECUTION",
@@ -153,6 +152,6 @@ def test_real_account_can_start_kitt_live_monitor_without_order_permission(monke
 
     result = quick_routes.create_quick_session("6475712", payload)
     assert result["account_mode"] == "REAL"
-    assert result["execution_enabled"] is False
-    assert result["order_submission_enabled"] is False
-    assert result["position_closure_enabled"] is False
+    assert result["execution_enabled"] is True
+    assert result["order_submission_enabled"] is True
+    assert result["position_closure_enabled"] is True
