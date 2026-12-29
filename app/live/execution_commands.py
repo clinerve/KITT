@@ -27,7 +27,10 @@ MAX_MARGIN_FRACTION = 0.50
 
 # Broker execution capability is available. Account-mode, terminal identity,
 # per-strategy permissions, risk checks and MT5-side switches remain mandatory.
-MAX_QUICK_POSITIONS_PER_SESSION = 10\n\nBROKER_COMMANDS_ENABLED = True
+MAX_QUICK_POSITIONS_PER_SESSION = 10
+QUICK_ENTRY_SUBMISSION_ENABLED = False
+
+BROKER_COMMANDS_ENABLED = True
 
 
 def _require_broker_commands_enabled() -> None:
@@ -528,6 +531,8 @@ def ensure_no_unowned_pending_open_commands(profile_id: str, account_id: str) ->
 def queue_quick_session_entry(profile_id: str, session_id: str, signal_id: str) -> dict[str, Any]:
     """Queue a session-owned Quick entry on a verified DEMO or explicitly armed REAL account."""
     _require_broker_commands_enabled()
+    if not QUICK_ENTRY_SUBMISSION_ENABLED:
+        raise ValueError("Quick broker order submission is disabled during strategy validation.")
     from app.services.quick_session_ownership import (
         get_quick_session_ownership, identify_session_positions, reconcile_quick_session_pnl,
     )
