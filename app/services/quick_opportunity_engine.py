@@ -112,6 +112,7 @@ def scan_quick_opportunity(
     tick_time_msc: int,
     point: float,
     source: str,
+    current_m1_candle: dict[str, Any] | None = None,
     now: datetime | None = None,
 ) -> dict[str, Any]:
     """Calculate a live BUY/SELL action from price, candle time and trend context.
@@ -144,6 +145,23 @@ def scan_quick_opportunity(
     quote_age_ms = int((current - quote_time).total_seconds() * 1000)
     if quote_age_ms < -1_000 or quote_age_ms > MAX_QUOTE_AGE_MS:
         return {"status": "held", "reason": "LIVE_QUOTE_TEMPORARILY_UNAVAILABLE", "quote_age_ms": quote_age_ms}
+    if not isinstance(current_m1_candle, dict):
+        return {"status": "held", "reason": "LIVE_M1_CANDLE_UNAVAILABLE"}
+    try:
+        current_m1_start = _timestamp(current_m1_candle.get("timestamp_msc"))
+        current_m1_open = _number(current_m1_candle, "open")
+        current_m1_high = _number(current_m1_candle, "high")
+        current_m1_low = _number(current_m1_candle, "low")
+        current_m1_close = _number(current_m1_candle, "close")
+    except (TypeError, ValueError, OverflowError):
+        return {"status": "held", "reason": "LIVE_M1_CANDLE_INVALID"}
+    current_m1_age = (quote_time - current_m1_start).total_seconds()
+    if (
+        current_m1_age < -1.0 or current_m1_age > 62.0
+        or current_m1_high < max(current_m1_open, current_m1_close, current_m1_low)
+        or current_m1_low > min(current_m1_open, current_m1_close)
+    ):
+        return {"status": "held", "reason": "LIVE_M1_CANDLE_INVALID", "candle_age_seconds": current_m1_age}
 
     # A 3-6 second data interruption does not invalidate the session or its
     # candle context. It only matters if the executable quote itself expires.
@@ -175,8 +193,8 @@ def scan_quick_opportunity(
     previous_close = float(last_closed["close"])
     m1_fast = _ema([float(row["close"]) for row in m1], 5)
     current_candle_direction = (
-        "UP" if midpoint > previous_close + point_value
-        else "DOWN" if midpoint < previous_close - point_value
+        "UP" if midpoint > current_m1_open + point_value
+        else "DOWN" if midpoint < current_m1_open - point_value
         else "FLAT"
     )
     current_m1_direction = (
@@ -231,16 +249,18 @@ def scan_quick_opportunity(
             "risk_distance": risk_distance, "atr": atr, "spread": spread,
         }
 
-    last_m1_start = _timestamp(last_closed["timestamp"])
-    current_m1_open = last_m1_start + timedelta(minutes=1)
-    candle_close_at = current_m1_open + timedelta(minutes=1)
+    candle_close_at = current_m1_start + timedelta(minutes=1)
     seconds_to_m1_close = max(0.0, (candle_close_at - quote_time).total_seconds())
     action_evidence = {
         "m1_trend": m1_trend,
         "m5_trend": m5_trend,
         "m15_trend": m15_trend,
         "current_m1_direction": current_m1_direction,
-        "current_m1_open_price": previous_close,
+        "current_m1_open_price": current_m1_open,
+        "current_m1_close": current_m1_close,
+        "current_m1_high": current_m1_high,
+        "current_m1_low": current_m1_low,
+        "current_m1_candle_age_seconds": round(current_m1_age, 3),
         "current_price": midpoint,
         "m1_structure_level": structure_level,
         "m1_structure_triggered": True,
