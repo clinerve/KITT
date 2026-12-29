@@ -122,3 +122,39 @@ def test_invalid_exit_inputs_fail_closed(kwargs):
     args.update(kwargs)
     with pytest.raises(ValueError):
         evaluate_quick_position_exit(**args)
+
+
+
+def test_d_tier_is_a_checkpoint_when_runner_conditions_are_confirmed():
+    result = evaluate_quick_position_exit(
+        current_net_profit=100,
+        equity_reference=100,
+        selected_tier="D",
+        continue_beyond_d=True,
+    )
+    assert result["decision"] == "HOLD"
+    assert result["reason"] is None
+    assert result["runner_continuation_approved"] is True
+
+
+def test_d_tier_closes_when_runner_conditions_are_not_confirmed():
+    result = evaluate_quick_position_exit(
+        current_net_profit=100,
+        equity_reference=100,
+        selected_tier="D",
+        continue_beyond_d=False,
+    )
+    assert result["decision"] == "CLOSE"
+    assert result["reason"] == "POSITION_TIER"
+    assert result["runner_continuation_approved"] is False
+
+
+def test_protective_stop_overrides_d_tier_runner_permission():
+    result = evaluate_quick_position_exit(
+        current_net_profit=100,
+        equity_reference=100,
+        selected_tier="D",
+        continue_beyond_d=True,
+        protective_stop_triggered=True,
+    )
+    assert result["reason"] == "PROTECTIVE_STOP"
