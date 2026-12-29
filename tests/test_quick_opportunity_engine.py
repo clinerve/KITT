@@ -84,6 +84,30 @@ def test_quick_accepts_short_quote_delay_within_bridge_freshness_window():
     assert result["status"] == "candidate", result
 
 
+def test_quick_deduplicates_same_intrabar_price_action_across_quote_ticks():
+    now = datetime(2026, 12, 29, 10, 40, 20, tzinfo=timezone.utc)
+    first = _scan(now=now)
+    second = _scan(now=now, age_seconds=1)
+    assert first["status"] == second["status"] == "candidate"
+    assert first["signal"]["id"] == second["signal"]["id"]
+
+
+def test_quick_allows_new_intrabar_action_after_price_progresses():
+    now = datetime(2026, 12, 29, 10, 40, 20, tzinfo=timezone.utc)
+    first = _scan(now=now)
+    m1 = _trend_candles(
+        30, timeframe_seconds=60,
+        start=now.replace(second=0, microsecond=0)-timedelta(minutes=30),
+    )
+    recent_high = max(row["high"] for row in m1[-3:])
+    advanced_mid = recent_high + 0.20
+    second = _scan(
+        now=now, m1=m1, bid=advanced_mid-0.01, ask=advanced_mid+0.01,
+    )
+    assert first["status"] == second["status"] == "candidate"
+    assert first["signal"]["id"] != second["signal"]["id"]
+
+
 def test_quick_holds_when_executable_quote_exceeds_bridge_freshness_window():
     result = _scan(age_seconds=31)
     assert result["status"] == "held"
