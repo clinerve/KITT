@@ -99,5 +99,7 @@ def test_live_recovery_readiness_accepts_both_mt5_account_modes():
 def test_scheduler_status_reports_the_actual_broker_submission_gate():
     root = Path(execution_commands.__file__).resolve().parents[2]
     source = (root / "app" / "services" / "research_schedule_worker.py").read_text(encoding="utf-8")
-    assert '"broker_orders_enabled": broker_orders_enabled' in source
-    assert '"broker_orders_enabled": False' not in source
+    status = source[source.index("def status(self)") : source.index("def poll_once(self)")]
+    virtual_demo_dispatch = source[source.index("def _dispatch_quick_demo_setup") : source.index("def _publish_long_candidate")]
+    assert '"broker_orders_enabled": broker_orders_enabled' in status
+    assert '"broker_orders_enabled": False' in virtual_demo_dispatch
