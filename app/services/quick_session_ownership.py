@@ -434,6 +434,18 @@ def process_quick_broker_session(session_id: str) -> dict[str, Any]:
         quick_opportunity = {
             "status": "error", "error": str(opportunity_error)[:240],
         }
+    try:
+        from app.services.quick_position_management import process_quick_session_position_exits
+        position_exit_management = process_quick_session_position_exits(
+            session_id, opportunity=quick_opportunity,
+        )
+    except Exception as position_error:
+        position_exit_management = {
+            "status": "blocked",
+            "error": str(position_error)[:240],
+            "decisions": [], "close_commands": [],
+            "order_submission_enabled": False,
+        }
     now_iso = datetime.now(timezone.utc).isoformat()
     with get_connection() as db:
         candidates = db.execute("""
@@ -465,6 +477,8 @@ def process_quick_broker_session(session_id: str) -> dict[str, Any]:
         "status": "running", "session": session,
         "reconciliation": reconciliation, "close_commands": [],
         "quick_opportunity": quick_opportunity,
+        "position_exit_management": position_exit_management,
+        "position_close_commands": position_exit_management.get("close_commands", []),
         "entry_commands": entry_commands,
         "entry_rejections": entry_rejections,
         "entry_candidates_seen": len(candidates),
