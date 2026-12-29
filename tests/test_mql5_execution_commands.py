@@ -765,7 +765,6 @@ def test_live_position_closure_remains_available_after_new_entry_disarm(command_
 
 def test_active_broker_quick_session_queues_only_its_owned_live_entry(command_db, demo_account, monkeypatch):
     session, owner, bridge = _prepare_quick_entry(monkeypatch, command_db, live=True)
-    commands.arm_live_quick_execution("profile-a", risk_percent=0.15)
     command = commands.queue_quick_session_entry("profile-a", session["id"], "signal-a")
     assert command["quick_session_id"] == session["id"]
     assert command["owner_strategy"] == "QUICK"
