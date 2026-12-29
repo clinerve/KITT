@@ -1,7 +1,7 @@
-"""Persistent, isolated Long Trading broker ownership and authorization.
+"""Persistent, isolated Long Trading broker ownership and risk controls.
 
-Long Trading deliberately has its own identity, risk controls and Live permission.
-The module fails closed: it never infers ownership from the currently selected UI mode.
+Long Trading has its own strategy ownership and risk limits, while using the
+same authenticated KITT Live MT5 execution path for broker DEMO and REAL accounts.
 """
 from __future__ import annotations
 
@@ -53,16 +53,6 @@ def initialise_long_trading_schema() -> None:
             max_total_risk_percent REAL NOT NULL DEFAULT 1.00 CHECK(max_total_risk_percent >= 0.01 AND max_total_risk_percent <= 2.00),
             updated_at TEXT NOT NULL,
             PRIMARY KEY(profile_id, broker, broker_account_id, server_name)
-        );
-        CREATE TABLE IF NOT EXISTS live_long_execution_permissions (
-            profile_id TEXT PRIMARY KEY,
-            broker TEXT NOT NULL,
-            account_id TEXT NOT NULL,
-            server_name TEXT NOT NULL,
-            armed INTEGER NOT NULL DEFAULT 0 CHECK(armed IN (0,1)),
-            risk_percent REAL NOT NULL DEFAULT 0.25 CHECK(risk_percent >= 0.01 AND risk_percent <= 0.25),
-            armed_at TEXT,
-            updated_at TEXT NOT NULL
         );
         CREATE TABLE IF NOT EXISTS long_trading_runtime_state (
             profile_id TEXT PRIMARY KEY,
@@ -265,9 +255,8 @@ def set_long_trading_activation(profile_id: str, *, enabled: bool) -> dict[str, 
     mode = str(bridge.get("account_trade_mode") or "").upper()
     if mode not in {"DEMO", "REAL"}:
         raise ValueError("Long activation requires a verified MT5 DEMO or REAL account.")
-    permission = read_live_long_execution_permission(profile_id)
-    if permission.get("armed") is not True:
-        raise ValueError("Long activation requires the account-bound Long permission and unified MT5 broker-entry switch.")
+    if bridge.get("broker_entry_armed") is not True:
+        raise ValueError("Long activation requires the unified MT5 broker-entry switch.")
     _ensure_long_research_schedules()
     now = _now()
     with get_connection() as db:
@@ -302,7 +291,7 @@ def read_long_trading_activation(profile_id: str) -> dict[str, Any]:
     mode = str(bridge.get("account_trade_mode") or "").upper()
     entry_permission_ready = (
         mode in {"DEMO", "REAL"}
-        and read_live_long_execution_permission(profile_id).get("armed") is True
+        and bridge.get("broker_entry_armed") is True
     )
     active = bool(row["enabled"] and identity_matches
         and bridge.get("account_snapshot_usable") is True
@@ -312,91 +301,11 @@ def read_long_trading_activation(profile_id: str) -> dict[str, Any]:
     if row["enabled"] and not identity_matches:
         reason = "Broker account or authenticated MT5 terminal changed; Long runtime is paused."
     elif row["enabled"] and mode in {"DEMO", "REAL"} and not entry_permission_ready:
-        reason = "The account-bound Long permission or unified MT5 broker-entry switch is not armed; new entries are paused."
+        reason = "The unified MT5 broker-entry switch is disarmed; new entries are paused."
     elif row["enabled"] and mode not in {"DEMO", "REAL"}:
         reason = "Long runtime requires a verified DEMO or REAL MT5 account."
     return {**dict(row), "enabled": active, "configured_enabled": bool(row["enabled"]),
             "account_mode": mode or None, "reason": reason}
-
-
-def _verified_broker_terminal(binding: dict[str, Any], bridge: dict[str, Any]) -> bool:
-    return (
-        _matching_terminal(binding, bridge)
-        and bridge.get("account_trade_mode") in {"DEMO", "REAL"}
-        and bridge.get("account_snapshot_usable") is True
-        and bridge.get("trading_allowed") is True
-    )
-
-
-def read_live_long_execution_permission(profile_id: str) -> dict[str, Any]:
-    initialise_long_trading_schema()
-    binding = get_profile_broker(profile_id)
-    bridge = get_bridge_status(profile_id)
-    with get_connection() as db:
-        row = db.execute("SELECT * FROM live_long_execution_permissions WHERE profile_id=?",
-                         (profile_id,)).fetchone()
-    identity_ok = bool(binding and row and row["broker"] == binding.get("broker")
-        and str(row["account_id"]) == str(binding.get("account_id") or "")
-        and str(row["server_name"]).casefold() == str(binding.get("server_name") or "").casefold())
-    terminal_ready = bool(binding and _verified_broker_terminal(binding, bridge))
-    ea_capable = bridge.get("broker_entry_armed") is True
-    configured_armed = bool(row and row["armed"] and identity_ok)
-    if row and row["armed"] and (not identity_ok or not terminal_ready):
-        with get_connection() as db:
-            db.execute("UPDATE live_long_execution_permissions SET armed=0,updated_at=? WHERE profile_id=?",
-                       (_now(), profile_id))
-        configured_armed = False
-    return {"profile_id": profile_id,
-            "armed": bool(configured_armed and terminal_ready and ea_capable),
-            "configured_armed": configured_armed,
-            "terminal_ready": terminal_ready,
-            "ea_capable": ea_capable,
-            "risk_percent": float(row["risk_percent"]) if row else DEFAULT_RISK_PERCENT,
-            "account_mode": bridge.get("account_trade_mode", "UNKNOWN")}
-
-
-def arm_live_long_execution(profile_id: str, *, armed: bool, risk_percent: float = 0.25) -> dict[str, Any]:
-    initialise_long_trading_schema()
-    if not isinstance(armed, bool):
-        raise ValueError("Long Live permission must be a boolean.")
-    if not armed:
-        with get_connection() as db:
-            db.execute("UPDATE live_long_execution_permissions SET armed=0,updated_at=? WHERE profile_id=?",
-                       (_now(), profile_id))
-            table = db.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='mt5_execution_commands'").fetchone()
-            if table:
-                db.execute("""UPDATE mt5_execution_commands SET state='EXPIRED',updated_at=?,
-                    result_json='{"reason":"Long REAL permission is disarmed"}'
-                    WHERE profile_id=? AND long_account_id IS NOT NULL AND owner_strategy='LONG'
-                    AND command_type='OPEN' AND state='QUEUED'""", (_now(), profile_id))
-                db.execute("""UPDATE mt5_execution_commands SET state='UNKNOWN',updated_at=?,
-                    result_json='{"reason":"Long REAL permission is disarmed","reconciliation_required":true}'
-                    WHERE profile_id=? AND long_account_id IS NOT NULL AND owner_strategy='LONG'
-                    AND command_type='OPEN' AND state='DELIVERED'""", (_now(), profile_id))
-        return read_live_long_execution_permission(profile_id)
-    if isinstance(risk_percent, bool) or not math.isfinite(float(risk_percent)) or not 0.01 <= float(risk_percent) <= 0.25:
-        raise ValueError("Live Long risk must be between 0.01% and 0.25% per position.")
-    binding = get_profile_broker(profile_id)
-    bridge = get_bridge_status(profile_id)
-    if not _verified_broker_terminal(binding, bridge) or bridge.get("broker_entry_armed") is not True:
-        raise ValueError("Long permission requires a fresh authenticated MT5 account and the unified broker-entry switch.")
-    now = _now()
-    with get_connection() as db:
-        db.execute("""
-            INSERT INTO live_long_execution_permissions
-                (profile_id,broker,account_id,server_name,armed,risk_percent,armed_at,updated_at)
-            VALUES (?,?,?,?,1,?,?,?)
-            ON CONFLICT(profile_id) DO UPDATE SET
-                broker=excluded.broker, account_id=excluded.account_id,
-                server_name=excluded.server_name, armed=1,
-                risk_percent=excluded.risk_percent, armed_at=excluded.armed_at,
-                updated_at=excluded.updated_at
-        """, (profile_id, binding["broker"], str(binding["account_id"]),
-              str(binding["server_name"]), float(risk_percent), now, now))
-    return {"profile_id": profile_id, "broker": binding["broker"],
-            "account_id": str(binding["account_id"]), "server_name": binding["server_name"],
-            "armed": True, "configured_armed": True, "terminal_ready": True,
-            "account_mode": bridge.get("account_trade_mode", "UNKNOWN"), "risk_percent": float(risk_percent), "armed_at": now}
 
 
 def identify_long_positions(profile_id: str, bridge_snapshot: dict[str, Any]) -> dict[str, Any]:
