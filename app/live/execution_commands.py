@@ -1466,6 +1466,64 @@ def queue_demo_position_management(
         # Serialize duplicate detection and insertion. Without this write lock,
         # simultaneous client retries could queue two closes for the same ticket.
         db.execute("BEGIN IMMEDIATE")
+        conflicting_action = "MODIFY" if action == "CLOSE" else "CLOSE"
+        conflicts = db.execute("""
+            SELECT command_id, state, expires_at
+            FROM mt5_execution_commands
+            WHERE profile_id=? AND broker=? AND account_id=? AND lower(server_name)=lower(?)
+              AND command_type=?
+              AND (position_identifier=? OR (position_identifier IS NULL AND position_ticket=?))
+              AND owner_strategy=? AND long_account_id IS ?
+              AND position_magic=? AND position_comment=?
+              AND (
+                    state IN ('DELIVERED','UNKNOWN')
+                    OR (state='QUEUED' AND expires_at>?)
+              )
+            ORDER BY created_at DESC
+        """, (
+            profile_id, binding["broker"], str(binding["account_id"]), str(bridge["server"]),
+            conflicting_action, actual_position_identifier, position_ticket,
+            owner_strategy, long_account_id, actual_magic, actual_comment,
+            now.isoformat(),
+        )).fetchall()
+        unresolved_conflicts = [
+            row for row in conflicts if row["state"] in {"DELIVERED", "UNKNOWN"}
+        ]
+        if unresolved_conflicts:
+            raise ValueError(
+                f"An unresolved {conflicting_action} command exists for this position; "
+                "reconcile its MT5 acknowledgement before issuing a conflicting command."
+            )
+        if action == "MODIFY" and conflicts:
+            raise ValueError(
+                "A pending CLOSE command already owns this position; stop modification is blocked."
+            )
+        if action == "CLOSE" and conflicts:
+            # A not-yet-delivered stop update can be safely superseded by a
+            # close. Never cancel DELIVERED/UNKNOWN work: its terminal outcome
+            # must be reconciled before a conflicting close is considered.
+            db.execute("""
+                UPDATE mt5_execution_commands
+                SET state='EXPIRED', result_json=?, updated_at=?
+                WHERE command_id IN (
+                    SELECT command_id FROM mt5_execution_commands
+                    WHERE profile_id=? AND broker=? AND account_id=? AND lower(server_name)=lower(?)
+                      AND command_type='MODIFY'
+                      AND (position_identifier=? OR (position_identifier IS NULL AND position_ticket=?))
+                      AND owner_strategy=? AND long_account_id IS ?
+                      AND position_magic=? AND position_comment=?
+                      AND state='QUEUED' AND expires_at>?
+                )
+            """, (
+                json.dumps({
+                    "reason": "Superseded by a higher-priority position CLOSE command before MT5 delivery.",
+                    "superseded_by": "CLOSE",
+                }),
+                now.isoformat(), profile_id, binding["broker"], str(binding["account_id"]),
+                str(bridge["server"]), actual_position_identifier, position_ticket,
+                owner_strategy, long_account_id, actual_magic, actual_comment,
+                now.isoformat(),
+            ))
         existing = db.execute("""
             SELECT command_id, state, expires_at, close_volume, volume
             FROM mt5_execution_commands
