@@ -526,7 +526,7 @@
                     <div><span>Time remaining</span><strong id="kittQuickRemaining" data-status="${escapeHTML(displaySession.status)}" data-remaining="${Number(displaySession.remaining_seconds || 0)}">${Math.floor(Number(displaySession.remaining_seconds || 0) / 60).toString().padStart(2, "0")}:${(Number(displaySession.remaining_seconds || 0) % 60).toString().padStart(2, "0")}</strong></div>
                     <div><span>Session window</span><strong>${Math.floor(Number(displaySession.session_duration_seconds || 0) / 60)}m ${Number(displaySession.session_duration_seconds || 0) % 60}s</strong></div>
                     <div><span>Deadline</span><strong>${escapeHTML(new Date(displaySession.deadline_at).toLocaleString())}</strong></div>
-                    <div><span>30% peak-profit protection</span><strong>${displaySession.profit_trailing_enabled === true ? "ON — configured" : "OFF"}</strong></div>
+                    <div><span>30% peak-profit protection</span><strong>${displaySession.profit_trailing_enabled === true ? "ON — saved, not active yet" : "OFF"}</strong></div>
                 </div>
                 <p class="kitt-small-note">Execution mode: ${escapeHTML(displaySession.execution_mode || "VIRTUAL_DEMO")}. Broker sessions submit approved orders and manage only positions tagged to this session's immutable MT5 identity.</p>
                 ${displaySession.execution_mode === "BROKER_EXECUTION" ? `
