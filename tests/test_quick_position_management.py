@@ -19,6 +19,8 @@ def position_state_db(tmp_path, monkeypatch):
             "broker": "HEADWAY",
             "broker_account_id": "123456",
             "server_name": "Headway-Demo",
+            "magic_number": 12345,
+            "comment_tag": "KQTEST",
         },
     )
     monkeypatch.setattr(
@@ -35,7 +37,8 @@ def position_state_db(tmp_path, monkeypatch):
         lambda session_id, bridge: {
             "owned_positions": [{
                 "position_id": "9001", "ticket": "1001", "symbol": "XAUUSD",
-                "direction": "BUY", "volume": 0.01,
+                "direction": "BUY", "volume": 0.01, "profit": 12.0,
+                "swap": -1.0, "opened_at_msc": 1798552800000,
             }],
         },
     )
@@ -136,3 +139,84 @@ def test_position_peak_cannot_be_reused_across_sessions(position_state_db):
     assert first["peak_net_profit"] == 12
     assert second["peak_net_profit"] == 1
     assert first["session_id"] != second["session_id"]
+
+
+
+def _history_fixture(*, truncated=False):
+    return {
+        "connected": True,
+        "deal_history_truncated": truncated,
+        "deal_count": 2,
+        "deals": [
+            {
+                "ticket": "501", "position_id": "9001", "symbol": "XAUUSD",
+                "profit": 0.0, "commission": -0.5, "swap": 0.0, "fee": -0.1,
+                "magic": 12345, "comment": "KQTEST:entry", "time_msc": 1798552801000,
+            },
+            {
+                "ticket": "502", "position_id": "9001", "symbol": "XAUUSD",
+                "profit": 3.0, "commission": -0.25, "swap": -0.05, "fee": -0.1,
+                "magic": 12345, "comment": "KQTEST:partial-close", "time_msc": 1798552810000,
+            },
+        ],
+    }
+
+
+def _position_session():
+    return quick_trading.start_quick_session(
+        "broker:default:123456", 1000, execution_mode="BROKER_EXECUTION",
+        equity_reference=20,
+        now=quick_trading.datetime.fromisoformat("2026-12-29T14:00:00+00:00"),
+    )
+
+
+def test_position_net_profit_attributes_floating_and_realised_pnl_and_booked_costs(
+    position_state_db, monkeypatch,
+):
+    session = _position_session()
+    monkeypatch.setattr(
+        quick_position_management, "get_bridge_deal_history",
+        lambda *args, **kwargs: _history_fixture(),
+    )
+    result = quick_position_management.get_verified_quick_position_net_profit(
+        session["id"], "9001", estimated_exit_costs=0.2,
+    )
+    assert result["floating_profit"] == 12
+    assert result["floating_swap"] == -1
+    assert result["realised_deal_profit"] == 3
+    assert result["commission"] == -0.75
+    assert result["fees"] == -0.2
+    assert result["deal_swap"] == -0.05
+    assert result["booked_net_profit"] == 13
+    assert result["current_net_profit"] == 12.8
+    assert result["net_profit_verified"] is True
+
+
+def test_position_net_profit_is_not_verified_without_exit_cost_estimate(
+    position_state_db, monkeypatch,
+):
+    session = _position_session()
+    monkeypatch.setattr(
+        quick_position_management, "get_bridge_deal_history",
+        lambda *args, **kwargs: _history_fixture(),
+    )
+    result = quick_position_management.get_verified_quick_position_net_profit(
+        session["id"], "9001",
+    )
+    assert result["booked_net_profit"] == 13
+    assert result["current_net_profit"] is None
+    assert result["net_profit_verified"] is False
+
+
+def test_position_net_profit_fails_closed_on_truncated_deal_history(
+    position_state_db, monkeypatch,
+):
+    session = _position_session()
+    monkeypatch.setattr(
+        quick_position_management, "get_bridge_deal_history",
+        lambda *args, **kwargs: _history_fixture(truncated=True),
+    )
+    with pytest.raises(ValueError, match="Complete authenticated MT5 deal history"):
+        quick_position_management.get_verified_quick_position_net_profit(
+            session["id"], "9001", estimated_exit_costs=0.2,
+        )
