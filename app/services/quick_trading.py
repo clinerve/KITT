@@ -8,12 +8,12 @@ from decimal import Decimal, ROUND_CEILING, ROUND_FLOOR
 from typing import Any
 
 from app.db.database import get_connection
+from app.services.quick_position_targets import TIER_EQUITY_PERCENTAGES
 
 MIN_PROFIT_TARGET_USD = 10.0
 MAX_PROFIT_TARGET_USD = 500_000.0
 MAX_SESSION_SECONDS = 60 * 60
 MIN_SESSION_SECONDS = 60
-QUICK_POSITION_TIER_EQUITY_PERCENTAGES = {"A": 15.0, "B": 25.0, "C": 50.0, "D": 100.0}
 
 
 def calculate_quick_session_duration_seconds(profit_target_usd: float) -> int:
@@ -207,10 +207,14 @@ def _session_dict(row: Any) -> dict[str, Any] | None:
     result = dict(row)
     result["target_reached"] = result["net_session_pnl"] >= result["profit_target"]
     reference = result.get("equity_reference")
-    if reference is not None and math.isfinite(float(reference)) and float(reference) > 0:
+    try:
+        reference_value = float(reference)
+    except (TypeError, ValueError, OverflowError):
+        reference_value = 0.0
+    if not isinstance(reference, bool) and math.isfinite(reference_value) and reference_value > 0:
         result["position_profit_targets"] = {
-            tier: round(float(reference) * percent / 100.0, 8)
-            for tier, percent in QUICK_POSITION_TIER_EQUITY_PERCENTAGES.items()
+            tier: round(reference_value * percent / 100.0, 8)
+            for tier, percent in TIER_EQUITY_PERCENTAGES.items()
         }
     else:
         result["position_profit_targets"] = None
