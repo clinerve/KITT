@@ -251,6 +251,11 @@ class ResearchScheduleWorker:
 
     def status(self) -> dict:
         thread = self._thread
+        try:
+            from app.live.execution_commands import BROKER_COMMANDS_ENABLED
+            demo_position_management_enabled = bool(BROKER_COMMANDS_ENABLED)
+        except Exception:
+            demo_position_management_enabled = False
         return {
             "enabled": True,
             "running": bool(thread and thread.is_alive()),
@@ -276,10 +281,10 @@ class ResearchScheduleWorker:
             "last_long_trading_result": self._last_long_trading_result,
             "long_trading_automatic_setup_dispatch_enabled": True,
             "broker_quick_session_management_enabled": True,
-            "broker_demo_position_management_enabled": True,
+            "broker_demo_position_management_enabled": demo_position_management_enabled,
             "broker_live_position_management_enabled": False,
-            "broker_position_closure_enabled": True,
-            "broker_demo_position_closure_enabled": True,
+            "broker_position_closure_enabled": demo_position_management_enabled,
+            "broker_demo_position_closure_enabled": demo_position_management_enabled,
             "broker_live_position_closure_enabled": False,
             "last_quick_demo_at": self._last_quick_demo_at,
             "last_quick_demo_result": self._last_quick_demo_result,
