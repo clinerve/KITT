@@ -263,15 +263,11 @@ def set_long_trading_activation(profile_id: str, *, enabled: bool) -> dict[str, 
     if bridge.get("account_snapshot_usable") is not True or bridge.get("trading_allowed") is not True:
         raise ValueError("Long activation requires a usable broker account snapshot and trading permission.")
     mode = str(bridge.get("account_trade_mode") or "").upper()
-    if mode == "REAL":
-        permission = read_live_long_execution_permission(profile_id)
-        if permission.get("armed") is not True:
-            raise ValueError("REAL Long activation requires its own explicitly armed account-bound permission.")
-    elif mode == "DEMO":
-        if bridge.get("demo_entry_armed") is not True:
-            raise ValueError("Long activation requires the authenticated MT5 EA Demo entry switch to be armed.")
-    else:
-        raise ValueError("Long activation requires a verified DEMO or REAL MT5 account.")
+    if mode not in {"DEMO", "REAL"}:
+        raise ValueError("Long activation requires a verified MT5 DEMO or REAL account.")
+    permission = read_live_long_execution_permission(profile_id)
+    if permission.get("armed") is not True:
+        raise ValueError("Long activation requires the account-bound Long permission and unified MT5 broker-entry switch.")
     _ensure_long_research_schedules()
     now = _now()
     with get_connection() as db:
@@ -304,12 +300,10 @@ def read_long_trading_activation(profile_id: str) -> dict[str, Any]:
         except ValueError:
             identity_matches = False
     mode = str(bridge.get("account_trade_mode") or "").upper()
-    if mode == "DEMO":
-        entry_permission_ready = bridge.get("demo_entry_armed") is True
-    elif mode == "REAL":
-        entry_permission_ready = read_live_long_execution_permission(profile_id).get("armed") is True
-    else:
-        entry_permission_ready = False
+    entry_permission_ready = (
+        mode in {"DEMO", "REAL"}
+        and read_live_long_execution_permission(profile_id).get("armed") is True
+    )
     active = bool(row["enabled"] and identity_matches
         and bridge.get("account_snapshot_usable") is True
         and bridge.get("trading_allowed") is True
@@ -317,24 +311,18 @@ def read_long_trading_activation(profile_id: str) -> dict[str, Any]:
     reason = None
     if row["enabled"] and not identity_matches:
         reason = "Broker account or authenticated MT5 terminal changed; Long runtime is paused."
-    elif row["enabled"] and mode == "REAL" and not entry_permission_ready:
-        reason = "REAL Long permission is not armed for this exact MT5 account; new entries are paused."
-    elif row["enabled"] and mode == "DEMO" and not entry_permission_ready:
-        reason = "The authenticated MT5 EA Demo entry switch is disarmed; new Long entries are paused."
+    elif row["enabled"] and mode in {"DEMO", "REAL"} and not entry_permission_ready:
+        reason = "The account-bound Long permission or unified MT5 broker-entry switch is not armed; new entries are paused."
     elif row["enabled"] and mode not in {"DEMO", "REAL"}:
         reason = "Long runtime requires a verified DEMO or REAL MT5 account."
     return {**dict(row), "enabled": active, "configured_enabled": bool(row["enabled"]),
             "account_mode": mode or None, "reason": reason}
 
 
-def _verified_real_terminal(binding: dict[str, Any], bridge: dict[str, Any]) -> bool:
-    server = str(bridge.get("server") or "").strip().casefold()
+def _verified_broker_terminal(binding: dict[str, Any], bridge: dict[str, Any]) -> bool:
     return (
         _matching_terminal(binding, bridge)
-        and bridge.get("account_trade_mode") == "REAL"
-        and bool(server)
-        and "demo" not in server
-        and "trial" not in server
+        and bridge.get("account_trade_mode") in {"DEMO", "REAL"}
         and bridge.get("account_snapshot_usable") is True
         and bridge.get("trading_allowed") is True
     )
@@ -350,8 +338,8 @@ def read_live_long_execution_permission(profile_id: str) -> dict[str, Any]:
     identity_ok = bool(binding and row and row["broker"] == binding.get("broker")
         and str(row["account_id"]) == str(binding.get("account_id") or "")
         and str(row["server_name"]).casefold() == str(binding.get("server_name") or "").casefold())
-    terminal_ready = bool(binding and _verified_real_terminal(binding, bridge))
-    ea_capable = bridge.get("live_long_entry_capable") is True
+    terminal_ready = bool(binding and _verified_broker_terminal(binding, bridge))
+    ea_capable = bridge.get("broker_entry_armed") is True
     configured_armed = bool(row and row["armed"] and identity_ok)
     if row and row["armed"] and (not identity_ok or not terminal_ready):
         with get_connection() as db:
@@ -390,8 +378,8 @@ def arm_live_long_execution(profile_id: str, *, armed: bool, risk_percent: float
         raise ValueError("Live Long risk must be between 0.01% and 0.25% per position.")
     binding = get_profile_broker(profile_id)
     bridge = get_bridge_status(profile_id)
-    if not _verified_real_terminal(binding, bridge) or bridge.get("live_long_entry_capable") is not True:
-        raise ValueError("Live Long permission requires a fresh authenticated REAL MT5 account and its EA REAL Long switch.")
+    if not _verified_broker_terminal(binding, bridge) or bridge.get("broker_entry_armed") is not True:
+        raise ValueError("Long permission requires a fresh authenticated MT5 account and the unified broker-entry switch.")
     now = _now()
     with get_connection() as db:
         db.execute("""
