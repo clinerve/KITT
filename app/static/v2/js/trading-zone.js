@@ -1013,10 +1013,11 @@ async function historyView() {
             const result = await api(liveProfilePath("bridge/status"), { noCache: true });
             const bridge = result.bridge || {};
             const currency = escapeHTML(bridge.account_currency || "—");
-            const realLive = selectedMode === "live" && String(bridge?.account_trade_mode || "").toUpperCase() === "REAL";
+            const accountMode = String(bridge?.account_trade_mode || "").toUpperCase();
+            const brokerAccountReady = accountMode === "DEMO" || accountMode === "REAL";
             const positions = Array.isArray(bridge.positions) ? bridge.positions : [];
             let longPermission = { armed: false };
-            if (realLive) {
+            if (brokerAccountReady) {
                 try {
                     const permission = await api(liveProfilePath("long-execution/permission"), { noCache: true });
                     longPermission = permission?.permission || longPermission;
@@ -1033,7 +1034,7 @@ async function historyView() {
                     <div class="kitt-risk-row"><span>Open positions</span><strong>${positions.length}</strong></div>
                     <div class="kitt-risk-row"><span>MT5 heartbeat</span><strong>${bridge.heartbeat_age_seconds == null ? "Unavailable" : Number(bridge.heartbeat_age_seconds).toFixed(1) + " s"}</strong></div>
                     <div class="kitt-risk-row"><span>Unified broker Quick entry switch</span><strong>${bridge.broker_entry_armed === true ? "ARMED" : "DISARMED"}</strong></div>
-                    ${realLive ? `<div class="kitt-risk-row"><span>Long new-entry permission</span><strong>${longPermission.armed ? "ARMED" : "NOT ARMED"}</strong></div>` : ""}
+                    ${brokerAccountReady ? `<div class="kitt-risk-row"><span>Long strategy permission</span><strong>${longPermission.armed ? "ARMED" : "NOT ARMED"}</strong></div>` : ""}
                     <p class="kitt-small-note">Exposure is displayed from the authenticated MT5 snapshot. If the terminal is stale, disconnected or incomplete, values must not be used to authorize new entries.</p>
                 </div>
             `;
