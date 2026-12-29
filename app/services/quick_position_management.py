@@ -322,11 +322,14 @@ def record_quick_position_observation(
             prior_peak = 0.0
             first_seen_at = now
 
+        effective_tier = selected_tier or (
+            existing["selected_tier"] if existing is not None else None
+        )
         decision = evaluate_quick_position_exit(
             current_net_profit=float(current_net_profit),
             peak_net_profit=prior_peak,
             equity_reference=float(equity),
-            selected_tier=selected_tier,
+            selected_tier=effective_tier,
             trailing_enabled=bool(session["profit_trailing_enabled"]),
             protective_stop_triggered=protective_stop_triggered,
             session_target_reached=session_target_reached,
@@ -346,7 +349,7 @@ def record_quick_position_observation(
                 peak_net_profit=MAX(quick_position_management_state.peak_net_profit,
                                     excluded.peak_net_profit),
                 last_net_profit=excluded.last_net_profit,
-                selected_tier=excluded.selected_tier,
+                selected_tier=COALESCE(excluded.selected_tier, quick_position_management_state.selected_tier),
                 exit_reason=excluded.exit_reason,
                 updated_at=excluded.updated_at
         """, (
