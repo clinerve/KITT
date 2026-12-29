@@ -22,7 +22,7 @@ def test_shared_broker_terminal_accepts_demo_and_real_account_modes(monkeypatch)
     assert execution_commands._position_management_terminal("default", binding, bridge) is True
 
     demo = {**bridge, "account_trade_mode": "DEMO", "server": "Headway-Demo"}
-    assert execution_commands._position_management_terminal("default", binding, demo) is False
+    assert execution_commands._position_management_terminal("default", binding, demo) is True
     assert execution_commands._position_management_terminal(
         "default", binding, {**bridge, "account_snapshot_usable": False}
     ) is False
