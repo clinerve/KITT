@@ -13,6 +13,7 @@ MIN_PROFIT_TARGET_USD = 10.0
 MAX_PROFIT_TARGET_USD = 500_000.0
 MAX_SESSION_SECONDS = 60 * 60
 MIN_SESSION_SECONDS = 60
+QUICK_POSITION_TIER_EQUITY_PERCENTAGES = {"A": 15.0, "B": 25.0, "C": 50.0, "D": 100.0}
 
 
 def calculate_quick_session_duration_seconds(profit_target_usd: float) -> int:
@@ -65,6 +66,7 @@ def initialise_quick_session_schema() -> None:
             execution_mode TEXT NOT NULL DEFAULT 'VIRTUAL_DEMO'
                 CHECK(execution_mode IN ('VIRTUAL_DEMO', 'BROKER_EXECUTION')),
             profit_target REAL NOT NULL,
+            equity_reference REAL,
             started_at TEXT NOT NULL,
             deadline_at TEXT NOT NULL,
             status TEXT NOT NULL CHECK(status IN
@@ -86,6 +88,9 @@ def initialise_quick_session_schema() -> None:
         columns = [row["name"] for row in db.execute(
             "PRAGMA table_info(quick_trading_sessions)"
         ).fetchall()]
+        if "equity_reference" not in columns:
+            db.execute("ALTER TABLE quick_trading_sessions ADD COLUMN equity_reference REAL")
+            columns.append("equity_reference")
         if "execution_mode" not in columns:
             db.execute(
                 "ALTER TABLE quick_trading_sessions "
@@ -99,7 +104,7 @@ def initialise_quick_session_schema() -> None:
         table_sql = str(schema_row["sql"] or "") if schema_row else ""
         if "BROKER_EXECUTION" not in table_sql:
             known_columns = {
-                "id", "account_id", "execution_mode", "profit_target", "started_at",
+                "id", "account_id", "execution_mode", "profit_target", "equity_reference", "started_at",
                 "deadline_at", "status", "realised_pnl", "floating_pnl", "costs",
                 "net_session_pnl", "close_reason", "close_requested_at", "completed_at",
                 "failure_reason", "created_at", "updated_at",
@@ -133,6 +138,7 @@ def initialise_quick_session_schema() -> None:
                         execution_mode TEXT NOT NULL DEFAULT 'VIRTUAL_DEMO'
                             CHECK(execution_mode IN ('VIRTUAL_DEMO', 'BROKER_EXECUTION')),
                         profit_target REAL NOT NULL,
+                        equity_reference REAL,
                         started_at TEXT NOT NULL,
                         deadline_at TEXT NOT NULL,
                         status TEXT NOT NULL CHECK(status IN
@@ -200,6 +206,14 @@ def _session_dict(row: Any) -> dict[str, Any] | None:
         return None
     result = dict(row)
     result["target_reached"] = result["net_session_pnl"] >= result["profit_target"]
+    reference = result.get("equity_reference")
+    if reference is not None and math.isfinite(float(reference)) and float(reference) > 0:
+        result["position_profit_targets"] = {
+            tier: round(float(reference) * percent / 100.0, 8)
+            for tier, percent in QUICK_POSITION_TIER_EQUITY_PERCENTAGES.items()
+        }
+    else:
+        result["position_profit_targets"] = None
     now = _now()
     started = _parse(result["started_at"])
     deadline = _parse(result["deadline_at"])
@@ -213,7 +227,8 @@ def _session_dict(row: Any) -> dict[str, Any] | None:
 
 def start_quick_session(
     account_id: str, profit_target: float, *,
-    execution_mode: str = "VIRTUAL_DEMO", now: datetime | None = None,
+    execution_mode: str = "VIRTUAL_DEMO", equity_reference: float | None = None,
+    now: datetime | None = None,
 ) -> dict[str, Any]:
     if not isinstance(account_id, str) or not account_id.strip():
         raise ValueError("An account ID is required.")
@@ -225,6 +240,16 @@ def start_quick_session(
         raise ValueError("Profit target must be a finite USD amount.")
     if not math.isfinite(target) or not MIN_PROFIT_TARGET_USD <= target <= MAX_PROFIT_TARGET_USD:
         raise ValueError("Profit target must be between $10 and $500,000.")
+    reference = None
+    if equity_reference is not None:
+        if isinstance(equity_reference, bool):
+            raise ValueError("Equity reference must be a finite positive account-equity value.")
+        try:
+            reference = float(equity_reference)
+        except (TypeError, ValueError, OverflowError):
+            raise ValueError("Equity reference must be a finite positive account-equity value.")
+        if not math.isfinite(reference) or reference <= 0:
+            raise ValueError("Equity reference must be a finite positive account-equity value.")
     mode = str(execution_mode or "").strip().upper()
     if mode not in {"VIRTUAL_DEMO", "BROKER_EXECUTION"}:
         raise ValueError("Quick Trading execution mode must be VIRTUAL_DEMO or BROKER_EXECUTION.")
@@ -239,10 +264,10 @@ def start_quick_session(
         with get_connection() as db:
             db.execute("""
                 INSERT INTO quick_trading_sessions (
-                    id, account_id, execution_mode, profit_target, started_at, deadline_at,
-                    status, created_at, updated_at
-                ) VALUES (?, ?, ?, ?, ?, ?, 'RUNNING', ?, ?)
-            """, (session_id, account_id.strip(), mode, target, timestamp, _iso(deadline), timestamp, timestamp))
+                    id, account_id, execution_mode, profit_target, equity_reference,
+                    started_at, deadline_at, status, created_at, updated_at
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, 'RUNNING', ?, ?)
+            """, (session_id, account_id.strip(), mode, target, reference, timestamp, _iso(deadline), timestamp, timestamp))
             row = db.execute("SELECT * FROM quick_trading_sessions WHERE id = ?", (session_id,)).fetchone()
     except sqlite3.IntegrityError as error:
         if "idx_quick_session_one_active" in str(error) or "UNIQUE constraint failed" in str(error):
