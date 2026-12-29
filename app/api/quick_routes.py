@@ -1,4 +1,5 @@
 from fastapi import APIRouter, HTTPException
+import math
 from pydantic import BaseModel, Field
 from typing import Literal
 
@@ -155,11 +156,23 @@ def create_quick_session(account_id: str, payload: QuickSessionStartRequest):
         if str(account.get("currency", "")).upper() != "USD":
             raise HTTPException(status_code=409, detail="Quick Trading currently requires a USD-denominated demo account.")
         session_account_key = account_id
+        equity_reference = account.get("equity")
+    if payload.execution_mode == "BROKER_EXECUTION":
+        equity_reference = bridge.get("equity")
+    if isinstance(equity_reference, bool):
+        raise HTTPException(status_code=409, detail="A valid account equity snapshot is required to start Quick Trading.")
+    try:
+        equity_reference = float(equity_reference)
+    except (TypeError, ValueError, OverflowError):
+        raise HTTPException(status_code=409, detail="A valid account equity snapshot is required to start Quick Trading.")
+    if not math.isfinite(equity_reference) or equity_reference <= 0:
+        raise HTTPException(status_code=409, detail="A valid positive account equity snapshot is required to start Quick Trading.")
     session = None
     try:
         session = start_quick_session(
             session_account_key, payload.profit_target,
             execution_mode=payload.execution_mode,
+            equity_reference=equity_reference,
         )
         if payload.execution_mode == "BROKER_EXECUTION" and profile_id:
             ownership = bind_quick_session_ownership(session["id"], profile_id)
