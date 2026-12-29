@@ -19,7 +19,6 @@ input int HeartbeatSeconds = 15;
 input int CandleSyncSeconds = 60;
 input int SignalPollSeconds = 1;
 input bool EnableBrokerOrderExecution = false; // One account-agnostic switch for KITT Live broker entries.
-input bool EnableLiveLongExecution = false; // Long strategy permission; Quick uses the unified broker switch.
 input int ExecutionPollSeconds = 1;
 input int MaxExecutionSlippagePoints = 20;
 input long KittMagicNumber = 6121101;
@@ -1216,7 +1215,6 @@ string BuildHeartbeatPayload(const bool include_candles)
       "\"authenticated\":" + (identity_matches ? "true" : "false") + "," +
       "\"trading_allowed\":" + (trading_allowed ? "true" : "false") + "," +
       "\"broker_entry_armed\":" + (EnableBrokerOrderExecution ? "true" : "false") + "," +
-      "\"live_long_entry_capable\":" + (EnableLiveLongExecution ? "true" : "false") + "," +
       "\"account_trade_mode\":\"" + account_trade_mode + "\"," +
       "\"account_currency\":" + (identity_matches ? "\"" + JsonEscape(currency) + "\"" : "null") + "," +
       "\"balance\":" + balance + "," +
@@ -1925,7 +1923,7 @@ int OnInit()
    g_quote_tick_path = "/live-api/profiles/" + ProfileId + "/bridge/quote";
    // One-second scheduler keeps command/signal polling independent from telemetry cadence.
    EventSetTimer(1);
-   PrintFormat("KITT MT5 connector initialized. Telemetry is active. Unified broker Quick entry=%s; REAL Long entry=%s. MT5 account mode is reported separately.", EnableBrokerOrderExecution ? "ON" : "OFF", EnableLiveLongExecution ? "ON" : "OFF");
+   PrintFormat("KITT MT5 connector initialized. Telemetry is active. Unified broker entry=%s. MT5 account mode is reported separately.", EnableBrokerOrderExecution ? "ON" : "OFF");
    return INIT_SUCCEEDED;
 }
 
