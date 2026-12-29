@@ -18,12 +18,8 @@ input string XauUsdSymbol = "XAUUSD";
 input int HeartbeatSeconds = 15;
 input int CandleSyncSeconds = 60;
 input int SignalPollSeconds = 1;
-input bool EnableBrokerOrderExecution = false; // One account-agnostic switch for KITT Live Quick entries.
-input bool EnableDemoOrderExecution = false; // Legacy telemetry compatibility; no longer selects a backend execution path.
-input bool EnableLiveOrderExecution = false; // Legacy telemetry compatibility; no longer selects a backend execution path.
-input bool EnableLiveLongExecution = false;
-input bool EnableDemoPositionManagement = true;
-input bool EnableLivePositionManagement = true;
+input bool EnableBrokerOrderExecution = false; // One account-agnostic switch for KITT Live broker entries.
+input bool EnableLiveLongExecution = false; // Long strategy permission; Quick uses the unified broker switch.
 input int ExecutionPollSeconds = 1;
 input int MaxExecutionSlippagePoints = 20;
 input long KittMagicNumber = 6121101;
@@ -1220,8 +1216,6 @@ string BuildHeartbeatPayload(const bool include_candles)
       "\"authenticated\":" + (identity_matches ? "true" : "false") + "," +
       "\"trading_allowed\":" + (trading_allowed ? "true" : "false") + "," +
       "\"broker_entry_armed\":" + (EnableBrokerOrderExecution ? "true" : "false") + "," +
-      "\"demo_entry_armed\":" + (EnableDemoOrderExecution ? "true" : "false") + "," +
-      "\"live_entry_capable\":" + (EnableLiveOrderExecution ? "true" : "false") + "," +
       "\"live_long_entry_capable\":" + (EnableLiveLongExecution ? "true" : "false") + "," +
       "\"account_trade_mode\":\"" + account_trade_mode + "\"," +
       "\"account_currency\":" + (identity_matches ? "\"" + JsonEscape(currency) + "\"" : "null") + "," +
