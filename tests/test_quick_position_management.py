@@ -13,6 +13,7 @@ def position_state_db(tmp_path, monkeypatch):
     position = {
         "position_id": "9001", "ticket": "1001", "symbol": "XAUUSD",
         "direction": "BUY", "volume": 0.01, "profit": 0.0, "swap": 0.0,
+        "price_current": 2000.0, "stop_loss": 1900.0, "comment": "KQTEST:entry",
         "opened_at_msc": 1798552800000,
     }
     monkeypatch.setattr(
@@ -72,7 +73,7 @@ def _record(session, position_state_db, *, current, ticket="1001", position_id="
 
 def _position_session():
     return quick_trading.start_quick_session(
-        "broker:default:123456", 1000, execution_mode="BROKER_EXECUTION",
+        "broker:default:123456", 500000, execution_mode="BROKER_EXECUTION",
         equity_reference=20,
         now=quick_trading.datetime.fromisoformat("2026-12-29T14:00:00+00:00"),
     )
@@ -240,7 +241,7 @@ def test_position_observation_requires_a_verified_exit_cost_estimate(position_st
 def test_position_peak_cannot_be_reused_across_sessions(position_state_db):
     first_session = _position_session()
     first = _record(first_session, position_state_db, current=12)
-    quick_trading.evaluate_quick_session(first_session["id"], realised_pnl=1000, floating_pnl=0)
+    quick_trading.evaluate_quick_session(first_session["id"], realised_pnl=500000, floating_pnl=0)
     quick_trading.complete_quick_session(first_session["id"], all_session_positions_closed=True)
     second_session = quick_trading.start_quick_session(
         "broker:default:123456", 1000, execution_mode="BROKER_EXECUTION",
@@ -251,3 +252,85 @@ def test_position_peak_cannot_be_reused_across_sessions(position_state_db):
     assert first["peak_net_profit"] == 12
     assert second["peak_net_profit"] == 1
     assert first["session_id"] != second["session_id"]
+
+
+
+def test_active_quick_session_manager_queues_one_close_through_existing_command_path(
+    position_state_db, monkeypatch,
+):
+    from app.live import execution_commands
+
+    session = _position_session()
+    position_state_db["profit"] = 20.0
+    history = _history_fixture()
+    history["deals"].extend([
+        {
+            "ticket": "503", "position_id": "9002", "symbol": "XAUUSD",
+            "profit": 1.0, "commission": -0.2, "swap": 0.0, "fee": -0.1,
+            "volume": 0.02, "entry": "OUT",
+            "magic": 12345, "comment": "KQTEST:close-2", "time_msc": 1798552820000,
+        },
+        {
+            "ticket": "504", "position_id": "9003", "symbol": "XAUUSD",
+            "profit": 2.0, "commission": -0.1, "swap": 0.0, "fee": -0.05,
+            "volume": 0.01, "entry": "OUT",
+            "magic": 12345, "comment": "KQTEST:close-3", "time_msc": 1798552830000,
+        },
+    ])
+    history["deal_count"] = len(history["deals"])
+    monkeypatch.setattr(
+        quick_position_management, "get_bridge_deal_history",
+        lambda *args, **kwargs: history,
+    )
+    queued = []
+    monkeypatch.setattr(execution_commands, "BROKER_COMMANDS_ENABLED", True)
+    monkeypatch.setattr(
+        execution_commands, "queue_demo_position_management",
+        lambda *args, **kwargs: queued.append(kwargs) or {
+            "command_id": "close-1", "state": "QUEUED", "already_queued": False,
+        },
+    )
+    result = quick_position_management.process_quick_session_position_exits(
+        session["id"],
+        opportunity={
+            "status": "published", "direction": "BUY",
+            "strategy_action": {
+                "action": "BUY",
+                "evidence": {
+                    "m1_trend": "UP", "m5_trend": "UP", "m15_trend": "UP",
+                    "current_m1_direction": "UP", "m1_structure_triggered": True,
+                    "seconds_to_m1_close": 20,
+                },
+            },
+        },
+    )
+    assert result["status"] == "evaluated"
+    assert len(result["decisions"]) == 1
+    assert result["decisions"][0]["selected_tier"] == "C"
+    assert result["decisions"][0]["decision"] == "CLOSE"
+    assert result["decisions"][0]["reason"] == "POSITION_TIER"
+    assert len(queued) == 1
+    assert queued[0]["position_identifier"] == "9001"
+    assert queued[0]["action"] == "CLOSE"
+
+
+def test_active_quick_session_manager_blocks_exit_without_cost_estimate_samples(
+    position_state_db, monkeypatch,
+):
+    from app.live import execution_commands
+
+    session = _position_session()
+    position_state_db["profit"] = 20.0
+    queued = []
+    monkeypatch.setattr(execution_commands, "BROKER_COMMANDS_ENABLED", True)
+    monkeypatch.setattr(
+        execution_commands, "queue_demo_position_management",
+        lambda *args, **kwargs: queued.append(kwargs),
+    )
+    result = quick_position_management.process_quick_session_position_exits(
+        session["id"], opportunity=None,
+    )
+    assert result["status"] == "blocked"
+    assert len(result["blocked_positions"]) == 1
+    assert "exit-cost estimate" in result["blocked_positions"][0]["reason"]
+    assert queued == []
