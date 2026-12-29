@@ -12,8 +12,11 @@ import sqlite3
 from typing import Any
 
 from app.db.database import get_connection
+from app.live.bridge import get_bridge_status
 from app.services.quick_exit_coordinator import evaluate_quick_position_exit
-from app.services.quick_session_ownership import get_quick_session_ownership
+from app.services.quick_session_ownership import (
+    get_quick_session_ownership, identify_session_positions,
+)
 from app.services.quick_trading import initialise_quick_session_schema
 
 
@@ -85,6 +88,28 @@ def record_quick_position_observation(
     ownership = get_quick_session_ownership(session_id)
     if ownership is None:
         raise ValueError("A persisted broker Quick session ownership binding is required.")
+    bridge = get_bridge_status(ownership["profile_id"])
+    if (
+        bridge.get("connected") is not True
+        or bridge.get("authenticated") is not True
+        or bridge.get("account_snapshot_usable") is not True
+        or bridge.get("positions_truncated") is not False
+    ):
+        raise ValueError("A fresh authenticated complete MT5 position snapshot is required.")
+    owned_positions = identify_session_positions(session_id, bridge)["owned_positions"]
+    verified_position = next(
+        (item for item in owned_positions
+         if str(item.get("position_id") or "") == position_identifier),
+        None,
+    )
+    if verified_position is None or str(verified_position.get("ticket") or "") != position_ticket:
+        raise ValueError("The position is not present under this session's verified stable ownership identity.")
+    if (
+        verified_position.get("symbol") != symbol
+        or verified_position.get("direction") != direction
+        or not math.isclose(float(verified_position.get("volume") or 0), float(volume), rel_tol=0, abs_tol=1e-9)
+    ):
+        raise ValueError("Position details differ from the latest authenticated MT5 snapshot.")
     initialise_quick_position_state_schema()
     with get_connection() as db:
         db.execute("BEGIN IMMEDIATE")
