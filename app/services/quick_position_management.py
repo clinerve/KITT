@@ -85,8 +85,9 @@ def get_verified_quick_position_net_profit(
         or bridge.get("authenticated") is not True
         or bridge.get("account_snapshot_usable") is not True
         or bridge.get("positions_truncated") is not False
+        or bridge.get("account_trade_mode") != "DEMO"
     ):
-        raise ValueError("A fresh authenticated complete MT5 position snapshot is required.")
+        raise ValueError("A fresh authenticated complete MT5 DEMO position snapshot is required.")
     owned_positions = identify_session_positions(session_id, bridge)["owned_positions"]
     position = next(
         (item for item in owned_positions
