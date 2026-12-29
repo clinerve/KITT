@@ -208,7 +208,7 @@ def test_position_peak_is_persisted_by_session_and_stable_position_identifier(po
 
 def test_position_state_uses_immutable_session_trailing_preference(position_state_db):
     session = quick_trading.start_quick_session(
-        "broker:default:123456", 1000, execution_mode="BROKER_EXECUTION",
+        "broker:default:123456", 500000, execution_mode="BROKER_EXECUTION",
         equity_reference=20, profit_trailing_enabled=True,
         now=quick_trading.datetime.fromisoformat("2026-12-29T14:00:00+00:00"),
     )
