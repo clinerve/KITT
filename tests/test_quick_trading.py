@@ -12,6 +12,32 @@ def session_db(tmp_path, monkeypatch):
     quick_trading.initialise_quick_session_schema()
 
 
+def test_session_locks_starting_equity_and_derives_fixed_position_tiers(session_db):
+    session = quick_trading.start_quick_session(
+        "demo", 1000, equity_reference=20.0,
+    )
+    assert session["equity_reference"] == pytest.approx(20.0)
+    assert session["position_profit_targets"] == {
+        "A": pytest.approx(3.0),
+        "B": pytest.approx(5.0),
+        "C": pytest.approx(10.0),
+        "D": pytest.approx(20.0),
+    }
+    updated = quick_trading.evaluate_quick_session(
+        session["id"], realised_pnl=50, floating_pnl=0,
+    )
+    assert updated["equity_reference"] == pytest.approx(20.0)
+    assert updated["position_profit_targets"]["C"] == pytest.approx(10.0)
+
+
+@pytest.mark.parametrize("equity", [0, -1, float("nan"), float("inf"), True])
+def test_session_rejects_invalid_starting_equity_reference(session_db, equity):
+    with pytest.raises(ValueError, match="Equity reference"):
+        quick_trading.start_quick_session(
+            "demo", 100, equity_reference=equity,
+        )
+
+
 def test_session_target_range_and_hard_deadline(session_db):
     now = datetime(2026, 12, 11, 12, 0, tzinfo=timezone.utc)
     with pytest.raises(ValueError, match="between"):
