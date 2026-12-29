@@ -293,8 +293,7 @@ class ResearchScheduleWorker:
             "research_only": False,
             "research_and_demo_management_enabled": True,
             "virtual_demo_enabled": True,
-            "broker_orders_enabled": False,
-            
+            "broker_orders_enabled": broker_orders_enabled,
         }
 
     def poll_once(self) -> dict:
