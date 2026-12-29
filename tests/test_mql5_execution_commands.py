@@ -591,9 +591,15 @@ def _prepare_quick_entry(monkeypatch, command_db, *, live=False):
     return session, ownership, bridge
 
 
-def test_quick_entry_submission_is_disabled_by_default_during_validation(command_db, demo_account, monkeypatch):
+@pytest.mark.parametrize("disabled_gate", [
+    "BROKER_ORDER_SUBMISSION_ENABLED",
+    "QUICK_ENTRY_SUBMISSION_ENABLED",
+])
+def test_quick_entry_submission_is_blocked_by_either_order_gate(
+    command_db, demo_account, monkeypatch, disabled_gate,
+):
     session, owner, bridge = _prepare_quick_entry(monkeypatch, command_db)
-    monkeypatch.setattr(commands, "QUICK_ENTRY_SUBMISSION_ENABLED", False)
+    monkeypatch.setattr(commands, disabled_gate, False)
 
     with pytest.raises(ValueError, match="disabled during strategy validation"):
         commands.queue_quick_session_entry("profile-a", session["id"], "signal-a")
