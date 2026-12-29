@@ -583,6 +583,14 @@ def _prepare_quick_entry(monkeypatch, command_db, *, live=False):
     return session, ownership, bridge
 
 
+def test_quick_entry_submission_is_disabled_by_default_during_validation(command_db, demo_account, monkeypatch):
+    session, owner, bridge = _prepare_quick_entry(monkeypatch, command_db)
+    monkeypatch.setattr(commands, "QUICK_ENTRY_SUBMISSION_ENABLED", False)
+
+    with pytest.raises(ValueError, match="disabled during strategy validation"):
+        commands.queue_quick_session_entry("profile-a", session["id"], "signal-a")
+
+
 def test_quick_entry_does_not_depend_on_research_setup_lifecycle(command_db, demo_account, monkeypatch):
     session, owner, bridge = _prepare_quick_entry(monkeypatch, command_db)
 
