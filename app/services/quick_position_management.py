@@ -86,6 +86,7 @@ def get_verified_quick_position_net_profit(
         bridge.get("connected") is not True
         or bridge.get("authenticated") is not True
         or bridge.get("account_snapshot_usable") is not True
+        or bridge.get("positions_snapshot_present") is not True
         or bridge.get("positions_truncated") is not False
         or bridge.get("account_trade_mode") not in {"DEMO", "REAL"}
         or isinstance(heartbeat_age, bool)
@@ -471,6 +472,7 @@ def process_quick_session_position_exits(
         bridge.get("connected") is not True
         or bridge.get("authenticated") is not True
         or bridge.get("account_snapshot_usable") is not True
+        or bridge.get("positions_snapshot_present") is not True
         or bridge.get("positions_truncated") is not False
         or bridge.get("account_trade_mode") not in {"DEMO", "REAL"}
         or isinstance(heartbeat_age, bool)
