@@ -446,6 +446,19 @@ def process_quick_broker_session(session_id: str) -> dict[str, Any]:
             "decisions": [], "close_commands": [],
             "order_submission_enabled": False,
         }
+    position_exit_pending = bool(
+        position_exit_management.get("status") == "blocked"
+        or position_exit_management.get("close_commands")
+        or any(
+            item.get("decision") == "CLOSE"
+            for item in position_exit_management.get("decisions", [])
+            if isinstance(item, dict)
+        )
+    )
+    if position_exit_pending:
+        entry_authorized = False
+        if "QUICK_POSITION_EXIT_PENDING_OR_BLOCKED" not in entry_gate_blockers:
+            entry_gate_blockers.append("QUICK_POSITION_EXIT_PENDING_OR_BLOCKED")
     now_iso = datetime.now(timezone.utc).isoformat()
     with get_connection() as db:
         candidates = db.execute("""
