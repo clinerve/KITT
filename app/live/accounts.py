@@ -256,8 +256,7 @@ def bind_profile_broker(
                                              THEN ? ELSE server_name END,
                            terminal_id=CASE WHEN terminal_id IS NULL OR trim(terminal_id)=''
                                             THEN ? ELSE terminal_id END,
-                           account_trade_mode=CASE WHEN account_trade_mode IS NULL OR trim(account_trade_mode)=''
-                                                   THEN ? ELSE account_trade_mode END,
+                           account_trade_mode=?,
                            updated_at=?
                        WHERE profile_id=?""",
                     (server_name, terminal_id, account_trade_mode, now, profile_id),
