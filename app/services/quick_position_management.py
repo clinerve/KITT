@@ -1,6 +1,6 @@
 """Durable, broker-verified per-position Quick management and exit coordination.
 
-Only session-owned positions on authenticated broker DEMO accounts are managed.
+Only session-owned positions on the authenticated broker account bound to the LIVE workspace are managed.
 Position P/L and attributable costs are reconstructed from complete MT5
 position/deal telemetry before the decision engine can run.
 """
@@ -87,13 +87,13 @@ def get_verified_quick_position_net_profit(
         or bridge.get("authenticated") is not True
         or bridge.get("account_snapshot_usable") is not True
         or bridge.get("positions_truncated") is not False
-        or bridge.get("account_trade_mode") != "DEMO"
+        or bridge.get("account_trade_mode") not in {"DEMO", "REAL"}
         or isinstance(heartbeat_age, bool)
         or not isinstance(heartbeat_age, (int, float))
         or not math.isfinite(float(heartbeat_age))
         or float(heartbeat_age) > 20.0
     ):
-        raise ValueError("A fresh authenticated complete MT5 DEMO position snapshot is required.")
+        raise ValueError("A fresh authenticated complete MT5 broker position snapshot with a supported account mode is required.")
     owned_positions = identify_session_positions(session_id, bridge)["owned_positions"]
     position = next(
         (item for item in owned_positions
@@ -478,7 +478,7 @@ def process_quick_session_position_exits(
         or not math.isfinite(float(heartbeat_age))
         or float(heartbeat_age) > 20.0
     ):
-        raise ValueError("A fresh authenticated complete MT5 DEMO snapshot is required for Quick position management.")
+        raise ValueError("A fresh authenticated complete MT5 broker snapshot with a supported account mode is required for Quick position management.")
     owned_positions = identify_session_positions(session_id, bridge)["owned_positions"]
 
     strategy_action = opportunity.get("strategy_action") if isinstance(opportunity, dict) else None
@@ -619,9 +619,11 @@ def process_quick_session_position_exits(
         "decisions": decisions,
         "close_commands": close_commands,
         "blocked_positions": blocked,
-        "account_mode_required": "DEMO",
-        "demo_only": True,
-        "live_position_management_enabled": False,
+        "account_mode": bridge.get("account_trade_mode", "UNKNOWN"),
+        "broker_connected_workspace": "LIVE",
+        "demo_only": False,
+        "live_position_management_enabled": True,
+        "broker_position_management_enabled": True,
         "position_closure_enabled": bool(BROKER_COMMANDS_ENABLED),
         "order_submission_enabled": False,
     }
