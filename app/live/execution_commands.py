@@ -47,11 +47,9 @@ def _now() -> datetime:
 
 
 def _demo_terminal(binding: dict[str, Any], bridge: dict[str, Any]) -> bool:
-    server = str(bridge.get("server") or "").strip().casefold()
     return (
         _matching_terminal(binding, bridge)
         and bridge.get("account_trade_mode") == "DEMO"
-        and ("demo" in server or "trial" in server)
         and bridge.get("account_snapshot_usable") is True
         and bridge.get("trading_allowed") is True
     )
@@ -59,13 +57,9 @@ def _demo_terminal(binding: dict[str, Any], bridge: dict[str, Any]) -> bool:
 
 def _live_terminal(binding: dict[str, Any], bridge: dict[str, Any]) -> bool:
     """Require an authenticated, usable REAL MT5 account on its exact binding."""
-    server = str(bridge.get("server") or "").strip().casefold()
     return (
         _matching_terminal(binding, bridge)
         and bridge.get("account_trade_mode") == "REAL"
-        and bool(server)
-        and "demo" not in server
-        and "trial" not in server
         and bridge.get("account_snapshot_usable") is True
         and bridge.get("trading_allowed") is True
     )
@@ -195,7 +189,7 @@ def arm_live_quick_execution(
 
 def _demo_entry_terminal(binding: dict[str, Any], bridge: dict[str, Any]) -> bool:
     """Authorize new Demo entries only when the fresh authenticated EA reports its switch armed."""
-    return _demo_terminal(binding, bridge) and bridge.get("demo_entry_armed") is True
+    return _demo_terminal(binding, bridge) and bridge.get("broker_entry_armed") is True
 
 
 def _execution_terminal(profile_id: str, binding: dict[str, Any], bridge: dict[str, Any]) -> bool:
@@ -1402,7 +1396,7 @@ def queue_demo_position_management(
     binding = get_profile_broker(profile_id)
     bridge = get_bridge_status(profile_id)
     if not _position_management_terminal(profile_id, binding, bridge):
-        raise ValueError("Position management requires a matching authenticated MT5 account and the corresponding EA account-mode switch.")
+        raise ValueError("Position management requires the authenticated MT5 account bound to the KITT Live workspace.")
     position = next((p for p in bridge.get("positions", [])
                     if str(p.get("ticket")) == position_ticket), None)
     if not isinstance(position, dict):
