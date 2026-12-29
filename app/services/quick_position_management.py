@@ -472,7 +472,7 @@ def process_quick_session_position_exits(
         or bridge.get("authenticated") is not True
         or bridge.get("account_snapshot_usable") is not True
         or bridge.get("positions_truncated") is not False
-        or bridge.get("account_trade_mode") != "DEMO"
+        or bridge.get("account_trade_mode") not in {"DEMO", "REAL"}
         or isinstance(heartbeat_age, bool)
         or not isinstance(heartbeat_age, (int, float))
         or not math.isfinite(float(heartbeat_age))
