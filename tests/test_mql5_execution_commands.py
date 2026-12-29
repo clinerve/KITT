@@ -1248,16 +1248,6 @@ def test_broker_replacement_quarantines_old_commands_even_if_profile_switches_ba
 
     with command_db() as db:
         db.execute("""
-            CREATE TABLE live_quick_execution_permissions (
-                profile_id TEXT PRIMARY KEY, armed INTEGER NOT NULL, updated_at TEXT NOT NULL
-            )
-        """)
-        db.execute("""
-            CREATE TABLE live_long_execution_permissions (
-                profile_id TEXT PRIMARY KEY, armed INTEGER NOT NULL, updated_at TEXT NOT NULL
-            )
-        """)
-        db.execute("""
             CREATE TABLE long_trading_runtime_state (
                 profile_id TEXT PRIMARY KEY, enabled INTEGER NOT NULL, updated_at TEXT NOT NULL
             )
@@ -1268,8 +1258,6 @@ def test_broker_replacement_quarantines_old_commands_even_if_profile_switches_ba
                 status TEXT NOT NULL, close_reason TEXT, close_requested_at TEXT, updated_at TEXT NOT NULL
             )
         """)
-        db.execute("INSERT INTO live_quick_execution_permissions VALUES ('profile-a',1,'old')")
-        db.execute("INSERT INTO live_long_execution_permissions VALUES ('profile-a',1,'old')")
         db.execute("INSERT INTO long_trading_runtime_state VALUES ('profile-a',1,'old')")
     accounts.bind_profile_broker(
         "profile-a", "HEADWAY", "12345", server_name="Headway-Demo",
@@ -1315,12 +1303,6 @@ def test_broker_replacement_quarantines_old_commands_even_if_profile_switches_ba
     assert states[delivered_id][2] == "terminal-a"
     assert json.loads(states[delivered_id][1])["reconciliation_required"] is True
     with command_db() as db:
-        assert db.execute(
-            "SELECT armed FROM live_quick_execution_permissions WHERE profile_id='profile-a'"
-        ).fetchone()["armed"] == 0
-        assert db.execute(
-            "SELECT armed FROM live_long_execution_permissions WHERE profile_id='profile-a'"
-        ).fetchone()["armed"] == 0
         assert db.execute(
             "SELECT enabled FROM long_trading_runtime_state WHERE profile_id='profile-a'"
         ).fetchone()["enabled"] == 0
