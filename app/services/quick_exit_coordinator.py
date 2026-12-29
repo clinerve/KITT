@@ -47,6 +47,7 @@ def evaluate_quick_position_exit(
     protective_stop_triggered: bool = False,
     session_target_reached: bool = False,
     session_deadline_reached: bool = False,
+    continue_beyond_d: bool = False,
 ) -> dict[str, Any]:
     """Return exactly one exit decision and the next per-position peak.
 
@@ -66,6 +67,7 @@ def evaluate_quick_position_exit(
         ("protective_stop_triggered", protective_stop_triggered),
         ("session_target_reached", session_target_reached),
         ("session_deadline_reached", session_deadline_reached),
+        ("continue_beyond_d", continue_beyond_d),
     ):
         if not isinstance(flag, bool):
             raise ValueError(f"{name} must be boolean.")
@@ -99,7 +101,10 @@ def evaluate_quick_position_exit(
     elif tier is not None:
         target = equity * TIER_EQUITY_PERCENTAGES[tier] / 100.0
         if current >= target:
-            decision, reason = "CLOSE", "POSITION_TIER"
+            if tier == "D" and continue_beyond_d:
+                decision, reason = "HOLD", None
+            else:
+                decision, reason = "CLOSE", "POSITION_TIER"
     if decision == "HOLD" and trailing_enabled and trail["close_required"]:
         decision, reason = "CLOSE", "PROFIT_TRAIL"
 
@@ -112,6 +117,7 @@ def evaluate_quick_position_exit(
         "peak_net_profit": trail["peak_net_profit"],
         "protected_profit_floor": trail["protected_profit_floor"],
         "trailing_enabled": trailing_enabled,
+        "runner_continuation_approved": bool(tier == "D" and continue_beyond_d and current >= (target or math.inf)),
         "trail_activated": trail["trail_activated"],
         "priority": EXIT_PRIORITY,
         "broker_command_queued": False,
