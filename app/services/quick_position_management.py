@@ -133,6 +133,7 @@ def get_verified_quick_position_net_profit(
     commission = 0.0
     fees = 0.0
     matched_deals = 0
+    owned_deals: list[dict[str, Any]] = []
     seen_tickets: set[str] = set()
     for deal in deals:
         if not isinstance(deal, dict):
@@ -149,21 +150,28 @@ def get_verified_quick_position_net_profit(
             deal_comment == ownership["comment_tag"]
             or deal_comment.startswith(ownership["comment_tag"] + ":")
         )
-        if magic_match != comment_match or not (magic_match and comment_match):
-            raise ValueError("Position-linked deal ownership is ambiguous; net P/L attribution is blocked.")
-        if deal.get("symbol") != position.get("symbol"):
-            raise ValueError("Position-linked deal symbol differs from the open MT5 position.")
+        if magic_match != comment_match:
+            raise ValueError("A broker deal partially matches the session ownership tag; net P/L attribution is blocked.")
+        if not (magic_match and comment_match):
+            continue
         deal_time = deal.get("time_msc")
         if isinstance(deal_time, bool) or not isinstance(deal_time, int) or deal_time < started_msc:
-            raise ValueError("Position-linked deal has an invalid or pre-session timestamp.")
+            raise ValueError("Session-owned deal has an invalid or pre-session timestamp.")
         try:
             profit, deal_commission, deal_swap, fee = (
                 float(deal.get(key)) for key in ("profit", "commission", "swap", "fee")
             )
         except (TypeError, ValueError, OverflowError) as error:
-            raise ValueError("Position-linked deal contains invalid cost or P/L values.") from error
+            raise ValueError("Session-owned deal contains invalid cost or P/L values.") from error
         if not all(math.isfinite(value) for value in (profit, deal_commission, deal_swap, fee)):
-            raise ValueError("Position-linked deal contains non-finite cost or P/L values.")
+            raise ValueError("Session-owned deal contains non-finite cost or P/L values.")
+        if deal.get("entry") not in {"IN", "OUT", "INOUT", "OUT_BY"}:
+            raise ValueError("Session-owned deal has an unknown entry classification.")
+        owned_deals.append(deal)
+        if str(deal.get("position_id") or "") != position_identifier:
+            continue
+        if deal.get("symbol") != position.get("symbol"):
+            raise ValueError("Position-linked deal symbol differs from the open MT5 position.")
         realised_profit += profit
         booked_swap += deal_swap
         commission += deal_commission
@@ -172,6 +180,30 @@ def get_verified_quick_position_net_profit(
 
     if matched_deals == 0:
         raise ValueError("No complete position-linked deal history is available for this open position.")
+    exit_cost_rates: list[float] = []
+    for deal in owned_deals:
+        if deal.get("symbol") != position.get("symbol") or deal.get("entry") not in {"OUT", "OUT_BY"}:
+            continue
+        deal_volume = float(deal.get("volume") or 0)
+        deal_commission = float(deal.get("commission") or 0)
+        deal_fee = float(deal.get("fee") or 0)
+        if not math.isfinite(deal_volume) or deal_volume <= 0:
+            raise ValueError("Comparable exit deal has invalid volume.")
+        exit_cost_rates.append(max(0.0, -(deal_commission + deal_fee)) / deal_volume)
+
+    estimate_source = "EXPLICIT_VERIFIED_COST_SCHEDULE" if estimated_exit_costs is not None else None
+    estimate_samples = 0
+    if estimated_exit_costs is None and len(exit_cost_rates) >= 3:
+        ordered_rates = sorted(exit_cost_rates)
+        middle = len(ordered_rates) // 2
+        median_rate = (
+            ordered_rates[middle] if len(ordered_rates) % 2
+            else (ordered_rates[middle - 1] + ordered_rates[middle]) / 2.0
+        )
+        estimated_exit_costs = median_rate * position_volume
+        estimate_source = "MEDIAN_OF_THREE_OR_MORE_SESSION_EXIT_DEALS"
+        estimate_samples = len(exit_cost_rates)
+
     booked_net = floating_profit + floating_swap + realised_profit + booked_swap + commission + fees
     verified = estimated_exit_costs is not None
     net_profit = booked_net - estimated_exit_costs if verified else None
@@ -194,6 +226,8 @@ def get_verified_quick_position_net_profit(
         ),
         "current_net_profit": round(net_profit, 8) if net_profit is not None else None,
         "net_profit_verified": verified,
+        "exit_cost_estimate_source": estimate_source,
+        "exit_cost_estimate_sample_count": estimate_samples,
         "matched_deal_count": matched_deals,
         "deal_history_complete": True,
         "ownership_verified": True,
