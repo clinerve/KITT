@@ -82,6 +82,7 @@ def test_session_duration_scales_with_profit_target(session_db, target, expected
     started = datetime.fromisoformat(session["started_at"])
     deadline = datetime.fromisoformat(session["deadline_at"])
     assert (deadline - started).total_seconds() == expected_seconds
+    assert session["session_duration_seconds"] == expected_seconds
 
 
 def test_one_active_session_per_account(session_db):
