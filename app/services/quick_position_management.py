@@ -8,12 +8,13 @@ This module stores state and returns a decision; it never sends broker commands.
 from __future__ import annotations
 
 import math
-from datetime import datetime
+from datetime import datetime, timezone
 from typing import Any
 
 from app.db.database import get_connection
 from app.live.bridge import get_bridge_deal_history, get_bridge_status
 from app.services.quick_exit_coordinator import evaluate_quick_position_exit
+from app.services.quick_position_targets import select_quick_target_tier
 from app.services.quick_session_ownership import (
     get_quick_session_ownership, identify_session_positions,
 )
@@ -367,6 +368,184 @@ def record_quick_position_observation(
     result["ownership_verified"] = True
     result["broker_command_queued"] = False
     return result
+
+
+
+def process_quick_session_position_exits(
+    session_id: str,
+    *,
+    opportunity: dict[str, Any] | None = None,
+    now: datetime | None = None,
+) -> dict[str, Any]:
+    """Evaluate each verified Quick-owned broker position and queue at most one close.
+
+    A/B/C/D selection uses only current Quick intrabar action evidence that
+    matches the held position side. The optional trail is evaluated only when
+    complete deal history and a data-derived exit-cost estimate are available.
+    The existing account-bound, idempotent MT5 command queue remains the sole
+    execution path.
+    """
+    from app.live.execution_commands import (
+        BROKER_COMMANDS_ENABLED, queue_demo_position_management,
+    )
+
+    session = get_quick_session(session_id)
+    if (
+        session is None
+        or session.get("execution_mode") != "BROKER_EXECUTION"
+        or session.get("status") != "RUNNING"
+    ):
+        return {"status": "not_running", "positions_considered": 0, "decisions": [], "close_commands": []}
+    ownership = get_quick_session_ownership(session_id)
+    if ownership is None:
+        raise ValueError("A persisted Quick broker ownership binding is required.")
+    bridge = get_bridge_status(ownership["profile_id"])
+    if (
+        bridge.get("connected") is not True
+        or bridge.get("authenticated") is not True
+        or bridge.get("account_snapshot_usable") is not True
+        or bridge.get("positions_truncated") is not False
+    ):
+        raise ValueError("A fresh authenticated complete MT5 snapshot is required for position management.")
+    owned_positions = identify_session_positions(session_id, bridge)["owned_positions"]
+
+    strategy_action = opportunity.get("strategy_action") if isinstance(opportunity, dict) else None
+    action_evidence = (
+        strategy_action.get("evidence")
+        if isinstance(strategy_action, dict) and isinstance(strategy_action.get("evidence"), dict)
+        else None
+    )
+    action_direction = (
+        str(strategy_action.get("action") or opportunity.get("direction") or "").upper()
+        if isinstance(strategy_action, dict) and isinstance(opportunity, dict)
+        else str(opportunity.get("direction") or "").upper()
+        if isinstance(opportunity, dict) else ""
+    )
+    observed_at = (now or datetime.now(timezone.utc)).astimezone(timezone.utc).isoformat()
+    decisions: list[dict[str, Any]] = []
+    close_commands: list[dict[str, Any]] = []
+    blocked: list[dict[str, str]] = []
+
+    for position in owned_positions:
+        position_id = str(position.get("position_id") or "")
+        ticket = str(position.get("ticket") or "")
+        symbol = str(position.get("symbol") or "")
+        direction = str(position.get("direction") or "").upper()
+        try:
+            volume = float(position.get("volume"))
+            current_price = float(position.get("price_current"))
+            stop_loss = float(position.get("stop_loss") or 0)
+        except (TypeError, ValueError, OverflowError):
+            blocked.append({"position_identifier": position_id, "reason": "INVALID_POSITION_PRICE_OR_VOLUME"})
+            continue
+        if (
+            not position_id.isdigit() or not ticket.isdigit()
+            or not all(math.isfinite(value) for value in (volume, current_price, stop_loss))
+            or volume <= 0 or current_price <= 0 or stop_loss < 0
+        ):
+            blocked.append({"position_identifier": position_id, "reason": "INVALID_POSITION_IDENTITY_OR_MARKET_DATA"})
+            continue
+
+        evidence = None
+        selected_tier = None
+        if action_evidence is not None and action_direction == direction:
+            evidence = dict(action_evidence)
+            try:
+                selected_tier = select_quick_target_tier(
+                    direction=direction, evidence=evidence,
+                )
+            except ValueError:
+                evidence = None
+
+        protective_stop_confirmed = bool(
+            stop_loss > 0
+            and (
+                (direction == "BUY" and stop_loss < current_price)
+                or (direction == "SELL" and stop_loss > current_price)
+            )
+        )
+        if evidence is not None:
+            evidence["protective_stop_confirmed"] = protective_stop_confirmed
+        protective_stop_triggered = bool(
+            stop_loss > 0
+            and (
+                (direction == "BUY" and current_price <= stop_loss)
+                or (direction == "SELL" and current_price >= stop_loss)
+            )
+        )
+
+        try:
+            state = record_quick_position_observation(
+                session_id,
+                position_identifier=position_id,
+                position_ticket=ticket,
+                symbol=symbol,
+                direction=direction,
+                volume=volume,
+                selected_tier=selected_tier,
+                runner_evidence=evidence,
+                protective_stop_triggered=protective_stop_triggered,
+                now=observed_at,
+            )
+        except (ValueError, TypeError, OverflowError) as error:
+            blocked.append({
+                "position_identifier": position_id,
+                "reason": str(error)[:240],
+            })
+            continue
+
+        decision = state["decision"]
+        item = {
+            "position_identifier": position_id,
+            "position_ticket": ticket,
+            "decision": decision["decision"],
+            "reason": decision["reason"],
+            "selected_tier": decision["selected_tier"],
+            "net_profit": decision["current_net_profit"],
+            "peak_net_profit": decision["peak_net_profit"],
+            "trailing_enabled": decision["trailing_enabled"],
+            "broker_command_queued": False,
+        }
+        if decision["decision"] == "CLOSE":
+            if not BROKER_COMMANDS_ENABLED:
+                item["execution_status"] = "blocked_broker_commands_disabled"
+            else:
+                try:
+                    command = queue_demo_position_management(
+                        ownership["profile_id"],
+                        action="CLOSE",
+                        position_ticket=ticket,
+                        position_identifier=position_id,
+                        close_volume=volume,
+                        owner_magic=int(ownership["magic_number"]),
+                        owner_comment=str(position.get("comment") or ""),
+                        owner_strategy="QUICK",
+                    )
+                    close_commands.append(command)
+                    item["broker_command_queued"] = True
+                    item["execution_status"] = command.get("state", "UNKNOWN")
+                    item["command_id"] = command.get("command_id")
+                except ValueError as error:
+                    item["execution_status"] = "blocked"
+                    item["execution_error"] = str(error)[:240]
+                    blocked.append({
+                        "position_identifier": position_id,
+                        "reason": str(error)[:240],
+                    })
+        else:
+            item["execution_status"] = "hold"
+        decisions.append(item)
+
+    return {
+        "status": "blocked" if blocked else "evaluated",
+        "session_id": session_id,
+        "positions_considered": len(owned_positions),
+        "decisions": decisions,
+        "close_commands": close_commands,
+        "blocked_positions": blocked,
+        "position_closure_enabled": bool(BROKER_COMMANDS_ENABLED),
+        "order_submission_enabled": False,
+    }
 
 
 def list_quick_position_management_state(session_id: str) -> list[dict[str, Any]]:
