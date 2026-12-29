@@ -5,6 +5,8 @@ from app.live import execution_commands
 
 def test_mt5_broker_execution_capability_is_available():
     assert execution_commands.BROKER_COMMANDS_ENABLED is True
+    assert execution_commands.BROKER_ORDER_SUBMISSION_ENABLED is True
+    assert execution_commands.QUICK_ENTRY_SUBMISSION_ENABLED is True
     execution_commands._require_broker_commands_enabled()
 
 
@@ -29,7 +31,7 @@ def test_real_terminal_requires_verified_real_account_and_matching_identity(monk
     ) is False
 
 
-def test_real_terminal_rejects_demo_named_server_even_if_mode_claims_real(monkeypatch):
+def test_mt5_reported_account_mode_is_authoritative_not_server_name(monkeypatch):
     monkeypatch.setattr(execution_commands, "_matching_terminal", lambda binding, bridge: True)
     binding = {"broker": "HEADWAY", "account_id": "123", "server_name": "Headway-Demo"}
     bridge = {
@@ -38,10 +40,10 @@ def test_real_terminal_rejects_demo_named_server_even_if_mode_claims_real(monkey
         "account_snapshot_usable": True,
         "trading_allowed": True,
     }
-    assert execution_commands._live_terminal(binding, bridge) is False
+    assert execution_commands._live_terminal(binding, bridge) is True
 
 
-def test_demo_entry_requires_authenticated_terminal_and_ea_switch(monkeypatch):
+def test_broker_entry_requires_authenticated_terminal_and_unified_ea_switch(monkeypatch):
     monkeypatch.setattr(execution_commands, "_matching_terminal", lambda binding, bridge: True)
     binding = {"broker": "HEADWAY", "account_id": "123", "server_name": "Headway-Demo"}
     bridge = {
@@ -49,11 +51,11 @@ def test_demo_entry_requires_authenticated_terminal_and_ea_switch(monkeypatch):
         "server": "Headway-Demo",
         "account_snapshot_usable": True,
         "trading_allowed": True,
-        "demo_entry_armed": True,
+        "broker_entry_armed": True,
     }
-    assert execution_commands._demo_entry_terminal(binding, bridge) is True
-    assert execution_commands._demo_entry_terminal(
-        binding, {**bridge, "demo_entry_armed": False}
+    assert execution_commands._execution_terminal("default", binding, bridge) is True
+    assert execution_commands._execution_terminal(
+        "default", binding, {**bridge, "broker_entry_armed": False}
     ) is False
 
 
