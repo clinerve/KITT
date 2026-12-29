@@ -128,6 +128,8 @@ def test_position_net_profit_is_not_verified_without_exit_cost_estimate(
     position_state_db, monkeypatch,
 ):
     session = _position_session()
+    position_state_db["profit"] = 12.0
+    position_state_db["swap"] = -1.0
     monkeypatch.setattr(
         quick_position_management, "get_bridge_deal_history",
         lambda *args, **kwargs: _history_fixture(),
