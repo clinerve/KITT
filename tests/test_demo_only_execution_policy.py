@@ -83,4 +83,7 @@ def test_mql5_execution_boundary_uses_one_path_for_demo_and_real():
     assert "EnableLiveLongExecution" not in source
     assert "EnableDemoPositionManagement" not in source
     assert "EnableLivePositionManagement" not in source
+    assert "StringFind(server" not in source
+    management = source[source.index("bool KITT_PositionManagementAllowed"):source.index("string KITT_TerminalInstanceId")]
+    assert "EnableBrokerOrderExecution" not in management
     assert "expires -= (TimeLocal()-TimeGMT())" not in source
