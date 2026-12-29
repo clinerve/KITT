@@ -6,6 +6,7 @@ def test_scheduler_reports_one_broker_position_manager_for_the_live_workspace():
     assert status["broker_position_management_enabled"] is True
     assert status["broker_connected_position_management_enabled"] is True
     assert status["broker_position_closure_enabled"] is True
+    assert status["broker_orders_enabled"] is True
 
 
 def test_scheduler_counts_blocked_quick_position_management_as_failed(monkeypatch):
