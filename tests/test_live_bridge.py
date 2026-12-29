@@ -1376,12 +1376,20 @@ def test_authenticated_quote_tick_updates_live_bridge_quote_without_heartbeat():
             terminal_id=terminal_id, server_name="Headway-Demo",
             symbol="XAUUSD", broker_symbol="XAUUSD",
             bid=2301.0, ask=2301.1, tick_time_msc=now_ms + 1,
+            m1_candle_time_msc=now_ms - 1000,
+            m1_open=2300.5, m1_high=2301.1,
+            m1_low=2300.4, m1_close=2301.0,
         )
         updated = record_bridge_quote_tick(profile_id, quote)
         instrument = next(x for x in updated["instruments"] if x["symbol"] == "XAUUSD")
         assert instrument["bid"] == 2301.0
         assert instrument["ask"] == 2301.1
         assert instrument["tick_time_msc"] == now_ms + 1
+        assert instrument["current_m1_candle"] == {
+            "timestamp_msc": now_ms - 1000,
+            "open": 2300.5, "high": 2301.1,
+            "low": 2300.4, "close": 2301.0,
+        }
         assert instrument["quote_usable"] is True
 
         older = quote.model_copy(update={
