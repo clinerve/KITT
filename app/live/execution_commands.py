@@ -640,8 +640,10 @@ def queue_quick_session_entry(profile_id: str, session_id: str, signal_id: str) 
               AND state IN ('QUEUED','DELIVERED','UNKNOWN') AND expires_at>?
         """, (profile_id, session_id, now.isoformat())).fetchone()
         pending_count = int(pending["count"] or 0)
-        if len(positions) + pending_count >= 2:
-            raise ValueError("Quick Trading has reached its two-position concurrency limit, including pending entries.")
+        if len(positions) + pending_count >= MAX_QUICK_POSITIONS_PER_SESSION:
+            raise ValueError(
+                "Quick Trading has reached its configured ten-position concurrency limit, including pending entries."
+            )
 
         outstanding = db.execute("""
             SELECT command_id, state, signal_id FROM mt5_execution_commands
