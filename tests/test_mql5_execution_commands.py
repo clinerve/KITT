@@ -89,7 +89,7 @@ def demo_account(monkeypatch):
             "deal_history_audit_lookback_hours": 2160,
             "broker": "HEADWAY", "account_id": "12345",
             "server": "Headway-Demo", "account_trade_mode": "DEMO",
-            "demo_entry_armed": True,
+            "broker_entry_armed": True,
             "last_seen_at": datetime.now(timezone.utc).isoformat(),
             "balance": 10000.0, "equity": 10000.0, "free_margin": 5000.0,
             "instruments": [{
@@ -544,7 +544,7 @@ def _configure_live_terminal(monkeypatch):
     monkeypatch.setattr(commands, "get_bridge_status", lambda profile_id: {
         "connected":True,"authenticated":True,"trading_allowed":True,
         "account_snapshot_usable":True,"account_trade_mode":"REAL",
-        "live_entry_capable":True,"live_long_entry_capable":True,
+        "broker_entry_armed":True,"live_long_entry_capable":True,
         "broker":"HEADWAY","account_id":"12345","server":"Headway-Live",
         "equity":10000.0,"free_margin":5000.0,"positions":[],
         "instruments":[{
@@ -576,11 +576,12 @@ def test_live_quick_permission_rejects_demo_or_unverified_terminals(command_db, 
         commands.arm_live_quick_execution("profile-a", risk_percent=0.10)
 
 
-def test_live_execution_permission_must_be_armed_before_real_quick_entries(command_db, monkeypatch):
+def test_real_mt5_uses_the_same_quick_entry_permission_as_demo(command_db, monkeypatch):
     _configure_live_terminal(monkeypatch)
-    assert commands.read_live_quick_execution_permission("profile-a")["armed"] is False
-    permission = commands.arm_live_quick_execution("profile-a", risk_percent=0.15)
-    assert permission["armed"] is True
+    binding = commands.get_profile_broker("profile-a")
+    bridge = commands.get_bridge_status("profile-a")
+    assert bridge["account_trade_mode"] == "REAL"
+    assert commands._execution_terminal("profile-a", binding, bridge) is True
 
 
 def test_live_permission_is_invalidated_when_broker_server_changes(command_db, monkeypatch):
@@ -626,7 +627,7 @@ def _prepare_quick_entry(monkeypatch, command_db, *, live=False):
         "profile_id": "profile-a",
         "account_trade_mode": "REAL" if live else "DEMO",
         "server": ownership["server_name"],
-        "live_entry_capable": bool(live),
+        "broker_entry_armed": True,
         "live_long_entry_capable": bool(live),
     })
     monkeypatch.setattr(commands, "get_profile_broker", lambda profile_id: {
