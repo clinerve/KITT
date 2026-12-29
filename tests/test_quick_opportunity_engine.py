@@ -23,9 +23,9 @@ def _trend_candles(count, *, timeframe_seconds, start, base=3500.0, rising=True)
 
 def _scan(*, now=None, m1=None, m5=None, m15=None, bid=None, ask=None, age_seconds=0):
     now = now or datetime(2026, 12, 29, 10, 40, tzinfo=timezone.utc)
-    m1 = m1 or _trend_candles(30, timeframe_seconds=60, start=now-timedelta(minutes=30))
-    m5 = m5 or _trend_candles(30, timeframe_seconds=300, start=now-timedelta(minutes=150))
-    m15 = m15 or _trend_candles(30, timeframe_seconds=900, start=now-timedelta(minutes=450))
+    m1 = _trend_candles(30, timeframe_seconds=60, start=now-timedelta(minutes=30)) if m1 is None else m1
+    m5 = _trend_candles(30, timeframe_seconds=300, start=now-timedelta(minutes=150)) if m5 is None else m5
+    m15 = _trend_candles(30, timeframe_seconds=900, start=now-timedelta(minutes=450)) if m15 is None else m15
     recent_high = max(row["high"] for row in m1[-3:])
     mid = recent_high + 0.10 if bid is None else (bid + ask) / 2
     bid = mid - 0.01 if bid is None else bid
