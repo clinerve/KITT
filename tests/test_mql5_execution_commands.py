@@ -532,6 +532,8 @@ def test_live_permission_is_invalidated_when_broker_server_changes(command_db, m
 
 def _prepare_quick_entry(monkeypatch, command_db, *, live=False):
     from app.services import quick_session_ownership, quick_trading
+    monkeypatch.setattr(commands, "QUICK_ENTRY_SUBMISSION_ENABLED", True)
+    monkeypatch.setattr(quick_session_ownership, "QUICK_ENTRY_SUBMISSION_ENABLED", True)
 
     now = datetime.now(timezone.utc)
     session = {
