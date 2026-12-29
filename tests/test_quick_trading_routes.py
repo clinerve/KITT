@@ -425,3 +425,84 @@ def test_broker_execution_capabilities_require_verified_terminal_and_entry_permi
     assert result["broker_commands_enabled"] is True
     assert result["demo_entry_armed"] is True
 
+
+
+def test_direct_quick_signal_execution_blocks_when_position_manager_is_blocked(monkeypatch):
+    from app.services import quick_position_management
+
+    called = {"queue": False}
+    monkeypatch.setattr(
+        quick_position_management, "process_quick_session_position_exits",
+        lambda session_id: {
+            "status": "blocked",
+            "blocked_positions": [{"position_identifier": "9001", "reason": "costs unavailable"}],
+            "decisions": [], "close_commands": [],
+        },
+    )
+    monkeypatch.setattr(
+        quick_routes, "queue_quick_session_entry",
+        lambda *args, **kwargs: called.update(queue=True),
+    )
+
+    with pytest.raises(HTTPException) as error:
+        quick_routes.execute_quick_session_signal(
+            "session-1",
+            quick_routes.QuickSessionEntryRequest(profile_id="default", signal_id="signal-1"),
+        )
+
+    assert error.value.status_code == 409
+    assert called["queue"] is False
+
+
+def test_direct_quick_signal_execution_blocks_when_close_is_pending(monkeypatch):
+    from app.services import quick_position_management
+
+    monkeypatch.setattr(
+        quick_position_management, "process_quick_session_position_exits",
+        lambda session_id: {
+            "status": "evaluated",
+            "blocked_positions": [],
+            "decisions": [{"decision": "CLOSE", "reason": "PROFIT_TRAIL"}],
+            "close_commands": [{"command_id": "close-1", "state": "QUEUED"}],
+        },
+    )
+    monkeypatch.setattr(
+        quick_routes, "queue_quick_session_entry",
+        lambda *args, **kwargs: pytest.fail("Entry queue must not be called while a close is pending."),
+    )
+
+    with pytest.raises(HTTPException) as error:
+        quick_routes.execute_quick_session_signal(
+            "session-1",
+            quick_routes.QuickSessionEntryRequest(profile_id="default", signal_id="signal-1"),
+        )
+
+    assert error.value.status_code == 409
+
+
+def test_direct_quick_signal_execution_runs_position_preflight_before_queue(monkeypatch):
+    from app.services import quick_position_management
+
+    calls = []
+    monkeypatch.setattr(
+        quick_position_management, "process_quick_session_position_exits",
+        lambda session_id: calls.append(("preflight", session_id)) or {
+            "status": "evaluated", "blocked_positions": [],
+            "decisions": [{"decision": "HOLD"}], "close_commands": [],
+        },
+    )
+    expected = {"command_id": "entry-1", "state": "QUEUED"}
+    monkeypatch.setattr(
+        quick_routes, "queue_quick_session_entry",
+        lambda profile_id, session_id, signal_id:
+        calls.append(("queue", profile_id, session_id, signal_id)) or expected,
+    )
+
+    result = quick_routes.execute_quick_session_signal(
+        "session-1",
+        quick_routes.QuickSessionEntryRequest(profile_id="default", signal_id="signal-1"),
+    )
+
+    assert result["command"] == expected
+    assert calls[0] == ("preflight", "session-1")
+    assert calls[1] == ("queue", "default", "session-1", "signal-1")
