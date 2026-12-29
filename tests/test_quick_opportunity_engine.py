@@ -81,7 +81,7 @@ def test_quick_uses_live_intrabar_price_before_m1_close():
 
 def test_quick_accepts_short_quote_delay_within_bridge_freshness_window():
     result = _scan(age_seconds=6)
-    assert result["status"] == "candidate"
+    assert result["status"] == "candidate", result
 
 
 def test_quick_holds_when_executable_quote_exceeds_bridge_freshness_window():
