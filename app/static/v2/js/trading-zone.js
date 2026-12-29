@@ -276,14 +276,10 @@
         const selectedMode = document.querySelector(".mode-button.selected")?.dataset.mode || "demo";
         const brokerWorkspace = selectedMode === "live";
         const brokerPanel = brokerWorkspace ? await brokerConnectionView() : "";
-        let brokerDemo = false;
-        let realLive = false;
         if (brokerWorkspace) {
             const bridgeResult = await api(liveProfilePath("bridge/status"), { noCache: true });
             const bridge = bridgeResult.bridge || {};
             state.bridge = bridge;
-            brokerDemo = String(bridge.account_trade_mode || "").toUpperCase() === "DEMO";
-            realLive = String(bridge.account_trade_mode || "").toUpperCase() === "REAL";
             const currency = escapeHTML(bridge.account_currency || "—");
             const positions = Array.isArray(bridge.positions) ? bridge.positions : [];
             const status = bridge.connected === true && bridge.authenticated === true ? "AUTHENTICATED" : "OFFLINE / STALE";
@@ -303,7 +299,7 @@
                     <div class="kitt-risk-row"><span>MT5 account mode</span><strong>${escapeHTML(bridge.account_trade_mode || "UNKNOWN")}</strong></div>
                     <div class="kitt-risk-row"><span>Heartbeat age</span><strong>${bridge.heartbeat_age_seconds == null ? "—" : Number(bridge.heartbeat_age_seconds).toFixed(1) + " s"}</strong></div>
                     <div class="kitt-risk-row"><span>Trading allowed by terminal</span><strong>${bridge.trading_allowed === true ? "YES" : "NO"}</strong></div>
-                    <div class="kitt-risk-row"><span>Broker execution capability</span><strong>AVAILABLE · ACCOUNT PERMISSIONS APPLY</strong></div>
+                    <div class="kitt-risk-row"><span>Broker execution capability</span><strong>AVAILABLE · SHARED KITT LIVE WORKSPACE</strong></div>
                     <p class="kitt-small-note">Figures come from the authenticated MT5 account snapshot. Missing or stale fields remain unavailable rather than being estimated.</p>
                 </div>
             `;
