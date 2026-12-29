@@ -242,9 +242,8 @@ def bind_profile_broker(
             )
             current_terminal = str(current["terminal_id"] or "").strip()
             terminal_matches = terminal_id is None or not current_terminal or current_terminal == terminal_id
-            current_mode = str(current["account_trade_mode"] or "").strip().upper()
-            mode_matches = account_trade_mode is None or not current_mode or current_mode == account_trade_mode
-            same_binding = same_account and terminal_matches and mode_matches
+            # DEMO/REAL is live MT5 account telemetry, not a profile binding.
+            same_binding = same_account and terminal_matches
             if not same_binding and not replace_existing:
                 raise ValueError(
                     "This profile already has one broker account bound. "
