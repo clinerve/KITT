@@ -71,11 +71,13 @@ def _ema(values: list[float], period: int) -> float:
     return result
 
 
-def _trend(rows: list[dict[str, Any]]) -> str:
+def _trend(rows: list[dict[str, Any]], live_price: float | None = None) -> str:
     closes = [float(row["close"]) for row in rows]
     fast = _ema(closes, 5)
     slow = _ema(closes, 13)
-    latest = closes[-1]
+    # Apply the live executable quote to each timeframe's EMA context so M1,
+    # M5 and M15 directional readings refresh between candle closes.
+    latest = float(live_price) if live_price is not None else closes[-1]
     if fast > slow and latest >= fast:
         return "UP"
     if fast < slow and latest <= fast:
@@ -186,9 +188,9 @@ def scan_quick_opportunity(
             "spread": spread, "atr": atr, "spread_atr": spread / atr,
         }
 
-    m5_trend = _trend(m5)
-    m15_trend = _trend(m15)
-    m1_trend = _trend(m1)
+    m5_trend = _trend(m5, midpoint)
+    m15_trend = _trend(m15, midpoint)
+    m1_trend = _trend(m1, midpoint)
     last_closed = m1[-1]
     previous_close = float(last_closed["close"])
     m1_fast = _ema([float(row["close"]) for row in m1], 5)
