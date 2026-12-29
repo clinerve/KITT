@@ -12,6 +12,25 @@ def session_db(tmp_path, monkeypatch):
     quick_trading.initialise_quick_session_schema()
 
 
+def test_session_captures_per_session_profit_trailing_preference(session_db):
+    disabled = quick_trading.start_quick_session("demo-off", 10)
+    enabled = quick_trading.start_quick_session(
+        "demo-on", 1000, profit_trailing_enabled=True,
+    )
+    assert disabled["profit_trailing_enabled"] is False
+    assert enabled["profit_trailing_enabled"] is True
+    assert quick_trading.get_quick_session(enabled["id"])["profit_trailing_enabled"] is True
+    assert enabled["session_duration_seconds"] == 300
+
+
+@pytest.mark.parametrize("value", [0, 1, "true", None])
+def test_session_rejects_non_boolean_profit_trailing_preference(session_db, value):
+    with pytest.raises(ValueError, match="boolean"):
+        quick_trading.start_quick_session(
+            "demo", 10, profit_trailing_enabled=value,
+        )
+
+
 def test_session_locks_starting_equity_and_derives_fixed_position_tiers(session_db):
     session = quick_trading.start_quick_session(
         "demo", 1000, equity_reference=20.0,
@@ -673,6 +692,7 @@ def test_quick_session_schema_migrates_existing_rows_to_virtual_demo_mode(tmp_pa
     assert row[1] is None
     legacy_session = quick_trading.get_quick_session("legacy-1")
     assert legacy_session["position_profit_targets"] is None
+    assert legacy_session["profit_trailing_enabled"] is False
 
 
 
