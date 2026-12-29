@@ -361,6 +361,7 @@ def record_bridge_heartbeat(profile_id: str, payload: Any) -> dict[str, Any]:
                          "deal_history_audit_truncated": payload.deal_history_audit_truncated,
                          "deal_history_audit_lookback_hours": payload.deal_history_audit_lookback_hours,
                          "account_trade_mode": payload.account_trade_mode,
+                         "broker_entry_switch_reported": bool(getattr(payload, "broker_entry_armed", False)),
                          "demo_entry_switch_reported": bool(getattr(payload, "demo_entry_armed", False)),
                          "live_entry_switch_reported": bool(getattr(payload, "live_entry_capable", False)),
                          "live_long_entry_switch_reported": bool(getattr(payload, "live_long_entry_capable", False))},
@@ -534,6 +535,12 @@ def get_bridge_status(profile_id: str) -> dict[str, Any]:
         and result.get("leverage") is not None
     )
     result.update(status="CONNECTED" if connected else "STALE_OR_DISCONNECTED",
+                  broker_entry_armed=bool(
+                      market_snapshot.get("broker_entry_switch_reported", False)
+                      and connected
+                      and result.get("account_trade_mode") in {"DEMO", "REAL"}
+                      and bool(result.get("trading_allowed"))
+                  ),
                   connected=connected, authenticated=bool(result["authenticated"]) and fresh,
                   trading_allowed=bool(result["trading_allowed"]) and connected,
                   account_snapshot_usable=account_snapshot_usable,
@@ -567,7 +574,7 @@ def get_bridge_status(profile_id: str) -> dict[str, Any]:
                                 if not identity_matches else
                                 "Bridge heartbeat is stale; MT5 trading operations are blocked."
                                 if not fresh else
-                                "Telemetry is current; order execution still requires the account-mode and strategy permission gates.")
+                                "Telemetry is current; broker entry submission requires the unified EA switch and KITT execution/risk checks.")
     if not identity_matches:
         result["status"] = "PROFILE_BINDING_MISMATCH"
         result["authenticated"] = False
@@ -579,6 +586,7 @@ def get_bridge_status(profile_id: str) -> dict[str, Any]:
         result["used_margin"] = None
         result["free_margin"] = None
         result["account_snapshot_usable"] = False
+        result["broker_entry_armed"] = False
         result["demo_entry_armed"] = False
         result["live_entry_capable"] = False
         result["live_long_entry_capable"] = False
