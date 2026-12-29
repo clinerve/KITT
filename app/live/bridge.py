@@ -96,8 +96,23 @@ def initialise_live_bridge_schema() -> None:
             bid REAL NOT NULL,
             ask REAL NOT NULL,
             tick_time_msc INTEGER NOT NULL,
+            m1_candle_time_msc INTEGER,
+            m1_open REAL,
+            m1_high REAL,
+            m1_low REAL,
+            m1_close REAL,
             received_at TEXT NOT NULL,
             PRIMARY KEY(profile_id, symbol))""")
+        quote_columns = {
+            row["name"] for row in db.execute("PRAGMA table_info(live_bridge_quote_ticks)").fetchall()
+        }
+        for column, sql_type in (
+            ("m1_candle_time_msc", "INTEGER"),
+            ("m1_open", "REAL"), ("m1_high", "REAL"),
+            ("m1_low", "REAL"), ("m1_close", "REAL"),
+        ):
+            if column not in quote_columns:
+                db.execute(f"ALTER TABLE live_bridge_quote_ticks ADD COLUMN {column} {sql_type}")
         db.execute("""CREATE TABLE IF NOT EXISTS live_bridge_nonces (
             nonce TEXT PRIMARY KEY, created_at TEXT NOT NULL)""")
         db.execute("""CREATE TABLE IF NOT EXISTS live_bridge_deals (
@@ -403,18 +418,26 @@ def record_bridge_quote_tick(profile_id: str, payload: Any) -> dict[str, Any]:
         db.execute("""
             INSERT INTO live_bridge_quote_ticks (
                 profile_id, symbol, broker, account_id, server_name, terminal_id,
-                bid, ask, tick_time_msc, received_at
-            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                bid, ask, tick_time_msc, m1_candle_time_msc,
+                m1_open, m1_high, m1_low, m1_close, received_at
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
             ON CONFLICT(profile_id, symbol) DO UPDATE SET
                 broker=excluded.broker, account_id=excluded.account_id,
                 server_name=excluded.server_name, terminal_id=excluded.terminal_id,
                 bid=excluded.bid, ask=excluded.ask,
-                tick_time_msc=excluded.tick_time_msc, received_at=excluded.received_at
+                tick_time_msc=excluded.tick_time_msc,
+                m1_candle_time_msc=excluded.m1_candle_time_msc,
+                m1_open=excluded.m1_open, m1_high=excluded.m1_high,
+                m1_low=excluded.m1_low, m1_close=excluded.m1_close,
+                received_at=excluded.received_at
             WHERE excluded.tick_time_msc > live_bridge_quote_ticks.tick_time_msc
         """, (
             profile_id, payload.symbol, payload.broker, payload.account_id,
             payload.server_name, payload.terminal_id, payload.bid, payload.ask,
-            payload.tick_time_msc, datetime.now(timezone.utc).isoformat(),
+            payload.tick_time_msc, getattr(payload, "m1_candle_time_msc", None),
+            getattr(payload, "m1_open", None), getattr(payload, "m1_high", None),
+            getattr(payload, "m1_low", None), getattr(payload, "m1_close", None),
+            datetime.now(timezone.utc).isoformat(),
         ))
     return get_bridge_status(profile_id)
 
@@ -489,6 +512,16 @@ def get_bridge_status(profile_id: str) -> dict[str, Any]:
                 instrument["bid"] = quote["bid"]
                 instrument["ask"] = quote["ask"]
                 instrument["tick_time_msc"] = quote["tick_time_msc"]
+                if all(quote.get(key) is not None for key in (
+                    "m1_candle_time_msc", "m1_open", "m1_high", "m1_low", "m1_close",
+                )):
+                    instrument["current_m1_candle"] = {
+                        "timestamp_msc": int(quote["m1_candle_time_msc"]),
+                        "open": float(quote["m1_open"]),
+                        "high": float(quote["m1_high"]),
+                        "low": float(quote["m1_low"]),
+                        "close": float(quote["m1_close"]),
+                    }
     last_seen = datetime.fromisoformat(result["last_seen_at"])
     age = max(0.0, (datetime.now(timezone.utc) - last_seen).total_seconds())
     fresh = age <= HEARTBEAT_TTL_SECONDS
