@@ -97,8 +97,8 @@ def validate(data: dict, secret: str, profile: str, account: dict, now: int | No
         if (payload.get("platform") != "MT5"
                 or payload.get("account_trade_mode") != expected_mode):
             raise ValueError("discovery terminal identity does not match active MT5 account")
-    if route_name.startswith("execution/") and str(account.get("trade_mode")) != "0":
-        raise ValueError("execution signing is locked to MT5 demo accounts")
+    if route_name.startswith("execution/") and str(account.get("trade_mode")) not in {"0", "2"}:
+        raise ValueError("execution signing requires an MT5 DEMO or REAL account")
     return signature(secret, timestamp, nonce, "POST", path, body)
 
 
