@@ -28,8 +28,8 @@ MAX_MARGIN_FRACTION = 0.50
 # Broker execution capability is available. Account-mode, terminal identity,
 # per-strategy permissions, risk checks and MT5-side switches remain mandatory.
 MAX_QUICK_POSITIONS_PER_SESSION = 10
-BROKER_ORDER_SUBMISSION_ENABLED = False
-QUICK_ENTRY_SUBMISSION_ENABLED = False
+BROKER_ORDER_SUBMISSION_ENABLED = True
+QUICK_ENTRY_SUBMISSION_ENABLED = True
 
 BROKER_COMMANDS_ENABLED = True
 
@@ -199,11 +199,11 @@ def _demo_entry_terminal(binding: dict[str, Any], bridge: dict[str, Any]) -> boo
 
 
 def _execution_terminal(profile_id: str, binding: dict[str, Any], bridge: dict[str, Any]) -> bool:
-    # Legacy EAs and stale/mismatched heartbeats fail closed for new entries.
-    if bridge.get("account_trade_mode") == "DEMO":
-        return _demo_entry_terminal(binding, bridge)
-    permission = read_live_quick_execution_permission(profile_id, binding=binding, bridge=bridge)
-    return bool(permission.get("armed") and _live_terminal(binding, bridge))
+    """Use one broker-entry permission for the single MT5-connected LIVE workspace."""
+    return (
+        _position_management_terminal(profile_id, binding, bridge)
+        and bridge.get("broker_entry_armed") is True
+    )
 
 
 def _trading_terminal(profile_id: str, binding: dict[str, Any], bridge: dict[str, Any]) -> bool:
@@ -217,11 +217,7 @@ def _position_management_terminal(profile_id: str, binding: dict[str, Any], brid
 
 
 def _execution_risk_percent(profile_id: str, bridge: dict[str, Any]) -> float:
-    if bridge.get("account_trade_mode") == "REAL":
-        permission = read_live_quick_execution_permission(profile_id)
-        if not permission.get("armed"):
-            raise ValueError("Live Quick execution is not explicitly armed for this account.")
-        return float(permission["risk_percent"])
+    """Use the same Quick risk model for broker DEMO and REAL accounts."""
     return DEFAULT_RISK_PERCENT
 
 
@@ -532,7 +528,7 @@ def ensure_no_unowned_pending_open_commands(profile_id: str, account_id: str) ->
 
 
 def queue_quick_session_entry(profile_id: str, session_id: str, signal_id: str) -> dict[str, Any]:
-    """Queue a session-owned Quick entry on a verified DEMO or explicitly armed REAL account."""
+    """Queue a session-owned Quick entry through the unified broker account path."""
     _require_broker_commands_enabled()
     if not BROKER_ORDER_SUBMISSION_ENABLED or not QUICK_ENTRY_SUBMISSION_ENABLED:
         raise ValueError("Quick broker order submission is disabled during strategy validation.")
@@ -554,7 +550,7 @@ def queue_quick_session_entry(profile_id: str, session_id: str, signal_id: str) 
     binding = get_profile_broker(profile_id)
     bridge = get_bridge_status(profile_id)
     if not _execution_terminal(profile_id, binding, bridge):
-        raise ValueError("Quick entries require a matching authenticated MT5 terminal and the correct account-mode permission.")
+        raise ValueError("Quick entries require a matching authenticated MT5 terminal and the unified broker-entry switch.")
     if (
         bridge.get("broker") != ownership["broker"]
         or str(bridge.get("account_id") or "") != ownership["broker_account_id"]
@@ -744,10 +740,8 @@ def poll_demo_execution_commands(profile_id: str, *, terminal_id: str, limit: in
     bridge = get_bridge_status(profile_id)
     if not _position_management_terminal(profile_id, binding, bridge):
         raise ValueError("A matching authenticated DEMO or REAL MT5 terminal is required for command polling.")
-    live_armed = (
-        bridge.get("account_trade_mode") == "REAL"
-        and read_live_quick_execution_permission(profile_id).get("armed") is True
-    )
+    broker_entry_authorized = _execution_terminal(profile_id, binding, bridge)
+    live_armed = broker_entry_authorized
     is_live = bridge.get("account_trade_mode") == "REAL"
     try:
         from app.services.long_trading_ownership import (
@@ -759,7 +753,7 @@ def poll_demo_execution_commands(profile_id: str, *, terminal_id: str, limit: in
         long_runtime_enabled = False
         live_long_armed = False
     active_quick_session = _has_active_broker_quick_session(profile_id)
-    demo_entry_authorized = _execution_terminal(profile_id, binding, bridge)
+    demo_entry_authorized = broker_entry_authorized
     try:
         from app.live.protective_stops import audit_protective_stops
         protective_stop_audit = audit_protective_stops(
@@ -804,7 +798,7 @@ def poll_demo_execution_commands(profile_id: str, *, terminal_id: str, limit: in
             ORDER BY s.created_at ASC LIMIT ?
         """, (profile_id, now, limit)).fetchall()
     created = []
-    if not is_live and demo_entry_authorized and not active_quick_session and protective_stops_clear:
+    if broker_entry_authorized and not active_quick_session and protective_stops_clear:
         for signal_row in eligible:
             try:
                 if assess_market_entry_readiness(str(signal_row["symbol"]), bridge, direction=signal_row["direction"]).get("ready") is not True:
@@ -875,9 +869,9 @@ def poll_demo_execution_commands(profile_id: str, *, terminal_id: str, limit: in
         """
         rows = db.execute(
             query, (profile_id, binding["broker"], str(binding["account_id"]),
-                    str(bridge["server"]), now, terminal_id, int(not is_live),
-                    int(not is_live and long_runtime_enabled), int(not is_live), int(is_live),
-                    int(is_live and live_armed), int(live_long_armed), limit)
+                    str(bridge["server"]), now, terminal_id, int(broker_entry_authorized),
+                    int(not is_live and long_runtime_enabled), 1, 1,
+                    int(broker_entry_authorized), int(live_long_armed), limit)
         ).fetchall()
 
     # Readiness assessment touches market/recovery stores. Do it outside the
@@ -887,12 +881,8 @@ def poll_demo_execution_commands(profile_id: str, *, terminal_id: str, limit: in
         item = dict(row)
         if item.get("command_type") == "OPEN":
             strategy_authorized = (
-                demo_entry_authorized
-                if not is_live
-                else (
-                    live_armed if item.get("owner_strategy") == "QUICK"
-                    else live_long_armed
-                )
+                broker_entry_authorized if item.get("owner_strategy") == "QUICK"
+                else (live_long_armed if is_live else long_runtime_enabled)
             )
             if not open_delivery_allowed or not strategy_authorized:
                 continue
@@ -950,16 +940,16 @@ def poll_demo_execution_commands(profile_id: str, *, terminal_id: str, limit: in
         "protective_stop_audit": protective_stop_audit,
         "open_entry_delivery_blocked": not (
             BROKER_ORDER_SUBMISSION_ENABLED and open_delivery_allowed
-            and (demo_entry_authorized or (is_live and (live_armed or live_long_armed)))
+            and (broker_entry_authorized or (is_live and live_long_armed))
         ),
         "position_management_enabled": True,
         "order_submission_enabled": (
             BROKER_ORDER_SUBMISSION_ENABLED
-            and (demo_entry_authorized or (is_live and (live_armed or live_long_armed)))
+            and (broker_entry_authorized or (is_live and live_long_armed))
         ),
-        "demo_order_submission_enabled": BROKER_ORDER_SUBMISSION_ENABLED and demo_entry_authorized,
-        "demo_entry_armed": demo_entry_authorized,
-        "live_quick_order_submission_enabled": BROKER_ORDER_SUBMISSION_ENABLED and QUICK_ENTRY_SUBMISSION_ENABLED and is_live and live_armed,
+        "broker_order_submission_enabled": BROKER_ORDER_SUBMISSION_ENABLED and broker_entry_authorized,
+        "broker_entry_armed": broker_entry_authorized,
+        "live_quick_order_submission_enabled": BROKER_ORDER_SUBMISSION_ENABLED and QUICK_ENTRY_SUBMISSION_ENABLED and broker_entry_authorized,
         "live_long_order_submission_enabled": BROKER_ORDER_SUBMISSION_ENABLED and is_live and live_long_armed,
         "live_order_submission_enabled": BROKER_ORDER_SUBMISSION_ENABLED and is_live and (live_armed or live_long_armed),
     }
