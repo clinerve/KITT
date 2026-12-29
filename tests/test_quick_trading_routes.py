@@ -347,9 +347,9 @@ def test_start_quick_session_keeps_broker_quick_monitoring_only_during_validatio
     )
     assert captured["execution_mode"] == "BROKER_EXECUTION"
     assert result["ownership"]["profile_id"] == "profile-a"
-    assert result["execution_enabled"] is True
+    assert result["execution_enabled"] is False
     assert result["session"]["execution_mode"] == "BROKER_EXECUTION"
-    assert result["order_submission_enabled"] is True
+    assert result["order_submission_enabled"] is False
     assert result["position_closure_enabled"] is True
     assert result["broker_commands_enabled"] is True
     assert result["demo_entry_armed"] is True
@@ -409,8 +409,8 @@ def test_broker_execution_capabilities_require_verified_terminal_and_entry_permi
 
     result = quick_routes._broker_execution_capabilities(session, "default")
 
-    assert result["execution_enabled"] is True
-    assert result["order_submission_enabled"] is True
+    assert result["execution_enabled"] is False
+    assert result["order_submission_enabled"] is False
     assert result["position_closure_enabled"] is True
     assert result["broker_commands_enabled"] is True
     assert result["demo_entry_armed"] is True
