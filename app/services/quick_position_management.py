@@ -16,6 +16,7 @@ from app.services.quick_exit_coordinator import evaluate_quick_position_exit
 from app.services.quick_position_targets import select_quick_target_tier
 from app.services.quick_session_ownership import (
     get_quick_session_ownership, identify_session_positions,
+    initialise_quick_ownership_schema,
 )
 from app.services.quick_trading import get_quick_session, initialise_quick_session_schema
 
@@ -113,9 +114,7 @@ def get_verified_quick_position_net_profit(
     if started.tzinfo is None or started.utcoffset() is None:
         raise ValueError("Quick session start time is missing its timezone.")
     started_msc = int(started.timestamp() * 1000)
-    history = get_bridge_deal_history(
-        ownership["profile_id"], limit=10000, since_time_msc=started_msc
-    )
+    history = get_bridge_deal_history(ownership["profile_id"], limit=10000)
     if history.get("connected") is not True or history.get("deal_history_truncated") is not False:
         raise ValueError("Complete authenticated MT5 deal history is required for position cost attribution.")
     deals = history.get("deals")
@@ -127,6 +126,14 @@ def get_verified_quick_position_net_profit(
         or deal_count != len(deals)
     ):
         raise ValueError("MT5 deal history is incomplete; position net P/L cannot be verified.")
+
+    audit_lookback = history.get("deal_history_audit_lookback_hours", 0)
+    audit_complete = (
+        history.get("deal_history_audit_truncated") is False
+        and isinstance(audit_lookback, int)
+        and not isinstance(audit_lookback, bool)
+        and audit_lookback >= 2160
+    )
 
     floating_profit = float(position.get("profit"))
     floating_swap = float(position.get("swap"))
@@ -141,12 +148,28 @@ def get_verified_quick_position_net_profit(
     ):
         raise ValueError("The MT5 position contains invalid P/L, volume or opening-time data.")
 
+    initialise_quick_ownership_schema()
+    with get_connection() as db:
+        historical_owners = db.execute("""
+            SELECT session_id, profile_id, broker, broker_account_id, server_name,
+                   magic_number, comment_tag
+            FROM quick_session_execution_ownership
+            WHERE profile_id=? AND broker=? AND broker_account_id=?
+              AND lower(server_name)=lower(?)
+        """, (
+            ownership["profile_id"], ownership["broker"],
+            ownership["broker_account_id"], ownership["server_name"],
+        )).fetchall()
+    owners_by_session = {row["session_id"]: dict(row) for row in historical_owners}
+    owners_by_session[session_id] = ownership
+    owners = list(owners_by_session.values())
+
     realised_profit = 0.0
     booked_swap = 0.0
     commission = 0.0
     fees = 0.0
     matched_deals = 0
-    owned_deals: list[dict[str, Any]] = []
+    calibration_deals: list[dict[str, Any]] = []
     seen_tickets: set[str] = set()
     for deal in deals:
         if not isinstance(deal, dict):
@@ -155,44 +178,62 @@ def get_verified_quick_position_net_profit(
         if not ticket or ticket in seen_tickets:
             raise ValueError("MT5 deal history contains a missing or duplicate deal ticket.")
         seen_tickets.add(ticket)
-        magic_match = deal.get("magic") == ownership["magic_number"]
-        deal_comment = str(deal.get("comment") or "")
-        comment_match = (
-            deal_comment == ownership["comment_tag"]
-            or deal_comment.startswith(ownership["comment_tag"] + ":")
-        )
-        if magic_match != comment_match:
-            raise ValueError("A broker deal partially matches the session ownership tag; net P/L attribution is blocked.")
-        if not (magic_match and comment_match):
+
+        matching_owner = None
+        for candidate_owner in owners:
+            magic_match = deal.get("magic") == candidate_owner["magic_number"]
+            deal_comment = str(deal.get("comment") or "")
+            comment_tag = str(candidate_owner["comment_tag"])
+            comment_match = (
+                deal_comment == comment_tag
+                or deal_comment.startswith(comment_tag + ":")
+            )
+            if magic_match != comment_match:
+                raise ValueError("A broker deal partially matches a Quick session ownership tag; cost attribution is blocked.")
+            if magic_match and comment_match:
+                if matching_owner is not None:
+                    raise ValueError("A broker deal ambiguously matches multiple Quick session ownership tags.")
+                matching_owner = candidate_owner
+        if matching_owner is None:
             continue
+
         deal_time = deal.get("time_msc")
-        if isinstance(deal_time, bool) or not isinstance(deal_time, int) or deal_time < started_msc:
-            raise ValueError("Session-owned deal has an invalid or pre-session timestamp.")
+        if isinstance(deal_time, bool) or not isinstance(deal_time, int) or deal_time <= 0:
+            raise ValueError("Quick-owned deal has an invalid timestamp.")
         try:
             profit, deal_commission, deal_swap, fee = (
                 float(deal.get(key)) for key in ("profit", "commission", "swap", "fee")
             )
         except (TypeError, ValueError, OverflowError) as error:
-            raise ValueError("Session-owned deal contains invalid cost or P/L values.") from error
+            raise ValueError("Quick-owned deal contains invalid cost or P/L values.") from error
         if not all(math.isfinite(value) for value in (profit, deal_commission, deal_swap, fee)):
-            raise ValueError("Session-owned deal contains non-finite cost or P/L values.")
+            raise ValueError("Quick-owned deal contains non-finite cost or P/L values.")
         if deal.get("entry") not in {"IN", "OUT", "INOUT", "OUT_BY"}:
-            raise ValueError("Session-owned deal has an unknown entry classification.")
-        owned_deals.append(deal)
-        if str(deal.get("position_id") or "") != position_identifier:
-            continue
-        if deal.get("symbol") != position.get("symbol"):
-            raise ValueError("Position-linked deal symbol differs from the open MT5 position.")
-        realised_profit += profit
-        booked_swap += deal_swap
-        commission += deal_commission
-        fees += fee
-        matched_deals += 1
+            raise ValueError("Quick-owned deal has an unknown entry classification.")
+
+        is_current_session = matching_owner["session_id"] == session_id
+        if is_current_session:
+            if deal_time < started_msc:
+                raise ValueError("Current-session deal predates the Quick session start.")
+            calibration_deals.append(deal)
+            if str(deal.get("position_id") or "") != position_identifier:
+                continue
+            if deal.get("symbol") != position.get("symbol"):
+                raise ValueError("Position-linked deal symbol differs from the open MT5 position.")
+            realised_profit += profit
+            booked_swap += deal_swap
+            commission += deal_commission
+            fees += fee
+            matched_deals += 1
+        elif audit_complete:
+            # Older Quick sessions are usable for cost calibration only after
+            # the bridge's complete 90-day audit lane has finished.
+            calibration_deals.append(deal)
 
     if matched_deals == 0:
         raise ValueError("No complete position-linked deal history is available for this open position.")
     exit_cost_rates: list[float] = []
-    for deal in owned_deals:
+    for deal in calibration_deals:
         if deal.get("symbol") != position.get("symbol") or deal.get("entry") not in {"OUT", "OUT_BY"}:
             continue
         try:
@@ -200,12 +241,12 @@ def get_verified_quick_position_net_profit(
             deal_commission = float(deal.get("commission"))
             deal_fee = float(deal.get("fee"))
         except (TypeError, ValueError, OverflowError) as error:
-            raise ValueError("Comparable exit deal has invalid volume or costs.") from error
+            raise ValueError("Comparable Quick exit deal has invalid volume or costs.") from error
         if (
             not all(math.isfinite(value) for value in (deal_volume, deal_commission, deal_fee))
             or deal_volume <= 0
         ):
-            raise ValueError("Comparable exit deal has invalid volume or costs.")
+            raise ValueError("Comparable Quick exit deal has invalid volume or costs.")
         exit_cost_rates.append(max(0.0, -(deal_commission + deal_fee)) / deal_volume)
 
     estimate_source = "EXPLICIT_VERIFIED_COST_SCHEDULE" if estimated_exit_costs is not None else None
@@ -218,7 +259,17 @@ def get_verified_quick_position_net_profit(
             else (ordered_rates[middle - 1] + ordered_rates[middle]) / 2.0
         )
         estimated_exit_costs = median_rate * position_volume
-        estimate_source = "MEDIAN_OF_THREE_OR_MORE_SESSION_EXIT_DEALS"
+        estimate_source = (
+            "MEDIAN_OF_THREE_OR_MORE_AUDITED_QUICK_EXIT_DEALS"
+            if audit_complete and any(
+                deal.get("entry") in {"OUT", "OUT_BY"}
+                and deal.get("symbol") == position.get("symbol")
+                and str(deal.get("comment") or "") != ownership["comment_tag"]
+                and not str(deal.get("comment") or "").startswith(ownership["comment_tag"] + ":")
+                for deal in calibration_deals
+            )
+            else "MEDIAN_OF_THREE_OR_MORE_SESSION_EXIT_DEALS"
+        )
         estimate_samples = len(exit_cost_rates)
 
     booked_net = floating_profit + floating_swap + realised_profit + booked_swap + commission + fees
