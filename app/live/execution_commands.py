@@ -46,25 +46,6 @@ def _now() -> datetime:
     return datetime.now(timezone.utc)
 
 
-def _demo_terminal(binding: dict[str, Any], bridge: dict[str, Any]) -> bool:
-    return (
-        _matching_terminal(binding, bridge)
-        and bridge.get("account_trade_mode") == "DEMO"
-        and bridge.get("account_snapshot_usable") is True
-        and bridge.get("trading_allowed") is True
-    )
-
-
-def _live_terminal(binding: dict[str, Any], bridge: dict[str, Any]) -> bool:
-    """Require an authenticated, usable REAL MT5 account on its exact binding."""
-    return (
-        _matching_terminal(binding, bridge)
-        and bridge.get("account_trade_mode") == "REAL"
-        and bridge.get("account_snapshot_usable") is True
-        and bridge.get("trading_allowed") is True
-    )
-
-
 def _execution_terminal(profile_id: str, binding: dict[str, Any], bridge: dict[str, Any]) -> bool:
     """Use one broker-entry permission for the single MT5-connected LIVE workspace."""
     return (
@@ -79,8 +60,13 @@ def _trading_terminal(profile_id: str, binding: dict[str, Any], bridge: dict[str
 
 
 def _position_management_terminal(profile_id: str, binding: dict[str, Any], bridge: dict[str, Any]) -> bool:
-    """Permit protective position management on a verified DEMO or REAL MT5 account."""
-    return _demo_terminal(binding, bridge) or _live_terminal(binding, bridge)
+    """Use the same authenticated broker path for MT5 DEMO and REAL accounts."""
+    return (
+        _matching_terminal(binding, bridge)
+        and bridge.get("account_trade_mode") in {"DEMO", "REAL"}
+        and bridge.get("account_snapshot_usable") is True
+        and bridge.get("trading_allowed") is True
+    )
 
 
 def _execution_risk_percent(profile_id: str, bridge: dict[str, Any]) -> float:
