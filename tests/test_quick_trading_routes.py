@@ -16,10 +16,10 @@ def test_start_quick_session_defaults_to_virtual_demo_and_is_non_broker(monkeypa
     monkeypatch.setattr(
         quick_routes,
         "get_account",
-        lambda account_id: {"id": account_id, "enabled": 1, "currency": "USD"},
+        lambda account_id: {"id": account_id, "enabled": 1, "currency": "USD", "equity": 100.0},
     )
     expected = {"id": "session-1", "status": "RUNNING", "execution_mode": "VIRTUAL_DEMO"}
-    monkeypatch.setattr(quick_routes, "start_quick_session", lambda account_id, target, *, execution_mode: {**expected, "execution_mode": execution_mode})
+    monkeypatch.setattr(quick_routes, "start_quick_session", lambda account_id, target, *, execution_mode, equity_reference: {**expected, "execution_mode": execution_mode})
 
     result = quick_routes.create_quick_session(
         "demo-1",
@@ -66,7 +66,7 @@ def test_start_quick_session_maps_active_session_conflict(monkeypatch):
         lambda account_id: {"id": account_id, "enabled": 1, "currency": "USD"},
     )
 
-    def reject_duplicate(account_id, target, *, execution_mode):
+    def reject_duplicate(account_id, target, *, execution_mode, equity_reference):
         raise ValueError("This account already has an active Quick Trading session.")
 
     monkeypatch.setattr(quick_routes, "start_quick_session", reject_duplicate)
@@ -325,7 +325,7 @@ def test_start_quick_session_keeps_broker_quick_monitoring_only_during_validatio
     monkeypatch.setattr(quick_routes, "get_bridge_status", lambda profile_id: {
         "connected":True,"authenticated":True,"trading_allowed":True,
         "account_snapshot_usable":True,
-        "account_currency":"USD","account_trade_mode":"DEMO",
+        "account_currency":"USD","equity":15000.0,"account_trade_mode":"DEMO",
         "demo_entry_armed":True,
         "broker":"HEADWAY","account_id":"demo-1","server":"Headway-Demo",
     })
@@ -334,8 +334,9 @@ def test_start_quick_session_keeps_broker_quick_monitoring_only_during_validatio
     })
     captured = {}
 
-    def start(account_id, target, *, execution_mode):
+    def start(account_id, target, *, execution_mode, equity_reference):
         captured["execution_mode"] = execution_mode
+        captured["equity_reference"] = equity_reference
         return {"id": "session-broker", "status": "RUNNING", "execution_mode": execution_mode}
 
     monkeypatch.setattr(quick_routes, "start_quick_session", start)
@@ -346,6 +347,7 @@ def test_start_quick_session_keeps_broker_quick_monitoring_only_during_validatio
         ),
     )
     assert captured["execution_mode"] == "BROKER_EXECUTION"
+    assert captured["equity_reference"] == 15000.0
     assert result["ownership"]["profile_id"] == "profile-a"
     assert result["execution_enabled"] is False
     assert result["session"]["execution_mode"] == "BROKER_EXECUTION"
