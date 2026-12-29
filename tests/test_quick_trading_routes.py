@@ -8,7 +8,7 @@ def _disable_broker_capabilities(monkeypatch):
     monkeypatch.setattr(quick_routes, "_broker_execution_capabilities", lambda session, profile_id=None: {
         "execution_enabled": False, "order_submission_enabled": False,
         "position_closure_enabled": False, "broker_commands_enabled": True,
-        "demo_entry_armed": False, "live_quick_execution_armed": False,
+        "broker_entry_armed": False,
     })
 
 
@@ -331,7 +331,7 @@ def test_start_quick_session_keeps_broker_quick_monitoring_only_during_validatio
         "connected":True,"authenticated":True,"trading_allowed":True,
         "account_snapshot_usable":True,
         "account_currency":"USD","equity":15000.0,"account_trade_mode":"DEMO",
-        "demo_entry_armed":True,
+        "broker_entry_armed":True,
         "broker":"HEADWAY","account_id":"demo-1","server":"Headway-Demo",
     })
     monkeypatch.setattr(quick_routes, "bind_quick_session_ownership", lambda session_id, profile_id: {
@@ -357,12 +357,12 @@ def test_start_quick_session_keeps_broker_quick_monitoring_only_during_validatio
     assert captured["equity_reference"] == 15000.0
     assert captured["profit_trailing_enabled"] is True
     assert result["ownership"]["profile_id"] == "profile-a"
-    assert result["execution_enabled"] is False
+    assert result["execution_enabled"] is True
     assert result["session"]["execution_mode"] == "BROKER_EXECUTION"
-    assert result["order_submission_enabled"] is False
+    assert result["order_submission_enabled"] is True
     assert result["position_closure_enabled"] is True
     assert result["broker_commands_enabled"] is True
-    assert result["demo_entry_armed"] is True
+    assert result["broker_entry_armed"] is True
 
 
 
@@ -385,7 +385,7 @@ def test_broker_execution_capabilities_report_demo_readiness_without_session(mon
         "account_trade_mode": "DEMO",
         "connected": True,
         "authenticated": True,
-        "demo_entry_armed": True,
+        "broker_entry_armed": True,
     }
     monkeypatch.setattr(quick_routes, "get_profile_broker", lambda profile_id: binding)
     monkeypatch.setattr(quick_routes, "get_bridge_status", lambda profile_id: bridge)
@@ -396,7 +396,7 @@ def test_broker_execution_capabilities_report_demo_readiness_without_session(mon
 
     assert result["terminal_ready"] is True
     assert result["entry_gate_ready"] is True
-    assert result["demo_entry_armed"] is True
+    assert result["broker_entry_armed"] is True
     assert result["broker_commands_enabled"] is True
     assert result["execution_enabled"] is False
     assert result["order_submission_enabled"] is False
@@ -410,7 +410,7 @@ def test_broker_execution_capabilities_require_verified_terminal_and_entry_permi
         "account_trade_mode": "DEMO",
         "connected": True,
         "authenticated": True,
-        "demo_entry_armed": True,
+        "broker_entry_armed": True,
     }
     monkeypatch.setattr(quick_routes, "get_profile_broker", lambda profile_id: binding)
     monkeypatch.setattr(quick_routes, "get_bridge_status", lambda profile_id: bridge)
@@ -419,11 +419,11 @@ def test_broker_execution_capabilities_require_verified_terminal_and_entry_permi
 
     result = quick_routes._broker_execution_capabilities(session, "default")
 
-    assert result["execution_enabled"] is False
-    assert result["order_submission_enabled"] is False
+    assert result["execution_enabled"] is True
+    assert result["order_submission_enabled"] is True
     assert result["position_closure_enabled"] is True
     assert result["broker_commands_enabled"] is True
-    assert result["demo_entry_armed"] is True
+    assert result["broker_entry_armed"] is True
 
 
 
