@@ -303,7 +303,7 @@
                     <div><span>Used margin</span><strong>${currency} ${bridge.used_margin == null ? "—" : Number(bridge.used_margin).toFixed(2)}</strong></div>
                     <div><span>Open MT5 positions</span><strong>${positions.length}</strong></div>
                     <div><span>Unified broker Quick entry switch</span><strong>${bridge.broker_entry_armed === true ? "ARMED" : "DISARMED"}</strong></div>
-                    ${realLive ? `<div><span>REAL Long permission</span><strong>${longPermission.armed ? "ARMED" : "NOT ARMED"}</strong></div>` : ""}
+                    ${realLive ? `<div><span>Long strategy permission</span><strong>${longPermission.armed ? "ARMED" : "NOT ARMED"}</strong></div>` : ""}
                 </div>
                 <div class="kitt-zone-card">
                     <h3>MT5 account state</h3>
@@ -1380,7 +1380,7 @@ async function historyView() {
                 const confirmed = $("kittLongLiveConfirm")?.checked === true;
                 const risk = Number($("kittLongLiveRisk")?.value || 0.25);
                 if (!confirmed) {
-                    showMessage("Confirm the REAL Long risk acknowledgement before arming.", true);
+                    showMessage("Confirm the Long strategy permission before arming.", true);
                     return;
                 }
                 longLiveArm.disabled = true;
@@ -1389,7 +1389,7 @@ async function historyView() {
                         method: "POST",
                         body: JSON.stringify({ confirm_live_risk: true, risk_percent: risk })
                     });
-                    showMessage("REAL Long permission armed for this exact MT5 account.");
+                    showMessage("Long strategy permission armed for this exact MT5 account.");
                     await renderTab();
                 } catch (error) {
                     showMessage(error.message, true);
@@ -1403,7 +1403,7 @@ async function historyView() {
                 longLiveDisarm.disabled = true;
                 try {
                     await api(liveProfilePath("long-execution/permission"), { method: "DELETE" });
-                    showMessage("New REAL Long entries disarmed; protective management remains available.");
+                    showMessage("New Long entries disarmed; protective management remains available.");
                     await renderTab();
                 } catch (error) {
                     showMessage(error.message, true);
