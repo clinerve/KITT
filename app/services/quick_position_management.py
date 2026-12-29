@@ -184,11 +184,17 @@ def get_verified_quick_position_net_profit(
     for deal in owned_deals:
         if deal.get("symbol") != position.get("symbol") or deal.get("entry") not in {"OUT", "OUT_BY"}:
             continue
-        deal_volume = float(deal.get("volume") or 0)
-        deal_commission = float(deal.get("commission") or 0)
-        deal_fee = float(deal.get("fee") or 0)
-        if not math.isfinite(deal_volume) or deal_volume <= 0:
-            raise ValueError("Comparable exit deal has invalid volume.")
+        try:
+            deal_volume = float(deal.get("volume"))
+            deal_commission = float(deal.get("commission"))
+            deal_fee = float(deal.get("fee"))
+        except (TypeError, ValueError, OverflowError) as error:
+            raise ValueError("Comparable exit deal has invalid volume or costs.") from error
+        if (
+            not all(math.isfinite(value) for value in (deal_volume, deal_commission, deal_fee))
+            or deal_volume <= 0
+        ):
+            raise ValueError("Comparable exit deal has invalid volume or costs.")
         exit_cost_rates.append(max(0.0, -(deal_commission + deal_fee)) / deal_volume)
 
     estimate_source = "EXPLICIT_VERIFIED_COST_SCHEDULE" if estimated_exit_costs is not None else None
