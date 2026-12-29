@@ -686,6 +686,27 @@ def test_quick_entry_is_session_tagged_and_delivered_on_demo(command_db, demo_ac
     assert delivered["commands"][0]["position_magic"] == owner["magic_number"]
 
 
+def test_quick_entry_is_blocked_by_pending_owned_position_close(
+    command_db, demo_account, monkeypatch,
+):
+    session, owner, bridge = _prepare_quick_entry(monkeypatch, command_db)
+    position_comment = owner["comment_tag"] + ":position-1"
+    bridge["positions"] = [{
+        "ticket": "99001", "position_id": "99001", "symbol": "EURUSD",
+        "direction": "BUY", "volume": 0.10, "price_open": 1.1000,
+        "price_current": 1.1010, "stop_loss": 1.0990, "take_profit": 1.1030,
+        "magic": owner["magic_number"], "comment": position_comment,
+    }]
+    commands.queue_demo_position_management(
+        "profile-a", action="CLOSE", position_ticket="99001",
+        close_volume=0.10, owner_magic=owner["magic_number"],
+        owner_comment=position_comment, owner_strategy="QUICK",
+    )
+
+    with pytest.raises(ValueError, match="position CLOSE command is pending"):
+        commands.queue_quick_session_entry("profile-a", session["id"], "signal-a")
+
+
 def test_quick_entry_concurrency_is_serialized_and_repeated_signal_is_idempotent(
     command_db, demo_account, monkeypatch,
 ):
