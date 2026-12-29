@@ -103,7 +103,8 @@ def test_peak_is_monotonic_and_position_specific_input_is_returned():
     )
     assert result["peak_net_profit"] == 12
     assert result["protected_profit_floor"] == 3.6
-    assert result["decision"] == "CLOSE"
+    assert result["decision"] == "HOLD"
+    assert result["reason"] is None
 
 
 @pytest.mark.parametrize(
