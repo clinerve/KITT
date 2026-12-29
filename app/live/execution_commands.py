@@ -332,8 +332,8 @@ def _create_for_signal(profile_id: str, signal: dict[str, Any], risk_percent: fl
                 session_id = str(owner["session_id"])
                 session_magic = int(owner["magic_number"])
                 session_comment = str(owner["comment_tag"])
-    if bridge.get("account_trade_mode") == "REAL" and session_magic is None:
-        raise ValueError("Live entries are permitted only inside an active, ownership-bound Quick Trading session.")
+    if session_magic is None:
+        raise ValueError("Broker entries are permitted only inside an active, ownership-bound Quick Trading session.")
     now = _now().isoformat()
     command_id = uuid.uuid4().hex
     with get_connection() as db:
@@ -619,7 +619,6 @@ def poll_demo_execution_commands(profile_id: str, *, terminal_id: str, limit: in
         long_runtime_enabled = False
         long_permission_armed = False
         long_entry_authorized = False
-    live_long_armed = long_entry_authorized
     active_quick_session = _has_active_broker_quick_session(profile_id)
     demo_entry_authorized = broker_entry_authorized
     try:
