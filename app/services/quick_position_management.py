@@ -259,7 +259,6 @@ def record_quick_position_observation(
     symbol: str,
     direction: str,
     volume: float,
-    estimated_exit_costs: float | None = None,
     selected_tier: str | None = None,
     runner_evidence: dict[str, Any] | None = None,
     protective_stop_triggered: bool = False,
@@ -290,7 +289,7 @@ def record_quick_position_observation(
     if isinstance(volume, bool) or not math.isfinite(float(volume)) or float(volume) <= 0:
         raise ValueError("Position volume must be finite and positive.")
     attribution = get_verified_quick_position_net_profit(
-        session_id, position_identifier, estimated_exit_costs=estimated_exit_costs,
+        session_id, position_identifier,
     )
     if attribution.get("net_profit_verified") is not True or attribution.get("current_net_profit") is None:
         raise ValueError("A verified remaining-exit-cost estimate is required before position management.")
