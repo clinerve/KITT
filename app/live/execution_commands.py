@@ -600,7 +600,6 @@ def poll_demo_execution_commands(profile_id: str, *, terminal_id: str, limit: in
         long_runtime_enabled = False
         long_entry_authorized = False
     active_quick_session = _has_active_broker_quick_session(profile_id)
-    demo_entry_authorized = broker_entry_authorized
     try:
         from app.live.protective_stops import audit_protective_stops
         protective_stop_audit = audit_protective_stops(
@@ -689,7 +688,6 @@ def poll_demo_execution_commands(profile_id: str, *, terminal_id: str, limit: in
                     (?=1 AND owner_strategy='QUICK')
                     OR (?=1 AND owner_strategy='LONG')
                     OR (?=1 AND command_type IN ('MODIFY','CLOSE'))
-                    OR (?=1 AND command_type IN ('MODIFY','CLOSE'))
                     OR (?=1 AND command_type='OPEN' AND owner_strategy='QUICK' AND quick_session_id IS NOT NULL)
                     OR (?=1 AND command_type='OPEN' AND owner_strategy='LONG' AND long_account_id IS NOT NULL)
                   )
@@ -717,7 +715,7 @@ def poll_demo_execution_commands(profile_id: str, *, terminal_id: str, limit: in
         rows = db.execute(
             query, (profile_id, binding["broker"], str(binding["account_id"]),
                     str(bridge["server"]), now, terminal_id, int(broker_entry_authorized),
-                    int(long_entry_authorized), 1, 1,
+                    int(long_entry_authorized), 1,
                     int(broker_entry_authorized), int(long_entry_authorized), limit)
         ).fetchall()
 
