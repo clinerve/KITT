@@ -129,6 +129,11 @@ def test_signal_terminal_guard_requires_exact_profile_terminal(monkeypatch):
     monkeypatch.setattr(live_routes, "get_bridge_status", lambda profile_id: bridge)
 
     live_routes._require_authenticated_profile_terminal("default", "a" * 32)
+
+    # DEMO/REAL is live MT5 telemetry, not part of the bound terminal identity.
+    bridge["account_trade_mode"] = "REAL"
+    live_routes._require_authenticated_profile_terminal("default", "a" * 32)
+
     with pytest.raises(HTTPException) as error:
         live_routes._require_authenticated_profile_terminal("real-live", "b" * 32)
     assert error.value.status_code == 409
