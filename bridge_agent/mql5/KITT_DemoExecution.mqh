@@ -1,19 +1,14 @@
 // KITT MT5 execution transport. Included by KITT_Telemetry_Bridge.mq5.
-// KITT Live supports DEMO and REAL accounts. The backend separately authorizes
-// new entries per account and strategy; these EA switches are capability gates.
+// One KITT Live workspace uses the same broker execution path for MT5 DEMO
+// and REAL accounts. MT5 supplies account mode; the unified EA switch controls
+// new broker entries without selecting a different execution implementation.
 bool KITT_ExecutionAllowed()
 {
-   string server = AccountInfoString(ACCOUNT_SERVER);
-   string actual_server = server;
-   StringToLower(server);
+   string actual_server = AccountInfoString(ACCOUNT_SERVER);
    long mode = AccountInfoInteger(ACCOUNT_TRADE_MODE);
-   bool demo_ok = mode == ACCOUNT_TRADE_MODE_DEMO &&
-      EnableDemoOrderExecution &&
-      (StringFind(server, "demo") >= 0 || StringFind(server, "trial") >= 0);
-   bool real_ok = mode == ACCOUNT_TRADE_MODE_REAL &&
-      (EnableLiveOrderExecution || EnableLiveLongExecution) &&
-      StringFind(server, "demo") < 0 && StringFind(server, "trial") < 0;
-   return (demo_ok || real_ok) &&
+   bool supported_account_mode = mode == ACCOUNT_TRADE_MODE_DEMO ||
+      mode == ACCOUNT_TRADE_MODE_REAL;
+   return supported_account_mode && EnableBrokerOrderExecution &&
       TerminalInfoInteger(TERMINAL_CONNECTED) &&
       TerminalInfoInteger(TERMINAL_TRADE_ALLOWED) &&
       MQLInfoInteger(MQL_TRADE_ALLOWED) &&
@@ -31,24 +26,18 @@ bool KITT_DemoExecutionAllowed()
 
 bool KITT_PositionManagementAllowed()
 {
-   // Protective management is independent of new-entry permissions. This
-   // keeps KITT-owned positions manageable after Quick/Long entry disarm.
-   string server=AccountInfoString(ACCOUNT_SERVER);
-   string actual_server=server;
-   StringToLower(server);
+   // Position management uses the same authenticated LIVE workspace on broker
+   // DEMO and REAL accounts and remains independent of the new-entry switch.
    long mode=AccountInfoInteger(ACCOUNT_TRADE_MODE);
-   bool demo_account=mode==ACCOUNT_TRADE_MODE_DEMO &&
-      EnableDemoPositionManagement &&
-      (StringFind(server,"demo")>=0 || StringFind(server,"trial")>=0);
-   bool real_account=mode==ACCOUNT_TRADE_MODE_REAL &&
-      EnableLivePositionManagement &&
-      StringFind(server,"demo")<0 && StringFind(server,"trial")<0;
+   bool supported_account_mode=(mode==ACCOUNT_TRADE_MODE_DEMO ||
+      mode==ACCOUNT_TRADE_MODE_REAL);
+   string actual_server=AccountInfoString(ACCOUNT_SERVER);
    bool account_identity=(IntegerToString(AccountInfoInteger(ACCOUNT_LOGIN))==ExpectedAccountLogin &&
       actual_server==ExpectedServerName && actual_server!="");
    bool terminal_ready=TerminalInfoInteger(TERMINAL_CONNECTED) &&
       TerminalInfoInteger(TERMINAL_TRADE_ALLOWED) && MQLInfoInteger(MQL_TRADE_ALLOWED) &&
       AccountInfoInteger(ACCOUNT_TRADE_ALLOWED) && AccountInfoInteger(ACCOUNT_TRADE_EXPERT);
-   return (demo_account || real_account) && account_identity && terminal_ready;
+   return supported_account_mode && account_identity && terminal_ready;
 }
 
 string KITT_TerminalInstanceId()
@@ -396,13 +385,10 @@ bool KITT_ExecuteDemoCommand(const string json)
       KITT_SendExecutionAck(id,"REJECTED","",0,0,0,"Quick command cannot use Long ownership tags.");
       return false;
    }
-   bool strategy_switch_allowed = KITT_ExecutionAllowed() &&
-      (owner_strategy == "LONG"
-         ? (AccountInfoInteger(ACCOUNT_TRADE_MODE) != ACCOUNT_TRADE_MODE_REAL || EnableLiveLongExecution)
-         : (AccountInfoInteger(ACCOUNT_TRADE_MODE) != ACCOUNT_TRADE_MODE_REAL || EnableLiveOrderExecution));
+   bool strategy_switch_allowed = KITT_ExecutionAllowed();
    if(!strategy_switch_allowed)
    {
-      KITT_SendExecutionAck(id,"REJECTED","",0,0,0,"EA strategy switch or account-mode permission is disabled.");
+      KITT_SendExecutionAck(id,"REJECTED","",0,0,0,"Unified MT5 broker-entry switch or terminal permission is disabled.");
       return false;
    }
    if((owner_strategy!="QUICK" && owner_strategy!="LONG") ||
