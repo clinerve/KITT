@@ -501,7 +501,7 @@ def test_quick_position_net_profit_attribution_accepts_real_mt5_in_the_same_live
         lambda profile_id: {
             **original(profile_id),
             "account_trade_mode": "REAL",
-            "server": "Headway-Live",
+            "server": "Headway-Demo",
         },
     )
     result = quick_position_management.get_verified_quick_position_net_profit(
