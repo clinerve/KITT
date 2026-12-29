@@ -158,7 +158,9 @@ def test_profit_trail_is_per_position_and_does_not_activate_on_a_loss():
 
 
 def test_profit_trail_rejects_invalid_inputs():
+    loss_after_peak = evaluate_quick_profit_trail(current_net_profit=-1.0, peak_net_profit=10.0)
+    assert loss_after_peak["close_required"] is True
     with pytest.raises(ValueError):
-        evaluate_quick_profit_trail(current_net_profit=-1.0)
+        evaluate_quick_profit_trail(current_net_profit=float("nan"))
     with pytest.raises(ValueError):
         evaluate_quick_profit_trail(current_net_profit=1.0, protected_fraction=1.0)
