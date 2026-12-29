@@ -143,8 +143,6 @@ def get_verified_quick_position_net_profit(
         if not ticket or ticket in seen_tickets:
             raise ValueError("MT5 deal history contains a missing or duplicate deal ticket.")
         seen_tickets.add(ticket)
-        if str(deal.get("position_id") or "") != position_identifier:
-            continue
         magic_match = deal.get("magic") == ownership["magic_number"]
         deal_comment = str(deal.get("comment") or "")
         comment_match = (
