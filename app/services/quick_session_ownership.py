@@ -12,7 +12,7 @@ from app.db.database import get_connection
 from app.live.accounts import get_profile_broker
 from app.live.bridge import get_bridge_deal_history, get_bridge_status
 from app.live.execution_commands import (
-    BROKER_COMMANDS_ENABLED, QUICK_ENTRY_SUBMISSION_ENABLED, _demo_terminal, _execution_terminal,
+    BROKER_COMMANDS_ENABLED, BROKER_ORDER_SUBMISSION_ENABLED, QUICK_ENTRY_SUBMISSION_ENABLED, _demo_terminal, _execution_terminal,
     queue_demo_position_management, queue_quick_session_entry,
 )
 from app.live.signal_delivery import _matching_terminal
@@ -397,10 +397,12 @@ def process_quick_broker_session(session_id: str) -> dict[str, Any]:
     bridge = get_bridge_status(ownership["profile_id"])
     demo_terminal_ready = _demo_terminal(binding, bridge)
     terminal_identity_matches = _matching_terminal(binding, bridge)
-    entry_authorized = BROKER_COMMANDS_ENABLED and QUICK_ENTRY_SUBMISSION_ENABLED and _execution_terminal(ownership["profile_id"], binding, bridge)
+    entry_authorized = BROKER_COMMANDS_ENABLED and BROKER_ORDER_SUBMISSION_ENABLED and QUICK_ENTRY_SUBMISSION_ENABLED and _execution_terminal(ownership["profile_id"], binding, bridge)
     entry_gate_blockers: list[str] = []
     if not BROKER_COMMANDS_ENABLED:
         entry_gate_blockers.append("BROKER_COMMANDS_DISABLED")
+    if not BROKER_ORDER_SUBMISSION_ENABLED:
+        entry_gate_blockers.append("BROKER_ORDER_SUBMISSION_DISABLED_DURING_VALIDATION")
     if not QUICK_ENTRY_SUBMISSION_ENABLED:
         entry_gate_blockers.append("QUICK_ORDER_SUBMISSION_DISABLED_DURING_VALIDATION")
     if bridge.get("account_trade_mode") != "DEMO":
