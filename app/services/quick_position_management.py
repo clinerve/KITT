@@ -248,23 +248,20 @@ def record_quick_position_observation(
     symbol: str,
     direction: str,
     volume: float,
-    current_net_profit: float,
+    estimated_exit_costs: float | None = None,
     selected_tier: str | None = None,
     runner_evidence: dict[str, Any] | None = None,
     protective_stop_triggered: bool = False,
     session_target_reached: bool = False,
     session_deadline_reached: bool = False,
-    snapshot_verified: bool = False,
-    net_profit_verified: bool = False,
     now: str,
 ) -> dict[str, Any]:
-    """Atomically persist the monotonic peak and evaluate one position exit.
+    """Atomically persist an MT5-verified position net-profit peak and exit decision.
 
-    The two verification flags are mandatory assertions from the reconciliation
-    caller, not substitutes for bridge authentication or deal-history checks.
+    Net P/L is derived internally from the authenticated position snapshot and
+    complete position-linked deal history. Callers cannot assert verification
+    or inject an arbitrary profit value.
     """
-    if snapshot_verified is not True or net_profit_verified is not True:
-        raise ValueError("A verified complete broker snapshot and attributable position net P/L are required.")
     if not isinstance(now, str) or not now.strip():
         raise ValueError("A UTC observation timestamp is required.")
     try:
@@ -281,32 +278,19 @@ def record_quick_position_observation(
         raise ValueError("Position symbol or direction is outside the KITT allowlist.")
     if isinstance(volume, bool) or not math.isfinite(float(volume)) or float(volume) <= 0:
         raise ValueError("Position volume must be finite and positive.")
-    if isinstance(current_net_profit, bool) or not math.isfinite(float(current_net_profit)):
-        raise ValueError("Position net profit must be finite.")
-
-    ownership = get_quick_session_ownership(session_id)
-    if ownership is None:
-        raise ValueError("A persisted broker Quick session ownership binding is required.")
-    bridge = get_bridge_status(ownership["profile_id"])
-    if (
-        bridge.get("connected") is not True
-        or bridge.get("authenticated") is not True
-        or bridge.get("account_snapshot_usable") is not True
-        or bridge.get("positions_truncated") is not False
-    ):
-        raise ValueError("A fresh authenticated complete MT5 position snapshot is required.")
-    owned_positions = identify_session_positions(session_id, bridge)["owned_positions"]
-    verified_position = next(
-        (item for item in owned_positions
-         if str(item.get("position_id") or "") == position_identifier),
-        None,
+    attribution = get_verified_quick_position_net_profit(
+        session_id, position_identifier, estimated_exit_costs=estimated_exit_costs,
     )
-    if verified_position is None or str(verified_position.get("ticket") or "") != position_ticket:
-        raise ValueError("The position is not present under this session's verified stable ownership identity.")
+    if attribution.get("net_profit_verified") is not True or attribution.get("current_net_profit") is None:
+        raise ValueError("A verified remaining-exit-cost estimate is required before position management.")
+    current_net_profit = float(attribution["current_net_profit"])
+    if not math.isfinite(current_net_profit):
+        raise ValueError("Verified position net profit is not finite.")
     if (
-        verified_position.get("symbol") != symbol
-        or verified_position.get("direction") != direction
-        or not math.isclose(float(verified_position.get("volume") or 0), float(volume), rel_tol=0, abs_tol=1e-9)
+        attribution.get("position_ticket") != position_ticket
+        or attribution.get("symbol") != symbol
+        or attribution.get("direction") != direction
+        or not math.isclose(float(attribution.get("volume") or 0), float(volume), rel_tol=0, abs_tol=1e-9)
     ):
         raise ValueError("Position details differ from the latest authenticated MT5 snapshot.")
     initialise_quick_position_state_schema()
