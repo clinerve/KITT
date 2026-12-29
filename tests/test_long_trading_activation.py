@@ -36,7 +36,7 @@ def long_db(tmp_path, monkeypatch):
         "account_trade_mode": "DEMO",
         "account_snapshot_usable": True,
         "trading_allowed": True,
-        "demo_entry_armed": True,
+        "broker_entry_armed": True,
         "live_entry_capable": True,
         "live_long_entry_capable": True,
     }
@@ -66,26 +66,31 @@ def test_long_demo_activation_is_persistent_and_account_bound(long_db, monkeypat
     assert disabled["enabled"] is False
 
 
-def test_long_demo_activation_requires_authenticated_ea_switch(long_db):
+def test_long_activation_requires_the_unified_broker_entry_switch(long_db):
     _, bridge = long_db
-    bridge["demo_entry_armed"] = False
-    with pytest.raises(ValueError, match="EA Demo entry switch"):
+    bridge["broker_entry_armed"] = False
+    with pytest.raises(ValueError, match="unified MT5 broker-entry switch"):
         ownership.set_long_trading_activation("profile-a", enabled=True)
 
 
-def test_long_real_activation_requires_its_separate_permission(long_db):
-    _, bridge = long_db
-    bridge["account_trade_mode"] = "REAL"
-    bridge["server"] = "Headway-Live"
-    bridge["account_id"] = "live-100"
-    bridge["profile_id"] = "profile-a"
-    binding = ownership.get_profile_broker("profile-a")
-    binding["account_id"] = "live-100"
-    binding["server_name"] = "Headway-Live"
+def test_long_real_activation_uses_the_same_workspace_and_entry_switch(long_db, monkeypatch):
+    binding, bridge = long_db
+    bridge.update({
+        "account_trade_mode": "REAL",
+        "server": "Headway-Live",
+        "account_id": "live-100",
+        "broker_entry_armed": True,
+    })
+    binding.update({"account_id": "live-100", "server_name": "Headway-Live"})
     with ownership.get_connection() as db:
-        db.execute("UPDATE long_trading_account_ownership SET broker_account_id='live-100',server_name='Headway-Live'")
-    with pytest.raises(ValueError, match="REAL Long activation requires its own explicitly armed account-bound permission"):
-        ownership.set_long_trading_activation("profile-a", enabled=True)
+        db.execute(
+            "UPDATE long_trading_account_ownership SET broker_account_id='live-100',server_name='Headway-Live'"
+        )
+    monkeypatch.setattr("app.services.research_scheduler.get_schedules", lambda: [])
+    monkeypatch.setattr("app.services.research_scheduler.configure_schedule", lambda *args, **kwargs: None)
+    activation = ownership.set_long_trading_activation("profile-a", enabled=True)
+    assert activation["enabled"] is True
+    assert activation["account_mode"] == "REAL"
 
 
 def test_long_demo_runtime_pauses_during_disconnect_and_resumes_after_same_account_reconnect(
@@ -126,56 +131,6 @@ def test_long_demo_runtime_pauses_during_disconnect_and_resumes_after_same_accou
     assert resumed["configured_enabled"] is True
     assert resumed["broker_account_id"] == "demo-100"
 
-
-
-def test_stored_real_long_permission_is_valid_only_on_matching_real_account(long_db):
-    binding, bridge = long_db
-    binding.update({"account_id": "live-100", "server_name": "Headway-Live"})
-    bridge.update({
-        "account_id": "live-100",
-        "server": "Headway-Live",
-        "account_trade_mode": "REAL",
-    })
-    with ownership.get_connection() as db:
-        db.execute(
-            """INSERT INTO live_long_execution_permissions
-               (profile_id,broker,account_id,server_name,armed,risk_percent,armed_at,updated_at)
-               VALUES (?,?,?,?,1,0.20,'now','now')""",
-            ("profile-a", "HEADWAY", "live-100", "Headway-Live"),
-        )
-
-    permission = ownership.read_live_long_execution_permission("profile-a")
-    assert permission["armed"] is True
-    assert permission["configured_armed"] is True
-    assert permission["terminal_ready"] is True
-
-    # A mode/account mismatch revokes the stored permission instead of carrying
-    # it across to another MT5 account mode.
-    bridge.update({"account_trade_mode": "DEMO", "server": "Headway-Demo"})
-    permission = ownership.read_live_long_execution_permission("profile-a")
-    assert permission["armed"] is False
-    assert permission["configured_armed"] is False
-    with ownership.get_connection() as db:
-        row = db.execute(
-            "SELECT armed FROM live_long_execution_permissions WHERE profile_id='profile-a'"
-        ).fetchone()
-    assert row["armed"] == 0
-
-
-def test_live_long_permission_can_be_armed_only_on_verified_real_terminal(long_db):
-    binding, bridge = long_db
-    binding.update({"account_id": "live-200", "server_name": "Headway-Live"})
-    bridge.update({
-        "account_id": "live-200",
-        "server": "Headway-Live",
-        "account_trade_mode": "REAL",
-    })
-    permission = ownership.arm_live_long_execution(
-        "profile-a", armed=True, risk_percent=0.20
-    )
-    assert permission["armed"] is True
-    assert permission["risk_percent"] == pytest.approx(0.20)
-    assert ownership.read_live_long_execution_permission("profile-a")["armed"] is True
 
 
 def test_disabling_long_expires_undelivered_entries_but_quarantines_delivered_ones(long_db):
