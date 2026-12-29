@@ -613,11 +613,9 @@ def poll_demo_execution_commands(profile_id: str, *, terminal_id: str, limit: in
             read_live_long_execution_permission, read_long_trading_activation,
         )
         long_runtime_enabled = read_long_trading_activation(profile_id).get("enabled") is True
-        long_permission_armed = read_live_long_execution_permission(profile_id).get("armed") is True
-        long_entry_authorized = long_runtime_enabled and long_permission_armed
+        long_entry_authorized = long_runtime_enabled
     except (ImportError, ValueError):
         long_runtime_enabled = False
-        long_permission_armed = False
         long_entry_authorized = False
     active_quick_session = _has_active_broker_quick_session(profile_id)
     demo_entry_authorized = broker_entry_authorized
@@ -1480,10 +1478,9 @@ def queue_long_trading_entry(profile_id: str, signal_id: str) -> dict[str, Any]:
         raise ValueError("Long Trading requires a fresh authenticated matching MT5 terminal.")
     if bridge.get("positions_truncated") is not False:
         raise ValueError("Long entry requires a complete, non-truncated broker position snapshot.")
-    permission = read_live_long_execution_permission(profile_id)
-    if not _execution_terminal(profile_id, binding, bridge) or permission.get("armed") is not True:
-        raise ValueError("Long entries require the unified MT5 broker-entry switch and the account-bound Long strategy permission.")
-    risk_percent = float(permission["risk_percent"])
+    if not _execution_terminal(profile_id, binding, bridge):
+        raise ValueError("Long entries require the unified MT5 broker-entry switch and authenticated MT5 account.")
+    risk_percent = float(read_long_trading_risk_limits(profile_id)["risk_percent"])
     if (bridge.get("broker") != ownership["broker"] or
         str(bridge.get("account_id") or "") != ownership["broker_account_id"] or
         str(bridge.get("server") or "").casefold() != ownership["server_name"].casefold()):
