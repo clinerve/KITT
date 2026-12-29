@@ -565,6 +565,8 @@ def process_quick_session_position_exits(
         item = {
             "position_identifier": position_id,
             "position_ticket": ticket,
+            "symbol": symbol,
+            "direction": direction,
             "decision": decision["decision"],
             "reason": decision["reason"],
             "selected_tier": decision["selected_tier"],
