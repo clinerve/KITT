@@ -56,7 +56,7 @@ def position_state_db(tmp_path, monkeypatch):
                 },
                 *[
                     {
-                        "ticket": str(500 + index), "position_id": str(9000 + index),
+                        "ticket": str(500 + index), "position_id": str(9001 + index),
                         "symbol": "XAUUSD", "profit": 0.0, "commission": 0.0,
                         "swap": 0.0, "fee": 0.0, "volume": 0.01,
                         "entry": "OUT", "magic": 12345,
