@@ -541,7 +541,7 @@
                         <p>Execution blocker: ${escapeHTML(quickExecutionBlocker || "None")}</p>
                         ${quickExecutionBlockers.length ? `<ul>${quickExecutionBlockers.map(item => `<li>${escapeHTML(item)}</li>`).join("")}</ul>` : ""}
                         <p>Scanner: ${escapeHTML(quickScanSummary)}</p>
-                        <p>Position manager: ${escapeHTML(positionExitManagement?.status || "WAITING")} · Positions checked: ${Number(positionExitManagement?.positions_considered || 0)} · Close requests: ${positionCloseCommands.length}</p>
+                        <p>Position manager: ${escapeHTML(positionExitManagement?.status || "WAITING")} · Positions checked: ${Number(positionExitManagement?.positions_considered || 0)} · Close requests: ${positionCloseCommands.length} · DEMO accounts only · REAL management OFF</p>
                         ${positionExitDecisions.length ? `<ul>${positionExitDecisions.slice(0, 5).map(item => `<li>${escapeHTML(item.symbol || "Position")} ${escapeHTML(item.direction || "")} · ${escapeHTML(item.decision || "UNKNOWN")} ${escapeHTML(item.reason || "")} · net USD ${Number(item.net_profit || 0).toFixed(2)} · ${escapeHTML(item.execution_status || "not queued")}</li>`).join("")}</ul>` : ""}
                         ${positionExitBlockers.length ? `<ul>${positionExitBlockers.slice(0, 5).map(item => `<li>Position ${escapeHTML(item.position_identifier || "")}: ${escapeHTML(item.reason || "management blocked")}</li>`).join("")}</ul>` : ""}
                         ${positionExitManagement?.error ? `<p class="kitt-small-note">${escapeHTML(positionExitManagement.error)}</p>` : ""}
