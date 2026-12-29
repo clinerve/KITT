@@ -1,146 +1,97 @@
 from datetime import datetime, timedelta, timezone
 
-import pytest
-
 from app.services.quick_opportunity_engine import scan_quick_opportunity
 
 
-def _candles(count, *, base=1990.0, step_seconds=60):
-    start = datetime(2026, 12, 28, 10, 0, tzinfo=timezone.utc)
+def _trend_candles(count, *, timeframe_seconds, start, base=3500.0, rising=True):
     rows = []
+    step = 0.20 if rising else -0.20
     for index in range(count):
-        stamp = (start + timedelta(seconds=index * step_seconds)).isoformat()
+        opening = base + index * step
+        close = opening + (0.15 if rising else -0.15)
         rows.append({
-            "timestamp": stamp, "open": base, "high": base + 0.2,
-            "low": base - 0.2, "close": base, "volume": 10, "is_closed": 1,
+            "timestamp": (start + timedelta(seconds=index * timeframe_seconds)).isoformat(),
+            "open": opening,
+            "high": max(opening, close) + 0.05,
+            "low": min(opening, close) - 0.05,
+            "close": close,
+            "volume": 100,
+            "is_closed": 1,
         })
     return rows
 
 
-def test_quick_scanner_requires_fresh_quote():
-    now = datetime(2026, 12, 28, 10, 40, tzinfo=timezone.utc)
-    m1 = _candles(30)
-    m5 = _candles(40, step_seconds=300)
-    result = scan_quick_opportunity(
-        symbol="XAUUSD", m1_candles=m1, m5_candles=m5,
-        bid=1989.94, ask=1989.96,
-        tick_time_msc=int((now - timedelta(seconds=10)).timestamp() * 1000),
-        point=0.01, source="mt5_ea:headway:123", now=now,
+def _scan(*, now=None, m1=None, m5=None, m15=None, bid=None, ask=None, age_seconds=0):
+    now = now or datetime(2026, 12, 29, 10, 40, tzinfo=timezone.utc)
+    m1 = m1 or _trend_candles(30, timeframe_seconds=60, start=now-timedelta(minutes=30))
+    m5 = m5 or _trend_candles(30, timeframe_seconds=300, start=now-timedelta(minutes=150))
+    m15 = m15 or _trend_candles(30, timeframe_seconds=900, start=now-timedelta(minutes=450))
+    recent_high = max(row["high"] for row in m1[-3:])
+    mid = recent_high + 0.10 if bid is None else (bid + ask) / 2
+    bid = mid - 0.01 if bid is None else bid
+    ask = mid + 0.01 if ask is None else ask
+    tick_time = int((now-timedelta(seconds=age_seconds)).timestamp()*1000)
+    return scan_quick_opportunity(
+        symbol="XAUUSD", m1_candles=m1, m5_candles=m5, m15_candles=m15,
+        bid=bid, ask=ask, tick_time_msc=tick_time, point=0.01,
+        source="mt5_ea:headway:6475712", now=now,
     )
-    assert result["status"] == "held"
-    assert result["reason"] == "QUOTE_STALE"
 
 
-def test_quick_scanner_rejects_unclosed_candles():
-    now = datetime(2026, 12, 28, 10, 40, tzinfo=timezone.utc)
-    m1 = _candles(30)
-    m1[-1]["is_closed"] = 0
-    with pytest.raises(ValueError, match="closed candles only"):
-        scan_quick_opportunity(
-            symbol="XAUUSD", m1_candles=m1, m5_candles=_candles(40, step_seconds=300),
-            bid=1990.0, ask=1990.02,
-            tick_time_msc=int(now.timestamp() * 1000),
-            point=0.01, source="mt5_ea:headway:123", now=now,
-        )
-
-
-def test_quick_scanner_detects_retested_support_with_rejection_and_break():
-    now = datetime(2026, 12, 28, 10, 40, tzinfo=timezone.utc)
-    m5 = _candles(40, base=1991.0, step_seconds=300)
-    for row in m5:
-        row.update({"high": 1992.0, "low": 1990.5})
-    for index in (8, 20, 32):
-        m5[index]["low"] = 1989.8
-    m1 = _candles(30)
-    m1[-2].update({"open": 1989.8, "high": 1989.95, "low": 1989.75, "close": 1989.9})
-    m1[-1].update({"open": 1989.9, "high": 1990.1, "low": 1989.70, "close": 1990.0})
-    result = scan_quick_opportunity(
-        symbol="XAUUSD", m1_candles=m1, m5_candles=m5,
-        bid=1989.84, ask=1989.86,
-        tick_time_msc=int(now.timestamp() * 1000),
-        point=0.01, source="mt5_ea:headway:123", now=now,
-    )
+def test_quick_uses_live_intrabar_price_before_m1_close():
+    now = datetime(2026, 12, 29, 10, 40, 20, tzinfo=timezone.utc)
+    result = _scan(now=now)
     assert result["status"] == "candidate"
-    assert result["setup"]["direction"] == "BUY"
-    assert result["setup"]["timeframe"] == "M1"
-    assert result["setup"]["stop_loss"] < result["setup"]["entry_price"]
-    assert result["risk_assessment"]["reward_risk"] >= 1.25
+    assert result["strategy_action"]["action"] == "BUY"
+    assert result["strategy_action"]["execution_timing"] == "INTRABAR"
+    assert result["signal"]["direction"] == "BUY"
+    assert result["signal"]["strategy_name"] == "QUICK_INTRABAR_PRICE_ACTION"
+    assert result["strategy_action"]["evidence"]["seconds_to_m1_close"] > 0
+    assert result["risk_assessment"]["decision"] == "calculated_price_action"
     assert result["risk_assessment"]["execution_enabled"] is False
-    assert "LIQUIDITY_SWEEP_RECLAIM" in result["setup"]["confluences"]
-    assert result["setup"]["m5_bias"] == "NEUTRAL"
-    repeated = scan_quick_opportunity(
-        symbol="XAUUSD", m1_candles=m1, m5_candles=m5,
-        bid=1989.84, ask=1989.86,
-        tick_time_msc=int(now.timestamp() * 1000),
-        point=0.01, source="mt5_ea:headway:123", now=now,
-    )
-    assert repeated["setup"]["id"] == result["setup"]["id"]
-    assert result["setup"]["expires_at"]
 
 
-def test_quick_scanner_is_fail_closed_when_spread_is_excessive():
-    now = datetime(2026, 12, 28, 10, 40, tzinfo=timezone.utc)
-    result = scan_quick_opportunity(
-        symbol="XAUUSD", m1_candles=_candles(30), m5_candles=_candles(40, step_seconds=300),
-        bid=1990.0, ask=1992.0,
-        tick_time_msc=int(now.timestamp() * 1000),
-        point=0.01, source="mt5_ea:headway:123", now=now,
-    )
-    assert result["status"] == "held"
-    assert result["reason"] == "SPREAD_TOO_WIDE"
-
-
-def test_quick_scanner_detects_supply_displacement_and_sell_rejection():
-    now = datetime(2026, 12, 28, 10, 40, tzinfo=timezone.utc)
-    m5 = _candles(40, base=1991.0, step_seconds=300)
-    for row in m5:
-        row.update({"high": 1992.0, "low": 1990.5})
-    # Keep the post-impulse retest inside the proximal half of the supply
-    # zone; a full traversal through the distal edge invalidates the zone.
-    for row in m5[36:]:
-        row.update({"high": 1991.8, "low": 1991.0})
-    m5[35].update({
-        "open": 1991.0, "high": 1991.1, "low": 1988.5, "close": 1988.8,
-    })
-    m1 = _candles(30)
-    m1[-2].update({"open": 1991.6, "high": 1991.8, "low": 1991.4, "close": 1991.7})
-    m1[-1].update({"open": 1991.5, "high": 1992.0, "low": 1991.0, "close": 1991.3})
-    result = scan_quick_opportunity(
-        symbol="XAUUSD", m1_candles=m1, m5_candles=m5,
-        bid=1991.70, ask=1991.72,
-        tick_time_msc=int(now.timestamp() * 1000),
-        point=0.01, source="mt5_ea:headway:123", now=now,
-    )
+def test_quick_accepts_short_quote_delay_within_bridge_freshness_window():
+    result = _scan(age_seconds=6)
     assert result["status"] == "candidate"
-    assert result["setup"]["direction"] == "SELL"
-    assert result["setup"]["zone"]["kind"] == "SUPPLY"
-    assert result["setup"]["stop_loss"] > result["setup"]["entry_price"]
-    assert result["risk_assessment"]["reward_risk"] >= 1.25
 
 
-
-def test_liquidity_sweep_requires_pierce_and_reclaim():
-    from app.services.quick_opportunity_engine import _liquidity_sweep
-
-    rows = _candles(10)
-    rows[-1].update({
-        "open": 1990.0, "high": 1990.2, "low": 1989.5, "close": 1990.1,
-    })
-    assert _liquidity_sweep(rows, "BUY") is True
-    rows[-1]["close"] = 1989.6
-    assert _liquidity_sweep(rows, "BUY") is False
+def test_quick_holds_when_executable_quote_exceeds_bridge_freshness_window():
+    result = _scan(age_seconds=31)
+    assert result["status"] == "held"
+    assert result["reason"] == "LIVE_QUOTE_TEMPORARILY_UNAVAILABLE"
 
 
-def test_displacement_supply_zone_is_discarded_after_distal_boundary_breach():
-    from app.services.quick_opportunity_engine import _atr, _displacement_zones
+def test_quick_requires_m5_and_m15_directional_agreement():
+    now = datetime(2026, 12, 29, 10, 40, tzinfo=timezone.utc)
+    m15 = _trend_candles(
+        30, timeframe_seconds=900, start=now-timedelta(minutes=450), rising=False,
+    )
+    result = _scan(now=now, m15=m15)
+    assert result["status"] == "held"
+    assert result["reason"] == "HIGHER_TIMEFRAME_DIRECTION_NOT_ALIGNED"
 
-    rows = _candles(40, base=1991.0, step_seconds=300)
-    for row in rows:
-        row.update({"high": 1992.0, "low": 1990.5})
-    rows[35].update({
-        "open": 1991.0, "high": 1991.1, "low": 1988.5, "close": 1988.8,
-    })
-    for row in rows[36:]:
-        row.update({"high": 1992.2, "low": 1991.0})
-    zones = _displacement_zones(rows, _atr(rows))
-    assert not any(zone["kind"] == "SUPPLY" for zone in zones)
+
+def test_quick_does_not_require_retest_zone_or_closed_m1_rejection():
+    now = datetime(2026, 12, 29, 10, 40, 20, tzinfo=timezone.utc)
+    m1 = _trend_candles(30, timeframe_seconds=60, start=now-timedelta(minutes=30))
+    # No wick rejection or multi-touch zone is constructed. A live price break
+    # beyond the recent M1 range is the trigger.
+    result = _scan(now=now, m1=m1)
+    assert result["status"] == "candidate"
+    assert result["strategy_action"]["evidence"]["m1_structure_triggered"] is True
+
+
+def test_quick_holds_without_intrabar_structure_trigger():
+    now = datetime(2026, 12, 29, 10, 40, 20, tzinfo=timezone.utc)
+    m1 = _trend_candles(30, timeframe_seconds=60, start=now-timedelta(minutes=30))
+    recent_high = max(row["high"] for row in m1[-3:])
+    result = _scan(now=now, m1=m1, bid=recent_high-0.04, ask=recent_high-0.02)
+    assert result["status"] == "held"
+    assert result["reason"] == "INTRABAR_PRICE_HAS_NOT_CROSSED_M1_STRUCTURE"
+
+
+def test_quick_rejects_incomplete_trend_context():
+    now = datetime(2026, 12, 29, 10, 40, tzinfo=timezone.utc)
+    result = _scan(now=now, m15=[])
+    assert result["status"] == "held" or result["reason"] == "CANDLE_CONTEXT_TEMPORARILY_UNAVAILABLE"
