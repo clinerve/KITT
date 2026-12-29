@@ -968,8 +968,6 @@ def _require_authenticated_profile_terminal(profile_id: str, terminal_id: str):
         or bridge.get("broker") != binding.get("broker")
         or str(bridge.get("account_id") or "") != str(binding.get("account_id") or "")
         or str(bridge.get("server") or "").casefold() != str(binding.get("server_name") or "").casefold()
-        or str(bridge.get("account_trade_mode") or "").upper()
-           != str(binding.get("account_trade_mode") or "").upper()
     ):
         raise HTTPException(
             status_code=409,
