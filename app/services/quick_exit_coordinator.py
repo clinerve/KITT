@@ -48,6 +48,7 @@ def evaluate_quick_position_exit(
     protective_stop_triggered: bool = False,
     session_target_reached: bool = False,
     session_deadline_reached: bool = False,
+    position_direction: str | None = None,
     runner_evidence: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
     """Return exactly one exit decision and the next per-position peak.
@@ -76,8 +77,9 @@ def evaluate_quick_position_exit(
         selected_tier is not None
         and str(selected_tier).upper() == "D"
         and isinstance(runner_evidence, dict)
+        and str(position_direction or "").upper() in {"BUY", "SELL"}
         and should_continue_quick_position_beyond_d(
-            direction=str(runner_evidence.get("direction") or ""),
+            direction=str(position_direction).upper(),
             evidence=runner_evidence,
         )
     )
