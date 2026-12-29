@@ -365,6 +365,7 @@ def record_quick_position_observation(
         """, (session_id, position_identifier)).fetchone()
     result = dict(persisted)
     result["decision"] = decision
+    result["net_profit_attribution"] = attribution
     result["ownership_verified"] = True
     result["broker_command_queued"] = False
     return result
@@ -504,6 +505,8 @@ def process_quick_session_position_exits(
             "net_profit": decision["current_net_profit"],
             "peak_net_profit": decision["peak_net_profit"],
             "trailing_enabled": decision["trailing_enabled"],
+            "exit_cost_estimate_source": state["net_profit_attribution"]["exit_cost_estimate_source"],
+            "exit_cost_estimate_sample_count": state["net_profit_attribution"]["exit_cost_estimate_sample_count"],
             "broker_command_queued": False,
         }
         if decision["decision"] == "CLOSE":
