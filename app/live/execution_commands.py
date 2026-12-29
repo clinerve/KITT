@@ -1,9 +1,9 @@
-"""Account-mode gated, risk-sized MT5 execution command queue.
+"""Unified, risk-sized MT5 execution command queue.
 
-KITT Live is the single MT5-connected workspace. The verified terminal account
-mode (DEMO or REAL) controls execution permissions; KITT Demo remains virtual.
-Every command is bound to the authenticated terminal and selected broker account.
-Signal delivery remains separate from order submission.
+KITT Live is the single MT5-connected workspace. MT5 reports whether its
+account is DEMO or REAL; both use the same execution implementation. KITT Demo
+remains virtual. Every command is bound to the authenticated terminal and
+selected broker account. Signal delivery remains separate from order submission.
 """
 from __future__ import annotations
 
@@ -25,8 +25,8 @@ DEFAULT_RISK_PERCENT = 0.25
 MAX_RISK_PERCENT = 0.50
 MAX_MARGIN_FRACTION = 0.50
 
-# Broker execution capability is available. Account-mode, terminal identity,
-# per-strategy permissions, risk checks and MT5-side switches remain mandatory.
+# Broker submission gates are enabled. Account identity, strategy ownership,
+# risk checks and the unified MT5 broker-entry switch govern new orders.
 MAX_QUICK_POSITIONS_PER_SESSION = 10
 BROKER_ORDER_SUBMISSION_ENABLED = True
 QUICK_ENTRY_SUBMISSION_ENABLED = True
