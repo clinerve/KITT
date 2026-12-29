@@ -1,9 +1,8 @@
-"""Durable per-position Quick management state.
+"""Durable, broker-verified per-position Quick management and exit coordination.
 
-Only broker-session positions with a persisted session ownership binding are
-accepted. Callers must first reconcile a fresh, complete authenticated MT5
-snapshot and supply position-level net P/L whose attributable costs are known.
-This module stores state and returns a decision; it never sends broker commands.
+Only session-owned positions on authenticated broker DEMO accounts are managed.
+Position P/L and attributable costs are reconstructed from complete MT5
+position/deal telemetry before the decision engine can run.
 """
 from __future__ import annotations
 
@@ -404,8 +403,9 @@ def process_quick_session_position_exits(
         or bridge.get("authenticated") is not True
         or bridge.get("account_snapshot_usable") is not True
         or bridge.get("positions_truncated") is not False
+        or bridge.get("account_trade_mode") != "DEMO"
     ):
-        raise ValueError("A fresh authenticated complete MT5 snapshot is required for position management.")
+        raise ValueError("A fresh authenticated complete MT5 DEMO snapshot is required for Quick position management.")
     owned_positions = identify_session_positions(session_id, bridge)["owned_positions"]
 
     strategy_action = opportunity.get("strategy_action") if isinstance(opportunity, dict) else None
