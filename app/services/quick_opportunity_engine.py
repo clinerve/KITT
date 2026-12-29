@@ -270,8 +270,17 @@ def scan_quick_opportunity(
         "candle_ages_seconds": candle_ages,
         "quote_age_ms": quote_age_ms,
     }
+    breakout_extension = (
+        midpoint - structure_level if direction == "BUY"
+        else structure_level - midpoint
+    )
+    action_step = max(atr * 0.25, point_value * 5)
+    progress_bucket = int(max(0.0, breakout_extension) / action_step)
+    structure_bucket = int(round(structure_level / point_value))
+    # Deduplicate the same price-action phase across quote ticks, while allowing
+    # a fresh action after price extends by another quarter ATR inside the bar.
     fingerprint = hashlib.sha256(
-        f"{symbol}|{direction}|{tick_value}|{structure_level:.8f}".encode()
+        f"{symbol}|{direction}|{current_m1_start.isoformat()}|{structure_bucket}|{progress_bucket}".encode()
     ).hexdigest()[:20]
     signal = {
         "id": f"quick-{symbol.lower()}-{direction.lower()}-{fingerprint}",
