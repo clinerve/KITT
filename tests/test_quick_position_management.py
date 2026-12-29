@@ -46,13 +46,26 @@ def position_state_db(tmp_path, monkeypatch):
         "get_bridge_deal_history",
         lambda *args, **kwargs: {
             "connected": True, "deal_history_truncated": False,
-            "deal_count": 1,
-            "deals": [{
-                "ticket": "500", "position_id": "9001", "symbol": "XAUUSD",
-                "profit": 0.0, "commission": 0.0, "swap": 0.0, "fee": 0.0,
-                "volume": 0.01, "entry": "IN", "magic": 12345,
-                "comment": "KQTEST:entry", "time_msc": 1798552801000,
-            }],
+            "deal_count": 4,
+            "deals": [
+                {
+                    "ticket": "500", "position_id": "9001", "symbol": "XAUUSD",
+                    "profit": 0.0, "commission": 0.0, "swap": 0.0, "fee": 0.0,
+                    "volume": 0.01, "entry": "IN", "magic": 12345,
+                    "comment": "KQTEST:entry", "time_msc": 1798552801000,
+                },
+                *[
+                    {
+                        "ticket": str(500 + index), "position_id": str(9000 + index),
+                        "symbol": "XAUUSD", "profit": 0.0, "commission": 0.0,
+                        "swap": 0.0, "fee": 0.0, "volume": 0.01,
+                        "entry": "OUT", "magic": 12345,
+                        "comment": f"KQTEST:calibration-{index}",
+                        "time_msc": 1798552801000 + index,
+                    }
+                    for index in (1, 2, 3)
+                ],
+            ],
         },
     )
     return position
@@ -67,7 +80,6 @@ def _record(session, position_state_db, *, current, ticket="1001", position_id="
         symbol="XAUUSD",
         direction="BUY",
         volume=0.01,
-        estimated_exit_costs=0.0,
         now="2026-12-29T14:30:00+00:00",
         **kwargs,
     )
@@ -230,8 +242,20 @@ def test_disabled_session_trail_does_not_close_on_peak_retracement(position_stat
     assert result["decision"]["reason"] is None
 
 
-def test_position_observation_requires_a_verified_exit_cost_estimate(position_state_db):
+def test_position_observation_requires_a_verified_exit_cost_estimate(position_state_db, monkeypatch):
     session = _position_session()
+    monkeypatch.setattr(
+        quick_position_management, "get_bridge_deal_history",
+        lambda *args, **kwargs: {
+            "connected": True, "deal_history_truncated": False, "deal_count": 1,
+            "deals": [{
+                "ticket": "500", "position_id": "9001", "symbol": "XAUUSD",
+                "profit": 0.0, "commission": 0.0, "swap": 0.0, "fee": 0.0,
+                "volume": 0.01, "entry": "IN", "magic": 12345,
+                "comment": "KQTEST:entry", "time_msc": 1798552801000,
+            }],
+        },
+    )
     with pytest.raises(ValueError, match="remaining-exit-cost estimate"):
         quick_position_management.record_quick_position_observation(
             session["id"], position_identifier="9001", position_ticket="1001",
@@ -323,6 +347,18 @@ def test_active_quick_session_manager_blocks_exit_without_cost_estimate_samples(
 
     session = _position_session()
     position_state_db["profit"] = 20.0
+    monkeypatch.setattr(
+        quick_position_management, "get_bridge_deal_history",
+        lambda *args, **kwargs: {
+            "connected": True, "deal_history_truncated": False, "deal_count": 1,
+            "deals": [{
+                "ticket": "500", "position_id": "9001", "symbol": "XAUUSD",
+                "profit": 0.0, "commission": 0.0, "swap": 0.0, "fee": 0.0,
+                "volume": 0.01, "entry": "IN", "magic": 12345,
+                "comment": "KQTEST:entry", "time_msc": 1798552801000,
+            }],
+        },
+    )
     queued = []
     monkeypatch.setattr(execution_commands, "BROKER_COMMANDS_ENABLED", True)
     monkeypatch.setattr(
