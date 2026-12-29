@@ -69,6 +69,13 @@ def _position_management_terminal(profile_id: str, binding: dict[str, Any], brid
     )
 
 
+def _complete_position_snapshot(bridge: dict[str, Any]) -> bool:
+    return (
+        bridge.get("positions_snapshot_present") is True
+        and bridge.get("positions_truncated") is False
+    )
+
+
 def _execution_risk_percent(profile_id: str, bridge: dict[str, Any]) -> float:
     """Use the same Quick risk model for broker DEMO and REAL accounts."""
     return DEFAULT_RISK_PERCENT
@@ -1249,6 +1256,8 @@ def queue_demo_position_management(
     bridge = get_bridge_status(profile_id)
     if not _position_management_terminal(profile_id, binding, bridge):
         raise ValueError("Position management requires the authenticated MT5 account bound to the KITT Live workspace.")
+    if not _complete_position_snapshot(bridge):
+        raise ValueError("Position management requires a complete, non-truncated broker position snapshot.")
     position = next((p for p in bridge.get("positions", [])
                     if str(p.get("ticket")) == position_ticket), None)
     if not isinstance(position, dict):
