@@ -9,6 +9,10 @@ from app.services import quick_position_management, quick_trading
 @pytest.fixture
 def position_state_db(tmp_path, monkeypatch):
     monkeypatch.setattr(database, "DATABASE_PATH", tmp_path / "quick-position-state.db")
+    monkeypatch.setattr(
+        quick_trading, "_now",
+        lambda: quick_trading.datetime.fromisoformat("2026-12-29T14:30:00+00:00"),
+    )
     quick_trading.initialise_quick_session_schema()
     quick_position_management.initialise_quick_ownership_schema()
     position = {
