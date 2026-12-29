@@ -742,10 +742,13 @@ def poll_demo_execution_commands(profile_id: str, *, terminal_id: str, limit: in
             read_live_long_execution_permission, read_long_trading_activation,
         )
         long_runtime_enabled = read_long_trading_activation(profile_id).get("enabled") is True
-        live_long_armed = is_live and long_runtime_enabled and read_live_long_execution_permission(profile_id).get("armed") is True
+        long_permission_armed = read_live_long_execution_permission(profile_id).get("armed") is True
+        long_entry_authorized = long_runtime_enabled and long_permission_armed
     except (ImportError, ValueError):
         long_runtime_enabled = False
-        live_long_armed = False
+        long_permission_armed = False
+        long_entry_authorized = False
+    live_long_armed = long_entry_authorized
     active_quick_session = _has_active_broker_quick_session(profile_id)
     demo_entry_authorized = broker_entry_authorized
     try:
@@ -864,8 +867,8 @@ def poll_demo_execution_commands(profile_id: str, *, terminal_id: str, limit: in
         rows = db.execute(
             query, (profile_id, binding["broker"], str(binding["account_id"]),
                     str(bridge["server"]), now, terminal_id, int(broker_entry_authorized),
-                    int(not is_live and long_runtime_enabled), 1, 1,
-                    int(broker_entry_authorized), int(live_long_armed), limit)
+                    int(long_entry_authorized), 1, 1,
+                    int(broker_entry_authorized), int(long_entry_authorized), limit)
         ).fetchall()
 
     # Readiness assessment touches market/recovery stores. Do it outside the
@@ -876,7 +879,7 @@ def poll_demo_execution_commands(profile_id: str, *, terminal_id: str, limit: in
         if item.get("command_type") == "OPEN":
             strategy_authorized = (
                 broker_entry_authorized if item.get("owner_strategy") == "QUICK"
-                else (live_long_armed if is_live else long_runtime_enabled)
+                else long_entry_authorized
             )
             if not open_delivery_allowed or not strategy_authorized:
                 continue
@@ -934,7 +937,7 @@ def poll_demo_execution_commands(profile_id: str, *, terminal_id: str, limit: in
         "protective_stop_audit": protective_stop_audit,
         "open_entry_delivery_blocked": not (
             BROKER_ORDER_SUBMISSION_ENABLED and open_delivery_allowed
-            and (broker_entry_authorized or (is_live and live_long_armed))
+            and (broker_entry_authorized or long_entry_authorized)
         ),
         "position_management_enabled": True,
         "order_submission_enabled": (
@@ -944,8 +947,9 @@ def poll_demo_execution_commands(profile_id: str, *, terminal_id: str, limit: in
         "broker_order_submission_enabled": BROKER_ORDER_SUBMISSION_ENABLED and broker_entry_authorized,
         "broker_entry_armed": broker_entry_authorized,
         "live_quick_order_submission_enabled": BROKER_ORDER_SUBMISSION_ENABLED and QUICK_ENTRY_SUBMISSION_ENABLED and broker_entry_authorized,
-        "live_long_order_submission_enabled": BROKER_ORDER_SUBMISSION_ENABLED and is_live and live_long_armed,
-        "live_order_submission_enabled": BROKER_ORDER_SUBMISSION_ENABLED and is_live and (live_armed or live_long_armed),
+        "long_order_submission_enabled": BROKER_ORDER_SUBMISSION_ENABLED and long_entry_authorized,
+        "live_long_order_submission_enabled": BROKER_ORDER_SUBMISSION_ENABLED and long_entry_authorized,
+        "live_order_submission_enabled": BROKER_ORDER_SUBMISSION_ENABLED and (broker_entry_authorized or long_entry_authorized),
     }
 
 
@@ -1606,15 +1610,10 @@ def queue_long_trading_entry(profile_id: str, signal_id: str) -> dict[str, Any]:
         raise ValueError("Long Trading requires a fresh authenticated matching MT5 terminal.")
     if bridge.get("positions_truncated") is not False:
         raise ValueError("Long entry requires a complete, non-truncated broker position snapshot.")
-    if bridge.get("account_trade_mode") == "REAL":
-        permission = read_live_long_execution_permission(profile_id)
-        if permission.get("armed") is not True:
-            raise ValueError("Long Live execution requires its own explicit account-bound permission.")
-        risk_percent = float(permission["risk_percent"])
-    elif _demo_entry_terminal(binding, bridge):
-        risk_percent = None
-    else:
-        raise ValueError("Long entries require a verified DEMO terminal with its EA entry switch armed, or a separately armed REAL account permission.")
+    permission = read_live_long_execution_permission(profile_id)
+    if not _execution_terminal(profile_id, binding, bridge) or permission.get("armed") is not True:
+        raise ValueError("Long entries require the unified MT5 broker-entry switch and the account-bound Long strategy permission.")
+    risk_percent = float(permission["risk_percent"])
     if (bridge.get("broker") != ownership["broker"] or
         str(bridge.get("account_id") or "") != ownership["broker_account_id"] or
         str(bridge.get("server") or "").casefold() != ownership["server_name"].casefold()):
