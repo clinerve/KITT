@@ -130,6 +130,7 @@ def test_d_tier_is_a_checkpoint_when_runner_conditions_are_confirmed():
         current_net_profit=100,
         equity_reference=100,
         selected_tier="D",
+        position_direction="BUY",
         runner_evidence={
             "direction": "BUY", "m1_trend": "UP", "m5_trend": "UP",
             "m15_trend": "UP", "current_m1_direction": "UP",
