@@ -503,6 +503,10 @@
         const quickOpportunity = quickRuntimeSession?.quick_opportunity || null;
         const quickEntryCommands = quickRuntimeSession?.entry_commands || [];
         const quickEntryRejections = quickRuntimeSession?.entry_rejections || [];
+        const positionExitManagement = quickRuntimeSession?.position_exit_management || null;
+        const positionExitDecisions = positionExitManagement?.decisions || [];
+        const positionExitBlockers = positionExitManagement?.blocked_positions || [];
+        const positionCloseCommands = positionExitManagement?.close_commands || [];
         const quickScanSummary = quickOpportunity
             ? (quickOpportunity.status === "published"
                 ? `Published ${quickOpportunity.direction || "approved"} ${quickOpportunity.symbol || "Quick"} signal`
@@ -526,7 +530,7 @@
                     <div><span>Time remaining</span><strong id="kittQuickRemaining" data-status="${escapeHTML(displaySession.status)}" data-remaining="${Number(displaySession.remaining_seconds || 0)}">${Math.floor(Number(displaySession.remaining_seconds || 0) / 60).toString().padStart(2, "0")}:${(Number(displaySession.remaining_seconds || 0) % 60).toString().padStart(2, "0")}</strong></div>
                     <div><span>Session window</span><strong>${Math.floor(Number(displaySession.session_duration_seconds || 0) / 60)}m ${Number(displaySession.session_duration_seconds || 0) % 60}s</strong></div>
                     <div><span>Deadline</span><strong>${escapeHTML(new Date(displaySession.deadline_at).toLocaleString())}</strong></div>
-                    <div><span>30% peak-profit protection</span><strong>${displaySession.profit_trailing_enabled === true ? "ON — saved, not active yet" : "OFF"}</strong></div>
+                    <div><span>30% peak-profit protection</span><strong>${displaySession.profit_trailing_enabled === true ? "ON — session-specific" : "OFF"}</strong></div>
                 </div>
                 <p class="kitt-small-note">Execution mode: ${escapeHTML(displaySession.execution_mode || "VIRTUAL_DEMO")}. Broker sessions submit approved orders and manage only positions tagged to this session's immutable MT5 identity.</p>
                 ${displaySession.execution_mode === "BROKER_EXECUTION" ? `
@@ -537,6 +541,10 @@
                         <p>Execution blocker: ${escapeHTML(quickExecutionBlocker || "None")}</p>
                         ${quickExecutionBlockers.length ? `<ul>${quickExecutionBlockers.map(item => `<li>${escapeHTML(item)}</li>`).join("")}</ul>` : ""}
                         <p>Scanner: ${escapeHTML(quickScanSummary)}</p>
+                        <p>Position manager: ${escapeHTML(positionExitManagement?.status || "WAITING")} · Positions checked: ${Number(positionExitManagement?.positions_considered || 0)} · Close requests: ${positionCloseCommands.length}</p>
+                        ${positionExitDecisions.length ? `<ul>${positionExitDecisions.slice(0, 5).map(item => `<li>${escapeHTML(item.symbol || "Position")} ${escapeHTML(item.direction || "")} · ${escapeHTML(item.decision || "UNKNOWN")} ${escapeHTML(item.reason || "")} · net USD ${Number(item.net_profit || 0).toFixed(2)} · ${escapeHTML(item.execution_status || "not queued")}</li>`).join("")}</ul>` : ""}
+                        ${positionExitBlockers.length ? `<ul>${positionExitBlockers.slice(0, 5).map(item => `<li>Position ${escapeHTML(item.position_identifier || "")}: ${escapeHTML(item.reason || "management blocked")}</li>`).join("")}</ul>` : ""}
+                        ${positionExitManagement?.error ? `<p class="kitt-small-note">${escapeHTML(positionExitManagement.error)}</p>` : ""}
                         <p>Signals queued: ${quickEntryCommands.length} · Entry rejections: ${quickEntryRejections.length} · Acknowledged signals: ${Number(quickRuntimeSession?.entry_candidates_seen || 0)}</p>
                         ${quickEntryRejections.length ? `<ul>${quickEntryRejections.slice(0, 3).map(item => `<li>${escapeHTML(item.reason || "Entry rejected")}</li>`).join("")}</ul>` : ""}
                         <p class="kitt-small-note">Last processing cycle: ${escapeHTML(quickRuntimeLastAt || "not yet reported")}. A valid setup is not forced; no order is sent unless every broker and risk gate passes.</p>
@@ -614,7 +622,7 @@
                         <input name="profit_trailing_enabled" type="checkbox" value="true" ${session ? "disabled" : ""}>
                         Enable 30% per-position peak-profit protection
                     </label>
-                    <div class="kitt-quick-target-note">Optional and OFF by default. This preference is saved to this session; automated trailing exits remain inactive until the central position manager is fully integrated and verified.</div>
+                    <div class="kitt-quick-target-note">Optional and OFF by default. The setting is captured when this session starts. When enabled, KITT evaluates each position net-profit peak only with a fresh authenticated DEMO snapshot, complete deal history and verified remaining exit-cost estimate.</div>
                     <button type="submit" ${session || !canStart ? "disabled" : ""}>${createLabel}</button>
                     <button type="button" id="kittQuickRefresh">Refresh session</button>
                 </form>
