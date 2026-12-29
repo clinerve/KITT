@@ -67,6 +67,7 @@ def initialise_quick_session_schema() -> None:
                 CHECK(execution_mode IN ('VIRTUAL_DEMO', 'BROKER_EXECUTION')),
             profit_target REAL NOT NULL,
             equity_reference REAL,
+            profit_trailing_enabled INTEGER NOT NULL DEFAULT 0 CHECK(profit_trailing_enabled IN (0, 1)),
             started_at TEXT NOT NULL,
             deadline_at TEXT NOT NULL,
             status TEXT NOT NULL CHECK(status IN
@@ -91,6 +92,13 @@ def initialise_quick_session_schema() -> None:
         if "equity_reference" not in columns:
             db.execute("ALTER TABLE quick_trading_sessions ADD COLUMN equity_reference REAL")
             columns.append("equity_reference")
+        if "profit_trailing_enabled" not in columns:
+            db.execute(
+                "ALTER TABLE quick_trading_sessions "
+                "ADD COLUMN profit_trailing_enabled INTEGER NOT NULL DEFAULT 0 "
+                "CHECK(profit_trailing_enabled IN (0, 1))"
+            )
+            columns.append("profit_trailing_enabled")
         if "execution_mode" not in columns:
             db.execute(
                 "ALTER TABLE quick_trading_sessions "
@@ -104,7 +112,8 @@ def initialise_quick_session_schema() -> None:
         table_sql = str(schema_row["sql"] or "") if schema_row else ""
         if "BROKER_EXECUTION" not in table_sql:
             known_columns = {
-                "id", "account_id", "execution_mode", "profit_target", "equity_reference", "started_at",
+                "id", "account_id", "execution_mode", "profit_target", "equity_reference",
+                "profit_trailing_enabled", "started_at",
                 "deadline_at", "status", "realised_pnl", "floating_pnl", "costs",
                 "net_session_pnl", "close_reason", "close_requested_at", "completed_at",
                 "failure_reason", "created_at", "updated_at",
@@ -139,6 +148,7 @@ def initialise_quick_session_schema() -> None:
                             CHECK(execution_mode IN ('VIRTUAL_DEMO', 'BROKER_EXECUTION')),
                         profit_target REAL NOT NULL,
                         equity_reference REAL,
+                        profit_trailing_enabled INTEGER NOT NULL DEFAULT 0 CHECK(profit_trailing_enabled IN (0, 1)),
                         started_at TEXT NOT NULL,
                         deadline_at TEXT NOT NULL,
                         status TEXT NOT NULL CHECK(status IN
@@ -206,6 +216,10 @@ def _session_dict(row: Any) -> dict[str, Any] | None:
         return None
     result = dict(row)
     result["target_reached"] = result["net_session_pnl"] >= result["profit_target"]
+    result["profit_trailing_enabled"] = bool(result.get("profit_trailing_enabled", 0))
+    result["session_duration_seconds"] = max(
+        0, int((_parse(result["deadline_at"]) - _parse(result["started_at"])).total_seconds())
+    )
     reference = result.get("equity_reference")
     try:
         reference_value = float(reference)
@@ -232,6 +246,7 @@ def _session_dict(row: Any) -> dict[str, Any] | None:
 def start_quick_session(
     account_id: str, profit_target: float, *,
     execution_mode: str = "VIRTUAL_DEMO", equity_reference: float | None = None,
+    profit_trailing_enabled: bool = False,
     now: datetime | None = None,
 ) -> dict[str, Any]:
     if not isinstance(account_id, str) or not account_id.strip():
@@ -254,6 +269,8 @@ def start_quick_session(
             raise ValueError("Equity reference must be a finite positive account-equity value.")
         if not math.isfinite(reference) or reference <= 0:
             raise ValueError("Equity reference must be a finite positive account-equity value.")
+    if not isinstance(profit_trailing_enabled, bool):
+        raise ValueError("Per-session profit trailing preference must be a boolean.")
     mode = str(execution_mode or "").strip().upper()
     if mode not in {"VIRTUAL_DEMO", "BROKER_EXECUTION"}:
         raise ValueError("Quick Trading execution mode must be VIRTUAL_DEMO or BROKER_EXECUTION.")
@@ -269,9 +286,12 @@ def start_quick_session(
             db.execute("""
                 INSERT INTO quick_trading_sessions (
                     id, account_id, execution_mode, profit_target, equity_reference,
-                    started_at, deadline_at, status, created_at, updated_at
-                ) VALUES (?, ?, ?, ?, ?, ?, ?, 'RUNNING', ?, ?)
-            """, (session_id, account_id.strip(), mode, target, reference, timestamp, _iso(deadline), timestamp, timestamp))
+                    profit_trailing_enabled, started_at, deadline_at, status, created_at, updated_at
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'RUNNING', ?, ?)
+            """, (
+                session_id, account_id.strip(), mode, target, reference,
+                int(profit_trailing_enabled), timestamp, _iso(deadline), timestamp, timestamp,
+            ))
             row = db.execute("SELECT * FROM quick_trading_sessions WHERE id = ?", (session_id,)).fetchone()
     except sqlite3.IntegrityError as error:
         if "idx_quick_session_one_active" in str(error) or "UNIQUE constraint failed" in str(error):
