@@ -24,7 +24,7 @@ from app.services.mt5_candle_sync import sync_mt5_candle_batches
 from app.services.market_data import get_market_data
 from app.services.setup_engine import market_data_freshness
 from app.services.quick_session_ownership import reconcile_active_quick_broker_sessions
-from app.services.long_trading_ownership import (arm_live_long_execution, read_live_long_execution_permission, reconcile_long_position_ledger, bind_long_trading_account, get_long_trading_ownership, read_long_trading_risk_limits, set_long_trading_risk_limits, read_long_trading_activation, set_long_trading_activation)
+from app.services.long_trading_ownership import (reconcile_long_position_ledger, bind_long_trading_account, get_long_trading_ownership, read_long_trading_risk_limits, set_long_trading_risk_limits, read_long_trading_activation, set_long_trading_activation)
 from app.live.signal_delivery import acknowledge_signal, poll_signals
 from app.live.account_risk import evaluate_account_wide_risk
 from app.live.protective_stops import audit_protective_stops
@@ -271,12 +271,6 @@ class LongExecutionQueueRequest(BaseModel):
     model_config = ConfigDict(extra="forbid")
     signal_id: str = Field(min_length=1, max_length=64)
 
-class LiveLongExecutionArmRequest(BaseModel):
-    model_config = ConfigDict(extra="forbid")
-    confirm_live_risk: bool
-    risk_percent: float = Field(default=0.25, ge=0.01, le=0.25, allow_inf_nan=False)
-
-
 class LongActivationRequest(BaseModel):
     model_config = ConfigDict(extra="forbid")
     enabled: bool
@@ -488,14 +482,6 @@ def clear_profile_broker(profile_id: str):
             "message": "Broker binding released. Log in to the intended MT5 account; KITT will automatically pair its authenticated terminal discovery for telemetry."}
 
 
-@router.get("/profiles/{profile_id}/long-execution/permission")
-def read_long_execution_permission(profile_id: str):
-    try:
-        return {"status": "success", "permission": read_live_long_execution_permission(profile_id)}
-    except ValueError as error:
-        raise HTTPException(status_code=409, detail=str(error)) from error
-
-
 @router.get("/profiles/{profile_id}/long-execution/activation")
 def read_long_execution_activation(profile_id: str):
     try:
@@ -543,23 +529,6 @@ def update_long_execution_risk_limits(profile_id: str, payload: LongRiskLimitsRe
     except ValueError as error:
         raise HTTPException(status_code=409, detail=str(error)) from error
     return {"status": "success", "risk_limits": limits}
-
-@router.post("/profiles/{profile_id}/long-execution/permission")
-def arm_long_execution_permission(profile_id: str, payload: LiveLongExecutionArmRequest):
-    if payload.confirm_live_risk is not True:
-        raise HTTPException(status_code=409, detail="Explicit Long Live-risk confirmation is required.")
-    try:
-        permission = arm_live_long_execution(profile_id, armed=True, risk_percent=payload.risk_percent)
-    except ValueError as error:
-        raise HTTPException(status_code=409, detail=str(error)) from error
-    return {"status": "success", "permission": permission}
-
-@router.delete("/profiles/{profile_id}/long-execution/permission")
-def disarm_long_execution_permission(profile_id: str):
-    try:
-        return {"status": "success", **arm_live_long_execution(profile_id, armed=False)}
-    except ValueError as error:
-        raise HTTPException(status_code=409, detail=str(error)) from error
 
 @router.post("/profiles/{profile_id}/long-execution/positions/manage")
 async def manage_long_position(profile_id: str, payload: PositionManagementRequest, request: Request):
@@ -1094,7 +1063,6 @@ async def acknowledge_demo_execution(
         **result,
         "command_delivery_enabled": True,
         "broker_entry_armed": get_bridge_status(profile_id).get("broker_entry_armed") is True,
-        "long_order_submission_enabled": read_live_long_execution_permission(profile_id).get("armed") is True,
     }
 
 
