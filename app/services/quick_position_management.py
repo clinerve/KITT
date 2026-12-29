@@ -12,12 +12,12 @@ from datetime import datetime
 from typing import Any
 
 from app.db.database import get_connection
-from app.live.bridge import get_bridge_status
+from app.live.bridge import get_bridge_deal_history, get_bridge_status
 from app.services.quick_exit_coordinator import evaluate_quick_position_exit
 from app.services.quick_session_ownership import (
     get_quick_session_ownership, identify_session_positions,
 )
-from app.services.quick_trading import initialise_quick_session_schema
+from app.services.quick_trading import get_quick_session, initialise_quick_session_schema
 
 
 def initialise_quick_position_state_schema() -> None:
@@ -45,6 +45,159 @@ def initialise_quick_position_state_schema() -> None:
             CREATE INDEX IF NOT EXISTS idx_quick_position_management_session
             ON quick_position_management_state(session_id, updated_at)
         """)
+
+
+
+def get_verified_quick_position_net_profit(
+    session_id: str,
+    position_identifier: str,
+    *,
+    estimated_exit_costs: float | None = None,
+) -> dict[str, Any]:
+    """Calculate one owned position's net lifetime P/L from complete MT5 records.
+
+    MT5 floating profit/swap are combined with realized partial-close P/L and
+    all booked position-linked commission, fee and swap deals. A verified
+    positive exit-cost estimate is required before a net value is returned;
+    booked costs alone are not a complete round-trip cost model.
+    """
+    if not isinstance(position_identifier, str) or not position_identifier.isdigit():
+        raise ValueError("A stable numeric MT5 position identifier is required.")
+    if estimated_exit_costs is not None:
+        if isinstance(estimated_exit_costs, bool):
+            raise ValueError("Estimated exit costs must be finite and non-negative.")
+        try:
+            estimated_exit_costs = float(estimated_exit_costs)
+        except (TypeError, ValueError, OverflowError) as error:
+            raise ValueError("Estimated exit costs must be finite and non-negative.") from error
+        if not math.isfinite(estimated_exit_costs) or estimated_exit_costs < 0:
+            raise ValueError("Estimated exit costs must be finite and non-negative.")
+
+    session = get_quick_session(session_id)
+    if session is None or session.get("execution_mode") != "BROKER_EXECUTION":
+        raise ValueError("A persisted broker Quick session is required for position P/L attribution.")
+    ownership = get_quick_session_ownership(session_id)
+    if ownership is None:
+        raise ValueError("A persisted broker Quick session ownership binding is required.")
+    bridge = get_bridge_status(ownership["profile_id"])
+    if (
+        bridge.get("connected") is not True
+        or bridge.get("authenticated") is not True
+        or bridge.get("account_snapshot_usable") is not True
+        or bridge.get("positions_truncated") is not False
+    ):
+        raise ValueError("A fresh authenticated complete MT5 position snapshot is required.")
+    owned_positions = identify_session_positions(session_id, bridge)["owned_positions"]
+    position = next(
+        (item for item in owned_positions
+         if str(item.get("position_id") or "") == position_identifier),
+        None,
+    )
+    if position is None:
+        raise ValueError("The position is not owned by this Quick session in the latest MT5 snapshot.")
+
+    started = datetime.fromisoformat(str(session["started_at"]).replace("Z", "+00:00"))
+    if started.tzinfo is None or started.utcoffset() is None:
+        raise ValueError("Quick session start time is missing its timezone.")
+    started_msc = int(started.timestamp() * 1000)
+    history = get_bridge_deal_history(
+        ownership["profile_id"], limit=10000, since_time_msc=started_msc
+    )
+    if history.get("connected") is not True or history.get("deal_history_truncated") is not False:
+        raise ValueError("Complete authenticated MT5 deal history is required for position cost attribution.")
+    deals = history.get("deals")
+    deal_count = history.get("deal_count")
+    if (
+        not isinstance(deals, list)
+        or isinstance(deal_count, bool)
+        or not isinstance(deal_count, int)
+        or deal_count != len(deals)
+    ):
+        raise ValueError("MT5 deal history is incomplete; position net P/L cannot be verified.")
+
+    floating_profit = float(position.get("profit"))
+    floating_swap = float(position.get("swap"))
+    position_volume = float(position.get("volume"))
+    opened_at_msc = position.get("opened_at_msc")
+    if (
+        not all(math.isfinite(value) for value in (floating_profit, floating_swap, position_volume))
+        or position_volume <= 0
+        or isinstance(opened_at_msc, bool)
+        or not isinstance(opened_at_msc, int)
+        or opened_at_msc < started_msc
+    ):
+        raise ValueError("The MT5 position contains invalid P/L, volume or opening-time data.")
+
+    realised_profit = 0.0
+    booked_swap = 0.0
+    commission = 0.0
+    fees = 0.0
+    matched_deals = 0
+    seen_tickets: set[str] = set()
+    for deal in deals:
+        if not isinstance(deal, dict):
+            raise ValueError("MT5 deal history contains a malformed deal.")
+        ticket = str(deal.get("ticket") or "")
+        if not ticket or ticket in seen_tickets:
+            raise ValueError("MT5 deal history contains a missing or duplicate deal ticket.")
+        seen_tickets.add(ticket)
+        if str(deal.get("position_id") or "") != position_identifier:
+            continue
+        magic_match = deal.get("magic") == ownership["magic_number"]
+        deal_comment = str(deal.get("comment") or "")
+        comment_match = (
+            deal_comment == ownership["comment_tag"]
+            or deal_comment.startswith(ownership["comment_tag"] + ":")
+        )
+        if magic_match != comment_match or not (magic_match and comment_match):
+            raise ValueError("Position-linked deal ownership is ambiguous; net P/L attribution is blocked.")
+        if deal.get("symbol") != position.get("symbol"):
+            raise ValueError("Position-linked deal symbol differs from the open MT5 position.")
+        deal_time = deal.get("time_msc")
+        if isinstance(deal_time, bool) or not isinstance(deal_time, int) or deal_time < started_msc:
+            raise ValueError("Position-linked deal has an invalid or pre-session timestamp.")
+        try:
+            profit, deal_commission, deal_swap, fee = (
+                float(deal.get(key)) for key in ("profit", "commission", "swap", "fee")
+            )
+        except (TypeError, ValueError, OverflowError) as error:
+            raise ValueError("Position-linked deal contains invalid cost or P/L values.") from error
+        if not all(math.isfinite(value) for value in (profit, deal_commission, deal_swap, fee)):
+            raise ValueError("Position-linked deal contains non-finite cost or P/L values.")
+        realised_profit += profit
+        booked_swap += deal_swap
+        commission += deal_commission
+        fees += fee
+        matched_deals += 1
+
+    if matched_deals == 0:
+        raise ValueError("No complete position-linked deal history is available for this open position.")
+    booked_net = floating_profit + floating_swap + realised_profit + booked_swap + commission + fees
+    verified = estimated_exit_costs is not None
+    net_profit = booked_net - estimated_exit_costs if verified else None
+    return {
+        "session_id": session_id,
+        "position_identifier": position_identifier,
+        "position_ticket": str(position.get("ticket") or ""),
+        "symbol": position.get("symbol"),
+        "direction": position.get("direction"),
+        "volume": position_volume,
+        "floating_profit": round(floating_profit, 8),
+        "floating_swap": round(floating_swap, 8),
+        "realised_deal_profit": round(realised_profit, 8),
+        "deal_swap": round(booked_swap, 8),
+        "commission": round(commission, 8),
+        "fees": round(fees, 8),
+        "booked_net_profit": round(booked_net, 8),
+        "estimated_exit_costs": (
+            round(estimated_exit_costs, 8) if estimated_exit_costs is not None else None
+        ),
+        "current_net_profit": round(net_profit, 8) if net_profit is not None else None,
+        "net_profit_verified": verified,
+        "matched_deal_count": matched_deals,
+        "deal_history_complete": True,
+        "ownership_verified": True,
+    }
 
 
 def record_quick_position_observation(
