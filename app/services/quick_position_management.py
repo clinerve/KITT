@@ -8,7 +8,7 @@ This module stores state and returns a decision; it never sends broker commands.
 from __future__ import annotations
 
 import math
-import sqlite3
+from datetime import datetime
 from typing import Any
 
 from app.db.database import get_connection
@@ -74,6 +74,12 @@ def record_quick_position_observation(
         raise ValueError("A verified complete broker snapshot and attributable position net P/L are required.")
     if not isinstance(now, str) or not now.strip():
         raise ValueError("A UTC observation timestamp is required.")
+    try:
+        observed_at = datetime.fromisoformat(now.replace("Z", "+00:00"))
+    except ValueError as error:
+        raise ValueError("A valid timezone-aware UTC observation timestamp is required.") from error
+    if observed_at.tzinfo is None or observed_at.utcoffset() is None:
+        raise ValueError("A valid timezone-aware UTC observation timestamp is required.")
     if not isinstance(position_identifier, str) or not position_identifier.isdigit():
         raise ValueError("A stable numeric MT5 position identifier is required.")
     if not isinstance(position_ticket, str) or not position_ticket.isdigit():
