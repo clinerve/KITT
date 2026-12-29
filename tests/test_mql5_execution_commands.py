@@ -11,8 +11,16 @@ def enable_queue_pipeline_for_lifecycle_tests(monkeypatch):
     # Exercise queue sizing, ownership, reconciliation and acknowledgements.
     # The independent validation-gate tests assert that delivery is OFF by default.
     monkeypatch.setattr(commands, "BROKER_COMMANDS_ENABLED", True)
+    monkeypatch.setattr(commands, "BROKER_ORDER_SUBMISSION_ENABLED", True)
+    monkeypatch.setattr(commands, "QUICK_ENTRY_SUBMISSION_ENABLED", True)
     monkeypatch.setattr(
         "app.services.quick_session_ownership.BROKER_COMMANDS_ENABLED", True
+    )
+    monkeypatch.setattr(
+        "app.services.quick_session_ownership.BROKER_ORDER_SUBMISSION_ENABLED", True
+    )
+    monkeypatch.setattr(
+        "app.services.quick_session_ownership.QUICK_ENTRY_SUBMISSION_ENABLED", True
     )
 
 
