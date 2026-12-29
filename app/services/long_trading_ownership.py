@@ -396,7 +396,7 @@ def arm_live_long_execution(profile_id: str, *, armed: bool, risk_percent: float
     return {"profile_id": profile_id, "broker": binding["broker"],
             "account_id": str(binding["account_id"]), "server_name": binding["server_name"],
             "armed": True, "configured_armed": True, "terminal_ready": True,
-            "account_mode": "REAL", "risk_percent": float(risk_percent), "armed_at": now}
+            "account_mode": bridge.get("account_trade_mode", "UNKNOWN"), "risk_percent": float(risk_percent), "armed_at": now}
 
 
 def identify_long_positions(profile_id: str, bridge_snapshot: dict[str, Any]) -> dict[str, Any]:
