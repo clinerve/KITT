@@ -534,13 +534,14 @@ def get_bridge_status(profile_id: str) -> dict[str, Any]:
         and result.get("free_margin") is not None
         and result.get("leverage") is not None
     )
+    broker_entry_armed = bool(
+        market_snapshot.get("broker_entry_switch_reported", False)
+        and connected
+        and result.get("account_trade_mode") in {"DEMO", "REAL"}
+        and bool(result.get("trading_allowed"))
+    )
     result.update(status="CONNECTED" if connected else "STALE_OR_DISCONNECTED",
-                  broker_entry_armed=bool(
-                      market_snapshot.get("broker_entry_switch_reported", False)
-                      and connected
-                      and result.get("account_trade_mode") in {"DEMO", "REAL"}
-                      and bool(result.get("trading_allowed"))
-                  ),
+                  broker_entry_armed=broker_entry_armed,
                   connected=connected, authenticated=bool(result["authenticated"]) and fresh,
                   trading_allowed=bool(result["trading_allowed"]) and connected,
                   account_snapshot_usable=account_snapshot_usable,
@@ -562,7 +563,7 @@ def get_bridge_status(profile_id: str) -> dict[str, Any]:
                       and result.get("account_trade_mode") == "REAL"
                       and bool(result.get("trading_allowed"))
                   ),
-                  heartbeat_age_seconds=round(age, 2), order_submission_enabled=False)
+                  heartbeat_age_seconds=round(age, 2), order_submission_enabled=broker_entry_armed)
     for instrument in result["instruments"]:
         raw_quote_age = time.time() - instrument["tick_time_msc"] / 1000.0
         quote_clock_valid = raw_quote_age >= -MAX_CLOCK_SKEW_SECONDS
