@@ -31,11 +31,36 @@ def _scan(*, now=None, m1=None, m5=None, m15=None, bid=None, ask=None, age_secon
     bid = mid - 0.01 if bid is None else bid
     ask = mid + 0.01 if ask is None else ask
     tick_time = int((now-timedelta(seconds=age_seconds)).timestamp()*1000)
+    candle_start = now.replace(second=0, microsecond=0)
+    current_mid = (bid + ask) / 2
+    current_candle = {
+        "timestamp_msc": int(candle_start.timestamp() * 1000),
+        "open": float(m1[-1]["close"]),
+        "high": max(float(m1[-1]["close"]), current_mid),
+        "low": min(float(m1[-1]["close"]), current_mid),
+        "close": current_mid,
+    }
     return scan_quick_opportunity(
         symbol="XAUUSD", m1_candles=m1, m5_candles=m5, m15_candles=m15,
         bid=bid, ask=ask, tick_time_msc=tick_time, point=0.01,
+        source="mt5_ea:headway:6475712",
+        current_m1_candle=current_candle, now=now,
+    )
+
+
+def test_quick_holds_when_forming_m1_candle_telemetry_is_missing():
+    now = datetime(2026, 12, 29, 10, 40, 20, tzinfo=timezone.utc)
+    m1 = _trend_candles(30, timeframe_seconds=60, start=now-timedelta(minutes=30))
+    m5 = _trend_candles(30, timeframe_seconds=300, start=now-timedelta(minutes=150))
+    m15 = _trend_candles(30, timeframe_seconds=900, start=now-timedelta(minutes=450))
+    result = scan_quick_opportunity(
+        symbol="XAUUSD", m1_candles=m1, m5_candles=m5, m15_candles=m15,
+        bid=3506.09, ask=3506.11,
+        tick_time_msc=int(now.timestamp()*1000), point=0.01,
         source="mt5_ea:headway:6475712", now=now,
     )
+    assert result["status"] == "held"
+    assert result["reason"] == "LIVE_M1_CANDLE_UNAVAILABLE"
 
 
 def test_quick_uses_live_intrabar_price_before_m1_close():
