@@ -27,7 +27,7 @@ MAX_MARGIN_FRACTION = 0.50
 
 # Broker execution capability is available. Account-mode, terminal identity,
 # per-strategy permissions, risk checks and MT5-side switches remain mandatory.
-BROKER_COMMANDS_ENABLED = True
+MAX_QUICK_POSITIONS_PER_SESSION = 10\n\nBROKER_COMMANDS_ENABLED = True
 
 
 def _require_broker_commands_enabled() -> None:
@@ -572,8 +572,9 @@ def queue_quick_session_entry(profile_id: str, session_id: str, signal_id: str) 
         raise ValueError("The MT5 terminal must acknowledge this approved signal before Quick execution.")
     if signal.get("broker") != ownership["broker"] or str(signal.get("account_id")) != ownership["broker_account_id"]:
         raise ValueError("Signal broker/account does not match the Quick session.")
-    if any(position.get("symbol") == signal.get("symbol") for position in bridge.get("positions", [])):
-        raise ValueError("An existing position on this instrument must be closed before a Quick entry can be opened.")
+    # Quick is a position-basket strategy: multiple independently sized positions
+    # may coexist on XAUUSD. Session ownership, pending-command idempotency and
+    # aggregate account risk remain the controlling constraints.
     # QUICK opportunities have their own lifecycle; Research setup lifecycle
     # is exclusively a LONG Trading concern. Signal state/expiry and broker
     # acknowledgement below remain mandatory for both execution safety and delivery.
