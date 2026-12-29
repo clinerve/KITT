@@ -912,6 +912,7 @@ def test_process_quick_broker_session_selects_only_quick_owned_candidates(isolat
         lambda requested: ownership_record,
     )
     monkeypatch.setattr(ownership, "_execution_terminal", lambda *args: True)
+    monkeypatch.setattr(ownership, "QUICK_ENTRY_SUBMISSION_ENABLED", True)
 
     now = datetime.now(timezone.utc)
     expires = (now + timedelta(minutes=2)).isoformat()
