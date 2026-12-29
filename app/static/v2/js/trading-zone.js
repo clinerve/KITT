@@ -287,13 +287,6 @@
             const currency = escapeHTML(bridge.account_currency || "—");
             const positions = Array.isArray(bridge.positions) ? bridge.positions : [];
             const status = bridge.connected === true && bridge.authenticated === true ? "AUTHENTICATED" : "OFFLINE / STALE";
-            let longPermission = { armed: false };
-            if (brokerDemo || realLive) {
-                try {
-                    const permission = await api(liveProfilePath("long-execution/permission"), { noCache: true });
-                    longPermission = permission?.permission || longPermission;
-                } catch (_) {}
-            }
             return `
                 ${brokerPanel}
                 <div class="kitt-account-summary">
@@ -303,7 +296,6 @@
                     <div><span>Used margin</span><strong>${currency} ${bridge.used_margin == null ? "—" : Number(bridge.used_margin).toFixed(2)}</strong></div>
                     <div><span>Open MT5 positions</span><strong>${positions.length}</strong></div>
                     <div><span>Unified broker Quick entry switch</span><strong>${bridge.broker_entry_armed === true ? "ARMED" : "DISARMED"}</strong></div>
-                    ${realLive ? `<div><span>Long strategy permission</span><strong>${longPermission.armed ? "ARMED" : "NOT ARMED"}</strong></div>` : ""}
                 </div>
                 <div class="kitt-zone-card">
                     <h3>MT5 account state</h3>
@@ -690,13 +682,6 @@
         const ownershipLabel = ownership
             ? "Bound · Magic " + escapeHTML(ownership.magic_number) + " · " + escapeHTML(ownership.comment_tag)
             : "Not yet bound to this MT5 account";
-        let liveLongPermission = { armed: false, configured_armed: false };
-        if ((brokerDemo || realLive) && brokerReady) {
-            try {
-                const permissionResult = await api(liveProfilePath("long-execution/permission"), { noCache: true });
-                liveLongPermission = permissionResult.permission || liveLongPermission;
-            } catch (_) {}
-        }
         let riskLimits = { risk_percent: 0.25, max_positions: 3, max_total_risk_percent: 1.0 };
         if (ownership) {
             try {
@@ -713,7 +698,6 @@
                     <div class="kitt-risk-row"><span>Terminal identity</span><strong>${brokerReady ? "Authenticated and matched" : "Not ready"}</strong></div>
                     <div class="kitt-risk-row"><span>MT5 account mode</span><strong>${escapeHTML(accountMode)}</strong></div>
                     <div class="kitt-risk-row"><span>Unified broker entry switch</span><strong>${bridge?.broker_entry_armed === true ? "ARMED" : "DISARMED"}</strong></div>
-                    ${brokerDemo || realLive ? `<div class="kitt-risk-row"><span>Long strategy permission</span><strong>${liveLongPermission.armed ? "ARMED" : "NOT ARMED"}</strong></div>` : ""}
                     <div class="kitt-risk-row"><span>Long ownership</span><strong>${ownershipLabel}</strong></div>
                     <div class="kitt-risk-row"><span>Runtime</span><strong>${runtimeLabel}</strong></div>
                     <p class="kitt-small-note">${escapeHTML(activation.reason || "New entries require a fresh authenticated MT5 heartbeat, the matching EA switch and all server-side risk gates.")}</p>
@@ -721,17 +705,6 @@
                         <button id="kittLongBind" type="button" ${brokerReady ? "" : "disabled"}>${ownership ? "Refresh Long ownership" : "Bind Long ownership"}</button>
                         <button id="kittLongActivation" type="button" ${canToggleLong ? "" : "disabled"}>${runtimeAction}</button>
                     </div>
-                    ${brokerDemo || realLive ? (liveLongPermission.configured_armed ? `
-                        <div class="kitt-zone-actions"><button id="kittLongLiveDisarm" type="button">Disarm Long entries</button></div>
-                    ` : `
-                        <div class="kitt-zone-card">
-                            <h3>Long strategy entry permission</h3>
-                            <label>Risk per position (%) <input id="kittLongLiveRisk" type="number" min="0.01" max="0.25" step="0.01" value="0.25"></label>
-                            <label><input id="kittLongLiveConfirm" type="checkbox"> I authorize Long entries on this authenticated broker account.</label>
-                            <button id="kittLongLiveArm" type="button" ${bridge?.broker_entry_armed === true ? "" : "disabled"}>Arm Long entries</button>
-                            <p class="kitt-small-note">${bridge?.broker_entry_armed === true ? "Unified MT5 broker-entry switch is available." : "Enable EnableBrokerOrderExecution in the MT5 EA before arming this permission."}</p>
-                        </div>
-                    `) : ""}
                 </div>
                 <div class="kitt-zone-card">
                     <h3>Long-specific risk limits</h3>
@@ -1016,13 +989,6 @@ async function historyView() {
             const accountMode = String(bridge?.account_trade_mode || "").toUpperCase();
             const brokerAccountReady = accountMode === "DEMO" || accountMode === "REAL";
             const positions = Array.isArray(bridge.positions) ? bridge.positions : [];
-            let longPermission = { armed: false };
-            if (brokerAccountReady) {
-                try {
-                    const permission = await api(liveProfilePath("long-execution/permission"), { noCache: true });
-                    longPermission = permission?.permission || longPermission;
-                } catch (_) {}
-            }
             return `
                 <div class="kitt-zone-card">
                     <h3>MT5 account exposure monitor</h3>
@@ -1034,7 +1000,6 @@ async function historyView() {
                     <div class="kitt-risk-row"><span>Open positions</span><strong>${positions.length}</strong></div>
                     <div class="kitt-risk-row"><span>MT5 heartbeat</span><strong>${bridge.heartbeat_age_seconds == null ? "Unavailable" : Number(bridge.heartbeat_age_seconds).toFixed(1) + " s"}</strong></div>
                     <div class="kitt-risk-row"><span>Unified broker Quick entry switch</span><strong>${bridge.broker_entry_armed === true ? "ARMED" : "DISARMED"}</strong></div>
-                    ${brokerAccountReady ? `<div class="kitt-risk-row"><span>Long strategy permission</span><strong>${longPermission.armed ? "ARMED" : "NOT ARMED"}</strong></div>` : ""}
                     <p class="kitt-small-note">Exposure is displayed from the authenticated MT5 snapshot. If the terminal is stale, disconnected or incomplete, values must not be used to authorize new entries.</p>
                 </div>
             `;
@@ -1370,44 +1335,6 @@ async function historyView() {
                     showMessage(error.message, true);
                 } finally {
                     bindLong.disabled = false;
-                }
-            });
-        }
-
-        const longLiveArm = $("kittLongLiveArm");
-        if (longLiveArm) {
-            longLiveArm.addEventListener("click", async () => {
-                const confirmed = $("kittLongLiveConfirm")?.checked === true;
-                const risk = Number($("kittLongLiveRisk")?.value || 0.25);
-                if (!confirmed) {
-                    showMessage("Confirm the Long strategy permission before arming.", true);
-                    return;
-                }
-                longLiveArm.disabled = true;
-                try {
-                    await api(liveProfilePath("long-execution/permission"), {
-                        method: "POST",
-                        body: JSON.stringify({ confirm_live_risk: true, risk_percent: risk })
-                    });
-                    showMessage("Long strategy permission armed for this exact MT5 account.");
-                    await renderTab();
-                } catch (error) {
-                    showMessage(error.message, true);
-                    longLiveArm.disabled = false;
-                }
-            });
-        }
-        const longLiveDisarm = $("kittLongLiveDisarm");
-        if (longLiveDisarm) {
-            longLiveDisarm.addEventListener("click", async () => {
-                longLiveDisarm.disabled = true;
-                try {
-                    await api(liveProfilePath("long-execution/permission"), { method: "DELETE" });
-                    showMessage("New Long entries disarmed; protective management remains available.");
-                    await renderTab();
-                } catch (error) {
-                    showMessage(error.message, true);
-                    longLiveDisarm.disabled = false;
                 }
             });
         }
