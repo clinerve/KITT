@@ -134,3 +134,29 @@ def should_continue_quick_position_beyond_d(
         and seconds > 5
         and evidence.get("protective_stop_confirmed") is True
     )
+
+def evaluate_quick_profit_trail(
+    *, current_net_profit: float, peak_net_profit: float = 0.0,
+    protected_fraction: float = 0.30,
+) -> dict[str, float | bool]:
+    """Track a per-position peak and protect a fraction of its peak net profit.
+
+    The caller must supply position-level floating P/L after attributable
+    commission, swap, fees and estimated exit costs. A new peak raises the
+    protected floor. A position is eligible for a close when its current net
+    profit retraces to or below that floor after the trail has activated.
+    """
+    current = _positive(current_net_profit, "current_net_profit", allow_zero=True)
+    peak = _positive(peak_net_profit, "peak_net_profit", allow_zero=True)
+    fraction = _positive(protected_fraction, "protected_fraction")
+    if fraction >= 1:
+        raise ValueError("protected_fraction must be greater than zero and less than one.")
+    updated_peak = max(peak, current)
+    protected_floor = updated_peak * fraction
+    activated = updated_peak > 0
+    return {
+        "peak_net_profit": round(updated_peak, 8),
+        "protected_profit_floor": round(protected_floor, 8),
+        "trail_activated": activated,
+        "close_required": bool(activated and current <= protected_floor),
+    }
