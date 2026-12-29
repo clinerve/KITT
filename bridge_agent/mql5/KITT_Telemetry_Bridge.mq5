@@ -1347,7 +1347,7 @@ bool SendQuickQuoteTick()
    double m1_high = iHigh(XauUsdSymbol, PERIOD_M1, 0);
    double m1_low = iLow(XauUsdSymbol, PERIOD_M1, 0);
    double m1_close = iClose(XauUsdSymbol, PERIOD_M1, 0);
-   if(m1_bar_time <= 0 || g_server_utc_offset_seconds <= 0 ||
+   if(m1_bar_time <= 0 ||
       !IsFinitePositive(m1_open) || !IsFinitePositive(m1_high) ||
       !IsFinitePositive(m1_low) || !IsFinitePositive(m1_close) ||
       m1_high < MathMax(MathMax(m1_open, m1_close), m1_low) ||
