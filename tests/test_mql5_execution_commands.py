@@ -544,7 +544,7 @@ def _configure_live_terminal(monkeypatch):
     monkeypatch.setattr(commands, "get_bridge_status", lambda profile_id: {
         "connected":True,"authenticated":True,"trading_allowed":True,
         "account_snapshot_usable":True,"account_trade_mode":"REAL",
-        "broker_entry_armed":True,"live_long_entry_capable":True,
+        "broker_entry_armed":True,
         "broker":"HEADWAY","account_id":"12345","server":"Headway-Live",
         "equity":10000.0,"free_margin":5000.0,"positions":[],
         "instruments":[{
@@ -601,7 +601,6 @@ def _prepare_quick_entry(monkeypatch, command_db, *, live=False):
         "account_trade_mode": "REAL" if live else "DEMO",
         "server": ownership["server_name"],
         "broker_entry_armed": True,
-        "live_long_entry_capable": bool(live),
     })
     monkeypatch.setattr(commands, "get_profile_broker", lambda profile_id: {
         "profile_id": "profile-a", "broker": "HEADWAY", "account_id": "12345",
