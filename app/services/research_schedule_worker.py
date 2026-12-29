@@ -423,7 +423,7 @@ class ResearchScheduleWorker:
                         {
                             "status": "blocked",
                             "reason": "Quick Demo session management failed; new entries are paused.",
-                            "broker_orders_enabled": False,
+                            "broker_orders_enabled": broker_orders_enabled,
                         }
                         if quick_demo_failed
                         else _dispatch_quick_demo_setup(replacement, source=market_source)
