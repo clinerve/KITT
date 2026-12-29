@@ -80,12 +80,17 @@ def get_verified_quick_position_net_profit(
     if ownership is None:
         raise ValueError("A persisted broker Quick session ownership binding is required.")
     bridge = get_bridge_status(ownership["profile_id"])
+    heartbeat_age = bridge.get("heartbeat_age_seconds")
     if (
         bridge.get("connected") is not True
         or bridge.get("authenticated") is not True
         or bridge.get("account_snapshot_usable") is not True
         or bridge.get("positions_truncated") is not False
         or bridge.get("account_trade_mode") != "DEMO"
+        or isinstance(heartbeat_age, bool)
+        or not isinstance(heartbeat_age, (int, float))
+        or not math.isfinite(float(heartbeat_age))
+        or float(heartbeat_age) > 20.0
     ):
         raise ValueError("A fresh authenticated complete MT5 DEMO position snapshot is required.")
     owned_positions = identify_session_positions(session_id, bridge)["owned_positions"]
@@ -96,6 +101,13 @@ def get_verified_quick_position_net_profit(
     )
     if position is None:
         raise ValueError("The position is not owned by this Quick session in the latest MT5 snapshot.")
+    instrument = next(
+        (item for item in bridge.get("instruments", [])
+         if isinstance(item, dict) and item.get("symbol") == position.get("symbol")),
+        None,
+    )
+    if not isinstance(instrument, dict) or instrument.get("quote_usable") is not True:
+        raise ValueError("A fresh executable quote is required for per-position net P/L management.")
 
     started = datetime.fromisoformat(str(session["started_at"]).replace("Z", "+00:00"))
     if started.tzinfo is None or started.utcoffset() is None:
@@ -399,12 +411,17 @@ def process_quick_session_position_exits(
     if ownership is None:
         raise ValueError("A persisted Quick broker ownership binding is required.")
     bridge = get_bridge_status(ownership["profile_id"])
+    heartbeat_age = bridge.get("heartbeat_age_seconds")
     if (
         bridge.get("connected") is not True
         or bridge.get("authenticated") is not True
         or bridge.get("account_snapshot_usable") is not True
         or bridge.get("positions_truncated") is not False
         or bridge.get("account_trade_mode") != "DEMO"
+        or isinstance(heartbeat_age, bool)
+        or not isinstance(heartbeat_age, (int, float))
+        or not math.isfinite(float(heartbeat_age))
+        or float(heartbeat_age) > 20.0
     ):
         raise ValueError("A fresh authenticated complete MT5 DEMO snapshot is required for Quick position management.")
     owned_positions = identify_session_positions(session_id, bridge)["owned_positions"]
