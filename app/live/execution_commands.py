@@ -627,6 +627,29 @@ def queue_quick_session_entry(profile_id: str, session_id: str, signal_id: str) 
                 raise ValueError("This signal is already assigned to another execution workflow.")
             return dict(existing)
 
+        pending_position_exit = db.execute("""
+            SELECT command_id, state FROM mt5_execution_commands
+            WHERE profile_id=? AND broker=? AND account_id=? AND lower(server_name)=lower(?)
+              AND command_type='CLOSE' AND owner_strategy='QUICK'
+              AND position_magic=?
+              AND substr(position_comment,1,?)=?
+              AND (
+                    state IN ('DELIVERED','UNKNOWN')
+                    OR (state='QUEUED' AND expires_at>?)
+              )
+            ORDER BY created_at DESC LIMIT 1
+        """, (
+            profile_id, ownership["broker"], ownership["broker_account_id"],
+            ownership["server_name"], int(ownership["magic_number"]),
+            len(str(ownership["comment_tag"])) + 1,
+            str(ownership["comment_tag"]) + ":", now.isoformat(),
+        )).fetchone()
+        if pending_position_exit is not None:
+            raise ValueError(
+                "A Quick position CLOSE command is pending broker acknowledgement; "
+                "new entries are blocked until the position exit is reconciled."
+            )
+
         account_risk = evaluate_account_wide_risk(
             profile_id, bridge, history,
             candidate_risk_cash=sizing["risk_cash"], connection=db,
