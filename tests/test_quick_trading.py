@@ -107,6 +107,23 @@ def test_dynamic_volume_respects_risk_margin_and_step():
     assert result["estimated_margin"] == 10
 
 
+def test_dynamic_volume_capacity_scales_with_equity():
+    small = quick_trading.calculate_dynamic_volume(
+        equity=5000, free_margin=10000, risk_budget_percent=0.1,
+        loss_per_lot=100, margin_per_lot=100,
+        volume_min=0.01, volume_max=10, volume_step=0.01,
+    )
+    larger = quick_trading.calculate_dynamic_volume(
+        equity=10000, free_margin=10000, risk_budget_percent=0.1,
+        loss_per_lot=100, margin_per_lot=100,
+        volume_min=0.01, volume_max=10, volume_step=0.01,
+    )
+    assert small["approved"] is True
+    assert larger["approved"] is True
+    assert small["volume"] == 0.05
+    assert larger["volume"] == 0.10
+
+
 def test_dynamic_volume_rejects_exhausted_risk():
     result = quick_trading.calculate_dynamic_volume(
         equity=10000, free_margin=500, risk_budget_percent=1,
