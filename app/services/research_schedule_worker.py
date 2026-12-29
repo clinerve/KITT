@@ -46,7 +46,7 @@ def _dispatch_quick_demo_setup(setup: dict | None, *, source: str | None) -> dic
             "status": "market_source_mismatch",
             "setup_source": setup.get("source"),
             "selected_source": source,
-            "broker_orders_enabled": bool(BROKER_COMMANDS_ENABLED and BROKER_ORDER_SUBMISSION_ENABLED and QUICK_ENTRY_SUBMISSION_ENABLED),
+            "broker_orders_enabled": broker_orders_enabled,
         }
 
     from app.services.demo_account import get_account
@@ -254,8 +254,12 @@ class ResearchScheduleWorker:
         try:
             from app.live.execution_commands import BROKER_COMMANDS_ENABLED, BROKER_ORDER_SUBMISSION_ENABLED, QUICK_ENTRY_SUBMISSION_ENABLED
             broker_position_management_enabled = bool(BROKER_COMMANDS_ENABLED)
+            broker_orders_enabled = bool(
+                BROKER_COMMANDS_ENABLED and BROKER_ORDER_SUBMISSION_ENABLED and QUICK_ENTRY_SUBMISSION_ENABLED
+            )
         except Exception:
             broker_position_management_enabled = False
+            broker_orders_enabled = False
         return {
             "enabled": True,
             "running": bool(thread and thread.is_alive()),
