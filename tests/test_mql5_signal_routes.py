@@ -158,7 +158,7 @@ def test_demo_execution_poll_route_is_signed_and_terminal_bound(monkeypatch):
         live_routes, "poll_demo_execution_commands",
         lambda profile_id, terminal_id, limit: {
             "status": "success", "commands": [], "count": 0,
-            "demo_order_submission_enabled": True, "live_order_submission_enabled": False,
+            "broker_order_submission_enabled": True, "broker_entry_armed": True,
             "received_terminal_id": terminal_id,
         },
     )
@@ -169,14 +169,15 @@ def test_demo_execution_poll_route_is_signed_and_terminal_bound(monkeypatch):
     ))
     assert result["received_terminal_id"] == "terminal-instance-123456789"
     assert result["command_delivery_enabled"] is True
-    assert result["demo_order_submission_enabled"] is True
-    assert result["live_order_submission_enabled"] is False
+    assert result["broker_order_submission_enabled"] is True
+    assert result["broker_entry_armed"] is True
 
 
 def test_demo_execution_ack_route_requires_signed_terminal_identity(monkeypatch):
     path = "/live-api/profiles/profile-a/bridge/execution/ack"
-    monkeypatch.setattr(live_routes, "get_bridge_status", lambda profile_id: {"account_trade_mode":"DEMO"})
-    monkeypatch.setattr(live_routes, "read_live_quick_execution_permission", lambda profile_id: {"armed":False})
+    monkeypatch.setattr(live_routes, "get_bridge_status", lambda profile_id: {
+        "account_trade_mode": "DEMO", "broker_entry_armed": True,
+    })
     body = b'{"command_id":"command-a","terminal_id":"terminal-instance-123456789","outcome":"UNKNOWN","reason":"uncertain"}'
     monkeypatch.setattr(live_routes.settings, "LIVE_BRIDGE_SHARED_SECRET", SECRET)
     monkeypatch.setattr(live_routes, "consume_bridge_nonce", lambda nonce: None)
@@ -196,8 +197,7 @@ def test_demo_execution_ack_route_requires_signed_terminal_identity(monkeypatch)
         signed_request(path, body),
     ))
     assert result["terminal_id"] == "terminal-instance-123456789"
-    assert result["demo_order_submission_enabled"] is True
-    assert result["live_order_submission_enabled"] is False
+    assert result["broker_entry_armed"] is True
 
 
 def test_demo_position_management_route_requires_signed_request(monkeypatch):
@@ -221,34 +221,9 @@ def test_demo_position_management_route_requires_signed_request(monkeypatch):
         ),
         signed_request(path, body),
     ))
-    assert result["demo_only"] is True
+    assert result["broker_connected_workspace"] == "LIVE"
+    assert result["account_mode"] == "DEMO"
     assert result["command_type"] == "MODIFY"
     assert result["state"] == "QUEUED"
 
 
-def test_live_quick_permission_endpoint_requires_explicit_risk_confirmation(monkeypatch):
-    captured={}
-    monkeypatch.setattr(
-        live_routes,"arm_live_quick_execution",
-        lambda profile_id,**kwargs: captured.update({"profile_id":profile_id,**kwargs}) or {
-            "profile_id":profile_id,"armed":True,"risk_percent":kwargs["risk_percent"],
-        },
-    )
-    with pytest.raises(HTTPException) as error:
-        live_routes.set_quick_execution_permission(
-            "profile-a",
-            live_routes.LiveQuickExecutionArmRequest(confirm_live_risk=False,risk_percent=0.10),
-        )
-    assert error.value.status_code==409
-    result=live_routes.set_quick_execution_permission(
-        "profile-a",
-        live_routes.LiveQuickExecutionArmRequest(confirm_live_risk=True,risk_percent=0.10),
-    )
-    assert captured["profile_id"]=="profile-a"
-    assert captured["armed"] is True
-    assert result["permission"]["risk_percent"]==pytest.approx(0.10)
-
-
-def test_live_quick_permission_endpoint_enforces_hard_risk_cap():
-    with pytest.raises(ValidationError):
-        live_routes.LiveQuickExecutionArmRequest(confirm_live_risk=True,risk_percent=0.26)
