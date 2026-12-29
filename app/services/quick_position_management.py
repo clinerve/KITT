@@ -614,6 +614,9 @@ def process_quick_session_position_exits(
         "decisions": decisions,
         "close_commands": close_commands,
         "blocked_positions": blocked,
+        "account_mode_required": "DEMO",
+        "demo_only": True,
+        "live_position_management_enabled": False,
         "position_closure_enabled": bool(BROKER_COMMANDS_ENABLED),
         "order_submission_enabled": False,
     }
