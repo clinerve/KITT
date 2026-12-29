@@ -372,3 +372,115 @@ def test_active_quick_session_manager_blocks_exit_without_cost_estimate_samples(
     assert len(result["blocked_positions"]) == 1
     assert "exit-cost estimate" in result["blocked_positions"][0]["reason"]
     assert queued == []
+
+
+
+def test_exit_costs_can_use_complete_audited_history_from_prior_quick_sessions(
+    position_state_db, monkeypatch,
+):
+    session = _position_session()
+    position_state_db["profit"] = 10.0
+    with database.get_connection() as db:
+        db.execute("""
+            INSERT INTO quick_session_execution_ownership (
+                session_id, profile_id, broker, broker_account_id, server_name,
+                magic_number, comment_tag, created_at
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+        """, (
+            "prior-quick-session", "default", "HEADWAY", "123456",
+            "Headway-Demo", 67890, "KQOLD", "2026-12-20T10:00:00+00:00",
+        ))
+    history = {
+        "connected": True, "deal_history_truncated": False,
+        "deal_history_audit_truncated": False,
+        "deal_history_audit_lookback_hours": 2160,
+        "deal_count": 4,
+        "deals": [
+            {
+                "ticket": "601", "position_id": "9001", "symbol": "XAUUSD",
+                "profit": 0.0, "commission": -0.2, "swap": 0.0, "fee": 0.0,
+                "volume": 0.01, "entry": "IN", "magic": 12345,
+                "comment": "KQTEST:entry", "time_msc": 1798552801000,
+            },
+            {
+                "ticket": "701", "position_id": "8001", "symbol": "XAUUSD",
+                "profit": 0.0, "commission": -0.1, "swap": 0.0, "fee": 0.0,
+                "volume": 0.01, "entry": "OUT", "magic": 67890,
+                "comment": "KQOLD:exit-1", "time_msc": 1798000000000,
+            },
+            {
+                "ticket": "702", "position_id": "8002", "symbol": "XAUUSD",
+                "profit": 0.0, "commission": -0.2, "swap": 0.0, "fee": 0.0,
+                "volume": 0.02, "entry": "OUT", "magic": 67890,
+                "comment": "KQOLD:exit-2", "time_msc": 1798000001000,
+            },
+            {
+                "ticket": "703", "position_id": "8003", "symbol": "XAUUSD",
+                "profit": 0.0, "commission": -0.3, "swap": 0.0, "fee": 0.0,
+                "volume": 0.03, "entry": "OUT", "magic": 67890,
+                "comment": "KQOLD:exit-3", "time_msc": 1798000002000,
+            },
+        ],
+    }
+    monkeypatch.setattr(
+        quick_position_management, "get_bridge_deal_history",
+        lambda *args, **kwargs: history,
+    )
+    result = quick_position_management.get_verified_quick_position_net_profit(
+        session["id"], "9001",
+    )
+    assert result["exit_cost_estimate_source"] == "MEDIAN_OF_THREE_OR_MORE_AUDITED_QUICK_EXIT_DEALS"
+    assert result["exit_cost_estimate_sample_count"] == 3
+    assert result["estimated_exit_costs"] == 0.1
+    assert result["current_net_profit"] == 9.7
+    assert result["net_profit_verified"] is True
+
+
+def test_incomplete_audit_history_cannot_supply_prior_session_exit_cost_samples(
+    position_state_db, monkeypatch,
+):
+    session = _position_session()
+    with database.get_connection() as db:
+        db.execute("""
+            INSERT INTO quick_session_execution_ownership (
+                session_id, profile_id, broker, broker_account_id, server_name,
+                magic_number, comment_tag, created_at
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+        """, (
+            "prior-quick-session", "default", "HEADWAY", "123456",
+            "Headway-Demo", 67890, "KQOLD", "2026-12-20T10:00:00+00:00",
+        ))
+    history = {
+        "connected": True, "deal_history_truncated": False,
+        "deal_history_audit_truncated": True,
+        "deal_history_audit_lookback_hours": 2160,
+        "deal_count": 4,
+        "deals": [
+            {
+                "ticket": "601", "position_id": "9001", "symbol": "XAUUSD",
+                "profit": 0.0, "commission": 0.0, "swap": 0.0, "fee": 0.0,
+                "volume": 0.01, "entry": "IN", "magic": 12345,
+                "comment": "KQTEST:entry", "time_msc": 1798552801000,
+            },
+            *[
+                {
+                    "ticket": str(700 + index), "position_id": str(8000 + index),
+                    "symbol": "XAUUSD", "profit": 0.0, "commission": -0.1,
+                    "swap": 0.0, "fee": 0.0, "volume": 0.01, "entry": "OUT",
+                    "magic": 67890, "comment": f"KQOLD:exit-{index}",
+                    "time_msc": 1798000000000 + index,
+                }
+                for index in (1, 2, 3)
+            ],
+        ],
+    }
+    monkeypatch.setattr(
+        quick_position_management, "get_bridge_deal_history",
+        lambda *args, **kwargs: history,
+    )
+    result = quick_position_management.get_verified_quick_position_net_profit(
+        session["id"], "9001",
+    )
+    assert result["estimated_exit_costs"] is None
+    assert result["current_net_profit"] is None
+    assert result["net_profit_verified"] is False
