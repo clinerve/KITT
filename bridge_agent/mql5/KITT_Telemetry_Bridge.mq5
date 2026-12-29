@@ -18,8 +18,9 @@ input string XauUsdSymbol = "XAUUSD";
 input int HeartbeatSeconds = 15;
 input int CandleSyncSeconds = 60;
 input int SignalPollSeconds = 1;
-input bool EnableDemoOrderExecution = false;
-input bool EnableLiveOrderExecution = false;
+input bool EnableBrokerOrderExecution = false; // One account-agnostic switch for KITT Live Quick entries.
+input bool EnableDemoOrderExecution = false; // Legacy telemetry compatibility; no longer selects a backend execution path.
+input bool EnableLiveOrderExecution = false; // Legacy telemetry compatibility; no longer selects a backend execution path.
 input bool EnableLiveLongExecution = false;
 input bool EnableDemoPositionManagement = true;
 input bool EnableLivePositionManagement = true;
@@ -1218,6 +1219,7 @@ string BuildHeartbeatPayload(const bool include_candles)
       "\"terminal_connected\":" + (terminal_connected ? "true" : "false") + "," +
       "\"authenticated\":" + (identity_matches ? "true" : "false") + "," +
       "\"trading_allowed\":" + (trading_allowed ? "true" : "false") + "," +
+      "\"broker_entry_armed\":" + (EnableBrokerOrderExecution ? "true" : "false") + "," +
       "\"demo_entry_armed\":" + (EnableDemoOrderExecution ? "true" : "false") + "," +
       "\"live_entry_capable\":" + (EnableLiveOrderExecution ? "true" : "false") + "," +
       "\"live_long_entry_capable\":" + (EnableLiveLongExecution ? "true" : "false") + "," +
@@ -1929,7 +1931,7 @@ int OnInit()
    g_quote_tick_path = "/live-api/profiles/" + ProfileId + "/bridge/quote";
    // One-second scheduler keeps command/signal polling independent from telemetry cadence.
    EventSetTimer(1);
-   PrintFormat("KITT MT5 connector initialized. Telemetry is active. DEMO entry=%s; REAL Quick=%s; REAL Long=%s; DEMO management=%s; REAL management=%s. Backend account-bound entry permissions remain required.", EnableDemoOrderExecution ? "ON" : "OFF", EnableLiveOrderExecution ? "ON" : "OFF", EnableLiveLongExecution ? "ON" : "OFF", EnableDemoPositionManagement ? "ON" : "OFF", EnableLivePositionManagement ? "ON" : "OFF");
+   PrintFormat("KITT MT5 connector initialized. Telemetry is active. Unified broker Quick entry=%s; REAL Long entry=%s. MT5 account mode is reported separately.", EnableBrokerOrderExecution ? "ON" : "OFF", EnableLiveLongExecution ? "ON" : "OFF");
    return INIT_SUCCEEDED;
 }
 
