@@ -688,6 +688,21 @@
     align-self: center;
     line-height: 1.5;
 }
+.kitt-zone-card form label.kitt-quick-trailing-option {
+    grid-column: 1 / -1;
+    flex-direction: row;
+    align-items: center;
+    gap: 10px;
+    color: #293b56;
+    font-weight: 600;
+}
+.kitt-zone-card form label.kitt-quick-trailing-option input {
+    width: auto;
+    min-height: auto;
+    margin: 0;
+    padding: 0;
+    flex: 0 0 auto;
+}
 .kitt-quick-safety-note {
     color: #7a5b27;
     background: #fffaf0;
