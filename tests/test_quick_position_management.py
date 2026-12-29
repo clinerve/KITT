@@ -100,18 +100,12 @@ def _history_fixture(*, truncated=False):
     }
 
 
-def _position_session():
-    return quick_trading.start_quick_session(
-        "broker:default:123456", 1000, execution_mode="BROKER_EXECUTION",
-        equity_reference=20,
-        now=quick_trading.datetime.fromisoformat("2026-12-29T14:00:00+00:00"),
-    )
-
-
 def test_position_net_profit_attributes_floating_and_realised_pnl_and_booked_costs(
     position_state_db, monkeypatch,
 ):
     session = _position_session()
+    position_state_db["profit"] = 12.0
+    position_state_db["swap"] = -1.0
     monkeypatch.setattr(
         quick_position_management, "get_bridge_deal_history",
         lambda *args, **kwargs: _history_fixture(),
@@ -165,6 +159,8 @@ def test_exit_cost_estimate_uses_median_of_three_or_more_owned_close_deals(
     position_state_db, monkeypatch,
 ):
     session = _position_session()
+    position_state_db["profit"] = 12.0
+    position_state_db["swap"] = -1.0
     history = _history_fixture()
     history["deals"].extend([
         {
@@ -193,3 +189,63 @@ def test_exit_cost_estimate_uses_median_of_three_or_more_owned_close_deals(
     assert result["estimated_exit_costs"] == 0.15
     assert result["current_net_profit"] == 12.85
     assert result["net_profit_verified"] is True
+
+
+
+def test_position_peak_is_persisted_by_session_and_stable_position_identifier(position_state_db):
+    session = _position_session()
+    first = _record(session, position_state_db, current=8)
+    second = _record(session, position_state_db, current=5)
+    assert first["peak_net_profit"] == 8
+    assert second["peak_net_profit"] == 8
+    assert second["position_ticket"] == "1001"
+    assert second["position_identifier"] == "9001"
+    assert len(quick_position_management.list_quick_position_management_state(session["id"])) == 1
+
+
+def test_position_state_uses_immutable_session_trailing_preference(position_state_db):
+    session = quick_trading.start_quick_session(
+        "broker:default:123456", 1000, execution_mode="BROKER_EXECUTION",
+        equity_reference=20, profit_trailing_enabled=True,
+        now=quick_trading.datetime.fromisoformat("2026-12-29T14:00:00+00:00"),
+    )
+    _record(session, position_state_db, current=10)
+    result = _record(session, position_state_db, current=3)
+    assert result["trailing_enabled"] == 1
+    assert result["decision"]["reason"] == "PROFIT_TRAIL"
+    assert result["broker_command_queued"] is False
+
+
+def test_disabled_session_trail_does_not_close_on_peak_retracement(position_state_db):
+    session = _position_session()
+    _record(session, position_state_db, current=10)
+    result = _record(session, position_state_db, current=2)
+    assert result["trailing_enabled"] == 0
+    assert result["decision"]["decision"] == "HOLD"
+    assert result["decision"]["reason"] is None
+
+
+def test_position_observation_requires_a_verified_exit_cost_estimate(position_state_db):
+    session = _position_session()
+    with pytest.raises(ValueError, match="remaining-exit-cost estimate"):
+        quick_position_management.record_quick_position_observation(
+            session["id"], position_identifier="9001", position_ticket="1001",
+            symbol="XAUUSD", direction="BUY", volume=0.01,
+            now="2026-12-29T14:30:00+00:00",
+        )
+
+
+def test_position_peak_cannot_be_reused_across_sessions(position_state_db):
+    first_session = _position_session()
+    first = _record(first_session, position_state_db, current=12)
+    quick_trading.evaluate_quick_session(first_session["id"], realised_pnl=1000, floating_pnl=0)
+    quick_trading.complete_quick_session(first_session["id"], all_session_positions_closed=True)
+    second_session = quick_trading.start_quick_session(
+        "broker:default:123456", 1000, execution_mode="BROKER_EXECUTION",
+        equity_reference=20,
+        now=quick_trading.datetime.fromisoformat("2026-12-29T14:01:00+00:00"),
+    )
+    second = _record(second_session, position_state_db, current=1)
+    assert first["peak_net_profit"] == 12
+    assert second["peak_net_profit"] == 1
+    assert first["session_id"] != second["session_id"]
