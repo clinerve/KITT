@@ -67,7 +67,7 @@ def _broker_demo(monkeypatch, *, mode="DEMO", demo_entry_armed=True):
     monkeypatch.setattr(
         quick_routes,
         "start_quick_session",
-        lambda account_id, profit_target, execution_mode, equity_reference: {
+        lambda account_id, profit_target, execution_mode, equity_reference, profit_trailing_enabled=False: {
             "id": "session-demo-live",
             "status": "RUNNING",
             "execution_mode": execution_mode,
