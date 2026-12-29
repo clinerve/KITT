@@ -88,6 +88,7 @@ class QuickSessionStartRequest(BaseModel):
     profit_target: float = Field(ge=10, le=500000, allow_inf_nan=False)
     execution_mode: Literal["VIRTUAL_DEMO", "BROKER_EXECUTION"] = "VIRTUAL_DEMO"
     profile_id: str | None = Field(default=None, min_length=1, max_length=80)
+    profit_trailing_enabled: bool = False
 
 
 class QuickSessionOwnershipRequest(BaseModel):
@@ -173,6 +174,7 @@ def create_quick_session(account_id: str, payload: QuickSessionStartRequest):
             session_account_key, payload.profit_target,
             execution_mode=payload.execution_mode,
             equity_reference=equity_reference,
+            profit_trailing_enabled=payload.profit_trailing_enabled,
         )
         if payload.execution_mode == "BROKER_EXECUTION" and profile_id:
             ownership = bind_quick_session_ownership(session["id"], profile_id)
