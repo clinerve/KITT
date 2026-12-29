@@ -341,8 +341,9 @@ class BridgeHeartbeatRequest(BaseModel):
     authenticated: bool
     trading_allowed: bool = False
     # New-entry capabilities reported by the attached EA; legacy clients default disarmed.
-    demo_entry_armed: bool = False
-    live_entry_capable: bool = False
+    broker_entry_armed: bool = False
+    demo_entry_armed: bool = False  # Legacy telemetry compatibility.
+    live_entry_capable: bool = False  # Legacy telemetry compatibility.
     live_long_entry_capable: bool = False
     account_trade_mode: Literal["DEMO", "CONTEST", "REAL", "UNKNOWN"] = "UNKNOWN"
     account_currency: str | None = Field(default=None, max_length=12)
