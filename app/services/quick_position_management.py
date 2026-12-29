@@ -621,9 +621,7 @@ def process_quick_session_position_exits(
         "blocked_positions": blocked,
         "account_mode": bridge.get("account_trade_mode", "UNKNOWN"),
         "broker_connected_workspace": "LIVE",
-        "demo_only": False,
-        "live_position_management_enabled": True,
-        "broker_position_management_enabled": True,
+        "broker_position_management_enabled": bool(BROKER_COMMANDS_ENABLED),
         "position_closure_enabled": bool(BROKER_COMMANDS_ENABLED),
         "order_submission_enabled": False,
     }
