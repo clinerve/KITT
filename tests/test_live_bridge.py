@@ -732,6 +732,7 @@ def test_legacy_bridge_heartbeat_account_mode_defaults_to_unknown():
     )
 
     assert payload.account_trade_mode == "UNKNOWN"
+    assert payload.broker_entry_armed is False
     assert payload.demo_entry_armed is False
 
 
@@ -753,15 +754,15 @@ def test_bridge_persists_verified_demo_account_mode():
             broker="HEADWAY", account_id="headway-demo-mode-account",
             terminal_connected=True, authenticated=True, trading_allowed=True,
             account_trade_mode="DEMO", server="Headway-Demo",
-            demo_entry_armed=True,
+            broker_entry_armed=True,
         )
         result = record_bridge_heartbeat(profile_id, payload)
         status = get_bridge_status(profile_id)
         assert result["account_trade_mode"] == "DEMO"
         assert status["account_trade_mode"] == "DEMO"
         assert status["demo_entry_switch_reported"] is True
-        assert status["demo_entry_armed"] is True
-        assert result["order_submission_enabled"] is False
+        assert status["broker_entry_armed"] is True
+        assert result["order_submission_enabled"] is True
     finally:
         with get_connection() as db:
             db.execute("DELETE FROM live_bridge_heartbeats WHERE profile_id = ?", (profile_id,))
@@ -1314,7 +1315,7 @@ def test_bridge_persists_real_quick_and_long_ea_capabilities():
             broker="HEADWAY", account_id="headway-real-capability-account",
             terminal_connected=True, authenticated=True, trading_allowed=True,
             account_trade_mode="REAL", server="Headway-Live",
-            live_entry_capable=True, live_long_entry_capable=True,
+            broker_entry_armed=True, live_entry_capable=True, live_long_entry_capable=True,
         )
         result = record_bridge_heartbeat(profile_id, payload)
         status = get_bridge_status(profile_id)
@@ -1322,10 +1323,10 @@ def test_bridge_persists_real_quick_and_long_ea_capabilities():
         assert status["account_trade_mode"] == "REAL"
         assert status["live_entry_switch_reported"] is True
         assert status["live_long_entry_switch_reported"] is True
+        assert status["broker_entry_armed"] is True
         assert status["live_entry_capable"] is True
         assert status["live_long_entry_capable"] is True
-        # EA capability is not the same as explicit server-side strategy arming.
-        assert result["order_submission_enabled"] is False
+        assert result["order_submission_enabled"] is True
     finally:
         with get_connection() as db:
             db.execute("DELETE FROM live_bridge_heartbeats WHERE profile_id = ?", (profile_id,))
