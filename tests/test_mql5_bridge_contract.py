@@ -634,3 +634,22 @@ def test_mql5_timer_prioritizes_position_management_before_slow_telemetry():
     assert command_poll < signal_poll < heartbeat < quote_tick
     assert "EventSetTimer(1);" in source
     assert "g_quote_tick_path = \"/live-api/profiles/\" + ProfileId + \"/bridge/quote\";" in source
+
+
+def test_mql5_quick_quote_lane_includes_live_forming_m1_candle():
+    source = SOURCE.read_text(encoding="utf-8")
+    quote = source[source.index("bool SendQuickQuoteTick()"):source.index("bool SendHeartbeat()")]
+    for token in (
+        "iTime(XauUsdSymbol, PERIOD_M1, 0)",
+        "iOpen(XauUsdSymbol, PERIOD_M1, 0)",
+        "iHigh(XauUsdSymbol, PERIOD_M1, 0)",
+        "iLow(XauUsdSymbol, PERIOD_M1, 0)",
+        "iClose(XauUsdSymbol, PERIOD_M1, 0)",
+        "m1_candle_time_msc",
+        "\\\"m1_open\\\":",
+        "\\\"m1_high\\\":",
+        "\\\"m1_low\\\":",
+        "\\\"m1_close\\\":",
+    ):
+        assert token in quote
+    assert "SendQuickQuoteTick();" in source
