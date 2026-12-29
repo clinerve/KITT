@@ -378,6 +378,33 @@ def test_demo_position_management_queues_tightening_stop_and_partial_close(comma
     assert delivered["commands"][0]["close_volume"] == pytest.approx(0.10)
 
 
+@pytest.mark.parametrize(
+    "snapshot_update",
+    [
+        {"positions_snapshot_present": False, "positions_truncated": False},
+        {"positions_snapshot_present": True, "positions_truncated": True},
+    ],
+)
+def test_position_management_rejects_incomplete_broker_position_snapshot(
+    command_db, demo_account, monkeypatch, snapshot_update,
+):
+    original = commands.get_bridge_status
+    monkeypatch.setattr(commands, "get_bridge_status", lambda profile_id: {
+        **original(profile_id),
+        **snapshot_update,
+        "positions": [{
+            "ticket": "90001", "position_id": "90001", "symbol": "EURUSD", "direction": "BUY",
+            "volume": 0.25, "price_open": 1.1000, "price_current": 1.1010,
+            "stop_loss": 1.0990, "take_profit": 1.1030, "magic": 123456,
+            "comment": "KITT:abcdef0123456789",
+        }],
+    })
+    with pytest.raises(ValueError, match="complete, non-truncated broker position snapshot"):
+        commands.queue_demo_position_management(
+            "profile-a", action="CLOSE", position_ticket="90001", close_volume=0.10,
+        )
+
+
 def test_delivered_position_modify_blocks_conflicting_close_until_reconciled(
     command_db, demo_account, monkeypatch,
 ):
