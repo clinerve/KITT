@@ -13,6 +13,7 @@ from typing import Any
 from app.services.quick_position_targets import (
     TIER_EQUITY_PERCENTAGES,
     evaluate_quick_profit_trail,
+    should_continue_quick_position_beyond_d,
 )
 
 
@@ -47,7 +48,7 @@ def evaluate_quick_position_exit(
     protective_stop_triggered: bool = False,
     session_target_reached: bool = False,
     session_deadline_reached: bool = False,
-    continue_beyond_d: bool = False,
+    runner_evidence: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
     """Return exactly one exit decision and the next per-position peak.
 
@@ -67,11 +68,19 @@ def evaluate_quick_position_exit(
         ("protective_stop_triggered", protective_stop_triggered),
         ("session_target_reached", session_target_reached),
         ("session_deadline_reached", session_deadline_reached),
-        ("continue_beyond_d", continue_beyond_d),
     ):
         if not isinstance(flag, bool):
             raise ValueError(f"{name} must be boolean.")
 
+    runner_approved = (
+        selected_tier is not None
+        and str(selected_tier).upper() == "D"
+        and isinstance(runner_evidence, dict)
+        and should_continue_quick_position_beyond_d(
+            direction=str(runner_evidence.get("direction") or ""),
+            evidence=runner_evidence,
+        )
+    )
     tier = None if selected_tier is None else str(selected_tier).upper()
     if tier is not None and tier not in TIER_EQUITY_PERCENTAGES:
         raise ValueError("selected_tier must be A, B, C, D, or None.")
@@ -101,7 +110,7 @@ def evaluate_quick_position_exit(
     elif tier is not None:
         target = equity * TIER_EQUITY_PERCENTAGES[tier] / 100.0
         if current >= target:
-            if tier == "D" and continue_beyond_d:
+            if tier == "D" and runner_approved:
                 decision, reason = "HOLD", None
             else:
                 decision, reason = "CLOSE", "POSITION_TIER"
@@ -117,7 +126,7 @@ def evaluate_quick_position_exit(
         "peak_net_profit": trail["peak_net_profit"],
         "protected_profit_floor": trail["protected_profit_floor"],
         "trailing_enabled": trailing_enabled,
-        "runner_continuation_approved": bool(tier == "D" and continue_beyond_d and current >= (target or math.inf)),
+        "runner_continuation_approved": bool(tier == "D" and runner_approved and current >= (target or math.inf)),
         "trail_activated": trail["trail_activated"],
         "priority": EXIT_PRIORITY,
         "broker_command_queued": False,
