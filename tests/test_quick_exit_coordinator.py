@@ -130,7 +130,12 @@ def test_d_tier_is_a_checkpoint_when_runner_conditions_are_confirmed():
         current_net_profit=100,
         equity_reference=100,
         selected_tier="D",
-        continue_beyond_d=True,
+        runner_evidence={
+            "direction": "BUY", "m1_trend": "UP", "m5_trend": "UP",
+            "m15_trend": "UP", "current_m1_direction": "UP",
+            "m1_structure_triggered": True, "seconds_to_m1_close": 20,
+            "protective_stop_confirmed": True,
+        },
     )
     assert result["decision"] == "HOLD"
     assert result["reason"] is None
@@ -142,7 +147,7 @@ def test_d_tier_closes_when_runner_conditions_are_not_confirmed():
         current_net_profit=100,
         equity_reference=100,
         selected_tier="D",
-        continue_beyond_d=False,
+        runner_evidence=None,
     )
     assert result["decision"] == "CLOSE"
     assert result["reason"] == "POSITION_TIER"
@@ -154,7 +159,12 @@ def test_protective_stop_overrides_d_tier_runner_permission():
         current_net_profit=100,
         equity_reference=100,
         selected_tier="D",
-        continue_beyond_d=True,
+        runner_evidence={
+            "direction": "BUY", "m1_trend": "UP", "m5_trend": "UP",
+            "m15_trend": "UP", "current_m1_direction": "UP",
+            "m1_structure_triggered": True, "seconds_to_m1_close": 20,
+            "protective_stop_confirmed": True,
+        },
         protective_stop_triggered=True,
     )
     assert result["reason"] == "PROTECTIVE_STOP"
