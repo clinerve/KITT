@@ -113,35 +113,40 @@ def test_bridge_status_fails_closed_after_profile_account_replacement():
             db.execute("DELETE FROM live_broker_profiles WHERE profile_id = ?", (profile_id,))
 
 
-def test_bridge_rejects_account_mode_conflict_with_profile_binding():
+def test_live_workspace_uses_current_mt5_account_mode_without_profile_mode_lock():
     import uuid
     from app.api.live_routes import BridgeHeartbeatRequest
     from app.db.database import get_connection
     from app.live.accounts import bind_profile_broker, initialise_broker_profile_schema
     from app.live.bridge import get_bridge_status, initialise_live_bridge_schema, record_bridge_heartbeat
 
-    profile_id = "mode-conflict-" + uuid.uuid4().hex
+    profile_id = "mode-switch-" + uuid.uuid4().hex
     initialise_broker_profile_schema()
     initialise_live_bridge_schema()
     try:
         bind_profile_broker(
-            profile_id, "HEADWAY", "headway-demo-account",
+            profile_id, "HEADWAY", "headway-account",
             server_name="Headway-Demo", account_trade_mode="DEMO",
         )
-        demo_heartbeat = BridgeHeartbeatRequest(
-            broker="HEADWAY", account_id="headway-demo-account",
-            terminal_id="terminal-instance-mode-conflict",
-            terminal_connected=True, authenticated=True,
+        heartbeat = BridgeHeartbeatRequest(
+            broker="HEADWAY", account_id="headway-account",
+            terminal_id="terminal-instance-mode-switch",
+            terminal_connected=True, authenticated=True, trading_allowed=True,
             account_trade_mode="DEMO", server="Headway-Demo",
+            broker_entry_armed=True,
         )
-        record_bridge_heartbeat(profile_id, demo_heartbeat)
-        real_heartbeat = demo_heartbeat.model_copy(update={"account_trade_mode": "REAL"})
-        with pytest.raises(ValueError, match="pinned account type"):
-            record_bridge_heartbeat(profile_id, real_heartbeat)
+        record_bridge_heartbeat(profile_id, heartbeat)
+        assert get_bridge_status(profile_id)["account_trade_mode"] == "DEMO"
+
+        # Account mode is reported by the authenticated MT5 terminal. It must
+        # not be pinned as a separate KITT workspace/profile permission.
+        real_heartbeat = heartbeat.model_copy(update={"account_trade_mode": "REAL"})
+        record_bridge_heartbeat(profile_id, real_heartbeat)
         status = get_bridge_status(profile_id)
-        assert status["connected"] is False
-        assert status["authenticated"] is False
-        assert status["trading_allowed"] is False
+        assert status["connected"] is True
+        assert status["authenticated"] is True
+        assert status["account_trade_mode"] == "REAL"
+        assert status["broker_entry_armed"] is True
     finally:
         with get_connection() as db:
             db.execute("DELETE FROM live_bridge_heartbeats WHERE profile_id=?", (profile_id,))
