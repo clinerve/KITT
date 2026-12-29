@@ -41,8 +41,7 @@ def _broker_execution_capabilities(
         "broker_commands_enabled": bool(BROKER_COMMANDS_ENABLED),
         "terminal_ready": False,
         "entry_gate_ready": False,
-        "demo_entry_armed": False,
-        "live_quick_execution_armed": False,
+        "broker_entry_armed": False,
     }
     if not profile_id and session:
         ownership = get_quick_session_ownership(str(session.get("id") or ""))
@@ -54,10 +53,7 @@ def _broker_execution_capabilities(
         bridge = get_bridge_status(profile_id)
         management_ready = _position_management_terminal(profile_id, binding, bridge)
         entry_gate_ready = _execution_terminal(profile_id, binding, bridge)
-        live_permission = (
-            read_live_quick_execution_permission(profile_id, binding=binding, bridge=bridge)
-            if bridge.get("account_trade_mode") == "REAL" else {"armed": False}
-        )
+        broker_entry_armed = bridge.get("broker_entry_armed") is True
     except (ValueError, KeyError, TypeError):
         return disabled
 
@@ -79,8 +75,7 @@ def _broker_execution_capabilities(
         "broker_commands_enabled": bool(BROKER_COMMANDS_ENABLED),
         "terminal_ready": bool(management_ready),
         "entry_gate_ready": bool(entry_gate_ready),
-        "demo_entry_armed": bridge.get("demo_entry_armed") is True,
-        "live_quick_execution_armed": live_permission.get("armed") is True,
+        "broker_entry_armed": broker_entry_armed,
     }
 
 
@@ -191,7 +186,7 @@ def create_quick_session(account_id: str, payload: QuickSessionStartRequest):
     capabilities = _broker_execution_capabilities(session, profile_id) if broker_session else {
         "execution_enabled": False, "order_submission_enabled": False,
         "position_closure_enabled": False, "broker_commands_enabled": False,
-        "demo_entry_armed": False, "live_quick_execution_armed": False,
+        "broker_entry_armed": False,
     }
     return {
         "status": "success",
