@@ -715,13 +715,13 @@
                         <label>Maximum aggregate Long risk (%)<input id="kittLongMaxTotalRisk" type="number" min="${Number(riskLimits.risk_percent || 0.25)}" max="1" step="0.01" value="${Number(riskLimits.max_total_risk_percent || 1)}" required></label>
                         <button type="submit" ${ownership ? "" : "disabled"}>Save Long risk limits</button>
                     </form>
-                    <p class="kitt-small-note">Risk limits are separate from execution permission. Broker DEMO and REAL entries use the same unified MT5 switch and account-bound Long permission. Per-position risk remains capped at 0.25%.</p>
+                    <p class="kitt-small-note">Long risk limits remain strategy-specific. Broker DEMO and REAL entries use the same unified MT5 switch and execution path. Per-position risk remains capped at 0.25%.</p>
                 </div>
             `;
         }
         return '<div class="kitt-zone-card">' +
             '<h3>Long Trading — unattended setup mode</h3>' +
-            '<p>Virtual Long Trading monitors eligible buy and sell research setups for EURUSD and XAUUSD in the internal Demo ledger. MT5-connected Long ownership and controls are available in KITT Live; MT5 account mode and account-bound permissions govern execution.</p>' +
+            '<p>Virtual Long Trading monitors eligible buy and sell research setups for EURUSD and XAUUSD in the internal Demo ledger. MT5-connected Long ownership and controls are available in KITT Live; MT5 reports the account mode while the same execution path handles broker DEMO and REAL accounts.</p>' +
             '<div class="kitt-current-mode">Virtual Long Trading status: <strong>' + escapeHTML(status) + '</strong></div>' +
             '<p>Enable Autonomous Demo and save an enabled sizing profile to run the internal simulation. This mode does not submit MT5 orders.</p>' +
             '<p class="kitt-small-note">Saved virtual sizing profile: ' + (profileEnabled ? "ENABLED" : "DISABLED") + '. ' +
