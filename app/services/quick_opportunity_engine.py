@@ -18,7 +18,7 @@ MIN_CANDLES = 20
 MAX_QUOTE_AGE_MS = 30_000
 SIGNAL_LIFETIME_SECONDS = 15
 MAX_SPREAD_ATR = 0.45
-MAX_STOP_ATR = 2.5
+MAX_STOP_ATR = 4.0
 
 
 def _number(row: dict[str, Any], key: str) -> float:
