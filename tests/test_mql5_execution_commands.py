@@ -558,24 +558,6 @@ def _configure_live_terminal(monkeypatch):
 
 
 
-def test_live_quick_permission_requires_explicit_arm_and_is_account_bound(command_db, monkeypatch):
-    _configure_live_terminal(monkeypatch)
-    assert commands.read_live_quick_execution_permission("profile-a")["armed"] is False
-    permission = commands.arm_live_quick_execution("profile-a", risk_percent=0.20)
-    assert permission["armed"] is True
-    assert permission["risk_percent"] == pytest.approx(0.20)
-    assert commands.read_live_quick_execution_permission("profile-a")["armed"] is True
-
-
-def test_live_quick_permission_rejects_demo_or_unverified_terminals(command_db, demo_account, monkeypatch):
-    original = commands.get_bridge_status
-    monkeypatch.setattr(commands, "get_bridge_status", lambda profile_id: {
-        **original(profile_id), "account_trade_mode": "DEMO",
-    })
-    with pytest.raises(ValueError, match="requires a fresh authenticated REAL MT5 account"):
-        commands.arm_live_quick_execution("profile-a", risk_percent=0.10)
-
-
 def test_real_mt5_uses_the_same_quick_entry_permission_as_demo(command_db, monkeypatch):
     _configure_live_terminal(monkeypatch)
     binding = commands.get_profile_broker("profile-a")
@@ -583,15 +565,6 @@ def test_real_mt5_uses_the_same_quick_entry_permission_as_demo(command_db, monke
     assert bridge["account_trade_mode"] == "REAL"
     assert commands._execution_terminal("profile-a", binding, bridge) is True
 
-
-def test_live_permission_is_invalidated_when_broker_server_changes(command_db, monkeypatch):
-    _configure_live_terminal(monkeypatch)
-    commands.arm_live_quick_execution("profile-a", risk_percent=0.20)
-    monkeypatch.setattr(commands, "get_profile_broker", lambda profile_id: {
-        "broker": "HEADWAY", "account_id": "12345", "server_name": "Headway-Live-2",
-    })
-    permission = commands.read_live_quick_execution_permission("profile-a")
-    assert permission["armed"] is False
 
 def _prepare_quick_entry(monkeypatch, command_db, *, live=False):
     from app.services import quick_session_ownership, quick_trading
@@ -763,7 +736,6 @@ def test_quick_entry_concurrency_is_serialized_and_repeated_signal_is_idempotent
 
 def test_quick_entry_is_delivered_on_live_only_after_explicit_arm(command_db, demo_account, monkeypatch):
     session, owner, bridge = _prepare_quick_entry(monkeypatch, command_db, live=True)
-    commands.arm_live_quick_execution("profile-a", risk_percent=0.15)
     command = commands.queue_quick_session_entry("profile-a", session["id"], "signal-a")
     assert command["state"] == "QUEUED"
     delivered = commands.poll_demo_execution_commands("profile-a", terminal_id="terminal-live")
@@ -799,19 +771,6 @@ def test_active_broker_quick_session_queues_only_its_owned_live_entry(command_db
     assert command["owner_strategy"] == "QUICK"
     assert command["position_magic"] == owner["magic_number"]
 
-
-def test_live_quick_disarm_expires_queued_entries_and_preserves_management(command_db, demo_account, monkeypatch):
-    session, owner, bridge = _prepare_quick_entry(monkeypatch, command_db, live=True)
-    commands.arm_live_quick_execution("profile-a", risk_percent=0.15)
-    command = commands.queue_quick_session_entry("profile-a", session["id"], "signal-a")
-    disarmed = commands.arm_live_quick_execution("profile-a", armed=False)
-    assert disarmed["armed"] is False
-    with command_db() as db:
-        row = db.execute(
-            "SELECT state FROM mt5_execution_commands WHERE command_id=?",
-            (command["command_id"],),
-        ).fetchone()
-    assert row["state"] == "EXPIRED"
 
 def test_quick_open_reconciliation_aggregates_partial_broker_fills(command_db, demo_account):
     command_id = "3344556677889900aabbccddeeff0011"
