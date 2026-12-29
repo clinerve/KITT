@@ -75,6 +75,7 @@ def scan_and_publish_quick_opportunity(
         tick_time_msc=int(instrument["tick_time_msc"]),
         point=float(instrument["point"]),
         source=source,
+        current_m1_candle=instrument.get("current_m1_candle"),
     )
     if candidate.get("status") != "candidate":
         return candidate
