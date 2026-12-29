@@ -234,7 +234,11 @@ def get_verified_quick_position_net_profit(
         raise ValueError("No complete position-linked deal history is available for this open position.")
     exit_cost_rates: list[float] = []
     for deal in calibration_deals:
-        if deal.get("symbol") != position.get("symbol") or deal.get("entry") not in {"OUT", "OUT_BY"}:
+        if (
+            deal.get("symbol") != position.get("symbol")
+            or deal.get("direction") != position.get("direction")
+            or deal.get("entry") not in {"OUT", "OUT_BY"}
+        ):
             continue
         try:
             deal_volume = float(deal.get("volume"))
@@ -264,6 +268,7 @@ def get_verified_quick_position_net_profit(
             if audit_complete and any(
                 deal.get("entry") in {"OUT", "OUT_BY"}
                 and deal.get("symbol") == position.get("symbol")
+                and deal.get("direction") == position.get("direction")
                 and str(deal.get("comment") or "") != ownership["comment_tag"]
                 and not str(deal.get("comment") or "").startswith(ownership["comment_tag"] + ":")
                 for deal in calibration_deals
