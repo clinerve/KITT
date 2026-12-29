@@ -485,3 +485,24 @@ def test_incomplete_audit_history_cannot_supply_prior_session_exit_cost_samples(
     assert result["estimated_exit_costs"] is None
     assert result["current_net_profit"] is None
     assert result["net_profit_verified"] is False
+
+
+def test_quick_position_net_profit_attribution_accepts_real_mt5_in_the_same_live_workspace(
+    position_state_db, monkeypatch,
+):
+    session = _position_session()
+    original = quick_position_management.get_bridge_status
+    monkeypatch.setattr(
+        quick_position_management, "get_bridge_status",
+        lambda profile_id: {
+            **original(profile_id),
+            "account_trade_mode": "REAL",
+            "server": "Headway-Live",
+        },
+    )
+    result = quick_position_management.get_verified_quick_position_net_profit(
+        session["id"], "9001",
+    )
+    assert result["ownership_verified"] is True
+    assert result["net_profit_verified"] is True
+    assert result["symbol"] == "XAUUSD"
