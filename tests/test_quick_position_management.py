@@ -32,6 +32,7 @@ def position_state_db(tmp_path, monkeypatch):
         lambda profile_id: {
             "connected": True, "authenticated": True,
             "account_snapshot_usable": True, "positions_truncated": False,
+            "account_trade_mode": "DEMO",
         },
     )
     monkeypatch.setattr(
