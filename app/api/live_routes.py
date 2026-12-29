@@ -31,8 +31,7 @@ from app.live.protective_stops import audit_protective_stops
 from app.live.execution_commands import (
     acknowledge_demo_execution_command, poll_demo_execution_commands,
     reconcile_demo_execution_commands, get_execution_command_reconciliation_status,
-    queue_demo_position_management, arm_live_quick_execution,
-    read_live_quick_execution_permission,
+    queue_demo_position_management,
     queue_long_trading_entry, queue_long_position_management,
 )
 
@@ -268,12 +267,6 @@ class PositionManagementRequest(BaseModel):
     close_volume: float | None = Field(default=None, gt=0, allow_inf_nan=False)
 
 
-class LiveQuickExecutionArmRequest(BaseModel):
-    model_config = ConfigDict(extra="forbid")
-    confirm_live_risk: bool
-    risk_percent: float = Field(default=0.25, ge=0.01, le=0.25, allow_inf_nan=False)
-
-
 class LongExecutionQueueRequest(BaseModel):
     model_config = ConfigDict(extra="forbid")
     signal_id: str = Field(min_length=1, max_length=64)
@@ -495,22 +488,6 @@ def clear_profile_broker(profile_id: str):
             "message": "Broker binding released. Log in to the intended MT5 account; KITT will automatically pair its authenticated terminal discovery for telemetry."}
 
 
-@router.get("/profiles/{profile_id}/quick-execution/permission")
-def read_quick_execution_permission(profile_id: str):
-    return {"status": "success", **read_live_quick_execution_permission(profile_id)}
-
-
-@router.put("/profiles/{profile_id}/quick-execution/permission")
-def set_quick_execution_permission(profile_id: str, payload: LiveQuickExecutionArmRequest):
-    if payload.confirm_live_risk is not True:
-        raise HTTPException(status_code=409, detail="Explicit live-risk confirmation is required.")
-    try:
-        permission = arm_live_quick_execution(profile_id, risk_percent=payload.risk_percent, armed=True)
-    except ValueError as error:
-        raise HTTPException(status_code=409, detail=str(error)) from error
-    return {"status": "success", "permission": permission}
-
-
 @router.get("/profiles/{profile_id}/long-execution/permission")
 def read_long_execution_permission(profile_id: str):
     try:
@@ -605,14 +582,6 @@ async def queue_long_execution(profile_id: str, payload: LongExecutionQueueReque
     except ValueError as error:
         raise HTTPException(status_code=409, detail=str(error)) from error
     return {"status": "accepted", "command": command, "owner_strategy": "LONG"}
-
-@router.delete("/profiles/{profile_id}/quick-execution/permission")
-def disarm_quick_execution_permission(profile_id: str):
-    try:
-        return {"status": "success", **arm_live_quick_execution(profile_id, armed=False)}
-    except ValueError as error:
-        raise HTTPException(status_code=409, detail=str(error)) from error
-
 
 @router.get("/profiles/{profile_id}/bridge/status")
 def read_bridge_status(profile_id: str):
@@ -1084,13 +1053,14 @@ async def manage_demo_position(profile_id: str, payload: PositionManagementReque
         )
     except ValueError as error:
         raise HTTPException(status_code=409, detail=str(error)) from error
-    return {"status": "accepted", **result, "demo_only": get_bridge_status(profile_id).get("account_trade_mode") == "DEMO",
-            "live_quick_execution_armed": read_live_quick_execution_permission(profile_id).get("armed") is True}
+    return {"status": "accepted", **result,
+            "account_mode": get_bridge_status(profile_id).get("account_trade_mode", "UNKNOWN"),
+            "broker_connected_workspace": "LIVE"}
 
 
 @router.post("/profiles/{profile_id}/bridge/execution/poll")
 async def poll_demo_execution(profile_id: str, payload: ExecutionCommandPollRequest, request: Request):
-    """Deliver idempotent, risk-sized commands to a matching Demo or separately armed Live Quick/Long terminal."""
+    """Deliver idempotent, risk-sized commands through the shared KITT Live MT5 path."""
     await _authenticate_signal_request(profile_id, request)
     try:
         result = poll_demo_execution_commands(profile_id, terminal_id=payload.terminal_id, limit=payload.limit)
@@ -1099,10 +1069,9 @@ async def poll_demo_execution(profile_id: str, payload: ExecutionCommandPollRequ
     return {
         **result,
         "command_delivery_enabled": True,
-        "demo_order_submission_enabled": result.get("demo_order_submission_enabled", False),
-        "live_order_submission_enabled": result.get("live_order_submission_enabled", False),
-        "live_quick_order_submission_enabled": result.get("live_quick_order_submission_enabled", False),
-        "live_long_order_submission_enabled": result.get("live_long_order_submission_enabled", False),
+        "broker_order_submission_enabled": result.get("broker_order_submission_enabled", False),
+        "broker_entry_armed": result.get("broker_entry_armed", False),
+        "long_order_submission_enabled": result.get("long_order_submission_enabled", False),
     }
 
 
@@ -1124,22 +1093,8 @@ async def acknowledge_demo_execution(
         "status": "accepted",
         **result,
         "command_delivery_enabled": True,
-        "demo_order_submission_enabled": get_bridge_status(profile_id).get("account_trade_mode") == "DEMO",
-        "live_order_submission_enabled": (
-            get_bridge_status(profile_id).get("account_trade_mode") == "REAL"
-            and (
-                read_live_quick_execution_permission(profile_id).get("armed") is True
-                or read_live_long_execution_permission(profile_id).get("armed") is True
-            )
-        ),
-        "live_quick_order_submission_enabled": (
-            get_bridge_status(profile_id).get("account_trade_mode") == "REAL"
-            and read_live_quick_execution_permission(profile_id).get("armed") is True
-        ),
-        "live_long_order_submission_enabled": (
-            get_bridge_status(profile_id).get("account_trade_mode") == "REAL"
-            and read_live_long_execution_permission(profile_id).get("armed") is True
-        ),
+        "broker_entry_armed": get_bridge_status(profile_id).get("broker_entry_armed") is True,
+        "long_order_submission_enabled": read_live_long_execution_permission(profile_id).get("armed") is True,
     }
 
 
