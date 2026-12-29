@@ -84,7 +84,8 @@ def test_long_real_activation_uses_the_same_workspace_and_entry_switch(long_db, 
         db.execute(
             "UPDATE long_trading_account_ownership SET broker_account_id='live-100',server_name='Headway-Live'"
         )
-    monkeypatch.setattr("app.services.research_scheduler.get_schedules", lambda: [])
+    schedules = [{"symbol": "XAUUSD", "timeframe": "M15", "enabled": True}]
+    monkeypatch.setattr("app.services.research_scheduler.get_schedules", lambda: list(schedules))
     monkeypatch.setattr("app.services.research_scheduler.configure_schedule", lambda *args, **kwargs: None)
     activation = ownership.set_long_trading_activation("profile-a", enabled=True)
     assert activation["enabled"] is True
