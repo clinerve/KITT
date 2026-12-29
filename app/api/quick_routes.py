@@ -6,7 +6,7 @@ from app.services.demo_account import get_account
 from app.live.bridge import get_bridge_status
 from app.live.accounts import get_profile_broker
 from app.live.execution_commands import (
-    BROKER_COMMANDS_ENABLED, QUICK_ENTRY_SUBMISSION_ENABLED, _execution_terminal, _position_management_terminal,
+    BROKER_COMMANDS_ENABLED, BROKER_ORDER_SUBMISSION_ENABLED, QUICK_ENTRY_SUBMISSION_ENABLED, _execution_terminal, _position_management_terminal,
     ensure_no_unowned_pending_open_commands,
     queue_quick_session_entry,
     read_live_quick_execution_permission,
@@ -65,7 +65,7 @@ def _broker_execution_capabilities(
     )
     session_running = bool(has_broker_session and session.get("status") == "RUNNING")
     order_enabled = bool(
-        BROKER_COMMANDS_ENABLED and QUICK_ENTRY_SUBMISSION_ENABLED and session_running and entry_gate_ready
+        BROKER_COMMANDS_ENABLED and BROKER_ORDER_SUBMISSION_ENABLED and QUICK_ENTRY_SUBMISSION_ENABLED and session_running and entry_gate_ready
     )
     closure_enabled = bool(
         BROKER_COMMANDS_ENABLED and has_broker_session and management_ready
