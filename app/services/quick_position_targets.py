@@ -146,7 +146,12 @@ def evaluate_quick_profit_trail(
     protected floor. A position is eligible for a close when its current net
     profit retraces to or below that floor after the trail has activated.
     """
-    current = _positive(current_net_profit, "current_net_profit", allow_zero=True)
+    try:
+        current = float(current_net_profit)
+        if isinstance(current_net_profit, bool) or not math.isfinite(current):
+            raise ValueError
+    except (TypeError, ValueError, OverflowError):
+        raise ValueError("current_net_profit must be a finite number.")
     peak = _positive(peak_net_profit, "peak_net_profit", allow_zero=True)
     fraction = _positive(protected_fraction, "protected_fraction")
     if fraction >= 1:
