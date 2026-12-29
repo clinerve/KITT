@@ -57,6 +57,7 @@ def _broker_demo(monkeypatch, *, mode="DEMO", demo_entry_armed=True):
         "trading_allowed": True,
         "account_snapshot_usable": True,
         "account_currency": "USD",
+        "equity": 15000.0,
         "demo_entry_armed": demo_entry_armed,
         "positions": [],
     }
@@ -66,7 +67,7 @@ def _broker_demo(monkeypatch, *, mode="DEMO", demo_entry_armed=True):
     monkeypatch.setattr(
         quick_routes,
         "start_quick_session",
-        lambda account_id, profit_target, execution_mode: {
+        lambda account_id, profit_target, execution_mode, equity_reference: {
             "id": "session-demo-live",
             "status": "RUNNING",
             "execution_mode": execution_mode,
