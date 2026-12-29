@@ -87,3 +87,17 @@ def test_mql5_execution_boundary_uses_one_path_for_demo_and_real():
     management = source[source.index("bool KITT_PositionManagementAllowed"):source.index("string KITT_TerminalInstanceId")]
     assert "EnableBrokerOrderExecution" not in management
     assert "expires -= (TimeLocal()-TimeGMT())" not in source
+
+
+def test_live_recovery_readiness_accepts_both_mt5_account_modes():
+    root = Path(execution_commands.__file__).resolve().parents[2]
+    source = (root / "app" / "api" / "live_routes.py").read_text(encoding="utf-8")
+    assert 'current_bridge.get("account_trade_mode") not in {"DEMO", "REAL"}' in source
+    assert "DEMO_ACCOUNT_REQUIRED_FOR_BROKER_ENTRY" not in source
+
+
+def test_scheduler_status_reports_the_actual_broker_submission_gate():
+    root = Path(execution_commands.__file__).resolve().parents[2]
+    source = (root / "app" / "services" / "research_schedule_worker.py").read_text(encoding="utf-8")
+    assert '"broker_orders_enabled": broker_orders_enabled' in source
+    assert '"broker_orders_enabled": False' not in source
