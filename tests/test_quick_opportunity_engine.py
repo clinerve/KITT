@@ -1,5 +1,7 @@
 from datetime import datetime, timedelta, timezone
 
+import pytest
+
 from app.services.quick_opportunity_engine import scan_quick_opportunity
 
 
