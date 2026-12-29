@@ -240,9 +240,9 @@ def test_execution_module_supports_verified_demo_and_real_account_modes():
     source = (SOURCE.parent / "KITT_DemoExecution.mqh").read_text(encoding="utf-8")
     bridge_source = SOURCE.read_text(encoding="utf-8")
     assert "EnableDemoOrderExecution" in source
-    assert "input bool EnableDemoOrderExecution = true;" in bridge_source
-    assert "input bool EnableLiveOrderExecution = true;" in bridge_source
-    assert "input bool EnableLiveLongExecution = true;" in bridge_source
+    assert "input bool EnableDemoOrderExecution = false;" in bridge_source
+    assert "input bool EnableLiveOrderExecution = false;" in bridge_source
+    assert "input bool EnableLiveLongExecution = false;" in bridge_source
     assert "ACCOUNT_TRADE_MODE_DEMO" in source
     assert "ACCOUNT_TRADE_MODE_REAL" in source
     assert "real_ok" in source
