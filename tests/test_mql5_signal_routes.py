@@ -202,8 +202,9 @@ def test_demo_execution_ack_route_requires_signed_terminal_identity(monkeypatch)
 
 def test_demo_position_management_route_requires_signed_request(monkeypatch):
     path = "/live-api/profiles/profile-a/bridge/positions/manage"
-    monkeypatch.setattr(live_routes, "get_bridge_status", lambda profile_id: {"account_trade_mode":"DEMO"})
-    monkeypatch.setattr(live_routes, "read_live_quick_execution_permission", lambda profile_id: {"armed":False})
+    monkeypatch.setattr(live_routes, "get_bridge_status", lambda profile_id: {
+        "account_trade_mode": "DEMO", "broker_entry_armed": True,
+    })
     body = b'{"action":"MODIFY","position_ticket":"90001","stop_loss":1.1005}'
     monkeypatch.setattr(live_routes.settings, "LIVE_BRIDGE_SHARED_SECRET", SECRET)
     monkeypatch.setattr(live_routes, "consume_bridge_nonce", lambda nonce: None)
