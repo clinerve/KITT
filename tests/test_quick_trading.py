@@ -667,9 +667,12 @@ def test_quick_session_schema_migrates_existing_rows_to_virtual_demo_mode(tmp_pa
     quick_trading.initialise_quick_session_schema()
     with sqlite3.connect(path) as db:
         row = db.execute(
-            "SELECT execution_mode FROM quick_trading_sessions WHERE id = 'legacy-1'"
+            "SELECT execution_mode, equity_reference FROM quick_trading_sessions WHERE id = 'legacy-1'"
         ).fetchone()
     assert row[0] == "VIRTUAL_DEMO"
+    assert row[1] is None
+    legacy_session = quick_trading.get_quick_session("legacy-1")
+    assert legacy_session["position_profit_targets"] is None
 
 
 
