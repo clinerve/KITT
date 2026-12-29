@@ -2,6 +2,7 @@ import pytest
 
 from app.services.quick_position_targets import (
     calculate_quick_position_target_ladder,
+    evaluate_quick_profit_trail,
     select_quick_target_tier,
     should_continue_quick_position_beyond_d,
 )
@@ -126,3 +127,38 @@ def test_target_calculation_rejects_invalid_contract_or_equity_inputs():
             equity=100, entry_price=0, direction="BUY", volume=0.1,
             tick_size=0.01, tick_value_per_lot=1,
         )
+
+def test_profit_trail_protects_thirty_percent_of_each_positions_peak():
+    first = evaluate_quick_profit_trail(current_net_profit=10.0)
+    assert first == {
+        "peak_net_profit": 10.0,
+        "protected_profit_floor": 3.0,
+        "trail_activated": True,
+        "close_required": False,
+    }
+    rising = evaluate_quick_profit_trail(
+        current_net_profit=14.0, peak_net_profit=first["peak_net_profit"]
+    )
+    assert rising["peak_net_profit"] == 14.0
+    assert rising["protected_profit_floor"] == pytest.approx(4.2)
+    assert rising["close_required"] is False
+    retraced = evaluate_quick_profit_trail(
+        current_net_profit=4.2, peak_net_profit=rising["peak_net_profit"]
+    )
+    assert retraced["close_required"] is True
+
+
+def test_profit_trail_is_per_position_and_does_not_activate_on_a_loss():
+    losing = evaluate_quick_profit_trail(current_net_profit=0.0, peak_net_profit=0.0)
+    assert losing["trail_activated"] is False
+    assert losing["close_required"] is False
+    independent = evaluate_quick_profit_trail(current_net_profit=2.0, peak_net_profit=10.0)
+    assert independent["protected_profit_floor"] == pytest.approx(3.0)
+    assert independent["close_required"] is True
+
+
+def test_profit_trail_rejects_invalid_inputs():
+    with pytest.raises(ValueError):
+        evaluate_quick_profit_trail(current_net_profit=-1.0)
+    with pytest.raises(ValueError):
+        evaluate_quick_profit_trail(current_net_profit=1.0, protected_fraction=1.0)
