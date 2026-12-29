@@ -182,13 +182,13 @@ def test_exit_cost_estimate_uses_median_of_three_or_more_owned_close_deals(
     history = _history_fixture()
     history["deals"].extend([
         {
-            "ticket": "503", "position_id": "9002", "symbol": "XAUUSD",
+            "ticket": "503", "position_id": "9002", "symbol": "XAUUSD", "direction": "BUY",
             "profit": 1.0, "commission": -0.2, "swap": 0.0, "fee": -0.1,
             "volume": 0.02, "entry": "OUT",
             "magic": 12345, "comment": "KQTEST:close-2", "time_msc": 1798552820000,
         },
         {
-            "ticket": "504", "position_id": "9003", "symbol": "XAUUSD",
+            "ticket": "504", "position_id": "9003", "symbol": "XAUUSD", "direction": "BUY",
             "profit": 2.0, "commission": -0.1, "swap": 0.0, "fee": -0.05,
             "volume": 0.01, "entry": "OUT",
             "magic": 12345, "comment": "KQTEST:close-3", "time_msc": 1798552830000,
@@ -292,13 +292,13 @@ def test_active_quick_session_manager_queues_one_close_through_existing_command_
     history = _history_fixture()
     history["deals"].extend([
         {
-            "ticket": "503", "position_id": "9002", "symbol": "XAUUSD",
+            "ticket": "503", "position_id": "9002", "symbol": "XAUUSD", "direction": "BUY",
             "profit": 1.0, "commission": -0.2, "swap": 0.0, "fee": -0.1,
             "volume": 0.02, "entry": "OUT",
             "magic": 12345, "comment": "KQTEST:close-2", "time_msc": 1798552820000,
         },
         {
-            "ticket": "504", "position_id": "9003", "symbol": "XAUUSD",
+            "ticket": "504", "position_id": "9003", "symbol": "XAUUSD", "direction": "BUY",
             "profit": 2.0, "commission": -0.1, "swap": 0.0, "fee": -0.05,
             "volume": 0.01, "entry": "OUT",
             "magic": 12345, "comment": "KQTEST:close-3", "time_msc": 1798552830000,
