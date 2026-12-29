@@ -28,6 +28,7 @@ MAX_MARGIN_FRACTION = 0.50
 # Broker execution capability is available. Account-mode, terminal identity,
 # per-strategy permissions, risk checks and MT5-side switches remain mandatory.
 MAX_QUICK_POSITIONS_PER_SESSION = 10
+BROKER_ORDER_SUBMISSION_ENABLED = False
 QUICK_ENTRY_SUBMISSION_ENABLED = False
 
 BROKER_COMMANDS_ENABLED = True
@@ -411,6 +412,8 @@ def _size_from_snapshot(
 
 def _create_for_signal(profile_id: str, signal: dict[str, Any], risk_percent: float) -> dict[str, Any]:
     _require_broker_commands_enabled()
+    if not BROKER_ORDER_SUBMISSION_ENABLED:
+        raise ValueError("Broker order submission is disabled during strategy validation.")
     binding = get_profile_broker(profile_id)
     bridge = get_bridge_status(profile_id)
     if not _execution_terminal(profile_id, binding, bridge):
@@ -531,7 +534,7 @@ def ensure_no_unowned_pending_open_commands(profile_id: str, account_id: str) ->
 def queue_quick_session_entry(profile_id: str, session_id: str, signal_id: str) -> dict[str, Any]:
     """Queue a session-owned Quick entry on a verified DEMO or explicitly armed REAL account."""
     _require_broker_commands_enabled()
-    if not QUICK_ENTRY_SUBMISSION_ENABLED:
+    if not BROKER_ORDER_SUBMISSION_ENABLED or not QUICK_ENTRY_SUBMISSION_ENABLED:
         raise ValueError("Quick broker order submission is disabled during strategy validation.")
     from app.services.quick_session_ownership import (
         get_quick_session_ownership, identify_session_positions, reconcile_quick_session_pnl,
@@ -793,7 +796,8 @@ def poll_demo_execution_commands(profile_id: str, *, terminal_id: str, limit: in
             profile_id, bridge, delivery_history,
         )
         open_delivery_allowed = (
-            delivery_risk.get("new_positions_allowed") is True
+            BROKER_ORDER_SUBMISSION_ENABLED
+            and delivery_risk.get("new_positions_allowed") is True
             and protective_stops_clear
         )
     except Exception as risk_error:
@@ -922,18 +926,19 @@ def poll_demo_execution_commands(profile_id: str, *, terminal_id: str, limit: in
         "account_wide_risk": delivery_risk,
         "protective_stop_audit": protective_stop_audit,
         "open_entry_delivery_blocked": not (
-            open_delivery_allowed
+            BROKER_ORDER_SUBMISSION_ENABLED and open_delivery_allowed
             and (demo_entry_authorized or (is_live and (live_armed or live_long_armed)))
         ),
         "position_management_enabled": True,
         "order_submission_enabled": (
-            demo_entry_authorized or (is_live and (live_armed or live_long_armed))
+            BROKER_ORDER_SUBMISSION_ENABLED
+            and (demo_entry_authorized or (is_live and (live_armed or live_long_armed)))
         ),
-        "demo_order_submission_enabled": demo_entry_authorized,
+        "demo_order_submission_enabled": BROKER_ORDER_SUBMISSION_ENABLED and demo_entry_authorized,
         "demo_entry_armed": demo_entry_authorized,
-        "live_quick_order_submission_enabled": is_live and live_armed,
-        "live_long_order_submission_enabled": is_live and live_long_armed,
-        "live_order_submission_enabled": is_live and (live_armed or live_long_armed),
+        "live_quick_order_submission_enabled": BROKER_ORDER_SUBMISSION_ENABLED and QUICK_ENTRY_SUBMISSION_ENABLED and is_live and live_armed,
+        "live_long_order_submission_enabled": BROKER_ORDER_SUBMISSION_ENABLED and is_live and live_long_armed,
+        "live_order_submission_enabled": BROKER_ORDER_SUBMISSION_ENABLED and is_live and (live_armed or live_long_armed),
     }
 
 
@@ -1516,6 +1521,8 @@ def queue_demo_position_management(
 
 def queue_long_trading_entry(profile_id: str, signal_id: str) -> dict[str, Any]:
     """Queue an acknowledged setup under Long-only ownership and aggregate risk controls."""
+    if not BROKER_ORDER_SUBMISSION_ENABLED:
+        raise ValueError("Broker order submission is disabled during strategy validation.")
     from app.services.long_trading_ownership import (
         bind_long_trading_account, get_long_trading_ownership,
         identify_long_positions, read_long_trading_risk_limits,
