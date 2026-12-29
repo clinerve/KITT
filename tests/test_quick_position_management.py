@@ -10,6 +10,7 @@ from app.services import quick_position_management, quick_trading
 def position_state_db(tmp_path, monkeypatch):
     monkeypatch.setattr(database, "DATABASE_PATH", tmp_path / "quick-position-state.db")
     quick_trading.initialise_quick_session_schema()
+    quick_position_management.initialise_quick_ownership_schema()
     position = {
         "position_id": "9001", "ticket": "1001", "symbol": "XAUUSD",
         "direction": "BUY", "volume": 0.01, "profit": 0.0, "swap": 0.0,
