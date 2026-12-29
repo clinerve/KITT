@@ -21,6 +21,24 @@ def position_state_db(tmp_path, monkeypatch):
             "server_name": "Headway-Demo",
         },
     )
+    monkeypatch.setattr(
+        quick_position_management,
+        "get_bridge_status",
+        lambda profile_id: {
+            "connected": True, "authenticated": True,
+            "account_snapshot_usable": True, "positions_truncated": False,
+        },
+    )
+    monkeypatch.setattr(
+        quick_position_management,
+        "identify_session_positions",
+        lambda session_id, bridge: {
+            "owned_positions": [{
+                "position_id": "9001", "ticket": "1001", "symbol": "XAUUSD",
+                "direction": "BUY", "volume": 0.01,
+            }],
+        },
+    )
 
 
 def _record(session, *, current, ticket="1001", position_id="9001", **kwargs):
