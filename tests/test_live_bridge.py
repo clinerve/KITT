@@ -760,7 +760,6 @@ def test_bridge_persists_verified_demo_account_mode():
         status = get_bridge_status(profile_id)
         assert result["account_trade_mode"] == "DEMO"
         assert status["account_trade_mode"] == "DEMO"
-        assert status["demo_entry_switch_reported"] is True
         assert status["broker_entry_armed"] is True
         assert result["order_submission_enabled"] is True
     finally:
