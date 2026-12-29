@@ -151,11 +151,13 @@ def _history_fixture(*, truncated=False):
             {
                 "ticket": "501", "position_id": "9001", "symbol": "XAUUSD",
                 "profit": 0.0, "commission": -0.5, "swap": 0.0, "fee": -0.1,
+                "volume": 0.01, "entry": "IN",
                 "magic": 12345, "comment": "KQTEST:entry", "time_msc": 1798552801000,
             },
             {
                 "ticket": "502", "position_id": "9001", "symbol": "XAUUSD",
                 "profit": 3.0, "commission": -0.25, "swap": -0.05, "fee": -0.1,
+                "volume": 0.005, "entry": "OUT",
                 "magic": 12345, "comment": "KQTEST:partial-close", "time_msc": 1798552810000,
             },
         ],
@@ -220,3 +222,38 @@ def test_position_net_profit_fails_closed_on_truncated_deal_history(
         quick_position_management.get_verified_quick_position_net_profit(
             session["id"], "9001", estimated_exit_costs=0.2,
         )
+
+
+
+def test_exit_cost_estimate_uses_median_of_three_or_more_owned_close_deals(
+    position_state_db, monkeypatch,
+):
+    session = _position_session()
+    history = _history_fixture()
+    history["deals"].extend([
+        {
+            "ticket": "503", "position_id": "9002", "symbol": "XAUUSD",
+            "profit": 1.0, "commission": -0.2, "swap": 0.0, "fee": -0.1,
+            "volume": 0.02, "entry": "OUT",
+            "magic": 12345, "comment": "KQTEST:close-2", "time_msc": 1798552820000,
+        },
+        {
+            "ticket": "504", "position_id": "9003", "symbol": "XAUUSD",
+            "profit": 2.0, "commission": -0.1, "swap": 0.0, "fee": -0.05,
+            "volume": 0.01, "entry": "OUT",
+            "magic": 12345, "comment": "KQTEST:close-3", "time_msc": 1798552830000,
+        },
+    ])
+    history["deal_count"] = len(history["deals"])
+    monkeypatch.setattr(
+        quick_position_management, "get_bridge_deal_history",
+        lambda *args, **kwargs: history,
+    )
+    result = quick_position_management.get_verified_quick_position_net_profit(
+        session["id"], "9001",
+    )
+    assert result["exit_cost_estimate_source"] == "MEDIAN_OF_THREE_OR_MORE_SESSION_EXIT_DEALS"
+    assert result["exit_cost_estimate_sample_count"] == 3
+    assert result["estimated_exit_costs"] == 0.15
+    assert result["current_net_profit"] == 12.85
+    assert result["net_profit_verified"] is True
