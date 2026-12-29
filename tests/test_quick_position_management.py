@@ -108,6 +108,7 @@ def test_position_peak_cannot_be_reused_across_sessions(position_state_db):
         equity_reference=20,
     )
     first = _record(first_session, current=12)
+    quick_trading.evaluate_quick_session(first_session["id"], realised_pnl=1000, floating_pnl=0)
     quick_trading.complete_quick_session(first_session["id"], all_session_positions_closed=True)
     second_session = quick_trading.start_quick_session(
         "broker:default:123456", 1000, execution_mode="BROKER_EXECUTION",
