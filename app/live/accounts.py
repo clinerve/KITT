@@ -170,14 +170,6 @@ def _quarantine_profile_execution_commands(db, profile_id: str, now: str) -> Non
     """, (now, profile_id))
     optional_updates = (
         (
-            "live_quick_execution_permissions",
-            "UPDATE live_quick_execution_permissions SET armed=0,updated_at=? WHERE profile_id=?",
-        ),
-        (
-            "live_long_execution_permissions",
-            "UPDATE live_long_execution_permissions SET armed=0,updated_at=? WHERE profile_id=?",
-        ),
-        (
             "long_trading_runtime_state",
             "UPDATE long_trading_runtime_state SET enabled=0,updated_at=? WHERE profile_id=?",
         ),
