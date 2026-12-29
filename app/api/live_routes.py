@@ -125,11 +125,33 @@ class BridgeQuoteTickRequest(BaseModel):
     bid: float = Field(gt=0, allow_inf_nan=False)
     ask: float = Field(gt=0, allow_inf_nan=False)
     tick_time_msc: int = Field(gt=0)
+    # Current, still-forming M1 bar. These values are sourced directly from MT5
+    # on the one-second quote lane; closed history remains separate.
+    m1_candle_time_msc: int | None = Field(default=None, gt=0)
+    m1_open: float | None = Field(default=None, gt=0, allow_inf_nan=False)
+    m1_high: float | None = Field(default=None, gt=0, allow_inf_nan=False)
+    m1_low: float | None = Field(default=None, gt=0, allow_inf_nan=False)
+    m1_close: float | None = Field(default=None, gt=0, allow_inf_nan=False)
 
     @model_validator(mode="after")
     def validate_quote(self):
         if not math.isfinite(self.bid) or not math.isfinite(self.ask) or self.ask < self.bid:
             raise ValueError("Quote tick bid/ask values are invalid.")
+        candle_values = (
+            self.m1_candle_time_msc, self.m1_open, self.m1_high,
+            self.m1_low, self.m1_close,
+        )
+        if any(value is not None for value in candle_values):
+            if any(value is None for value in candle_values):
+                raise ValueError("Current M1 candle telemetry must include timestamp and complete OHLC values.")
+            if self.m1_candle_time_msc > self.tick_time_msc:
+                raise ValueError("Current M1 candle cannot start after its quote tick.")
+            if self.tick_time_msc - self.m1_candle_time_msc > 62_000:
+                raise ValueError("Current M1 candle timestamp is stale relative to its quote tick.")
+            if self.m1_high < max(self.m1_open, self.m1_close, self.m1_low):
+                raise ValueError("Current M1 candle high is below its OHLC values.")
+            if self.m1_low > min(self.m1_open, self.m1_close):
+                raise ValueError("Current M1 candle low is above its OHLC values.")
         return self
 
 
