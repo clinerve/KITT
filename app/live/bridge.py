@@ -199,7 +199,6 @@ def record_bridge_heartbeat(profile_id: str, payload: Any) -> dict[str, Any]:
     if expected_terminal and observed_terminal != expected_terminal:
         _invalidate_profile_heartbeat(profile_id)
         raise ValueError("Bridge terminal identity does not match the approved MT5 pairing.")
-    observed_account_mode = str(getattr(payload, "account_trade_mode", "UNKNOWN") or "UNKNOWN").strip().upper()
     if payload.broker not in {"EXNESS", "HEADWAY"}:
         raise ValueError("Bridge broker must be EXNESS or HEADWAY.")
     for field in ("balance", "equity", "used_margin", "free_margin"):
