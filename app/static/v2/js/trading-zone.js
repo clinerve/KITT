@@ -524,7 +524,9 @@
                     <div><span>Floating P/L</span><strong>USD ${Number(displaySession.floating_pnl || 0).toFixed(2)}</strong></div>
                     <div><span>Costs</span><strong>USD ${Number(displaySession.costs || 0).toFixed(2)}</strong></div>
                     <div><span>Time remaining</span><strong id="kittQuickRemaining" data-status="${escapeHTML(displaySession.status)}" data-remaining="${Number(displaySession.remaining_seconds || 0)}">${Math.floor(Number(displaySession.remaining_seconds || 0) / 60).toString().padStart(2, "0")}:${(Number(displaySession.remaining_seconds || 0) % 60).toString().padStart(2, "0")}</strong></div>
+                    <div><span>Session window</span><strong>${Math.floor(Number(displaySession.session_duration_seconds || 0) / 60)}m ${Number(displaySession.session_duration_seconds || 0) % 60}s</strong></div>
                     <div><span>Deadline</span><strong>${escapeHTML(new Date(displaySession.deadline_at).toLocaleString())}</strong></div>
+                    <div><span>30% peak-profit protection</span><strong>${displaySession.profit_trailing_enabled === true ? "ON — configured" : "OFF"}</strong></div>
                 </div>
                 <p class="kitt-small-note">Execution mode: ${escapeHTML(displaySession.execution_mode || "VIRTUAL_DEMO")}. Broker sessions submit approved orders and manage only positions tagged to this session's immutable MT5 identity.</p>
                 ${displaySession.execution_mode === "BROKER_EXECUTION" ? `
@@ -607,7 +609,12 @@
                     <label>Net profit target (USD)
                         <input name="profit_target" type="number" min="10" max="500000" step="0.01" value="10" required ${session ? "disabled" : ""}>
                     </label>
-                    <div class="kitt-quick-target-note">Allowed target: USD 10 to USD 500,000. Targets are not guaranteed returns.</div>
+                    <div class="kitt-quick-target-note">Allowed target: USD 10 to USD 500,000. Targets are not guaranteed returns. Session duration is calculated separately for each session from its target.</div>
+                    <label class="kitt-quick-trailing-option">
+                        <input name="profit_trailing_enabled" type="checkbox" value="true" ${session ? "disabled" : ""}>
+                        Enable 30% per-position peak-profit protection
+                    </label>
+                    <div class="kitt-quick-target-note">Optional and OFF by default. This preference is saved to this session; automated trailing exits remain inactive until the central position manager is fully integrated and verified.</div>
                     <button type="submit" ${session || !canStart ? "disabled" : ""}>${createLabel}</button>
                     <button type="button" id="kittQuickRefresh">Refresh session</button>
                 </form>
@@ -1270,6 +1277,7 @@ async function historyView() {
                 try {
                     const form = new FormData(quickForm);
                     const target = Number(form.get("profit_target"));
+                    const profitTrailingEnabled = form.get("profit_trailing_enabled") === "true";
                     const source = String(form.get("quick_source") || state.quickSource || "VIRTUAL_DEMO");
                     if (source === "BROKER_EXECUTION") {
                         const bindingResult = await api(liveProfilePath("broker"));
@@ -1279,6 +1287,7 @@ async function historyView() {
                             method: "POST",
                             body: JSON.stringify({
                                 profit_target: target,
+                                profit_trailing_enabled: profitTrailingEnabled,
                                 execution_mode: "BROKER_EXECUTION",
                                 profile_id: brokerProfileId()
                             })
@@ -1288,7 +1297,11 @@ async function historyView() {
                         if (!state.account?.id) throw new Error("Create a USD virtual Demo account first.");
                         await api(`/quick-api/accounts/${encodeURIComponent(state.account.id)}/sessions`, {
                             method: "POST",
-                            body: JSON.stringify({ profit_target: target, execution_mode: "VIRTUAL_DEMO" })
+                            body: JSON.stringify({
+                                profit_target: target,
+                                profit_trailing_enabled: profitTrailingEnabled,
+                                execution_mode: "VIRTUAL_DEMO"
+                            })
                         });
                         showMessage("Virtual Demo Quick Trading session created.");
                     }
