@@ -609,9 +609,7 @@ def poll_demo_execution_commands(profile_id: str, *, terminal_id: str, limit: in
         raise ValueError("A matching authenticated DEMO or REAL MT5 terminal is required for command polling.")
     broker_entry_authorized = _execution_terminal(profile_id, binding, bridge)
     try:
-        from app.services.long_trading_ownership import (
-            read_live_long_execution_permission, read_long_trading_activation,
-        )
+        from app.services.long_trading_ownership import read_long_trading_activation
         long_runtime_enabled = read_long_trading_activation(profile_id).get("enabled") is True
         long_entry_authorized = long_runtime_enabled
     except (ImportError, ValueError):
@@ -1463,7 +1461,6 @@ def queue_long_trading_entry(profile_id: str, signal_id: str) -> dict[str, Any]:
     from app.services.long_trading_ownership import (
         bind_long_trading_account, get_long_trading_ownership,
         identify_long_positions, read_long_trading_risk_limits,
-        read_live_long_execution_permission,
     )
     if not isinstance(signal_id, str) or not signal_id.strip() or len(signal_id) > 64:
         raise ValueError("A valid approved signal ID is required.")
