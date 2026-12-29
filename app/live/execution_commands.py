@@ -332,8 +332,6 @@ def _create_for_signal(profile_id: str, signal: dict[str, Any], risk_percent: fl
                 session_id = str(owner["session_id"])
                 session_magic = int(owner["magic_number"])
                 session_comment = str(owner["comment_tag"])
-    if session_magic is None:
-        raise ValueError("Broker entries are permitted only inside an active, ownership-bound Quick Trading session.")
     now = _now().isoformat()
     command_id = uuid.uuid4().hex
     with get_connection() as db:
