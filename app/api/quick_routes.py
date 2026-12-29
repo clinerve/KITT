@@ -10,7 +10,6 @@ from app.live.execution_commands import (
     BROKER_COMMANDS_ENABLED, BROKER_ORDER_SUBMISSION_ENABLED, QUICK_ENTRY_SUBMISSION_ENABLED, _execution_terminal, _position_management_terminal,
     ensure_no_unowned_pending_open_commands,
     queue_quick_session_entry,
-    read_live_quick_execution_permission,
 )
 from app.services.quick_session_ownership import (
     bind_quick_session_ownership,
