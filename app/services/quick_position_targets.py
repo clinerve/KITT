@@ -1,14 +1,15 @@
 """Equity-responsive A/B/C/D profit objectives for independent Quick positions.
 
-The caller supplies the agreed per-position equity percentage. This module
-never invents a dollar target or changes stop-risk/volume sizing.
+The caller supplies the per-position equity objective percentage. Tier
+percentages are fractions of that objective, not fractions of account equity.
+This module never changes stop-risk or lot sizing.
 """
 from __future__ import annotations
 
 import math
 from typing import Any
 
-TIER_FRACTIONS = {"A": 0.25, "B": 0.50, "C": 0.75, "D": 1.00}
+TIER_FRACTIONS = {"A": 0.15, "B": 0.25, "C": 0.50, "D": 1.00}
 TIER_ORDER = ("A", "B", "C", "D")
 
 
@@ -38,10 +39,10 @@ def calculate_quick_position_target_ladder(
 ) -> dict[str, Any]:
     """Convert an equity-relative net objective into four broker-price targets.
 
-    A/B/C/D represent 25/50/75/100 percent of the position's net objective.
-    Costs are added back to each gross price objective, so the requested
-    percentage is a net-of-estimated-costs target. Volume and contract metadata
-    are inputs from the broker sizing snapshot; this function does not size.
+    A/B/C/D represent 15/25/50/100 percent of the position's net objective.
+    For example, if the configured position objective is 0.1% of equity,
+    D equals 0.1% of equity; D is not 100% of the account balance.
+    Costs are added back to each gross price objective.
     """
     equity_value = _positive(equity, "equity")
     target_percent = _positive(position_target_percent, "position_target_percent")
@@ -85,12 +86,7 @@ def calculate_quick_position_target_ladder(
 
 
 def select_quick_target_tier(*, direction: str, evidence: dict[str, Any]) -> str:
-    """Choose an individual position's target from live M1/M5/M15 evidence.
-
-    A is selected when intrabar momentum is weakening or the M1 close is
-    imminent. C/D require sustained directional alignment and time for
-    continuation. This selects a profit objective; it does not alter the stop.
-    """
+    """Choose a target tier from live M1/M5/M15 price-action evidence."""
     side = str(direction or "").strip().upper()
     if side not in {"BUY", "SELL"} or not isinstance(evidence, dict):
         raise ValueError("A valid direction and price-action evidence are required.")
@@ -111,3 +107,36 @@ def select_quick_target_tier(*, direction: str, evidence: dict[str, Any]) -> str
     if seconds >= 15:
         return "C"
     return "B"
+
+
+def should_continue_quick_position_beyond_d(
+    *, direction: str, evidence: dict[str, Any]
+) -> bool:
+    """Treat D as a profit checkpoint, not an unconditional forced close.
+
+    A position may continue beyond D only while all three timeframes and the
+    forming M1 candle remain aligned, the M1 structure trigger remains valid,
+    and more than five seconds remain in the candle. The caller must retain or
+    advance a broker-confirmed protective stop before allowing the runner.
+    """
+    side = str(direction or "").strip().upper()
+    if side not in {"BUY", "SELL"} or not isinstance(evidence, dict):
+        return False
+    expected = "UP" if side == "BUY" else "DOWN"
+    try:
+        seconds = _positive(
+            evidence.get("seconds_to_m1_close"),
+            "seconds_to_m1_close",
+            allow_zero=True,
+        )
+    except ValueError:
+        return False
+    return (
+        str(evidence.get("m1_trend") or "").upper() == expected
+        and str(evidence.get("m5_trend") or "").upper() == expected
+        and str(evidence.get("m15_trend") or "").upper() == expected
+        and str(evidence.get("current_m1_direction") or "").upper() == expected
+        and evidence.get("m1_structure_triggered") is True
+        and seconds > 5
+        and evidence.get("protective_stop_confirmed") is True
+    )

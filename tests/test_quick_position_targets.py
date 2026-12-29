@@ -3,6 +3,7 @@ import pytest
 from app.services.quick_position_targets import (
     calculate_quick_position_target_ladder,
     select_quick_target_tier,
+    should_continue_quick_position_beyond_d,
 )
 
 
@@ -14,12 +15,13 @@ def _evidence(**overrides):
         "current_m1_direction": "UP",
         "m1_structure_triggered": True,
         "seconds_to_m1_close": 40,
+        "protective_stop_confirmed": True,
     }
     value.update(overrides)
     return value
 
 
-def test_buy_ladder_scales_with_equity_and_accounts_for_costs():
+def test_buy_ladder_uses_requested_equity_fractions_and_accounts_for_costs():
     first = calculate_quick_position_target_ladder(
         equity=10_000, position_target_percent=0.1, entry_price=2_000,
         direction="BUY", volume=0.1, tick_size=0.01,
@@ -30,7 +32,9 @@ def test_buy_ladder_scales_with_equity_and_accounts_for_costs():
         direction="BUY", volume=0.1, tick_size=0.01,
         tick_value_per_lot=1.0, estimated_round_trip_costs=2,
     )
-    assert first["targets"]["A"]["net_profit_objective"] == pytest.approx(2.5)
+    assert first["targets"]["A"]["net_profit_objective"] == pytest.approx(1.5)
+    assert first["targets"]["B"]["net_profit_objective"] == pytest.approx(2.5)
+    assert first["targets"]["C"]["net_profit_objective"] == pytest.approx(5)
     assert first["targets"]["D"]["net_profit_objective"] == pytest.approx(10)
     assert first["targets"]["D"]["gross_profit_objective"] == pytest.approx(12)
     assert doubled["targets"]["D"]["net_profit_objective"] == pytest.approx(20)
@@ -72,6 +76,24 @@ def test_target_tier_requires_higher_timeframe_alignment_and_structure():
         select_quick_target_tier(
             direction="BUY", evidence=_evidence(m1_structure_triggered=False)
         )
+
+
+def test_d_is_a_checkpoint_and_continuation_requires_protective_stop_confirmation():
+    assert should_continue_quick_position_beyond_d(
+        direction="BUY", evidence=_evidence()
+    ) is True
+    assert should_continue_quick_position_beyond_d(
+        direction="BUY", evidence=_evidence(protective_stop_confirmed=False)
+    ) is False
+    assert should_continue_quick_position_beyond_d(
+        direction="BUY", evidence=_evidence(current_m1_direction="DOWN")
+    ) is False
+    assert should_continue_quick_position_beyond_d(
+        direction="BUY", evidence=_evidence(seconds_to_m1_close=5)
+    ) is False
+    assert should_continue_quick_position_beyond_d(
+        direction="SELL", evidence=_evidence()
+    ) is False
 
 
 def test_target_calculation_rejects_invalid_contract_or_objective_inputs():
