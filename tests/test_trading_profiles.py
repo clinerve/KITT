@@ -109,8 +109,8 @@ def test_broker_demo_quick_session_reports_validation_gate_truthfully(monkeypatc
     result = quick_routes.create_quick_session("6475712", payload)
 
     assert result["account_mode"] == "DEMO"
-    assert result["execution_enabled"] is True
-    assert result["order_submission_enabled"] is True
+    assert result["execution_enabled"] is False
+    assert result["order_submission_enabled"] is False
     assert result["position_closure_enabled"] is True
     assert result["broker_commands_enabled"] is True
     assert result["demo_entry_armed"] is True
