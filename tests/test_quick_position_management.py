@@ -246,7 +246,7 @@ def test_position_peak_cannot_be_reused_across_sessions(position_state_db):
     second_session = quick_trading.start_quick_session(
         "broker:default:123456", 1000, execution_mode="BROKER_EXECUTION",
         equity_reference=20,
-        now=quick_trading.datetime.fromisoformat("2026-12-29T14:01:00+00:00"),
+        now=quick_trading.datetime.fromisoformat("2026-12-29T14:00:00+00:00"),
     )
     second = _record(second_session, position_state_db, current=1)
     assert first["peak_net_profit"] == 12
