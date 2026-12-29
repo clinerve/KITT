@@ -106,7 +106,7 @@ def test_profile_binding_tracks_mode_changes_without_replacing_live_workspace(pa
     )
     binding = get_profile_broker_binding(pairing_profile)
     assert paired["already_paired"] is True
-    assert binding["account_id"] == "demo-123"
+    assert binding["account_id"] == "demo-123456"
     assert binding["terminal_id"] == identity()["terminal_id"]
     assert binding["account_trade_mode"] == "REAL"
 
