@@ -128,6 +128,12 @@ def test_live_workspace_uses_current_mt5_account_mode_without_profile_mode_lock(
             profile_id, "HEADWAY", "headway-account",
             server_name="Headway-Demo", account_trade_mode="DEMO",
         )
+        # Changing the reported MT5 account mode must not require replacing
+        # the single Live workspace's broker binding.
+        bind_profile_broker(
+            profile_id, "HEADWAY", "headway-account",
+            server_name="Headway-Demo", account_trade_mode="REAL",
+        )
         heartbeat = BridgeHeartbeatRequest(
             broker="HEADWAY", account_id="headway-account",
             terminal_id="terminal-instance-mode-switch",
