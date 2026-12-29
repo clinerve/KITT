@@ -46,7 +46,7 @@ def _dispatch_quick_demo_setup(setup: dict | None, *, source: str | None) -> dic
             "status": "market_source_mismatch",
             "setup_source": setup.get("source"),
             "selected_source": source,
-            "broker_orders_enabled": broker_orders_enabled,
+            "broker_orders_enabled": False,
         }
 
     from app.services.demo_account import get_account
