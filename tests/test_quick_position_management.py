@@ -36,7 +36,7 @@ def position_state_db(tmp_path, monkeypatch):
         "get_bridge_status",
         lambda profile_id: {
             "connected": True, "authenticated": True,
-            "account_snapshot_usable": True, "positions_truncated": False,
+            "account_snapshot_usable": True, "positions_snapshot_present": True, "positions_truncated": False,
             "account_trade_mode": "DEMO", "heartbeat_age_seconds": 1.0,
             "instruments": [{"symbol": "XAUUSD", "quote_usable": True}],
         },
@@ -142,6 +142,21 @@ def test_position_net_profit_attributes_floating_and_realised_pnl_and_booked_cos
     assert result["booked_net_profit"] == 13
     assert result["current_net_profit"] == 12.8
     assert result["net_profit_verified"] is True
+
+
+def test_position_net_profit_requires_explicit_positions_snapshot(position_state_db, monkeypatch):
+    session = _position_session()
+    original = quick_position_management.get_bridge_status
+    monkeypatch.setattr(
+        quick_position_management, "get_bridge_status",
+        lambda profile_id: {
+            **original(profile_id), "positions_snapshot_present": False,
+        },
+    )
+    with pytest.raises(ValueError, match="complete MT5 broker position snapshot"):
+        quick_position_management.get_verified_quick_position_net_profit(
+            session["id"], "9001", estimated_exit_costs=0.2,
+        )
 
 
 def test_position_net_profit_is_not_verified_without_exit_cost_estimate(
@@ -343,6 +358,24 @@ def test_active_quick_session_manager_queues_one_close_through_existing_command_
     assert len(queued) == 1
     assert queued[0]["position_identifier"] == "9001"
     assert queued[0]["action"] == "CLOSE"
+
+
+def test_active_quick_session_manager_requires_explicit_positions_snapshot(
+    position_state_db, monkeypatch,
+):
+    session = _position_session()
+    original = quick_position_management.get_bridge_status
+    monkeypatch.setattr(
+        quick_position_management, "get_bridge_status",
+        lambda profile_id: {
+            **original(profile_id), "positions_snapshot_present": False,
+        },
+    )
+    result = quick_position_management.process_quick_session_position_exits(
+        session["id"], opportunity=None,
+    )
+    assert result["status"] == "blocked"
+    assert "complete MT5 broker snapshot" in result["error"]
 
 
 def test_active_quick_session_manager_blocks_exit_without_cost_estimate_samples(
