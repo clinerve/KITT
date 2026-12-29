@@ -287,15 +287,11 @@
             const currency = escapeHTML(bridge.account_currency || "—");
             const positions = Array.isArray(bridge.positions) ? bridge.positions : [];
             const status = bridge.connected === true && bridge.authenticated === true ? "AUTHENTICATED" : "OFFLINE / STALE";
-            let quickPermission = { armed: false }, longPermission = { armed: false };
+            let longPermission = { armed: false };
             if (realLive) {
                 try {
-                    const permissions = await Promise.all([
-                        api(liveProfilePath("quick-execution/permission"), { noCache: true }),
-                        api(liveProfilePath("long-execution/permission"), { noCache: true })
-                    ]);
-                    quickPermission = permissions[0] || quickPermission;
-                    longPermission = permissions[1]?.permission || longPermission;
+                    const permission = await api(liveProfilePath("long-execution/permission"), { noCache: true });
+                    longPermission = permission?.permission || longPermission;
                 } catch (_) {}
             }
             return `
@@ -306,7 +302,7 @@
                     <div><span>Free margin</span><strong>${currency} ${bridge.free_margin == null ? "—" : Number(bridge.free_margin).toFixed(2)}</strong></div>
                     <div><span>Used margin</span><strong>${currency} ${bridge.used_margin == null ? "—" : Number(bridge.used_margin).toFixed(2)}</strong></div>
                     <div><span>Open MT5 positions</span><strong>${positions.length}</strong></div>
-                    <div><span>${realLive ? "REAL Quick permission" : "EA DEMO entry gate"}</span><strong>${realLive ? (quickPermission.armed ? "ARMED" : "NOT ARMED") : bridge.demo_entry_armed === true ? "ARMED" : "DISARMED"}</strong></div>
+                    <div><span>Unified broker Quick entry switch</span><strong>${bridge.broker_entry_armed === true ? "ARMED" : "DISARMED"}</strong></div>
                     ${realLive ? `<div><span>REAL Long permission</span><strong>${longPermission.armed ? "ARMED" : "NOT ARMED"}</strong></div>` : ""}
                 </div>
                 <div class="kitt-zone-card">
@@ -537,11 +533,11 @@
                     <div class="kitt-quick-runtime">
                         <strong>Broker Quick execution monitor</strong>
                         <p>Entry gate: ${activeResult.entry_gate_ready === true ? "READY" : "BLOCKED"} · Position-management terminal: ${activeResult.terminal_ready === true ? "READY" : "NOT READY"}</p>
-                        <p>Demo entry switch: ${quickRuntimeSession ? (quickRuntimeSession.demo_entry_armed === true ? "ARMED" : "NOT ARMED") : (activeResult.demo_entry_armed === true ? "ARMED" : "NOT REPORTED")}</p>
+                        <p>Unified broker entry switch: ${quickRuntimeSession ? (quickRuntimeSession.broker_entry_armed === true ? "ARMED" : "NOT ARMED") : (activeResult.broker_entry_armed === true ? "ARMED" : "NOT REPORTED")}</p>
                         <p>Execution blocker: ${escapeHTML(quickExecutionBlocker || "None")}</p>
                         ${quickExecutionBlockers.length ? `<ul>${quickExecutionBlockers.map(item => `<li>${escapeHTML(item)}</li>`).join("")}</ul>` : ""}
                         <p>Scanner: ${escapeHTML(quickScanSummary)}</p>
-                        <p>Position manager: ${escapeHTML(positionExitManagement?.status || "WAITING")} · Positions checked: ${Number(positionExitManagement?.positions_considered || 0)} · Close requests: ${positionCloseCommands.length} · DEMO accounts only · REAL management OFF</p>
+                        <p>Position manager: ${escapeHTML(positionExitManagement?.status || "WAITING")} · Positions checked: ${Number(positionExitManagement?.positions_considered || 0)} · Close requests: ${positionCloseCommands.length} · shared by broker DEMO and REAL accounts</p>
                         ${positionExitDecisions.length ? `<ul>${positionExitDecisions.slice(0, 5).map(item => `<li>${escapeHTML(item.symbol || "Position")} ${escapeHTML(item.direction || "")} · ${escapeHTML(item.decision || "UNKNOWN")} ${escapeHTML(item.reason || "")} · net USD ${Number(item.net_profit || 0).toFixed(2)} · ${escapeHTML(item.execution_status || "not queued")}</li>`).join("")}</ul>` : ""}
                         ${positionExitBlockers.length ? `<ul>${positionExitBlockers.slice(0, 5).map(item => `<li>Position ${escapeHTML(item.position_identifier || "")}: ${escapeHTML(item.reason || "management blocked")}</li>`).join("")}</ul>` : ""}
                         ${positionExitManagement?.error ? `<p class="kitt-small-note">${escapeHTML(positionExitManagement.error)}</p>` : ""}
@@ -563,28 +559,8 @@
                 ? `<option value="VIRTUAL_DEMO" selected>Internal KITT paper account</option>`
                 : `<option value="" disabled selected>Create an internal Demo account first</option>`;
         }
-        const realAccountReady = brokerReady && bridgeMode === "REAL";
-        let livePermission = { armed: false, configured_armed: false };
-        if (realAccountReady) {
-            try {
-                livePermission = await api(liveProfilePath("quick-execution/permission"), { noCache: true });
-            } catch (_) {}
-        }
-        const liveArmPanel = realAccountReady && !livePermission.configured_armed ? `
-            <div class="kitt-zone-card">
-                <h3>REAL account — Quick entry permission</h3>
-                <p>REAL mode is supported in this KITT Live workspace. New Quick entries require the EA REAL Quick switch and explicit account-bound permission.</p>
-                <p class="kitt-small-note">EA REAL Quick switch: ${bridge?.live_entry_capable === true ? "CAPABLE" : "OFF — enable EnableLiveOrderExecution in the EA"}.</p>
-                <label>Risk per position (%) <input id="kittLiveQuickRisk" type="number" min="0.01" max="0.25" step="0.01" value="0.25"></label>
-                <label><input id="kittLiveQuickConfirm" type="checkbox"> I explicitly authorize Quick entries on this verified REAL account.</label>
-                <button id="kittArmLiveQuick" type="button" ${bridge?.live_entry_capable === true ? "" : "disabled"}>Arm REAL Quick entries</button>
-            </div>` : "";
-        const liveDisarmPanel = realAccountReady && livePermission.configured_armed ? `
-            <div class="kitt-zone-card">
-                <h3>REAL account — Quick entry permission</h3>
-                <p>Quick permission is configured for this exact broker account. Effective entry readiness also requires the EA REAL Quick switch.</p>
-                <button id="kittLiveQuickDisarm" type="button">Disarm new REAL Quick entries</button>
-            </div>` : "";
+        const liveArmPanel = "";
+        const liveDisarmPanel = "";
         const accountVisible = environment === "LIVE" ? brokerIdentityVerified : virtualAvailable;
         const brokerUnavailable = environment === "LIVE" && !brokerAvailable ? `
             <div class="kitt-zone-card">
@@ -610,7 +586,7 @@
                 <div class="kitt-quick-account-state">
                     <strong>${environment === "LIVE" ? `KITT LIVE · MT5 ${bridgeMode}` : "KITT DEMO · VIRTUAL ACCOUNT"}</strong>
                     <span>${accountVisible ? `${escapeHTML(binding.broker)} · ${escapeHTML(binding.account_id)} · ${escapeHTML(bridge.server)}` : environment === "LIVE" ? "No verified MT5 account" : virtualAvailable ? "Internal paper account available" : "Create an internal Demo account or pair an MT5 Demo account."}</span>
-                    ${environment === "LIVE" ? (bridgeMode === "DEMO" ? `<span>EA DEMO entry switch: ${bridge?.demo_entry_armed === true ? "ARMED" : "DISARMED — new entries blocked"}</span>` : `<span>EA REAL Quick switch: ${bridge?.live_entry_capable === true ? "ON" : "OFF"}</span><span>REAL Quick permission: ${livePermission.armed ? "ARMED" : "NOT ARMED — new entries blocked"}</span>`) : ""}
+                    ${environment === "LIVE" ? `<span>Unified broker Quick entry switch: ${bridge?.broker_entry_armed === true ? "ARMED" : "DISARMED"}</span>` : ""}
                 </div>
                 ${sourceSelect}
                 <form id="kittQuickSessionForm">
@@ -631,7 +607,7 @@
             ${liveArmPanel}
             ${liveDisarmPanel}
             ${sessionPanel}
-            <div class="kitt-quick-safety-note"><strong>${environment === "LIVE" ? `KITT LIVE · MT5 ${bridgeMode} EXECUTION` : "KITT DEMO · VIRTUAL EXECUTION"}</strong> KITT Live entries require a fresh authenticated MT5 heartbeat, the matching EA account-mode switch, approved KITT signals, broker-calculated volume, session ownership and account-wide risk checks. REAL Quick entries additionally require explicit account-bound permission. KITT Demo never submits MT5 orders.</div>
+            <div class="kitt-quick-safety-note"><strong>${environment === "LIVE" ? `KITT LIVE · MT5 ${bridgeMode} EXECUTION` : "KITT DEMO · VIRTUAL EXECUTION"}</strong> KITT Live uses the same broker entry and position-management implementation for MT5 DEMO and REAL accounts. MT5 reports the connected account mode; the unified EA entry switch and KITT execution/risk checks govern new orders. KITT internal DEMO remains virtual.</div>
         `;
     }
 
@@ -1042,15 +1018,11 @@ async function historyView() {
             const currency = escapeHTML(bridge.account_currency || "—");
             const realLive = selectedMode === "live" && String(bridge?.account_trade_mode || "").toUpperCase() === "REAL";
             const positions = Array.isArray(bridge.positions) ? bridge.positions : [];
-            let quickPermission = { armed: false }, longPermission = { armed: false };
+            let longPermission = { armed: false };
             if (realLive) {
                 try {
-                    const permissions = await Promise.all([
-                        api(liveProfilePath("quick-execution/permission"), { noCache: true }),
-                        api(liveProfilePath("long-execution/permission"), { noCache: true })
-                    ]);
-                    quickPermission = permissions[0] || quickPermission;
-                    longPermission = permissions[1]?.permission || longPermission;
+                    const permission = await api(liveProfilePath("long-execution/permission"), { noCache: true });
+                    longPermission = permission?.permission || longPermission;
                 } catch (_) {}
             }
             return `
@@ -1063,10 +1035,8 @@ async function historyView() {
                     <div class="kitt-risk-row"><span>Used margin</span><strong>${bridge.used_margin == null ? "—" : currency + " " + Number(bridge.used_margin).toFixed(2)}</strong></div>
                     <div class="kitt-risk-row"><span>Open positions</span><strong>${positions.length}</strong></div>
                     <div class="kitt-risk-row"><span>MT5 heartbeat</span><strong>${bridge.heartbeat_age_seconds == null ? "Unavailable" : Number(bridge.heartbeat_age_seconds).toFixed(1) + " s"}</strong></div>
-                    ${realLive ? `
-                        <div class="kitt-risk-row"><span>Quick new-entry permission</span><strong>${quickPermission.armed ? "ARMED" : "NOT ARMED"}</strong></div>
-                        <div class="kitt-risk-row"><span>Long new-entry permission</span><strong>${longPermission.armed ? "ARMED" : "NOT ARMED"}</strong></div>
-                    ` : `<div class="kitt-risk-row"><span>New order permission</span><strong>${bridge.demo_entry_armed === true ? "EA SWITCH ARMED · SERVER GATES APPLY" : "BLOCKED · EA SWITCH DISARMED"}</strong></div>`}
+                    <div class="kitt-risk-row"><span>Unified broker Quick entry switch</span><strong>${bridge.broker_entry_armed === true ? "ARMED" : "DISARMED"}</strong></div>
+                    ${realLive ? `<div class="kitt-risk-row"><span>Long new-entry permission</span><strong>${longPermission.armed ? "ARMED" : "NOT ARMED"}</strong></div>` : ""}
                     <p class="kitt-small-note">Exposure is displayed from the authenticated MT5 snapshot. If the terminal is stale, disconnected or incomplete, values must not be used to authorize new entries.</p>
                 </div>
             `;
@@ -1327,45 +1297,6 @@ async function historyView() {
             quickSource.addEventListener("change", () => {
                 state.quickSource = quickSource.value;
                 renderTab();
-            });
-        }
-
-        const armLiveQuick = $("kittArmLiveQuick");
-        if (armLiveQuick) {
-            armLiveQuick.addEventListener("click", async () => {
-                const confirmed = $("kittLiveQuickConfirm")?.checked === true;
-                const risk = Number($("kittLiveQuickRisk")?.value || 0.10);
-                if (!confirmed) {
-                    showMessage("Confirm the real-money risk acknowledgement before arming Live Quick Trading.", true);
-                    return;
-                }
-                armLiveQuick.disabled = true;
-                try {
-                    await api(liveProfilePath("quick-execution/permission"), {
-                        method: "PUT",
-                        body: JSON.stringify({ confirm_live_risk: true, risk_percent: risk })
-                    });
-                    showMessage("REAL Quick permission armed for this exact MT5 account. The EA REAL Quick switch must remain enabled.");
-                    await renderTab();
-                } catch (error) {
-                    showMessage(error.message, true);
-                    armLiveQuick.disabled = false;
-                }
-            });
-        }
-
-        const disarmLiveQuick = $("kittLiveQuickDisarm");
-        if (disarmLiveQuick) {
-            disarmLiveQuick.addEventListener("click", async () => {
-                disarmLiveQuick.disabled = true;
-                try {
-                    await api(liveProfilePath("quick-execution/permission"), { method: "DELETE" });
-                    showMessage("New Live entries disarmed. Existing Quick positions remain eligible for protective management.");
-                    await renderTab();
-                } catch (error) {
-                    showMessage(error.message, true);
-                    disarmLiveQuick.disabled = false;
-                }
             });
         }
 
