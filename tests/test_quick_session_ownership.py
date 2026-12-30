@@ -436,6 +436,10 @@ def _sizing_bridge(positions=None):
         "connected": True,
         "authenticated": True,
         "account_snapshot_usable": True,
+        "positions_snapshot_present": True,
+        "positions_truncated": False,
+        "heartbeat_age_seconds": 1.0,
+        "account_trade_mode": "DEMO",
         "trading_allowed": True,
         "account_currency": "USD",
         "equity": 10000.0,
@@ -477,6 +481,9 @@ def _sizing_dependencies(monkeypatch, bridge):
         },
     )
     monkeypatch.setattr(ownership, "get_bridge_status", lambda profile_id: bridge)
+    monkeypatch.setattr(ownership, "get_profile_broker", lambda profile_id: {
+        "broker": "HEADWAY", "account_id": "6475712", "server_name": "Headway-Demo",
+    })
     monkeypatch.setattr(
         ownership, "identify_session_positions",
         lambda session_id, snapshot: {
@@ -487,6 +494,29 @@ def _sizing_dependencies(monkeypatch, bridge):
             ),
         },
     )
+
+
+@pytest.mark.parametrize(
+    "overrides",
+    [
+        {"positions_snapshot_present": False},
+        {"positions_snapshot_present": None},
+        {"positions_truncated": True},
+        {"heartbeat_age_seconds": 21.0},
+        {"account_trade_mode": "UNKNOWN"},
+        {"trading_allowed": False},
+    ],
+)
+def test_quick_session_sizing_preflight_requires_fresh_complete_authorized_snapshot(
+    monkeypatch, overrides,
+):
+    bridge = {**_sizing_bridge(), **overrides}
+    _sizing_dependencies(monkeypatch, bridge)
+    with pytest.raises(ValueError):
+        ownership.calculate_quick_session_sizing_preflight(
+            "session-1", symbol="EURUSD", direction="BUY",
+            stop_loss=1.09910, risk_budget_percent=1.0,
+        )
 
 
 def test_quick_session_sizing_preflight_uses_broker_metadata_and_no_execution(monkeypatch):
