@@ -226,6 +226,7 @@ def _pnl_dependencies(monkeypatch, *, status="RUNNING", bridge=None, history=Non
         "connected": True,
         "authenticated": True,
         "account_snapshot_usable": True,
+        "positions_snapshot_present": True,
         "positions_truncated": False,
         "account_currency": "USD",
     }
@@ -596,7 +597,7 @@ def test_process_quick_broker_session_queues_closure_only_for_owned_demo_positio
         "session":session,"owned_position_count":1,"net_session_pnl":15.0,
     })
     monkeypatch.setattr(ownership,"get_quick_session_ownership",lambda session_id:ownership_record)
-    monkeypatch.setattr(ownership,"get_bridge_status",lambda profile_id:{"positions":owned})
+    monkeypatch.setattr(ownership,"get_bridge_status",lambda profile_id:{"positions":owned,"positions_snapshot_present":True,"positions_truncated":False})
     monkeypatch.setattr(ownership,"identify_session_positions",lambda session_id,bridge:{
         "owned_positions":owned,"owned_position_count":1,
     })
@@ -632,7 +633,7 @@ def test_closing_quick_session_still_queues_owned_closes_when_deal_history_is_in
         lambda session_id: (_ for _ in ()).throw(ValueError("Broker deal history is truncated.")),
     )
     monkeypatch.setattr(ownership, "get_quick_session_ownership", lambda session_id: ownership_record)
-    monkeypatch.setattr(ownership, "get_bridge_status", lambda profile_id: {"positions": owned})
+    monkeypatch.setattr(ownership, "get_bridge_status", lambda profile_id: {"positions": owned,"positions_snapshot_present":True,"positions_truncated":False})
     monkeypatch.setattr(ownership, "identify_session_positions", lambda session_id, bridge: {
         "owned_positions": owned, "owned_position_count": 1,
     })
@@ -671,7 +672,7 @@ def test_expired_quick_session_deadline_closes_even_when_pnl_reconciliation_fail
         lambda session_id: deadline_calls.append(session_id) or closing,
     )
     monkeypatch.setattr(ownership, "get_quick_session_ownership", lambda session_id: ownership_record)
-    monkeypatch.setattr(ownership, "get_bridge_status", lambda profile_id: {"positions": []})
+    monkeypatch.setattr(ownership, "get_bridge_status", lambda profile_id: {"positions": [],"positions_snapshot_present":True,"positions_truncated":False})
     monkeypatch.setattr(ownership, "identify_session_positions", lambda session_id, bridge: {
         "owned_positions": [], "owned_position_count": 0,
     })
@@ -700,7 +701,7 @@ def test_process_quick_broker_session_completes_only_after_broker_reports_flat(m
     monkeypatch.setattr(ownership,"get_quick_session_ownership",lambda session_id:{
         "profile_id":"default","magic_number":12345,"comment_tag":"KQSESSION01",
     })
-    monkeypatch.setattr(ownership,"get_bridge_status",lambda profile_id:{"positions":[]})
+    monkeypatch.setattr(ownership,"get_bridge_status",lambda profile_id:{"positions":[],"positions_snapshot_present":True,"positions_truncated":False})
     monkeypatch.setattr(ownership,"identify_session_positions",lambda session_id,bridge:{
         "owned_positions":[],"owned_position_count":0,
     })
@@ -714,6 +715,12 @@ def test_process_quick_broker_session_completes_only_after_broker_reports_flat(m
     assert result["order_submission_enabled"] is False
 
 
+
+
+def test_quick_pnl_reconciliation_requires_explicit_position_snapshot(monkeypatch):
+    _pnl_dependencies(monkeypatch, bridge={"positions_snapshot_present": False})
+    with pytest.raises(ValueError, match="complete authenticated broker position snapshot"):
+        ownership.reconcile_quick_session_pnl("session-1")
 
 
 def test_quick_pnl_reconciliation_refuses_incomplete_position_snapshot(monkeypatch):
