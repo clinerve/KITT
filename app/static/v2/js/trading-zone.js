@@ -685,7 +685,7 @@
                 riskLimits = riskResult.risk_limits || riskLimits;
             } catch (_) {}
         }
-        if (brokerDemo || realLive) {
+        if (brokerWorkspace) {
             return `
                 <div class="kitt-zone-card">
                     <h3>KITT Live Long Trading</h3>
