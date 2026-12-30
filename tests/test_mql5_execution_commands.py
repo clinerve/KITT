@@ -83,7 +83,7 @@ def demo_account(monkeypatch):
         lambda profile_id: {
             "connected": True, "authenticated": True, "trading_allowed": True,
             "account_snapshot_usable": True, "positions_truncated": False,
-            "positions_snapshot_present": True, "positions": [],
+            "positions_snapshot_present": True, "heartbeat_age_seconds": 1.0, "positions": [],
             "deal_history_truncated": False,
             "deal_history_audit_truncated": False,
             "deal_history_audit_lookback_hours": 2160,
