@@ -1,8 +1,9 @@
 KITT LIVE — STARTUP GUIDE
 =========================
 
-This guide starts the KITT Live workspace from the dedicated worktree.
-Do not use the original Documents\KITT folder for this workspace.
+This guide starts the KITT Live workspace from the active, verified KITT worktree.
+Run the commands from that worktree's repository root; do not assume another
+branch's working directory is interchangeable.
 
 1. BEFORE STARTING
 ------------------
@@ -21,7 +22,10 @@ Do not use the original Documents\KITT folder for this workspace.
 -------------
 Open PowerShell and run:
 
-$Repo = "$env:USERPROFILE\Documents\KITT-live-workspace"
+$Repo = (Get-Location).Path
+if (-not (Test-Path (Join-Path $Repo "bridge_agent\start-kitt-local.ps1"))) {
+    throw "Run this command from the root of the active KITT worktree."
+}
 $Terminal = "C:\Program Files\MetaTrader 5\terminal64.exe"
 & "$Repo\bridge_agent\start-kitt-local.ps1" -ApiPort 8000 -SignerPort 8765 -ProfileId default -TerminalPath $Terminal
 
