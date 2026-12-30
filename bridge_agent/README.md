@@ -11,9 +11,9 @@
    - `http://127.0.0.1:8000` (KITT API)
    - `http://127.0.0.1:8765` (local signer)
 5. Compile and attach `KITT_Telemetry_Bridge.mq5`. Inputs no longer ask for a shared secret, broker code, account login, or server name; these are discovered from the connected MT5 terminal.
-6. Keep all three execution switches disabled for the first telemetry test.
+6. Keep the unified `EnableBrokerOrderExecution` switch OFF for telemetry and validation. Legacy mode-specific switches do not authorize entries.
 
-The signer binds only to `127.0.0.1:8765`, independently reads the active account through the MetaTrader5 Python package, recognizes Headway/Exness, verifies heartbeat identity, and refuses to sign execution requests unless the active MT5 account is Demo. The EA obtains the HMAC signature from the signer and sends the signed request to the KITT API (normally `http://127.0.0.1:8000`).
+The signer binds only to `127.0.0.1:8765`, independently reads the active account through the MetaTrader5 Python package, recognizes Headway/Exness, verifies broker/account/server/terminal identity and signs allowlisted execution requests for MT5 DEMO or REAL accounts. Contest and unknown account modes are rejected. KITT has one broker-connected LIVE workspace; MT5-reported DEMO/REAL mode does not create separate workspaces or execution paths. The EA obtains the HMAC signature from the signer and sends the signed request to the KITT API (normally `http://127.0.0.1:8000`).
 
 Run signer unit tests with:
 `\.venv\Scripts\python.exe -m unittest discover -s bridge_agent\python -p test_local_signer.py -v`
@@ -29,7 +29,7 @@ From the KITT repository root, run:
 
 The launcher checks the active MT5 terminal through the repository virtual environment, reuses a healthy KITT API already listening on loopback, starts the API only when it is absent, and starts the local signer only when it is absent. It does not terminate unknown processes or expose either service beyond localhost. Logs are written to `logs\local-bridge`.
 
-Run this launcher after signing in to Windows/MT5. Attach the EA to one EURUSD or XAUUSD chart once and save the MT5 profile/template; MT5 can then restore the chart and EA on subsequent terminal starts. The launcher cannot silently attach an EA to a chart because the MetaTrader5 Python API does not provide a supported chart-EA attachment operation. All EA broker-order switches must remain disabled during telemetry validation.
+Run this launcher after signing in to Windows/MT5. Attach the EA to one EURUSD or XAUUSD chart once and save the MT5 profile/template; MT5 can then restore the chart and EA on subsequent terminal starts. The launcher cannot silently attach an EA to a chart because the MetaTrader5 Python API does not provide a supported chart-EA attachment operation. The EA's unified `EnableBrokerOrderExecution` switch must remain OFF during telemetry validation.
 
 
 ## Market Director session telemetry
@@ -44,8 +44,8 @@ KITT keeps session state separate from quote, candle, account and position evide
 - `PRE_CLOSE` / `REOPENING`: conservative entry buffers.
 - `DISCONNECTED` / `UNKNOWN`: no trusted market-state claim; new entries fail closed.
 
-A recurring MT5 weekly session schedule is not a date-specific holiday calendar. KITT does not invent holiday certainty from a missing tick. If the broker does not provide a trustworthy session snapshot, the state is UNKNOWN and new entries remain blocked. Broker entry delivery is Demo-only at this stage; REAL, CONTEST and UNKNOWN account modes fail closed while the Real path remains a placeholder. Fresh quotes, account/position reconciliation, current account-bound M1 candles and fresh per-profile recovery evidence are required before Quick or Long entry delivery resumes.
+A recurring MT5 weekly session schedule is not a date-specific holiday calendar. KITT does not invent holiday certainty from a missing tick. If the broker does not provide a trustworthy session snapshot, the state is UNKNOWN and new entries remain blocked. Broker entry delivery uses the same authenticated execution path for MT5 DEMO and REAL accounts. CONTEST and UNKNOWN account modes fail closed. Account mode is telemetry, not a workspace or separate permission path. Fresh quotes, account/position reconciliation, current account-bound M1 candles and fresh recovery evidence are required before Quick or Long entry delivery resumes.
 
 Closed-session quote/candle silence is normal: it is not recorded as a feed failure merely because no new tick or candle arrived. Existing broker positions remain tracked and owned; disconnection or missing telemetry is never treated as proof that a position closed.
 
-After updating the EA, compile the current `KITT_Telemetry_Bridge.mq5` in MetaEditor and replace the installed EA files in the MT5 Experts\KITT folder. Keep all three execution switches OFF. The EA's local compile is a required verification step because GitHub CI cannot compile MetaTrader MQL5 binaries.
+After updating the EA, compile the current `KITT_Telemetry_Bridge.mq5` in MetaEditor and replace the installed EA files in the MT5 Experts\KITT folder. Keep the unified `EnableBrokerOrderExecution` switch OFF. The EA's local compile is a required verification step because GitHub CI cannot compile MetaTrader MQL5 binaries.
