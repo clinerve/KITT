@@ -617,6 +617,79 @@ def test_process_quick_broker_session_queues_closure_only_for_owned_demo_positio
     assert result["order_submission_enabled"] is False
 
 
+def test_closing_quick_session_still_queues_owned_closes_when_deal_history_is_incomplete(monkeypatch):
+    session = {"id": "session-1", "status": "CLOSING", "execution_mode": "BROKER_EXECUTION"}
+    ownership_record = {
+        "profile_id": "default", "magic_number": 12345, "comment_tag": "KQSESSION01",
+    }
+    owned = [{
+        "ticket": "1001", "volume": 0.10, "symbol": "XAUUSD",
+        "magic": 12345, "comment": "KQSESSION01",
+    }]
+    monkeypatch.setattr(ownership, "get_quick_session", lambda session_id: session)
+    monkeypatch.setattr(
+        ownership, "reconcile_quick_session_pnl",
+        lambda session_id: (_ for _ in ()).throw(ValueError("Broker deal history is truncated.")),
+    )
+    monkeypatch.setattr(ownership, "get_quick_session_ownership", lambda session_id: ownership_record)
+    monkeypatch.setattr(ownership, "get_bridge_status", lambda profile_id: {"positions": owned})
+    monkeypatch.setattr(ownership, "identify_session_positions", lambda session_id, bridge: {
+        "owned_positions": owned, "owned_position_count": 1,
+    })
+    monkeypatch.setattr(ownership, "BROKER_COMMANDS_ENABLED", True)
+    queued = []
+    monkeypatch.setattr(
+        ownership, "queue_demo_position_management",
+        lambda *args, **kwargs: queued.append(kwargs) or {"command_id": "close-1", "state": "QUEUED"},
+    )
+
+    result = ownership.process_quick_broker_session("session-1")
+
+    assert result["status"] == "closing_commands_queued"
+    assert result["reconciliation"]["status"] == "blocked"
+    assert "truncated" in result["reconciliation_error"]
+    assert len(queued) == 1
+    assert queued[0]["action"] == "CLOSE"
+    assert queued[0]["position_ticket"] == "1001"
+    assert result["order_submission_enabled"] is False
+
+
+def test_expired_quick_session_deadline_closes_even_when_pnl_reconciliation_fails(monkeypatch):
+    session = {"id": "session-1", "status": "RUNNING", "execution_mode": "BROKER_EXECUTION"}
+    closing = {**session, "status": "CLOSING", "close_reason": "MAXIMUM_DURATION_REACHED"}
+    ownership_record = {
+        "profile_id": "default", "magic_number": 12345, "comment_tag": "KQSESSION01",
+    }
+    monkeypatch.setattr(ownership, "get_quick_session", lambda session_id: session)
+    monkeypatch.setattr(
+        ownership, "reconcile_quick_session_pnl",
+        lambda session_id: (_ for _ in ()).throw(ValueError("Broker deal history is truncated.")),
+    )
+    deadline_calls = []
+    monkeypatch.setattr(
+        ownership, "request_quick_session_close_if_deadline",
+        lambda session_id: deadline_calls.append(session_id) or closing,
+    )
+    monkeypatch.setattr(ownership, "get_quick_session_ownership", lambda session_id: ownership_record)
+    monkeypatch.setattr(ownership, "get_bridge_status", lambda profile_id: {"positions": []})
+    monkeypatch.setattr(ownership, "identify_session_positions", lambda session_id, bridge: {
+        "owned_positions": [], "owned_position_count": 0,
+    })
+    monkeypatch.setattr(
+        ownership, "confirm_quick_session_closure",
+        lambda session_id: (_ for _ in ()).throw(AssertionError("Must not complete with unverified final P/L.")),
+    )
+
+    result = ownership.process_quick_broker_session("session-1")
+
+    assert deadline_calls == ["session-1"]
+    assert result["status"] == "closing_reconciliation_pending"
+    assert result["session"]["status"] == "CLOSING"
+    assert result["owned_positions_remaining"] == 0
+    assert result["all_session_positions_closed"] is True
+    assert result["order_submission_enabled"] is False
+
+
 def test_process_quick_broker_session_completes_only_after_broker_reports_flat(monkeypatch):
     session = {"id":"session-1","status":"CLOSING","execution_mode":"BROKER_EXECUTION"}
     completed={"id":"session-1","status":"COMPLETED"}
