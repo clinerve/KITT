@@ -47,10 +47,16 @@ def _now() -> datetime:
 
 
 def _execution_terminal(profile_id: str, binding: dict[str, Any], bridge: dict[str, Any]) -> bool:
-    """Use one broker-entry permission for the single MT5-connected LIVE workspace."""
+    """Use one fresh, complete broker-entry permission for MT5 DEMO and REAL."""
+    heartbeat_age = bridge.get("heartbeat_age_seconds")
     return (
         _position_management_terminal(profile_id, binding, bridge)
         and bridge.get("broker_entry_armed") is True
+        and _complete_position_snapshot(bridge)
+        and not isinstance(heartbeat_age, bool)
+        and isinstance(heartbeat_age, (int, float))
+        and math.isfinite(float(heartbeat_age))
+        and float(heartbeat_age) <= 20.0
     )
 
 
