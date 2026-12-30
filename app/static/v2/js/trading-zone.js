@@ -66,8 +66,6 @@
         const selectedMode = document.querySelector(".mode-button.selected")?.dataset.mode || "demo";
         const brokerWorkspace = selectedMode === "live";
         const initialAccountMode = String(state.bridge?.account_trade_mode || "UNKNOWN").toUpperCase();
-        const brokerDemo = brokerWorkspace && initialAccountMode === "DEMO";
-        const realLive = brokerWorkspace && initialAccountMode === "REAL";
         root.innerHTML = `
             <header class="kitt-zone-header">
                 <div>
@@ -586,7 +584,7 @@
                         <input name="profit_trailing_enabled" type="checkbox" value="true" ${session ? "disabled" : ""}>
                         Enable 30% per-position peak-profit protection
                     </label>
-                    <div class="kitt-quick-target-note">Optional and OFF by default. The setting is captured when this session starts. When enabled, KITT evaluates each position net-profit peak only with a fresh authenticated DEMO snapshot, complete deal history and verified remaining exit-cost estimate.</div>
+                    <div class="kitt-quick-target-note">Optional and OFF by default. The setting is captured when this session starts. When enabled, KITT evaluates each position net-profit peak only with a fresh authenticated broker snapshot (MT5 DEMO or REAL), complete deal history and a verified remaining exit-cost estimate.</div>
                     <button type="submit" ${session || !canStart ? "disabled" : ""}>${createLabel}</button>
                     <button type="button" id="kittQuickRefresh">Refresh session</button>
                 </form>
