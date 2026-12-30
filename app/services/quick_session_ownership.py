@@ -223,6 +223,7 @@ def reconcile_quick_session_pnl(session_id: str) -> dict[str, Any]:
         bridge.get("connected") is not True
         or bridge.get("authenticated") is not True
         or bridge.get("account_snapshot_usable") is not True
+        or bridge.get("positions_snapshot_present") is not True
         or bridge.get("positions_truncated") is not False
     ):
         raise ValueError("A complete authenticated broker position snapshot is required for Quick reconciliation.")
@@ -374,6 +375,11 @@ def process_quick_broker_session(session_id: str) -> dict[str, Any]:
         if ownership is None:
             raise ValueError("Quick Trading session has no persisted broker ownership identity.")
         bridge = get_bridge_status(ownership["profile_id"])
+        if (
+            bridge.get("positions_snapshot_present") is not True
+            or bridge.get("positions_truncated") is not False
+        ):
+            raise ValueError("A complete authenticated MT5 position snapshot is required to close a Quick session.")
         positions = identify_session_positions(session_id, bridge)["owned_positions"]
         for position in positions:
             if not BROKER_COMMANDS_ENABLED:
