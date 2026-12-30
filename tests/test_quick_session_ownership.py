@@ -691,6 +691,28 @@ def test_expired_quick_session_deadline_closes_even_when_pnl_reconciliation_fail
     assert result["order_submission_enabled"] is False
 
 
+def test_closing_quick_session_cannot_claim_flat_from_missing_position_snapshot(monkeypatch):
+    session = {"id": "session-1", "status": "CLOSING", "execution_mode": "BROKER_EXECUTION"}
+    monkeypatch.setattr(ownership, "get_quick_session", lambda session_id: session)
+    monkeypatch.setattr(
+        ownership, "reconcile_quick_session_pnl",
+        lambda session_id: (_ for _ in ()).throw(ValueError("Broker deal history is truncated.")),
+    )
+    monkeypatch.setattr(ownership, "get_quick_session_ownership", lambda session_id: {
+        "profile_id": "default", "magic_number": 12345, "comment_tag": "KQSESSION01",
+    })
+    monkeypatch.setattr(ownership, "get_bridge_status", lambda profile_id: {
+        "connected": True, "authenticated": True, "account_snapshot_usable": True,
+        "positions": [], "positions_snapshot_present": False, "positions_truncated": False,
+    })
+    monkeypatch.setattr(ownership, "identify_session_positions", lambda session_id, bridge: {
+        "owned_positions": [], "owned_position_count": 0,
+    })
+
+    with pytest.raises(ValueError, match="complete authenticated MT5 position snapshot"):
+        ownership.process_quick_broker_session("session-1")
+
+
 def test_process_quick_broker_session_completes_only_after_broker_reports_flat(monkeypatch):
     session = {"id":"session-1","status":"CLOSING","execution_mode":"BROKER_EXECUTION"}
     completed={"id":"session-1","status":"COMPLETED"}
