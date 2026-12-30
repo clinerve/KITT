@@ -265,7 +265,7 @@
                 ${paired && !bindingUnavailable ? `<div class="kitt-zone-actions"><button type="button" class="btn btn-secondary" data-kitt-release-account>Release this account for switching</button></div>
                     <p class="kitt-small-note">Release is permitted only after MT5 reports a fresh complete flat-position snapshot, Algo Trading is disabled and all execution commands are reconciled. A blocked release protects open positions and unresolved orders.</p>` : ""}
                 <p class="kitt-small-note">Automatic pairing completes when authenticated MT5 discovery matches the selected broker account and terminal. A different account or terminal is never substituted automatically; use the guarded release process above before switching.</p>
-                <p class="kitt-small-note">MT5 DEMO and REAL are account modes inside the same KITT Live workspace. REAL mode never auto-arms new entries; Quick and Long require their own explicit account-bound permissions.</p>
+                <p class="kitt-small-note">MT5 DEMO and REAL are account modes inside the same KITT Live workspace. Account mode is telemetry, not a separate workspace or permission path. New entries require the unified EA switch plus the relevant strategy, session, identity and risk checks.</p>
             </section>`;
     }
 
