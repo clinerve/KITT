@@ -376,7 +376,10 @@ def process_quick_broker_session(session_id: str) -> dict[str, Any]:
             raise ValueError("Quick Trading session has no persisted broker ownership identity.")
         bridge = get_bridge_status(ownership["profile_id"])
         if (
-            bridge.get("positions_snapshot_present") is not True
+            bridge.get("connected") is not True
+            or bridge.get("authenticated") is not True
+            or bridge.get("account_snapshot_usable") is not True
+            or bridge.get("positions_snapshot_present") is not True
             or bridge.get("positions_truncated") is not False
         ):
             raise ValueError("A complete authenticated MT5 position snapshot is required to close a Quick session.")
