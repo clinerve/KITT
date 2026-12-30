@@ -65,7 +65,6 @@
 
         const selectedMode = document.querySelector(".mode-button.selected")?.dataset.mode || "demo";
         const brokerWorkspace = selectedMode === "live";
-        const initialAccountMode = String(state.bridge?.account_trade_mode || "UNKNOWN").toUpperCase();
         root.innerHTML = `
             <header class="kitt-zone-header">
                 <div>
