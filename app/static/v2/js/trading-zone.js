@@ -602,8 +602,6 @@
     async function configurationView() {
         const mode = state.control?.mode || "MONITOR_ONLY";
         const selectedMode = document.querySelector(".mode-button.selected")?.dataset.mode || "demo";
-        let brokerDemo = false;
-        let realLive = false;
         const brokerWorkspace = selectedMode === "live";
         let activeSession = null;
         try {
@@ -649,8 +647,6 @@
                 ]);
                 binding = results[0].binding || null;
                 bridge = results[1].bridge || null;
-                brokerDemo = String(bridge?.account_trade_mode || "").toUpperCase() === "DEMO";
-                realLive = String(bridge?.account_trade_mode || "").toUpperCase() === "REAL";
                 ownership = results[2].ownership || null;
                 activation = results[3].activation || activation;
                 status = quickActive ? "BROKER QUICK SESSION ACTIVE"
