@@ -8,10 +8,10 @@ Do not use the original Documents\KITT folder for this workspace.
 ------------------
 - Open MetaTrader 5 and sign in to the account you want KITT to read.
 - Attach the KITT Telemetry Bridge EA to one XAUUSD M5 chart.
-- Keep the three EA capability switches enabled as configured:
-  EnableDemoOrderExecution = true
-  EnableLiveOrderExecution = true
-  EnableLiveLongExecution = true
+- Keep the unified broker-entry switch OFF during development and validation:
+  EnableBrokerOrderExecution = false
+- Legacy EnableDemoOrderExecution, EnableLiveOrderExecution and
+  EnableLiveLongExecution inputs do not authorize broker entries.
 - KITT reads the broker, account number, server and DEMO/REAL account mode
   from authenticated MT5 telemetry. DEMO/REAL are account attributes inside
   the single KITT Live workspace; they are not separate KITT workspaces.
@@ -78,10 +78,11 @@ passwords, HMAC secrets or other credentials.
 
 7. EXECUTION STATUS
 -------------------
-The EA capability switches are enabled. Actual broker entries still require
-a fresh signed MT5 heartbeat, matching account and terminal identity,
-the correct DEMO/REAL account-mode permission, explicit strategy ownership
-where required, valid quotes, protective SL/TP and all server-side risk checks.
+The unified EA broker-entry switch is OFF. Actual broker entries remain
+disabled until an operator explicitly enables that switch and the backend
+confirms a fresh signed MT5 heartbeat, matching account and terminal identity,
+explicit strategy/session ownership, valid quotes, protective SL/TP and all
+server-side risk checks. MT5 DEMO and REAL accounts share this same path.
 
 KITT startup is not permission to place a trade. Do not use a REAL account
 for execution until the system has passed validation and you explicitly
