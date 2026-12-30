@@ -19,7 +19,7 @@ from app.live.signal_delivery import _matching_terminal
 from app.services.quick_trading import (
     calculate_bridge_aware_volume, complete_quick_session,
     derive_broker_sizing_inputs, evaluate_quick_session, get_quick_session,
-    refresh_closing_quick_session_pnl,
+    refresh_closing_quick_session_pnl, request_quick_session_close_if_deadline,
 )
 
 MAX_MT5_MAGIC = 2_147_483_647
@@ -348,8 +348,26 @@ def process_quick_broker_session(session_id: str) -> dict[str, Any]:
         return {"session": session, "status": session["status"].lower(),
                 "close_commands": [], "order_submission_enabled": False}
 
-    reconciliation = reconcile_quick_session_pnl(session_id)
-    session = reconciliation["session"]
+    reconciliation_error: str | None = None
+    try:
+        reconciliation = reconcile_quick_session_pnl(session_id)
+        session = reconciliation["session"]
+    except Exception as error:
+        # Deal-history completeness is required to calculate session P/L, but
+        # it must not prevent an already-requested close or an expired session
+        # deadline from initiating account-bound position closure.
+        if session.get("status") == "RUNNING":
+            session = request_quick_session_close_if_deadline(session_id)
+            if session.get("status") != "CLOSING":
+                raise
+        elif session.get("status") != "CLOSING":
+            raise
+        reconciliation_error = str(error)[:240]
+        reconciliation = {
+            "status": "blocked",
+            "error": reconciliation_error,
+            "session": session,
+        }
     queued: list[dict[str, Any]] = []
     if session.get("status") == "CLOSING":
         ownership = get_quick_session_ownership(session_id)
@@ -371,6 +389,21 @@ def process_quick_broker_session(session_id: str) -> dict[str, Any]:
                 owner_comment=str(position.get("comment") or ""),
             ))
         if not positions:
+            if reconciliation_error is not None:
+                # The broker snapshot proves this session is flat, but final
+                # P/L remains unverified. Keep the session lock in CLOSING and
+                # retry reconciliation on the next cycle before completion.
+                return {
+                    "status": "closing_reconciliation_pending",
+                    "session": session,
+                    "reconciliation": reconciliation,
+                    "reconciliation_error": reconciliation_error,
+                    "close_commands": [],
+                    "owned_positions_remaining": 0,
+                    "all_session_positions_closed": True,
+                    "order_submission_enabled": False,
+                    "position_closure_enabled": bool(BROKER_COMMANDS_ENABLED),
+                }
             closure = confirm_quick_session_closure(session_id)
             return {
                 "status": "completed", "session": closure["session"],
@@ -385,6 +418,7 @@ def process_quick_broker_session(session_id: str) -> dict[str, Any]:
                 else "closing_waiting"
             ),
             "session": session, "reconciliation": reconciliation,
+            "reconciliation_error": reconciliation_error,
             "close_commands": queued, "owned_positions_remaining": len(positions),
             "all_session_positions_closed": False,
             "order_submission_enabled": False,
