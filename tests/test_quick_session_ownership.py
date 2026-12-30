@@ -743,7 +743,8 @@ def test_session_pnl_includes_close_deals_with_management_suffix(monkeypatch):
     bridge={
         "profile_id":"default","broker":"HEADWAY","account_id":"6475712","server":"Headway-Demo",
         "connected":True,"authenticated":True,"account_snapshot_usable":True,
-        "positions_truncated":False,"account_currency":"USD","positions":[],
+        "positions_snapshot_present":True,"positions_truncated":False,
+        "account_currency":"USD","positions":[],
     }
     deal={
         "ticket":"deal-1","position_id":"9001","magic":12345,
