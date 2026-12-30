@@ -690,6 +690,26 @@ def calculate_quick_session_sizing_preflight(
         raise ValueError("Quick Trading session has no persisted broker ownership identity.")
 
     bridge = get_bridge_status(ownership["profile_id"])
+    binding = get_profile_broker(ownership["profile_id"])
+    if not _position_management_terminal(ownership["profile_id"], binding, bridge):
+        raise ValueError(
+            "A fresh authenticated MT5 account with trading permission is required for Quick sizing."
+        )
+    heartbeat_age = bridge.get("heartbeat_age_seconds")
+    if (
+        isinstance(heartbeat_age, bool)
+        or not isinstance(heartbeat_age, (int, float))
+        or not math.isfinite(float(heartbeat_age))
+        or float(heartbeat_age) > 20.0
+    ):
+        raise ValueError("A fresh authenticated MT5 heartbeat is required for Quick sizing.")
+    if (
+        bridge.get("positions_snapshot_present") is not True
+        or bridge.get("positions_truncated") is not False
+    ):
+        raise ValueError(
+            "A complete, non-truncated broker position snapshot is required for Quick sizing."
+        )
     ownership_result = identify_session_positions(session_id, bridge)
     positions = bridge.get("positions")
     if not isinstance(positions, list):
