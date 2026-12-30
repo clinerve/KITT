@@ -171,6 +171,8 @@ def get_verified_quick_position_net_profit(
     fees = 0.0
     matched_deals = 0
     calibration_deals: list[dict[str, Any]] = []
+    # Closing-deal direction is opposite the original position direction.
+    exit_deal_direction = "SELL" if position.get("direction") == "BUY" else "BUY"
     seen_tickets: set[str] = set()
     for deal in deals:
         if not isinstance(deal, dict):
@@ -196,6 +198,20 @@ def get_verified_quick_position_net_profit(
                     raise ValueError("A broker deal ambiguously matches multiple Quick session ownership tags.")
                 matching_owner = candidate_owner
         if matching_owner is None:
+            # Once the authenticated 90-day broker audit is complete, other
+            # account trades are valid commission/fee calibration evidence for
+            # the same broker symbol and closing transaction side. They are
+            # never attributed to this Quick position's realised P/L.
+            if (
+                audit_complete
+                and deal.get("symbol") == position.get("symbol")
+                and deal.get("direction") == exit_deal_direction
+                and deal.get("entry") in {"OUT", "OUT_BY"}
+            ):
+                deal_time = deal.get("time_msc")
+                if isinstance(deal_time, bool) or not isinstance(deal_time, int) or deal_time <= 0:
+                    raise ValueError("Audited broker exit deal has an invalid timestamp.")
+                calibration_deals.append(deal)
             continue
 
         deal_time = deal.get("time_msc")
@@ -235,7 +251,6 @@ def get_verified_quick_position_net_profit(
         raise ValueError("No complete position-linked deal history is available for this open position.")
     # MT5 records a closing deal using the transaction side: SELL closes
     # a BUY position and BUY closes a SELL position.
-    exit_deal_direction = "SELL" if position.get("direction") == "BUY" else "BUY"
     exit_cost_rates: list[float] = []
     for deal in calibration_deals:
         if (
@@ -268,7 +283,7 @@ def get_verified_quick_position_net_profit(
         )
         estimated_exit_costs = median_rate * position_volume
         estimate_source = (
-            "MEDIAN_OF_THREE_OR_MORE_AUDITED_QUICK_EXIT_DEALS"
+            "MEDIAN_OF_THREE_OR_MORE_AUDITED_BROKER_EXIT_DEALS"
             if audit_complete and any(
                 deal.get("entry") in {"OUT", "OUT_BY"}
                 and deal.get("symbol") == position.get("symbol")
