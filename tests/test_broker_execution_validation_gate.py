@@ -50,6 +50,9 @@ def test_broker_entry_requires_authenticated_terminal_and_unified_ea_switch(monk
         "account_trade_mode": "DEMO",
         "server": "Headway-Demo",
         "account_snapshot_usable": True,
+        "positions_snapshot_present": True,
+        "positions_truncated": False,
+        "heartbeat_age_seconds": 1.0,
         "trading_allowed": True,
         "broker_entry_armed": True,
     }
@@ -57,6 +60,32 @@ def test_broker_entry_requires_authenticated_terminal_and_unified_ea_switch(monk
     assert execution_commands._execution_terminal(
         "default", binding, {**bridge, "broker_entry_armed": False}
     ) is False
+
+
+@pytest.mark.parametrize(
+    "overrides",
+    [
+        {"positions_snapshot_present": False},
+        {"positions_truncated": True},
+        {"heartbeat_age_seconds": 21.0},
+        {"heartbeat_age_seconds": None},
+    ],
+)
+def test_broker_entry_requires_fresh_complete_position_snapshot(monkeypatch, overrides):
+    monkeypatch.setattr(execution_commands, "_matching_terminal", lambda binding, bridge: True)
+    binding = {"broker": "HEADWAY", "account_id": "123", "server_name": "Headway-Demo"}
+    bridge = {
+        "account_trade_mode": "DEMO",
+        "server": "Headway-Demo",
+        "account_snapshot_usable": True,
+        "positions_snapshot_present": True,
+        "positions_truncated": False,
+        "heartbeat_age_seconds": 1.0,
+        "trading_allowed": True,
+        "broker_entry_armed": True,
+        **overrides,
+    }
+    assert execution_commands._execution_terminal("default", binding, bridge) is False
 
 
 def test_mt5_command_poll_validates_request_shape_before_account_access():
