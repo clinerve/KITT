@@ -33,19 +33,19 @@ def risk_db(tmp_path, monkeypatch):
     return path
 
 
-def test_long_risk_limits_allow_five_percent_and_reject_above(risk_db):
+def test_long_risk_limits_allow_half_percent_per_position_and_two_percent_total(risk_db):
     saved = ownership.set_long_trading_risk_limits(
-        "profile-a", risk_percent=5.0, max_positions=1, max_total_risk_percent=5.0
+        "profile-a", risk_percent=0.5, max_positions=3, max_total_risk_percent=2.0
     )
-    assert saved["risk_percent"] == pytest.approx(5.0)
-    assert saved["max_total_risk_percent"] == pytest.approx(5.0)
+    assert saved["risk_percent"] == pytest.approx(0.5)
+    assert saved["max_total_risk_percent"] == pytest.approx(2.0)
     with pytest.raises(ValueError, match="per-position risk"):
         ownership.set_long_trading_risk_limits(
-            "profile-a", risk_percent=5.01, max_positions=1, max_total_risk_percent=5.0
+            "profile-a", risk_percent=0.51, max_positions=3, max_total_risk_percent=2.0
         )
 
 
-def test_existing_risk_table_constraints_migrate_and_preserve_settings(tmp_path, monkeypatch):
+def test_five_percent_risk_table_migrates_down_and_preserves_settings(tmp_path, monkeypatch):
     path = tmp_path / "legacy-long-risk.db"
 
     @contextmanager
@@ -62,19 +62,21 @@ def test_existing_risk_table_constraints_migrate_and_preserve_settings(tmp_path,
         db.execute("""CREATE TABLE long_trading_risk_limits (
             profile_id TEXT NOT NULL, broker TEXT NOT NULL, broker_account_id TEXT NOT NULL,
             server_name TEXT NOT NULL,
-            risk_percent REAL NOT NULL DEFAULT 0.25 CHECK(risk_percent >= 0.01 AND risk_percent <= 0.50),
+            risk_percent REAL NOT NULL DEFAULT 0.25 CHECK(risk_percent >= 0.01 AND risk_percent <= 5.00),
             max_positions INTEGER NOT NULL DEFAULT 3 CHECK(max_positions BETWEEN 1 AND 10),
-            max_total_risk_percent REAL NOT NULL DEFAULT 1.00 CHECK(max_total_risk_percent >= 0.01 AND max_total_risk_percent <= 2.00),
+            max_total_risk_percent REAL NOT NULL DEFAULT 1.00 CHECK(max_total_risk_percent >= 0.01 AND max_total_risk_percent <= 5.00),
             updated_at TEXT NOT NULL,
             PRIMARY KEY(profile_id, broker, broker_account_id, server_name)
         )""")
         db.execute("INSERT INTO long_trading_risk_limits VALUES (?,?,?,?,?,?,?,?)",
-                   ("profile-a", "HEADWAY", "demo-100", "Headway-Demo", 0.25, 3, 1.0, "old"))
+                   ("profile-a", "HEADWAY", "demo-100", "Headway-Demo", 5.0, 4, 5.0, "old"))
 
     monkeypatch.setattr(ownership, "get_connection", connect)
     ownership.initialise_long_trading_schema()
     with connect() as db:
         row = db.execute("SELECT * FROM long_trading_risk_limits WHERE profile_id='profile-a'").fetchone()
-        assert row["risk_percent"] == pytest.approx(0.25)
-        assert row["max_total_risk_percent"] == pytest.approx(1.0)
-        db.execute("UPDATE long_trading_risk_limits SET risk_percent=5.0,max_total_risk_percent=5.0")
+        assert row["risk_percent"] == pytest.approx(0.5)
+        assert row["max_total_risk_percent"] == pytest.approx(2.0)
+        assert row["max_positions"] == 4
+        assert row["updated_at"] == "old"
+        db.execute("UPDATE long_trading_risk_limits SET risk_percent=0.5,max_total_risk_percent=2.0")
