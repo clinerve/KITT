@@ -278,9 +278,9 @@ class LongActivationRequest(BaseModel):
 
 class LongRiskLimitsRequest(BaseModel):
     model_config = ConfigDict(extra="forbid")
-    risk_percent: float = Field(ge=0.01, le=5.00, allow_inf_nan=False)
+    risk_percent: float = Field(ge=0.01, le=0.50, allow_inf_nan=False)
     max_positions: int = Field(ge=1, le=10)
-    max_total_risk_percent: float = Field(default=1.0, ge=0.01, le=5.0, allow_inf_nan=False)
+    max_total_risk_percent: float = Field(default=1.0, ge=0.01, le=2.0, allow_inf_nan=False)
 
 
 class ExecutionCommandPollRequest(BaseModel):
