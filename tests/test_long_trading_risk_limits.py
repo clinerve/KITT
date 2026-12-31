@@ -44,6 +44,11 @@ def test_long_risk_limits_allow_half_percent_per_position_and_two_percent_total(
             "profile-a", risk_percent=0.51, max_positions=3, max_total_risk_percent=2.0
         )
 
+    with pytest.raises(ValueError, match="total risk"):
+        ownership.set_long_trading_risk_limits(
+            "profile-a", risk_percent=0.25, max_positions=3, max_total_risk_percent=2.01
+        )
+
 
 def test_five_percent_risk_table_migrates_down_and_preserves_settings(tmp_path, monkeypatch):
     path = tmp_path / "legacy-long-risk.db"
