@@ -18,7 +18,7 @@ from app.live.signal_delivery import _matching_terminal
 
 MAX_MT5_MAGIC = 2_147_483_647
 DEFAULT_RISK_PERCENT = 0.25
-MAX_RISK_PERCENT = 5.00
+MAX_RISK_PERCENT = 0.50
 DEFAULT_MAX_POSITIONS = 3
 MAX_ALLOWED_POSITIONS = 10
 
@@ -48,9 +48,9 @@ def initialise_long_trading_schema() -> None:
             broker TEXT NOT NULL,
             broker_account_id TEXT NOT NULL,
             server_name TEXT NOT NULL,
-            risk_percent REAL NOT NULL DEFAULT 0.25 CHECK(risk_percent >= 0.01 AND risk_percent <= 5.00),
+            risk_percent REAL NOT NULL DEFAULT 0.25 CHECK(risk_percent >= 0.01 AND risk_percent <= 0.50),
             max_positions INTEGER NOT NULL DEFAULT 3 CHECK(max_positions BETWEEN 1 AND 10),
-            max_total_risk_percent REAL NOT NULL DEFAULT 1.00 CHECK(max_total_risk_percent >= 0.01 AND max_total_risk_percent <= 5.00),
+            max_total_risk_percent REAL NOT NULL DEFAULT 1.00 CHECK(max_total_risk_percent >= 0.01 AND max_total_risk_percent <= 2.00),
             updated_at TEXT NOT NULL,
             PRIMARY KEY(profile_id, broker, broker_account_id, server_name)
         );
@@ -94,7 +94,7 @@ def initialise_long_trading_schema() -> None:
             "SELECT sql FROM sqlite_master WHERE type='table' AND name='long_trading_risk_limits'"
         ).fetchone()
         risk_table_sql = str(risk_table["sql"] or "") if risk_table else ""
-        if "risk_percent <= 0.50" in risk_table_sql or "max_total_risk_percent <= 2.00" in risk_table_sql:
+        if "risk_percent <= 5.00" in risk_table_sql or "max_total_risk_percent <= 5.00" in risk_table_sql:
             db.execute("""CREATE TABLE long_trading_risk_limits_new (
                 profile_id TEXT NOT NULL,
                 broker TEXT NOT NULL,
@@ -109,8 +109,10 @@ def initialise_long_trading_schema() -> None:
             db.execute("""INSERT INTO long_trading_risk_limits_new
                 (profile_id,broker,broker_account_id,server_name,risk_percent,max_positions,
                  max_total_risk_percent,updated_at)
-                SELECT profile_id,broker,broker_account_id,server_name,risk_percent,max_positions,
-                       max_total_risk_percent,updated_at FROM long_trading_risk_limits""")
+                SELECT profile_id,broker,broker_account_id,server_name,
+                       MIN(risk_percent, 0.50),max_positions,
+                       MAX(MIN(max_total_risk_percent, 2.00), MIN(risk_percent, 0.50)),updated_at
+                FROM long_trading_risk_limits""")
             db.execute("DROP TABLE long_trading_risk_limits")
             db.execute("ALTER TABLE long_trading_risk_limits_new RENAME TO long_trading_risk_limits")
 
@@ -220,11 +222,11 @@ def set_long_trading_risk_limits(profile_id: str, *, risk_percent: float,
     if any(isinstance(v, bool) or not math.isfinite(float(v)) for v in values):
         raise ValueError("Risk limits must be finite numbers.")
     if not 0.01 <= float(risk_percent) <= MAX_RISK_PERCENT:
-        raise ValueError("Long per-position risk must be between 0.01% and 5.00%.")
+        raise ValueError("Long per-position risk must be between 0.01% and 0.50%.")
     if not isinstance(max_positions, int) or isinstance(max_positions, bool) or not 1 <= max_positions <= MAX_ALLOWED_POSITIONS:
         raise ValueError("Long maximum positions must be between 1 and 10.")
     if not float(risk_percent) <= float(max_total_risk_percent) <= 5.0:
-        raise ValueError("Long total risk must be at least per-position risk and no more than 5.00%.")
+        raise ValueError("Long total risk must be at least per-position risk and no more than 2.00%.")
     now = _now()
     with get_connection() as db:
         db.execute("""UPDATE long_trading_risk_limits SET risk_percent=?,max_positions=?,
