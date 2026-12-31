@@ -94,15 +94,15 @@ def initialise_long_trading_schema() -> None:
             "SELECT sql FROM sqlite_master WHERE type='table' AND name='long_trading_risk_limits'"
         ).fetchone()
         risk_table_sql = str(risk_table["sql"] or "") if risk_table else ""
-        if "risk_percent <= 5.00" in risk_table_sql or "max_total_risk_percent <= 5.00" in risk_table_sql:
+        if "risk_percent <= 0.50" in risk_table_sql or "max_total_risk_percent <= 0.50" in risk_table_sql:
             db.execute("""CREATE TABLE long_trading_risk_limits_new (
                 profile_id TEXT NOT NULL,
                 broker TEXT NOT NULL,
                 broker_account_id TEXT NOT NULL,
                 server_name TEXT NOT NULL,
-                risk_percent REAL NOT NULL DEFAULT 0.25 CHECK(risk_percent >= 0.01 AND risk_percent <= 5.00),
+                risk_percent REAL NOT NULL DEFAULT 0.25 CHECK(risk_percent >= 0.01 AND risk_percent <= 0.50),
                 max_positions INTEGER NOT NULL DEFAULT 3 CHECK(max_positions BETWEEN 1 AND 10),
-                max_total_risk_percent REAL NOT NULL DEFAULT 1.00 CHECK(max_total_risk_percent >= 0.01 AND max_total_risk_percent <= 5.00),
+                max_total_risk_percent REAL NOT NULL DEFAULT 1.00 CHECK(max_total_risk_percent >= 0.01 AND max_total_risk_percent <= 0.50),
                 updated_at TEXT NOT NULL,
                 PRIMARY KEY(profile_id, broker, broker_account_id, server_name)
             )""")
@@ -225,7 +225,7 @@ def set_long_trading_risk_limits(profile_id: str, *, risk_percent: float,
         raise ValueError("Long per-position risk must be between 0.01% and 0.50%.")
     if not isinstance(max_positions, int) or isinstance(max_positions, bool) or not 1 <= max_positions <= MAX_ALLOWED_POSITIONS:
         raise ValueError("Long maximum positions must be between 1 and 10.")
-    if not float(risk_percent) <= float(max_total_risk_percent) <= 5.0:
+    if not float(risk_percent) <= float(max_total_risk_percent) <= 2.0:
         raise ValueError("Long total risk must be at least per-position risk and no more than 2.00%.")
     now = _now()
     with get_connection() as db:
