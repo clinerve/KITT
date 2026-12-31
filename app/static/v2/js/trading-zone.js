@@ -697,14 +697,14 @@
                 </div>
                 <div class="kitt-zone-card">
                     <h3>Long-specific risk limits</h3>
-                    <p>These limits are account-bound and independent of Quick Trading. Per-position risk remains capped at 0.25% across DEMO and REAL account modes.</p>
+                    <p>These limits are account-bound and independent of Quick Trading. Per-position risk is capped at 0.50% across MT5 DEMO and REAL account modes.</p>
                     <form id="kittLongRiskForm">
-                        <label>Risk per position (%)<input id="kittLongRiskPercent" type="number" min="0.01" max="0.25" step="0.01" value="${Number(riskLimits.risk_percent || 0.25)}" required></label>
+                        <label>Risk per position (%)<input id="kittLongRiskPercent" type="number" min="0.01" max="0.50" step="0.01" value="${Number(riskLimits.risk_percent || 0.25)}" required></label>
                         <label>Maximum concurrent Long positions<input id="kittLongMaxPositions" type="number" min="1" max="10" step="1" value="${Number(riskLimits.max_positions || 3)}" required></label>
                         <label>Maximum aggregate Long risk (%)<input id="kittLongMaxTotalRisk" type="number" min="${Number(riskLimits.risk_percent || 0.25)}" max="1" step="0.01" value="${Number(riskLimits.max_total_risk_percent || 1)}" required></label>
                         <button type="submit" ${ownership ? "" : "disabled"}>Save Long risk limits</button>
                     </form>
-                    <p class="kitt-small-note">Long risk limits remain strategy-specific. Broker DEMO and REAL entries use the same unified MT5 switch and execution path. Per-position risk remains capped at 0.25%.</p>
+                    <p class="kitt-small-note">Long risk limits remain strategy-specific. Broker DEMO and REAL entries use the same unified MT5 switch and execution path. Per-position risk remains capped at 0.50%.</p>
                 </div>
             `;
         }
