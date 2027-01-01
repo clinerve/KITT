@@ -697,7 +697,7 @@
                 </div>
                 <div class="kitt-zone-card">
                     <h3>Long-specific risk limits</h3>
-                    <p>These limits are account-bound and independent of Quick Trading. Per-position risk is capped at 0.50% of equity, with aggregate open risk capped at 2.00%, across broker DEMO and REAL account modes.</p>
+                    <p>These limits are account-bound and independent of Quick Trading. Long per-position risk is capped at 0.50% of equity, with a Long-specific aggregate ceiling of 2.00%, across broker DEMO and REAL account modes. An additional account-wide safeguard caps combined Quick and Long open stop risk at 0.50% of equity (2R); the stricter account-wide limit always takes precedence.</p>
                     <form id="kittLongRiskForm">
                         <label>Risk per position (%)<input id="kittLongRiskPercent" type="number" min="0.01" max="0.5" step="0.01" value="${Number(riskLimits.risk_percent || 0.25)}" required></label>
                         <label>Maximum concurrent Long positions<input id="kittLongMaxPositions" type="number" min="1" max="10" step="1" value="${Number(riskLimits.max_positions || 3)}" required></label>
