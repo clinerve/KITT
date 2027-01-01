@@ -37,6 +37,9 @@ def long_db(tmp_path, monkeypatch):
         "account_snapshot_usable": True,
         "trading_allowed": True,
         "broker_entry_armed": True,
+        "positions_snapshot_present": True,
+        "positions_truncated": False,
+        "heartbeat_age_seconds": 1.0,
     }
     monkeypatch.setattr(ownership, "get_profile_broker", lambda profile_id: binding)
     monkeypatch.setattr(ownership, "get_bridge_status", lambda profile_id: bridge)
@@ -68,6 +71,24 @@ def test_long_activation_requires_the_unified_broker_entry_switch(long_db):
     _, bridge = long_db
     bridge["broker_entry_armed"] = False
     with pytest.raises(ValueError, match="unified MT5 broker-entry switch"):
+        ownership.set_long_trading_activation("profile-a", enabled=True)
+
+
+
+@pytest.mark.parametrize(
+    "field,value",
+    [
+        ("positions_snapshot_present", False),
+        ("positions_truncated", True),
+        ("heartbeat_age_seconds", 21.0),
+        ("heartbeat_age_seconds", None),
+        ("heartbeat_age_seconds", True),
+    ],
+)
+def test_long_activation_requires_fresh_complete_position_snapshot(long_db, field, value):
+    _, bridge = long_db
+    bridge[field] = value
+    with pytest.raises(ValueError, match="fresh, complete authenticated MT5 position snapshot"):
         ownership.set_long_trading_activation("profile-a", enabled=True)
 
 
