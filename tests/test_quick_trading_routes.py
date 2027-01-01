@@ -332,6 +332,8 @@ def test_start_quick_session_keeps_broker_quick_monitoring_only_during_validatio
         "account_snapshot_usable":True,
         "account_currency":"USD","equity":15000.0,"account_trade_mode":"DEMO",
         "broker_entry_armed":True,
+        "positions_snapshot_present":True,"positions_truncated":False,
+        "heartbeat_age_seconds":1.0,
         "broker":"HEADWAY","account_id":"demo-1","server":"Headway-Demo",
     })
     monkeypatch.setattr(quick_routes, "bind_quick_session_ownership", lambda session_id, profile_id: {
