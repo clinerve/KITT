@@ -592,15 +592,25 @@ def test_quick_position_net_profit_attribution_accepts_real_mt5_in_the_same_live
 
 
 @pytest.mark.parametrize(
-    ("stop_loss", "expected"),
-    [(1900.0, False), (1990.0, False), (1991.0, True)],
+    ("direction", "entry_price", "stop_loss", "expected"),
+    [
+        ("BUY", 1990.0, 1900.0, False),
+        ("BUY", 1990.0, 1990.0, False),
+        ("BUY", 1990.0, 1991.0, True),
+        ("SELL", 2010.0, 2100.0, False),
+        ("SELL", 2010.0, 2010.0, False),
+        ("SELL", 2010.0, 2009.0, True),
+    ],
 )
 def test_d_tier_runner_requires_stop_beyond_actual_entry(
-    position_state_db, monkeypatch, stop_loss, expected,
+    position_state_db, monkeypatch, direction, entry_price, stop_loss, expected,
 ):
     from app.services import quick_position_management as manager
 
     session = _position_session()
+    position_state_db["direction"] = direction
+    position_state_db["price_open"] = entry_price
+    position_state_db["price_current"] = 1980.0 if direction == "SELL" else 2020.0
     position_state_db["stop_loss"] = stop_loss
     captured = {}
 
@@ -618,15 +628,16 @@ def test_d_tier_runner_requires_stop_beyond_actual_entry(
         }
 
     monkeypatch.setattr(manager, "record_quick_position_observation", record)
+    trend = "UP" if direction == "BUY" else "DOWN"
     result = manager.process_quick_session_position_exits(
         session["id"],
         opportunity={
-            "direction": "BUY",
+            "direction": direction,
             "strategy_action": {
-                "action": "BUY",
+                "action": direction,
                 "evidence": {
-                    "m1_trend": "UP", "m5_trend": "UP", "m15_trend": "UP",
-                    "current_m1_direction": "UP", "m1_structure_triggered": True,
+                    "m1_trend": trend, "m5_trend": trend, "m15_trend": trend,
+                    "current_m1_direction": trend, "m1_structure_triggered": True,
                     "seconds_to_m1_close": 40,
                 },
             },
