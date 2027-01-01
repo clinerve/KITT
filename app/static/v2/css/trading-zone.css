@@ -723,3 +723,29 @@
         grid-template-columns: repeat(2, minmax(0, 1fr));
     }
 }
+
+
+/* Broker identity rows: explicit component-level contrast, independent of page theme. */
+.kitt-trading-zone .kitt-zone-header h2,
+.kitt-trading-zone .kitt-zone-card h3,
+.kitt-trading-zone .kitt-risk-row strong,
+.kitt-trading-zone .kitt-risk-row span {
+    opacity: 1 !important;
+    visibility: visible !important;
+    text-shadow: none !important;
+}
+.kitt-trading-zone .kitt-zone-header h2,
+.kitt-trading-zone .kitt-zone-card h3 {
+    color: #36e6ff !important;
+}
+.kitt-trading-zone .kitt-risk-row strong {
+    color: #f4f8ff !important;
+    font-weight: 800 !important;
+}
+.kitt-trading-zone .kitt-risk-row span {
+    color: #d5e1ef !important;
+    font-weight: 600 !important;
+}
+.kitt-trading-zone .kitt-risk-row {
+    border-bottom-color: #31506b !important;
+}
