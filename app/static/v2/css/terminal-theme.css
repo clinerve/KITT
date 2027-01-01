@@ -354,3 +354,9 @@ button:focus-visible,input:focus-visible,select:focus-visible,textarea:focus-vis
 .kitt-dataset-footer span {
   color:#b2c6dc!important;
 }
+
+.kf-status-cell { font-weight:800!important; letter-spacing:.02em; }
+.kf-status-healthy { color:#55edb2!important; background:#103b31!important; }
+.kf-status-warning { color:#ffdb80!important; background:#44371b!important; }
+.kf-status-failed { color:#ff8293!important; background:#421e2b!important; }
+.kf-status-unknown { color:#c5d5e7!important; background:#1a3048!important; }
