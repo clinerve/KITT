@@ -266,3 +266,72 @@ def test_quick_and_long_pending_entries_share_one_account_risk_budget(risk_db):
     assert result["projected_open_risk_cash"] == pytest.approx(55.0)
     assert result["new_positions_allowed"] is False
     assert "ACCOUNT_WIDE_OPEN_RISK_LIMIT_EXCEEDED" in result["blockers"]
+
+
+
+def test_executed_fill_moves_from_reservation_to_position_risk_without_double_counting(risk_db):
+    now = datetime.now(timezone.utc)
+    bridge, history = _evidence(positions=[{
+        "ticket": "filled-position-1",
+        "position_id": "filled-position-1",
+        "symbol": "EURUSD",
+        "direction": "BUY",
+        "volume": 0.30,
+        "price_open": 1.1000,
+        "price_current": 1.1010,
+        "stop_loss": 1.0990,
+        "profit": 0.0,
+        "swap": 0.0,
+    }])
+    bridge["last_seen_at"] = (now + timedelta(seconds=2)).isoformat()
+    risk_db.execute("""
+        INSERT INTO mt5_execution_commands
+        (command_id,profile_id,broker,account_id,server_name,command_type,
+         owner_strategy,risk_cash,estimated_margin,state,expires_at,updated_at)
+        VALUES ('filled-and-snapshotted','profile-a','HEADWAY','12345','Headway-Demo',
+                'OPEN','QUICK',30,100,'EXECUTED','2099-01-01T00:00:00+00:00',?)
+    """, (now.isoformat(),))
+
+    result = evaluate_account_wide_risk(
+        "profile-a", bridge, history,
+        candidate_risk_cash=15.0, connection=risk_db, now=now,
+    )
+
+    assert result["open_position_stop_risk_cash"] == pytest.approx(30.0)
+    assert result["pending_entry_risk_cash"] == pytest.approx(0.0)
+    assert result["projected_open_risk_cash"] == pytest.approx(45.0)
+    assert result["new_positions_allowed"] is True
+
+
+def test_accepted_command_keeps_reservation_after_command_expiry(risk_db):
+    risk_db.execute("""
+        INSERT INTO mt5_execution_commands
+        (command_id,profile_id,broker,account_id,server_name,command_type,
+         owner_strategy,risk_cash,estimated_margin,state,expires_at)
+        VALUES ('accepted-long','profile-a','HEADWAY','12345','Headway-Demo',
+                'OPEN','LONG',40,100,'ACCEPTED','2000-01-01T00:00:00+00:00')
+    """)
+    bridge, history = _evidence()
+
+    result = evaluate_account_wide_risk(
+        "profile-a", bridge, history, connection=risk_db,
+    )
+
+    assert result["pending_entry_risk_cash"] == pytest.approx(40.0)
+    assert result["pending_entry_count"] == 1
+
+
+def test_pending_command_with_missing_risk_reservation_blocks_account_risk(risk_db):
+    risk_db.execute("""
+        INSERT INTO mt5_execution_commands
+        (command_id,profile_id,broker,account_id,server_name,command_type,
+         owner_strategy,risk_cash,estimated_margin,state,expires_at)
+        VALUES ('unknown-without-risk','profile-a','HEADWAY','12345','Headway-Demo',
+                'OPEN','QUICK',NULL,100,'UNKNOWN','2000-01-01T00:00:00+00:00')
+    """)
+    bridge, history = _evidence()
+
+    with pytest.raises(ValueError, match="pending command risk"):
+        evaluate_account_wide_risk(
+            "profile-a", bridge, history, connection=risk_db,
+        )

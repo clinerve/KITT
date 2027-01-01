@@ -251,6 +251,15 @@ class ResearchScheduleWorker:
 
     def status(self) -> dict:
         thread = self._thread
+        try:
+            from app.live.execution_commands import BROKER_COMMANDS_ENABLED, BROKER_ORDER_SUBMISSION_ENABLED, QUICK_ENTRY_SUBMISSION_ENABLED
+            broker_position_management_enabled = bool(BROKER_COMMANDS_ENABLED)
+            broker_orders_enabled = bool(
+                BROKER_COMMANDS_ENABLED and BROKER_ORDER_SUBMISSION_ENABLED and QUICK_ENTRY_SUBMISSION_ENABLED
+            )
+        except Exception:
+            broker_position_management_enabled = False
+            broker_orders_enabled = False
         return {
             "enabled": True,
             "running": bool(thread and thread.is_alive()),
@@ -276,14 +285,15 @@ class ResearchScheduleWorker:
             "last_long_trading_result": self._last_long_trading_result,
             "long_trading_automatic_setup_dispatch_enabled": True,
             "broker_quick_session_management_enabled": True,
-            "broker_position_closure_enabled": True,
+            "broker_position_management_enabled": broker_position_management_enabled,
+            "broker_connected_position_management_enabled": broker_position_management_enabled,
+            "broker_position_closure_enabled": broker_position_management_enabled,
             "last_quick_demo_at": self._last_quick_demo_at,
             "last_quick_demo_result": self._last_quick_demo_result,
             "research_only": False,
             "research_and_demo_management_enabled": True,
             "virtual_demo_enabled": True,
-            "broker_orders_enabled": False,
-            "broker_position_management_enabled": True,
+            "broker_orders_enabled": broker_orders_enabled,
         }
 
     def poll_once(self) -> dict:
@@ -320,10 +330,21 @@ class ResearchScheduleWorker:
             self._last_broker_quick_result = process_active_quick_broker_sessions()
             self._broker_quick_cycles += 1
             self._last_broker_quick_at = datetime.now(timezone.utc).isoformat()
-            if any(item.get("status") == "error" for item in self._last_broker_quick_result.get("results", [])):
+            if any(
+                item.get("status") == "error"
+                or (
+                    isinstance(item.get("position_exit_management"), dict)
+                    and item["position_exit_management"].get("status") == "blocked"
+                )
+                or (
+                    isinstance(item.get("position_exit_management"), dict)
+                    and bool(item["position_exit_management"].get("blocked_positions"))
+                )
+                for item in self._last_broker_quick_result.get("results", [])
+            ):
                 broker_quick_failed = True
                 self._broker_quick_failures += 1
-                self._last_error = "One or more broker-bound Quick sessions could not be reconciled or managed."
+                self._last_error = "One or more broker-bound Quick sessions have blocked or failed position management."
         except Exception as exc:
             broker_quick_failed = True
             self._broker_quick_failures += 1

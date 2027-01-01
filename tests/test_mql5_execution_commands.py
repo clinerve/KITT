@@ -11,8 +11,16 @@ def enable_queue_pipeline_for_lifecycle_tests(monkeypatch):
     # Exercise queue sizing, ownership, reconciliation and acknowledgements.
     # The independent validation-gate tests assert that delivery is OFF by default.
     monkeypatch.setattr(commands, "BROKER_COMMANDS_ENABLED", True)
+    monkeypatch.setattr(commands, "BROKER_ORDER_SUBMISSION_ENABLED", True)
+    monkeypatch.setattr(commands, "QUICK_ENTRY_SUBMISSION_ENABLED", True)
     monkeypatch.setattr(
         "app.services.quick_session_ownership.BROKER_COMMANDS_ENABLED", True
+    )
+    monkeypatch.setattr(
+        "app.services.quick_session_ownership.BROKER_ORDER_SUBMISSION_ENABLED", True
+    )
+    monkeypatch.setattr(
+        "app.services.quick_session_ownership.QUICK_ENTRY_SUBMISSION_ENABLED", True
     )
 
 
@@ -75,13 +83,13 @@ def demo_account(monkeypatch):
         lambda profile_id: {
             "connected": True, "authenticated": True, "trading_allowed": True,
             "account_snapshot_usable": True, "positions_truncated": False,
-            "positions_snapshot_present": True, "positions": [],
+            "positions_snapshot_present": True, "heartbeat_age_seconds": 1.0, "positions": [],
             "deal_history_truncated": False,
             "deal_history_audit_truncated": False,
             "deal_history_audit_lookback_hours": 2160,
             "broker": "HEADWAY", "account_id": "12345",
             "server": "Headway-Demo", "account_trade_mode": "DEMO",
-            "demo_entry_armed": True,
+            "broker_entry_armed": True,
             "last_seen_at": datetime.now(timezone.utc).isoformat(),
             "balance": 10000.0, "equity": 10000.0, "free_margin": 5000.0,
             "instruments": [{
@@ -355,11 +363,92 @@ def test_demo_position_management_queues_tightening_stop_and_partial_close(comma
     )
     assert closed["command_type"] == "CLOSE"
     assert closed["requested_volume"] == pytest.approx(0.10)
+    assert closed["state"] == "QUEUED"
+    with command_db() as db:
+        rows = db.execute("""
+            SELECT command_type, state, result_json FROM mt5_execution_commands
+            ORDER BY created_at
+        """).fetchall()
+    assert [(row["command_type"], row["state"]) for row in rows] == [
+        ("MODIFY", "EXPIRED"), ("CLOSE", "QUEUED"),
+    ]
+    assert "Superseded by a higher-priority position CLOSE" in rows[0]["result_json"]
     delivered = commands.poll_demo_execution_commands("profile-a", terminal_id="terminal-a", limit=5)
-    by_type = {item["command_type"]: item for item in delivered["commands"]}
+    assert [item["command_type"] for item in delivered["commands"]] == ["CLOSE"]
+    assert delivered["commands"][0]["close_volume"] == pytest.approx(0.10)
+
+
+@pytest.mark.parametrize(
+    "snapshot_update",
+    [
+        {"positions_snapshot_present": False, "positions_truncated": False},
+        {"positions_snapshot_present": True, "positions_truncated": True},
+    ],
+)
+def test_position_management_rejects_incomplete_broker_position_snapshot(
+    command_db, demo_account, monkeypatch, snapshot_update,
+):
+    original = commands.get_bridge_status
+    monkeypatch.setattr(commands, "get_bridge_status", lambda profile_id: {
+        **original(profile_id),
+        **snapshot_update,
+        "positions": [{
+            "ticket": "90001", "position_id": "90001", "symbol": "EURUSD", "direction": "BUY",
+            "volume": 0.25, "price_open": 1.1000, "price_current": 1.1010,
+            "stop_loss": 1.0990, "take_profit": 1.1030, "magic": 123456,
+            "comment": "KITT:abcdef0123456789",
+        }],
+    })
+    with pytest.raises(ValueError, match="complete, non-truncated broker position snapshot"):
+        commands.queue_demo_position_management(
+            "profile-a", action="CLOSE", position_ticket="90001", close_volume=0.10,
+        )
+
+
+def test_delivered_position_modify_blocks_conflicting_close_until_reconciled(
+    command_db, demo_account, monkeypatch,
+):
+    original = commands.get_bridge_status
+    monkeypatch.setattr(commands, "get_bridge_status", lambda profile_id: {
+        **original(profile_id),
+        "positions": [{
+            "ticket": "90001", "position_id": "90001", "symbol": "EURUSD", "direction": "BUY",
+            "volume": 0.25, "price_open": 1.1000, "price_current": 1.1010,
+            "stop_loss": 1.0990, "take_profit": 1.1030, "magic": 123456,
+            "comment": "KITT:abcdef0123456789",
+        }],
+    })
+    commands.queue_demo_position_management(
+        "profile-a", action="MODIFY", position_ticket="90001", stop_loss=1.1005,
+    )
+    delivered = commands.poll_demo_execution_commands("profile-a", terminal_id="terminal-a", limit=5)
     assert delivered["commands"][0]["command_type"] == "MODIFY"
-    assert by_type["MODIFY"]["position_ticket"] == "90001"
-    assert by_type["CLOSE"]["close_volume"] == pytest.approx(0.10)
+    with pytest.raises(ValueError, match="unresolved MODIFY command"):
+        commands.queue_demo_position_management(
+            "profile-a", action="CLOSE", position_ticket="90001", close_volume=0.10,
+        )
+
+
+def test_pending_position_close_blocks_new_stop_modification(
+    command_db, demo_account, monkeypatch,
+):
+    original = commands.get_bridge_status
+    monkeypatch.setattr(commands, "get_bridge_status", lambda profile_id: {
+        **original(profile_id),
+        "positions": [{
+            "ticket": "90001", "position_id": "90001", "symbol": "EURUSD", "direction": "BUY",
+            "volume": 0.25, "price_open": 1.1000, "price_current": 1.1010,
+            "stop_loss": 1.0990, "take_profit": 1.1030, "magic": 123456,
+            "comment": "KITT:abcdef0123456789",
+        }],
+    })
+    commands.queue_demo_position_management(
+        "profile-a", action="CLOSE", position_ticket="90001", close_volume=0.10,
+    )
+    with pytest.raises(ValueError, match="pending CLOSE command"):
+        commands.queue_demo_position_management(
+            "profile-a", action="MODIFY", position_ticket="90001", stop_loss=1.1005,
+        )
 
 
 def test_demo_position_management_refuses_looser_stop_and_oversized_close(command_db, demo_account, monkeypatch):
@@ -482,7 +571,9 @@ def _configure_live_terminal(monkeypatch):
     monkeypatch.setattr(commands, "get_bridge_status", lambda profile_id: {
         "connected":True,"authenticated":True,"trading_allowed":True,
         "account_snapshot_usable":True,"account_trade_mode":"REAL",
-        "live_entry_capable":True,"live_long_entry_capable":True,
+        "positions_snapshot_present":True,"positions_truncated":False,
+        "broker_entry_armed":True,
+        "heartbeat_age_seconds":1.0,
         "broker":"HEADWAY","account_id":"12345","server":"Headway-Live",
         "equity":10000.0,"free_margin":5000.0,"positions":[],
         "instruments":[{
@@ -496,42 +587,18 @@ def _configure_live_terminal(monkeypatch):
 
 
 
-def test_live_quick_permission_requires_explicit_arm_and_is_account_bound(command_db, monkeypatch):
+def test_real_mt5_uses_the_same_quick_entry_permission_as_demo(command_db, monkeypatch):
     _configure_live_terminal(monkeypatch)
-    assert commands.read_live_quick_execution_permission("profile-a")["armed"] is False
-    permission = commands.arm_live_quick_execution("profile-a", risk_percent=0.20)
-    assert permission["armed"] is True
-    assert permission["risk_percent"] == pytest.approx(0.20)
-    assert commands.read_live_quick_execution_permission("profile-a")["armed"] is True
+    binding = commands.get_profile_broker("profile-a")
+    bridge = commands.get_bridge_status("profile-a")
+    assert bridge["account_trade_mode"] == "REAL"
+    assert commands._execution_terminal("profile-a", binding, bridge) is True
 
-
-def test_live_quick_permission_rejects_demo_or_unverified_terminals(command_db, demo_account, monkeypatch):
-    original = commands.get_bridge_status
-    monkeypatch.setattr(commands, "get_bridge_status", lambda profile_id: {
-        **original(profile_id), "account_trade_mode": "DEMO",
-    })
-    with pytest.raises(ValueError, match="requires a fresh authenticated REAL MT5 account"):
-        commands.arm_live_quick_execution("profile-a", risk_percent=0.10)
-
-
-def test_live_execution_permission_must_be_armed_before_real_quick_entries(command_db, monkeypatch):
-    _configure_live_terminal(monkeypatch)
-    assert commands.read_live_quick_execution_permission("profile-a")["armed"] is False
-    permission = commands.arm_live_quick_execution("profile-a", risk_percent=0.15)
-    assert permission["armed"] is True
-
-
-def test_live_permission_is_invalidated_when_broker_server_changes(command_db, monkeypatch):
-    _configure_live_terminal(monkeypatch)
-    commands.arm_live_quick_execution("profile-a", risk_percent=0.20)
-    monkeypatch.setattr(commands, "get_profile_broker", lambda profile_id: {
-        "broker": "HEADWAY", "account_id": "12345", "server_name": "Headway-Live-2",
-    })
-    permission = commands.read_live_quick_execution_permission("profile-a")
-    assert permission["armed"] is False
 
 def _prepare_quick_entry(monkeypatch, command_db, *, live=False):
     from app.services import quick_session_ownership, quick_trading
+    monkeypatch.setattr(commands, "QUICK_ENTRY_SUBMISSION_ENABLED", True)
+    monkeypatch.setattr(quick_session_ownership, "QUICK_ENTRY_SUBMISSION_ENABLED", True)
 
     now = datetime.now(timezone.utc)
     session = {
@@ -562,8 +629,7 @@ def _prepare_quick_entry(monkeypatch, command_db, *, live=False):
         "profile_id": "profile-a",
         "account_trade_mode": "REAL" if live else "DEMO",
         "server": ownership["server_name"],
-        "live_entry_capable": bool(live),
-        "live_long_entry_capable": bool(live),
+        "broker_entry_armed": True,
     })
     monkeypatch.setattr(commands, "get_profile_broker", lambda profile_id: {
         "profile_id": "profile-a", "broker": "HEADWAY", "account_id": "12345",
@@ -579,6 +645,20 @@ def _prepare_quick_entry(monkeypatch, command_db, *, live=False):
         "session": session, "net_session_pnl": 0.0,
     })
     return session, ownership, bridge
+
+
+@pytest.mark.parametrize("disabled_gate", [
+    "BROKER_ORDER_SUBMISSION_ENABLED",
+    "QUICK_ENTRY_SUBMISSION_ENABLED",
+])
+def test_quick_entry_submission_is_blocked_by_either_order_gate(
+    command_db, demo_account, monkeypatch, disabled_gate,
+):
+    session, owner, bridge = _prepare_quick_entry(monkeypatch, command_db)
+    monkeypatch.setattr(commands, disabled_gate, False)
+
+    with pytest.raises(ValueError, match="disabled during strategy validation"):
+        commands.queue_quick_session_entry("profile-a", session["id"], "signal-a")
 
 
 def test_quick_entry_does_not_depend_on_research_setup_lifecycle(command_db, demo_account, monkeypatch):
@@ -606,6 +686,27 @@ def test_quick_entry_is_session_tagged_and_delivered_on_demo(command_db, demo_ac
     assert delivered["count"] == 1
     assert delivered["commands"][0]["quick_session_id"] == session["id"]
     assert delivered["commands"][0]["position_magic"] == owner["magic_number"]
+
+
+def test_quick_entry_is_blocked_by_pending_owned_position_close(
+    command_db, demo_account, monkeypatch,
+):
+    session, owner, bridge = _prepare_quick_entry(monkeypatch, command_db)
+    position_comment = owner["comment_tag"] + ":position-1"
+    bridge["positions"] = [{
+        "ticket": "99001", "position_id": "99001", "symbol": "EURUSD",
+        "direction": "BUY", "volume": 0.10, "price_open": 1.1000,
+        "price_current": 1.1010, "stop_loss": 1.0990, "take_profit": 1.1030,
+        "magic": owner["magic_number"], "comment": position_comment,
+    }]
+    commands.queue_demo_position_management(
+        "profile-a", action="CLOSE", position_ticket="99001",
+        close_volume=0.10, owner_magic=owner["magic_number"],
+        owner_comment=position_comment, owner_strategy="QUICK",
+    )
+
+    with pytest.raises(ValueError, match="position CLOSE command is pending"):
+        commands.queue_quick_session_entry("profile-a", session["id"], "signal-a")
 
 
 def test_quick_entry_concurrency_is_serialized_and_repeated_signal_is_idempotent(
@@ -663,7 +764,6 @@ def test_quick_entry_concurrency_is_serialized_and_repeated_signal_is_idempotent
 
 def test_quick_entry_is_delivered_on_live_only_after_explicit_arm(command_db, demo_account, monkeypatch):
     session, owner, bridge = _prepare_quick_entry(monkeypatch, command_db, live=True)
-    commands.arm_live_quick_execution("profile-a", risk_percent=0.15)
     command = commands.queue_quick_session_entry("profile-a", session["id"], "signal-a")
     assert command["state"] == "QUEUED"
     delivered = commands.poll_demo_execution_commands("profile-a", terminal_id="terminal-live")
@@ -693,25 +793,11 @@ def test_live_position_closure_remains_available_after_new_entry_disarm(command_
 
 def test_active_broker_quick_session_queues_only_its_owned_live_entry(command_db, demo_account, monkeypatch):
     session, owner, bridge = _prepare_quick_entry(monkeypatch, command_db, live=True)
-    commands.arm_live_quick_execution("profile-a", risk_percent=0.15)
     command = commands.queue_quick_session_entry("profile-a", session["id"], "signal-a")
     assert command["quick_session_id"] == session["id"]
     assert command["owner_strategy"] == "QUICK"
     assert command["position_magic"] == owner["magic_number"]
 
-
-def test_live_quick_disarm_expires_queued_entries_and_preserves_management(command_db, demo_account, monkeypatch):
-    session, owner, bridge = _prepare_quick_entry(monkeypatch, command_db, live=True)
-    commands.arm_live_quick_execution("profile-a", risk_percent=0.15)
-    command = commands.queue_quick_session_entry("profile-a", session["id"], "signal-a")
-    disarmed = commands.arm_live_quick_execution("profile-a", armed=False)
-    assert disarmed["armed"] is False
-    with command_db() as db:
-        row = db.execute(
-            "SELECT state FROM mt5_execution_commands WHERE command_id=?",
-            (command["command_id"],),
-        ).fetchone()
-    assert row["state"] == "EXPIRED"
 
 def test_quick_open_reconciliation_aggregates_partial_broker_fills(command_db, demo_account):
     command_id = "3344556677889900aabbccddeeff0011"
@@ -1190,16 +1276,6 @@ def test_broker_replacement_quarantines_old_commands_even_if_profile_switches_ba
 
     with command_db() as db:
         db.execute("""
-            CREATE TABLE live_quick_execution_permissions (
-                profile_id TEXT PRIMARY KEY, armed INTEGER NOT NULL, updated_at TEXT NOT NULL
-            )
-        """)
-        db.execute("""
-            CREATE TABLE live_long_execution_permissions (
-                profile_id TEXT PRIMARY KEY, armed INTEGER NOT NULL, updated_at TEXT NOT NULL
-            )
-        """)
-        db.execute("""
             CREATE TABLE long_trading_runtime_state (
                 profile_id TEXT PRIMARY KEY, enabled INTEGER NOT NULL, updated_at TEXT NOT NULL
             )
@@ -1210,8 +1286,6 @@ def test_broker_replacement_quarantines_old_commands_even_if_profile_switches_ba
                 status TEXT NOT NULL, close_reason TEXT, close_requested_at TEXT, updated_at TEXT NOT NULL
             )
         """)
-        db.execute("INSERT INTO live_quick_execution_permissions VALUES ('profile-a',1,'old')")
-        db.execute("INSERT INTO live_long_execution_permissions VALUES ('profile-a',1,'old')")
         db.execute("INSERT INTO long_trading_runtime_state VALUES ('profile-a',1,'old')")
     accounts.bind_profile_broker(
         "profile-a", "HEADWAY", "12345", server_name="Headway-Demo",
@@ -1257,12 +1331,6 @@ def test_broker_replacement_quarantines_old_commands_even_if_profile_switches_ba
     assert states[delivered_id][2] == "terminal-a"
     assert json.loads(states[delivered_id][1])["reconciliation_required"] is True
     with command_db() as db:
-        assert db.execute(
-            "SELECT armed FROM live_quick_execution_permissions WHERE profile_id='profile-a'"
-        ).fetchone()["armed"] == 0
-        assert db.execute(
-            "SELECT armed FROM live_long_execution_permissions WHERE profile_id='profile-a'"
-        ).fetchone()["armed"] == 0
         assert db.execute(
             "SELECT enabled FROM long_trading_runtime_state WHERE profile_id='profile-a'"
         ).fetchone()["enabled"] == 0

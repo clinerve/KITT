@@ -12,6 +12,51 @@ def session_db(tmp_path, monkeypatch):
     quick_trading.initialise_quick_session_schema()
 
 
+def test_session_captures_per_session_profit_trailing_preference(session_db):
+    disabled = quick_trading.start_quick_session("demo-off", 10)
+    enabled = quick_trading.start_quick_session(
+        "demo-on", 1000, profit_trailing_enabled=True,
+    )
+    assert disabled["profit_trailing_enabled"] is False
+    assert enabled["profit_trailing_enabled"] is True
+    assert quick_trading.get_quick_session(enabled["id"])["profit_trailing_enabled"] is True
+    assert enabled["session_duration_seconds"] == 300
+
+
+@pytest.mark.parametrize("value", [0, 1, "true", None])
+def test_session_rejects_non_boolean_profit_trailing_preference(session_db, value):
+    with pytest.raises(ValueError, match="boolean"):
+        quick_trading.start_quick_session(
+            "demo", 10, profit_trailing_enabled=value,
+        )
+
+
+def test_session_locks_starting_equity_and_derives_fixed_position_tiers(session_db):
+    session = quick_trading.start_quick_session(
+        "demo", 1000, equity_reference=20.0,
+    )
+    assert session["equity_reference"] == pytest.approx(20.0)
+    assert session["position_profit_targets"] == {
+        "A": pytest.approx(3.0),
+        "B": pytest.approx(5.0),
+        "C": pytest.approx(10.0),
+        "D": pytest.approx(20.0),
+    }
+    updated = quick_trading.evaluate_quick_session(
+        session["id"], realised_pnl=50, floating_pnl=0,
+    )
+    assert updated["equity_reference"] == pytest.approx(20.0)
+    assert updated["position_profit_targets"]["C"] == pytest.approx(10.0)
+
+
+@pytest.mark.parametrize("equity", [0, -1, float("nan"), float("inf"), True])
+def test_session_rejects_invalid_starting_equity_reference(session_db, equity):
+    with pytest.raises(ValueError, match="Equity reference"):
+        quick_trading.start_quick_session(
+            "demo", 100, equity_reference=equity,
+        )
+
+
 def test_session_target_range_and_hard_deadline(session_db):
     now = datetime(2026, 12, 11, 12, 0, tzinfo=timezone.utc)
     with pytest.raises(ValueError, match="between"):
@@ -37,6 +82,7 @@ def test_session_duration_scales_with_profit_target(session_db, target, expected
     started = datetime.fromisoformat(session["started_at"])
     deadline = datetime.fromisoformat(session["deadline_at"])
     assert (deadline - started).total_seconds() == expected_seconds
+    assert session["session_duration_seconds"] == expected_seconds
 
 
 def test_one_active_session_per_account(session_db):
@@ -105,6 +151,23 @@ def test_dynamic_volume_respects_risk_margin_and_step():
     assert result["volume"] == 0.05
     assert result["estimated_risk"] == 5
     assert result["estimated_margin"] == 10
+
+
+def test_dynamic_volume_capacity_scales_with_equity():
+    small = quick_trading.calculate_dynamic_volume(
+        equity=5000, free_margin=10000, risk_budget_percent=0.1,
+        loss_per_lot=100, margin_per_lot=100,
+        volume_min=0.01, volume_max=10, volume_step=0.01,
+    )
+    larger = quick_trading.calculate_dynamic_volume(
+        equity=10000, free_margin=10000, risk_budget_percent=0.1,
+        loss_per_lot=100, margin_per_lot=100,
+        volume_min=0.01, volume_max=10, volume_step=0.01,
+    )
+    assert small["approved"] is True
+    assert larger["approved"] is True
+    assert small["volume"] == 0.05
+    assert larger["volume"] == 0.10
 
 
 def test_dynamic_volume_rejects_exhausted_risk():
@@ -624,9 +687,13 @@ def test_quick_session_schema_migrates_existing_rows_to_virtual_demo_mode(tmp_pa
     quick_trading.initialise_quick_session_schema()
     with sqlite3.connect(path) as db:
         row = db.execute(
-            "SELECT execution_mode FROM quick_trading_sessions WHERE id = 'legacy-1'"
+            "SELECT execution_mode, equity_reference FROM quick_trading_sessions WHERE id = 'legacy-1'"
         ).fetchone()
     assert row[0] == "VIRTUAL_DEMO"
+    assert row[1] is None
+    legacy_session = quick_trading.get_quick_session("legacy-1")
+    assert legacy_session["position_profit_targets"] is None
+    assert legacy_session["profit_trailing_enabled"] is False
 
 
 

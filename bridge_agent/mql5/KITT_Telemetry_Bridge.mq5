@@ -18,11 +18,7 @@ input string XauUsdSymbol = "XAUUSD";
 input int HeartbeatSeconds = 15;
 input int CandleSyncSeconds = 60;
 input int SignalPollSeconds = 1;
-input bool EnableDemoOrderExecution = true;
-input bool EnableLiveOrderExecution = true;
-input bool EnableLiveLongExecution = true;
-input bool EnableDemoPositionManagement = true;
-input bool EnableLivePositionManagement = true;
+input bool EnableBrokerOrderExecution = false; // One account-agnostic switch for KITT Live broker entries.
 input int ExecutionPollSeconds = 1;
 input int MaxExecutionSlippagePoints = 20;
 input long KittMagicNumber = 6121101;
@@ -1218,9 +1214,7 @@ string BuildHeartbeatPayload(const bool include_candles)
       "\"terminal_connected\":" + (terminal_connected ? "true" : "false") + "," +
       "\"authenticated\":" + (identity_matches ? "true" : "false") + "," +
       "\"trading_allowed\":" + (trading_allowed ? "true" : "false") + "," +
-      "\"demo_entry_armed\":" + (EnableDemoOrderExecution ? "true" : "false") + "," +
-      "\"live_entry_capable\":" + (EnableLiveOrderExecution ? "true" : "false") + "," +
-      "\"live_long_entry_capable\":" + (EnableLiveLongExecution ? "true" : "false") + "," +
+      "\"broker_entry_armed\":" + (EnableBrokerOrderExecution ? "true" : "false") + "," +
       "\"account_trade_mode\":\"" + account_trade_mode + "\"," +
       "\"account_currency\":" + (identity_matches ? "\"" + JsonEscape(currency) + "\"" : "null") + "," +
       "\"balance\":" + balance + "," +
@@ -1342,6 +1336,22 @@ bool SendQuickQuoteTick()
       tick.time_msc <= g_last_quote_tick_msc)
       return false;
 
+   datetime m1_bar_time = iTime(XauUsdSymbol, PERIOD_M1, 0);
+   double m1_open = iOpen(XauUsdSymbol, PERIOD_M1, 0);
+   double m1_high = iHigh(XauUsdSymbol, PERIOD_M1, 0);
+   double m1_low = iLow(XauUsdSymbol, PERIOD_M1, 0);
+   double m1_close = iClose(XauUsdSymbol, PERIOD_M1, 0);
+   if(m1_bar_time <= 0 ||
+      !IsFinitePositive(m1_open) || !IsFinitePositive(m1_high) ||
+      !IsFinitePositive(m1_low) || !IsFinitePositive(m1_close) ||
+      m1_high < MathMax(MathMax(m1_open, m1_close), m1_low) ||
+      m1_low > MathMin(m1_open, m1_close))
+      return false;
+   long m1_candle_time_msc = ((long)m1_bar_time - g_server_utc_offset_seconds) * 1000;
+   if(m1_candle_time_msc <= 0 || m1_candle_time_msc > tick.time_msc ||
+      tick.time_msc - m1_candle_time_msc > 62000)
+      return false;
+
    string terminal_id = KITT_TerminalInstanceId();
    string account_id = IntegerToString(AccountInfoInteger(ACCOUNT_LOGIN));
    string server_name = AccountInfoString(ACCOUNT_SERVER);
@@ -1352,7 +1362,12 @@ bool SendQuickQuoteTick()
       "\",\"symbol\":\"XAUUSD\",\"broker_symbol\":\"" +
       JsonEscape(XauUsdSymbol) + "\",\"bid\":" + DoubleToString(tick.bid, 10) +
       ",\"ask\":" + DoubleToString(tick.ask, 10) +
-      ",\"tick_time_msc\":" + IntegerToString(tick.time_msc) + "}";
+      ",\"tick_time_msc\":" + IntegerToString(tick.time_msc) +
+      ",\"m1_candle_time_msc\":" + IntegerToString(m1_candle_time_msc) +
+      ",\"m1_open\":" + DoubleToString(m1_open, 10) +
+      ",\"m1_high\":" + DoubleToString(m1_high, 10) +
+      ",\"m1_low\":" + DoubleToString(m1_low, 10) +
+      ",\"m1_close\":" + DoubleToString(m1_close, 10) + "}";
 
    long timestamp = (long)TimeGMT();
    g_nonce_counter++;
@@ -1908,7 +1923,7 @@ int OnInit()
    g_quote_tick_path = "/live-api/profiles/" + ProfileId + "/bridge/quote";
    // One-second scheduler keeps command/signal polling independent from telemetry cadence.
    EventSetTimer(1);
-   PrintFormat("KITT MT5 connector initialized. Telemetry is active. DEMO entry=%s; REAL Quick=%s; REAL Long=%s; DEMO management=%s; REAL management=%s. Backend account-bound entry permissions remain required.", EnableDemoOrderExecution ? "ON" : "OFF", EnableLiveOrderExecution ? "ON" : "OFF", EnableLiveLongExecution ? "ON" : "OFF", EnableDemoPositionManagement ? "ON" : "OFF", EnableLivePositionManagement ? "ON" : "OFF");
+   PrintFormat("KITT MT5 connector initialized. Telemetry is active. Unified broker entry=%s. MT5 account mode is reported separately.", EnableBrokerOrderExecution ? "ON" : "OFF");
    return INIT_SUCCEEDED;
 }
 

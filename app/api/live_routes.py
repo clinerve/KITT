@@ -24,15 +24,14 @@ from app.services.mt5_candle_sync import sync_mt5_candle_batches
 from app.services.market_data import get_market_data
 from app.services.setup_engine import market_data_freshness
 from app.services.quick_session_ownership import reconcile_active_quick_broker_sessions
-from app.services.long_trading_ownership import (arm_live_long_execution, read_live_long_execution_permission, reconcile_long_position_ledger, bind_long_trading_account, get_long_trading_ownership, read_long_trading_risk_limits, set_long_trading_risk_limits, read_long_trading_activation, set_long_trading_activation)
+from app.services.long_trading_ownership import (reconcile_long_position_ledger, bind_long_trading_account, get_long_trading_ownership, read_long_trading_risk_limits, set_long_trading_risk_limits, read_long_trading_activation, set_long_trading_activation)
 from app.live.signal_delivery import acknowledge_signal, poll_signals
 from app.live.account_risk import evaluate_account_wide_risk
 from app.live.protective_stops import audit_protective_stops
 from app.live.execution_commands import (
     acknowledge_demo_execution_command, poll_demo_execution_commands,
     reconcile_demo_execution_commands, get_execution_command_reconciliation_status,
-    queue_demo_position_management, arm_live_quick_execution,
-    read_live_quick_execution_permission,
+    queue_demo_position_management,
     queue_long_trading_entry, queue_long_position_management,
 )
 
@@ -125,11 +124,33 @@ class BridgeQuoteTickRequest(BaseModel):
     bid: float = Field(gt=0, allow_inf_nan=False)
     ask: float = Field(gt=0, allow_inf_nan=False)
     tick_time_msc: int = Field(gt=0)
+    # Current, still-forming M1 bar. These values are sourced directly from MT5
+    # on the one-second quote lane; closed history remains separate.
+    m1_candle_time_msc: int | None = Field(default=None, gt=0)
+    m1_open: float | None = Field(default=None, gt=0, allow_inf_nan=False)
+    m1_high: float | None = Field(default=None, gt=0, allow_inf_nan=False)
+    m1_low: float | None = Field(default=None, gt=0, allow_inf_nan=False)
+    m1_close: float | None = Field(default=None, gt=0, allow_inf_nan=False)
 
     @model_validator(mode="after")
     def validate_quote(self):
         if not math.isfinite(self.bid) or not math.isfinite(self.ask) or self.ask < self.bid:
             raise ValueError("Quote tick bid/ask values are invalid.")
+        candle_values = (
+            self.m1_candle_time_msc, self.m1_open, self.m1_high,
+            self.m1_low, self.m1_close,
+        )
+        if any(value is not None for value in candle_values):
+            if any(value is None for value in candle_values):
+                raise ValueError("Current M1 candle telemetry must include timestamp and complete OHLC values.")
+            if self.m1_candle_time_msc > self.tick_time_msc:
+                raise ValueError("Current M1 candle cannot start after its quote tick.")
+            if self.tick_time_msc - self.m1_candle_time_msc > 62_000:
+                raise ValueError("Current M1 candle timestamp is stale relative to its quote tick.")
+            if self.m1_high < max(self.m1_open, self.m1_close, self.m1_low):
+                raise ValueError("Current M1 candle high is below its OHLC values.")
+            if self.m1_low > min(self.m1_open, self.m1_close):
+                raise ValueError("Current M1 candle low is above its OHLC values.")
         return self
 
 
@@ -246,21 +267,9 @@ class PositionManagementRequest(BaseModel):
     close_volume: float | None = Field(default=None, gt=0, allow_inf_nan=False)
 
 
-class LiveQuickExecutionArmRequest(BaseModel):
-    model_config = ConfigDict(extra="forbid")
-    confirm_live_risk: bool
-    risk_percent: float = Field(default=0.25, ge=0.01, le=0.25, allow_inf_nan=False)
-
-
 class LongExecutionQueueRequest(BaseModel):
     model_config = ConfigDict(extra="forbid")
     signal_id: str = Field(min_length=1, max_length=64)
-
-class LiveLongExecutionArmRequest(BaseModel):
-    model_config = ConfigDict(extra="forbid")
-    confirm_live_risk: bool
-    risk_percent: float = Field(default=0.25, ge=0.01, le=0.25, allow_inf_nan=False)
-
 
 class LongActivationRequest(BaseModel):
     model_config = ConfigDict(extra="forbid")
@@ -319,8 +328,9 @@ class BridgeHeartbeatRequest(BaseModel):
     authenticated: bool
     trading_allowed: bool = False
     # New-entry capabilities reported by the attached EA; legacy clients default disarmed.
-    demo_entry_armed: bool = False
-    live_entry_capable: bool = False
+    broker_entry_armed: bool = False
+    demo_entry_armed: bool = False  # Legacy telemetry compatibility.
+    live_entry_capable: bool = False  # Legacy telemetry compatibility.
     live_long_entry_capable: bool = False
     account_trade_mode: Literal["DEMO", "CONTEST", "REAL", "UNKNOWN"] = "UNKNOWN"
     account_currency: str | None = Field(default=None, max_length=12)
@@ -472,30 +482,6 @@ def clear_profile_broker(profile_id: str):
             "message": "Broker binding released. Log in to the intended MT5 account; KITT will automatically pair its authenticated terminal discovery for telemetry."}
 
 
-@router.get("/profiles/{profile_id}/quick-execution/permission")
-def read_quick_execution_permission(profile_id: str):
-    return {"status": "success", **read_live_quick_execution_permission(profile_id)}
-
-
-@router.put("/profiles/{profile_id}/quick-execution/permission")
-def set_quick_execution_permission(profile_id: str, payload: LiveQuickExecutionArmRequest):
-    if payload.confirm_live_risk is not True:
-        raise HTTPException(status_code=409, detail="Explicit live-risk confirmation is required.")
-    try:
-        permission = arm_live_quick_execution(profile_id, risk_percent=payload.risk_percent, armed=True)
-    except ValueError as error:
-        raise HTTPException(status_code=409, detail=str(error)) from error
-    return {"status": "success", "permission": permission}
-
-
-@router.get("/profiles/{profile_id}/long-execution/permission")
-def read_long_execution_permission(profile_id: str):
-    try:
-        return {"status": "success", "permission": read_live_long_execution_permission(profile_id)}
-    except ValueError as error:
-        raise HTTPException(status_code=409, detail=str(error)) from error
-
-
 @router.get("/profiles/{profile_id}/long-execution/activation")
 def read_long_execution_activation(profile_id: str):
     try:
@@ -544,23 +530,6 @@ def update_long_execution_risk_limits(profile_id: str, payload: LongRiskLimitsRe
         raise HTTPException(status_code=409, detail=str(error)) from error
     return {"status": "success", "risk_limits": limits}
 
-@router.post("/profiles/{profile_id}/long-execution/permission")
-def arm_long_execution_permission(profile_id: str, payload: LiveLongExecutionArmRequest):
-    if payload.confirm_live_risk is not True:
-        raise HTTPException(status_code=409, detail="Explicit Long Live-risk confirmation is required.")
-    try:
-        permission = arm_live_long_execution(profile_id, armed=True, risk_percent=payload.risk_percent)
-    except ValueError as error:
-        raise HTTPException(status_code=409, detail=str(error)) from error
-    return {"status": "success", "permission": permission}
-
-@router.delete("/profiles/{profile_id}/long-execution/permission")
-def disarm_long_execution_permission(profile_id: str):
-    try:
-        return {"status": "success", **arm_live_long_execution(profile_id, armed=False)}
-    except ValueError as error:
-        raise HTTPException(status_code=409, detail=str(error)) from error
-
 @router.post("/profiles/{profile_id}/long-execution/positions/manage")
 async def manage_long_position(profile_id: str, payload: PositionManagementRequest, request: Request):
     await _authenticate_signal_request(profile_id, request)
@@ -582,14 +551,6 @@ async def queue_long_execution(profile_id: str, payload: LongExecutionQueueReque
     except ValueError as error:
         raise HTTPException(status_code=409, detail=str(error)) from error
     return {"status": "accepted", "command": command, "owner_strategy": "LONG"}
-
-@router.delete("/profiles/{profile_id}/quick-execution/permission")
-def disarm_quick_execution_permission(profile_id: str):
-    try:
-        return {"status": "success", **arm_live_quick_execution(profile_id, armed=False)}
-    except ValueError as error:
-        raise HTTPException(status_code=409, detail=str(error)) from error
-
 
 @router.get("/profiles/{profile_id}/bridge/status")
 def read_bridge_status(profile_id: str):
@@ -895,8 +856,8 @@ async def bridge_heartbeat(profile_id: str, payload: BridgeHeartbeatRequest, req
             blockers = []
             if not account_snapshot_complete:
                 blockers.append("COMPLETE_AUTHENTICATED_POSITION_SNAPSHOT_REQUIRED")
-            if current_bridge.get("account_trade_mode") != "DEMO":
-                blockers.append("DEMO_ACCOUNT_REQUIRED_FOR_BROKER_ENTRY")
+            if current_bridge.get("account_trade_mode") not in {"DEMO", "REAL"}:
+                blockers.append("VERIFIED_MT5_BROKER_ACCOUNT_REQUIRED")
             # No new quote or candle is expected during a confirmed closed
             # session. Freshness becomes a recovery requirement only after
             # MT5 reports the symbol session OPEN again.
@@ -1007,8 +968,6 @@ def _require_authenticated_profile_terminal(profile_id: str, terminal_id: str):
         or bridge.get("broker") != binding.get("broker")
         or str(bridge.get("account_id") or "") != str(binding.get("account_id") or "")
         or str(bridge.get("server") or "").casefold() != str(binding.get("server_name") or "").casefold()
-        or str(bridge.get("account_trade_mode") or "").upper()
-           != str(binding.get("account_trade_mode") or "").upper()
     ):
         raise HTTPException(
             status_code=409,
@@ -1061,13 +1020,14 @@ async def manage_demo_position(profile_id: str, payload: PositionManagementReque
         )
     except ValueError as error:
         raise HTTPException(status_code=409, detail=str(error)) from error
-    return {"status": "accepted", **result, "demo_only": get_bridge_status(profile_id).get("account_trade_mode") == "DEMO",
-            "live_quick_execution_armed": read_live_quick_execution_permission(profile_id).get("armed") is True}
+    return {"status": "accepted", **result,
+            "account_mode": get_bridge_status(profile_id).get("account_trade_mode", "UNKNOWN"),
+            "broker_connected_workspace": "LIVE"}
 
 
 @router.post("/profiles/{profile_id}/bridge/execution/poll")
 async def poll_demo_execution(profile_id: str, payload: ExecutionCommandPollRequest, request: Request):
-    """Deliver idempotent, risk-sized commands to a matching Demo or separately armed Live Quick/Long terminal."""
+    """Deliver idempotent, risk-sized commands through the shared KITT Live MT5 path."""
     await _authenticate_signal_request(profile_id, request)
     try:
         result = poll_demo_execution_commands(profile_id, terminal_id=payload.terminal_id, limit=payload.limit)
@@ -1076,10 +1036,9 @@ async def poll_demo_execution(profile_id: str, payload: ExecutionCommandPollRequ
     return {
         **result,
         "command_delivery_enabled": True,
-        "demo_order_submission_enabled": result.get("demo_order_submission_enabled", False),
-        "live_order_submission_enabled": result.get("live_order_submission_enabled", False),
-        "live_quick_order_submission_enabled": result.get("live_quick_order_submission_enabled", False),
-        "live_long_order_submission_enabled": result.get("live_long_order_submission_enabled", False),
+        "broker_order_submission_enabled": result.get("broker_order_submission_enabled", False),
+        "broker_entry_armed": result.get("broker_entry_armed", False),
+        "long_order_submission_enabled": result.get("long_order_submission_enabled", False),
     }
 
 
@@ -1101,22 +1060,7 @@ async def acknowledge_demo_execution(
         "status": "accepted",
         **result,
         "command_delivery_enabled": True,
-        "demo_order_submission_enabled": get_bridge_status(profile_id).get("account_trade_mode") == "DEMO",
-        "live_order_submission_enabled": (
-            get_bridge_status(profile_id).get("account_trade_mode") == "REAL"
-            and (
-                read_live_quick_execution_permission(profile_id).get("armed") is True
-                or read_live_long_execution_permission(profile_id).get("armed") is True
-            )
-        ),
-        "live_quick_order_submission_enabled": (
-            get_bridge_status(profile_id).get("account_trade_mode") == "REAL"
-            and read_live_quick_execution_permission(profile_id).get("armed") is True
-        ),
-        "live_long_order_submission_enabled": (
-            get_bridge_status(profile_id).get("account_trade_mode") == "REAL"
-            and read_live_long_execution_permission(profile_id).get("armed") is True
-        ),
+        "broker_entry_armed": get_bridge_status(profile_id).get("broker_entry_armed") is True,
     }
 
 

@@ -96,8 +96,23 @@ def initialise_live_bridge_schema() -> None:
             bid REAL NOT NULL,
             ask REAL NOT NULL,
             tick_time_msc INTEGER NOT NULL,
+            m1_candle_time_msc INTEGER,
+            m1_open REAL,
+            m1_high REAL,
+            m1_low REAL,
+            m1_close REAL,
             received_at TEXT NOT NULL,
             PRIMARY KEY(profile_id, symbol))""")
+        quote_columns = {
+            row["name"] for row in db.execute("PRAGMA table_info(live_bridge_quote_ticks)").fetchall()
+        }
+        for column, sql_type in (
+            ("m1_candle_time_msc", "INTEGER"),
+            ("m1_open", "REAL"), ("m1_high", "REAL"),
+            ("m1_low", "REAL"), ("m1_close", "REAL"),
+        ):
+            if column not in quote_columns:
+                db.execute(f"ALTER TABLE live_bridge_quote_ticks ADD COLUMN {column} {sql_type}")
         db.execute("""CREATE TABLE IF NOT EXISTS live_bridge_nonces (
             nonce TEXT PRIMARY KEY, created_at TEXT NOT NULL)""")
         db.execute("""CREATE TABLE IF NOT EXISTS live_bridge_deals (
@@ -184,15 +199,6 @@ def record_bridge_heartbeat(profile_id: str, payload: Any) -> dict[str, Any]:
     if expected_terminal and observed_terminal != expected_terminal:
         _invalidate_profile_heartbeat(profile_id)
         raise ValueError("Bridge terminal identity does not match the approved MT5 pairing.")
-    expected_account_mode = str(binding.get("account_trade_mode") or "").strip().upper()
-    observed_account_mode = str(getattr(payload, "account_trade_mode", "UNKNOWN") or "UNKNOWN").strip().upper()
-    if expected_account_mode and observed_account_mode != expected_account_mode:
-        # A conflicting signed heartbeat invalidates the old profile connection
-        # immediately; never leave the previous account appearing connected.
-        _invalidate_profile_heartbeat(profile_id)
-        raise ValueError(
-            "Authenticated MT5 account mode does not match this profile's pinned account type."
-        )
     if payload.broker not in {"EXNESS", "HEADWAY"}:
         raise ValueError("Bridge broker must be EXNESS or HEADWAY.")
     for field in ("balance", "equity", "used_margin", "free_margin"):
@@ -281,22 +287,8 @@ def record_bridge_heartbeat(profile_id: str, payload: Any) -> dict[str, Any]:
         raise ValueError("Disconnected or unauthenticated bridge heartbeats cannot report deal history.")
     seen_at = datetime.now(timezone.utc).isoformat()
     with get_connection() as db:
-        if not expected_account_mode and observed_account_mode in {"DEMO", "REAL", "CONTEST"}:
-            # Legacy bindings without a stored mode are pinned by the first
-            # authenticated, fully validated MT5 heartbeat. Later account-mode
-            # changes are rejected rather than silently changing profile type.
-            db.execute(
-                """UPDATE live_broker_profiles SET account_trade_mode=?, updated_at=?
-                   WHERE profile_id=? AND broker=? AND account_id=?
-                     AND (account_trade_mode IS NULL OR trim(account_trade_mode)='')""",
-                (observed_account_mode, seen_at, profile_id, payload.broker, payload.account_id),
-            )
-            pinned_mode = db.execute(
-                "SELECT account_trade_mode FROM live_broker_profiles WHERE profile_id=? AND broker=? AND account_id=?",
-                (profile_id, payload.broker, payload.account_id),
-            ).fetchone()
-            if not pinned_mode or str(pinned_mode["account_trade_mode"] or "").upper() != observed_account_mode:
-                raise ValueError("MT5 account mode changed while this profile binding was being established.")
+        # DEMO/REAL is live MT5 account telemetry, not a profile binding.
+        # The same LIVE workspace follows the currently authenticated account mode.
         if not expected_server:
             # Pin the first authenticated broker/account heartbeat only after
             # validating its full payload. Keep the binding update in the same
@@ -346,6 +338,7 @@ def record_bridge_heartbeat(profile_id: str, payload: Any) -> dict[str, Any]:
                          "deal_history_audit_truncated": payload.deal_history_audit_truncated,
                          "deal_history_audit_lookback_hours": payload.deal_history_audit_lookback_hours,
                          "account_trade_mode": payload.account_trade_mode,
+                         "broker_entry_switch_reported": bool(getattr(payload, "broker_entry_armed", False)),
                          "demo_entry_switch_reported": bool(getattr(payload, "demo_entry_armed", False)),
                          "live_entry_switch_reported": bool(getattr(payload, "live_entry_capable", False)),
                          "live_long_entry_switch_reported": bool(getattr(payload, "live_long_entry_capable", False))},
@@ -403,18 +396,26 @@ def record_bridge_quote_tick(profile_id: str, payload: Any) -> dict[str, Any]:
         db.execute("""
             INSERT INTO live_bridge_quote_ticks (
                 profile_id, symbol, broker, account_id, server_name, terminal_id,
-                bid, ask, tick_time_msc, received_at
-            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                bid, ask, tick_time_msc, m1_candle_time_msc,
+                m1_open, m1_high, m1_low, m1_close, received_at
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
             ON CONFLICT(profile_id, symbol) DO UPDATE SET
                 broker=excluded.broker, account_id=excluded.account_id,
                 server_name=excluded.server_name, terminal_id=excluded.terminal_id,
                 bid=excluded.bid, ask=excluded.ask,
-                tick_time_msc=excluded.tick_time_msc, received_at=excluded.received_at
+                tick_time_msc=excluded.tick_time_msc,
+                m1_candle_time_msc=excluded.m1_candle_time_msc,
+                m1_open=excluded.m1_open, m1_high=excluded.m1_high,
+                m1_low=excluded.m1_low, m1_close=excluded.m1_close,
+                received_at=excluded.received_at
             WHERE excluded.tick_time_msc > live_bridge_quote_ticks.tick_time_msc
         """, (
             profile_id, payload.symbol, payload.broker, payload.account_id,
             payload.server_name, payload.terminal_id, payload.bid, payload.ask,
-            payload.tick_time_msc, datetime.now(timezone.utc).isoformat(),
+            payload.tick_time_msc, getattr(payload, "m1_candle_time_msc", None),
+            getattr(payload, "m1_open", None), getattr(payload, "m1_high", None),
+            getattr(payload, "m1_low", None), getattr(payload, "m1_close", None),
+            datetime.now(timezone.utc).isoformat(),
         ))
     return get_bridge_status(profile_id)
 
@@ -460,15 +461,12 @@ def get_bridge_status(profile_id: str) -> dict[str, Any]:
     result["latest_deal_time_msc"] = deal_summary["latest_deal_time_msc"]
     expected_server = str(binding.get("server_name") or "").strip()
     observed_server = str(result.get("server") or "").strip()
-    expected_account_mode = str(binding.get("account_trade_mode") or "").strip().upper()
-    observed_account_mode = str(result.get("account_trade_mode") or "").strip().upper()
     identity_matches = (
         binding.get("broker") == result["broker"]
         and str(binding.get("account_id") or "") == str(result["account_id"] or "")
         and bool(observed_server)
         and (not expected_server or observed_server.casefold() == expected_server.casefold())
         and (not binding.get("terminal_id") or str(binding.get("terminal_id")) == str(result.get("terminal_id") or ""))
-        and (not expected_account_mode or expected_account_mode == observed_account_mode)
     )
     if identity_matches:
         with get_connection() as db:
@@ -489,6 +487,16 @@ def get_bridge_status(profile_id: str) -> dict[str, Any]:
                 instrument["bid"] = quote["bid"]
                 instrument["ask"] = quote["ask"]
                 instrument["tick_time_msc"] = quote["tick_time_msc"]
+                if all(quote.get(key) is not None for key in (
+                    "m1_candle_time_msc", "m1_open", "m1_high", "m1_low", "m1_close",
+                )):
+                    instrument["current_m1_candle"] = {
+                        "timestamp_msc": int(quote["m1_candle_time_msc"]),
+                        "open": float(quote["m1_open"]),
+                        "high": float(quote["m1_high"]),
+                        "low": float(quote["m1_low"]),
+                        "close": float(quote["m1_close"]),
+                    }
     last_seen = datetime.fromisoformat(result["last_seen_at"])
     age = max(0.0, (datetime.now(timezone.utc) - last_seen).total_seconds())
     fresh = age <= HEARTBEAT_TTL_SECONDS
@@ -500,7 +508,14 @@ def get_bridge_status(profile_id: str) -> dict[str, Any]:
         and result.get("free_margin") is not None
         and result.get("leverage") is not None
     )
+    broker_entry_armed = bool(
+        market_snapshot.get("broker_entry_switch_reported", False)
+        and connected
+        and result.get("account_trade_mode") in {"DEMO", "REAL"}
+        and bool(result.get("trading_allowed"))
+    )
     result.update(status="CONNECTED" if connected else "STALE_OR_DISCONNECTED",
+                  broker_entry_armed=broker_entry_armed,
                   connected=connected, authenticated=bool(result["authenticated"]) and fresh,
                   trading_allowed=bool(result["trading_allowed"]) and connected,
                   account_snapshot_usable=account_snapshot_usable,
@@ -522,7 +537,7 @@ def get_bridge_status(profile_id: str) -> dict[str, Any]:
                       and result.get("account_trade_mode") == "REAL"
                       and bool(result.get("trading_allowed"))
                   ),
-                  heartbeat_age_seconds=round(age, 2), order_submission_enabled=False)
+                  heartbeat_age_seconds=round(age, 2), order_submission_enabled=broker_entry_armed)
     for instrument in result["instruments"]:
         raw_quote_age = time.time() - instrument["tick_time_msc"] / 1000.0
         quote_clock_valid = raw_quote_age >= -MAX_CLOCK_SKEW_SECONDS
@@ -534,7 +549,7 @@ def get_bridge_status(profile_id: str) -> dict[str, Any]:
                                 if not identity_matches else
                                 "Bridge heartbeat is stale; MT5 trading operations are blocked."
                                 if not fresh else
-                                "Telemetry is current; order execution still requires the account-mode and strategy permission gates.")
+                                "Telemetry is current; broker entry submission requires the unified EA switch and KITT execution/risk checks.")
     if not identity_matches:
         result["status"] = "PROFILE_BINDING_MISMATCH"
         result["authenticated"] = False
@@ -546,6 +561,7 @@ def get_bridge_status(profile_id: str) -> dict[str, Any]:
         result["used_margin"] = None
         result["free_margin"] = None
         result["account_snapshot_usable"] = False
+        result["broker_entry_armed"] = False
         result["demo_entry_armed"] = False
         result["live_entry_capable"] = False
         result["live_long_entry_capable"] = False

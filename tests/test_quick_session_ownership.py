@@ -226,6 +226,7 @@ def _pnl_dependencies(monkeypatch, *, status="RUNNING", bridge=None, history=Non
         "connected": True,
         "authenticated": True,
         "account_snapshot_usable": True,
+        "positions_snapshot_present": True,
         "positions_truncated": False,
         "account_currency": "USD",
     }
@@ -435,6 +436,10 @@ def _sizing_bridge(positions=None):
         "connected": True,
         "authenticated": True,
         "account_snapshot_usable": True,
+        "positions_snapshot_present": True,
+        "positions_truncated": False,
+        "heartbeat_age_seconds": 1.0,
+        "account_trade_mode": "DEMO",
         "trading_allowed": True,
         "account_currency": "USD",
         "equity": 10000.0,
@@ -476,6 +481,9 @@ def _sizing_dependencies(monkeypatch, bridge):
         },
     )
     monkeypatch.setattr(ownership, "get_bridge_status", lambda profile_id: bridge)
+    monkeypatch.setattr(ownership, "get_profile_broker", lambda profile_id: {
+        "broker": "HEADWAY", "account_id": "6475712", "server_name": "Headway-Demo",
+    })
     monkeypatch.setattr(
         ownership, "identify_session_positions",
         lambda session_id, snapshot: {
@@ -486,6 +494,29 @@ def _sizing_dependencies(monkeypatch, bridge):
             ),
         },
     )
+
+
+@pytest.mark.parametrize(
+    "overrides",
+    [
+        {"positions_snapshot_present": False},
+        {"positions_snapshot_present": None},
+        {"positions_truncated": True},
+        {"heartbeat_age_seconds": 21.0},
+        {"account_trade_mode": "UNKNOWN"},
+        {"trading_allowed": False},
+    ],
+)
+def test_quick_session_sizing_preflight_requires_fresh_complete_authorized_snapshot(
+    monkeypatch, overrides,
+):
+    bridge = {**_sizing_bridge(), **overrides}
+    _sizing_dependencies(monkeypatch, bridge)
+    with pytest.raises(ValueError):
+        ownership.calculate_quick_session_sizing_preflight(
+            "session-1", symbol="EURUSD", direction="BUY",
+            stop_loss=1.09910, risk_budget_percent=1.0,
+        )
 
 
 def test_quick_session_sizing_preflight_uses_broker_metadata_and_no_execution(monkeypatch):
@@ -596,7 +627,7 @@ def test_process_quick_broker_session_queues_closure_only_for_owned_demo_positio
         "session":session,"owned_position_count":1,"net_session_pnl":15.0,
     })
     monkeypatch.setattr(ownership,"get_quick_session_ownership",lambda session_id:ownership_record)
-    monkeypatch.setattr(ownership,"get_bridge_status",lambda profile_id:{"positions":owned})
+    monkeypatch.setattr(ownership,"get_bridge_status",lambda profile_id:{"connected":True,"authenticated":True,"account_snapshot_usable":True,"positions":owned,"positions_snapshot_present":True,"positions_truncated":False})
     monkeypatch.setattr(ownership,"identify_session_positions",lambda session_id,bridge:{
         "owned_positions":owned,"owned_position_count":1,
     })
@@ -617,6 +648,101 @@ def test_process_quick_broker_session_queues_closure_only_for_owned_demo_positio
     assert result["order_submission_enabled"] is False
 
 
+def test_closing_quick_session_still_queues_owned_closes_when_deal_history_is_incomplete(monkeypatch):
+    session = {"id": "session-1", "status": "CLOSING", "execution_mode": "BROKER_EXECUTION"}
+    ownership_record = {
+        "profile_id": "default", "magic_number": 12345, "comment_tag": "KQSESSION01",
+    }
+    owned = [{
+        "ticket": "1001", "volume": 0.10, "symbol": "XAUUSD",
+        "magic": 12345, "comment": "KQSESSION01",
+    }]
+    monkeypatch.setattr(ownership, "get_quick_session", lambda session_id: session)
+    monkeypatch.setattr(
+        ownership, "reconcile_quick_session_pnl",
+        lambda session_id: (_ for _ in ()).throw(ValueError("Broker deal history is truncated.")),
+    )
+    monkeypatch.setattr(ownership, "get_quick_session_ownership", lambda session_id: ownership_record)
+    monkeypatch.setattr(ownership, "get_bridge_status", lambda profile_id: {"connected":True,"authenticated":True,"account_snapshot_usable":True,"positions": owned,"positions_snapshot_present":True,"positions_truncated":False})
+    monkeypatch.setattr(ownership, "identify_session_positions", lambda session_id, bridge: {
+        "owned_positions": owned, "owned_position_count": 1,
+    })
+    monkeypatch.setattr(ownership, "BROKER_COMMANDS_ENABLED", True)
+    queued = []
+    monkeypatch.setattr(
+        ownership, "queue_demo_position_management",
+        lambda *args, **kwargs: queued.append(kwargs) or {"command_id": "close-1", "state": "QUEUED"},
+    )
+
+    result = ownership.process_quick_broker_session("session-1")
+
+    assert result["status"] == "closing_commands_queued"
+    assert result["reconciliation"]["status"] == "blocked"
+    assert "truncated" in result["reconciliation_error"]
+    assert len(queued) == 1
+    assert queued[0]["action"] == "CLOSE"
+    assert queued[0]["position_ticket"] == "1001"
+    assert result["order_submission_enabled"] is False
+
+
+def test_expired_quick_session_deadline_closes_even_when_pnl_reconciliation_fails(monkeypatch):
+    session = {"id": "session-1", "status": "RUNNING", "execution_mode": "BROKER_EXECUTION"}
+    closing = {**session, "status": "CLOSING", "close_reason": "MAXIMUM_DURATION_REACHED"}
+    ownership_record = {
+        "profile_id": "default", "magic_number": 12345, "comment_tag": "KQSESSION01",
+    }
+    monkeypatch.setattr(ownership, "get_quick_session", lambda session_id: session)
+    monkeypatch.setattr(
+        ownership, "reconcile_quick_session_pnl",
+        lambda session_id: (_ for _ in ()).throw(ValueError("Broker deal history is truncated.")),
+    )
+    deadline_calls = []
+    monkeypatch.setattr(
+        ownership, "request_quick_session_close_if_deadline",
+        lambda session_id: deadline_calls.append(session_id) or closing,
+    )
+    monkeypatch.setattr(ownership, "get_quick_session_ownership", lambda session_id: ownership_record)
+    monkeypatch.setattr(ownership, "get_bridge_status", lambda profile_id: {"connected":True,"authenticated":True,"account_snapshot_usable":True,"positions": [],"positions_snapshot_present":True,"positions_truncated":False})
+    monkeypatch.setattr(ownership, "identify_session_positions", lambda session_id, bridge: {
+        "owned_positions": [], "owned_position_count": 0,
+    })
+    monkeypatch.setattr(
+        ownership, "confirm_quick_session_closure",
+        lambda session_id: (_ for _ in ()).throw(AssertionError("Must not complete with unverified final P/L.")),
+    )
+
+    result = ownership.process_quick_broker_session("session-1")
+
+    assert deadline_calls == ["session-1"]
+    assert result["status"] == "closing_reconciliation_pending"
+    assert result["session"]["status"] == "CLOSING"
+    assert result["owned_positions_remaining"] == 0
+    assert result["all_session_positions_closed"] is True
+    assert result["order_submission_enabled"] is False
+
+
+def test_closing_quick_session_cannot_claim_flat_from_missing_position_snapshot(monkeypatch):
+    session = {"id": "session-1", "status": "CLOSING", "execution_mode": "BROKER_EXECUTION"}
+    monkeypatch.setattr(ownership, "get_quick_session", lambda session_id: session)
+    monkeypatch.setattr(
+        ownership, "reconcile_quick_session_pnl",
+        lambda session_id: (_ for _ in ()).throw(ValueError("Broker deal history is truncated.")),
+    )
+    monkeypatch.setattr(ownership, "get_quick_session_ownership", lambda session_id: {
+        "profile_id": "default", "magic_number": 12345, "comment_tag": "KQSESSION01",
+    })
+    monkeypatch.setattr(ownership, "get_bridge_status", lambda profile_id: {
+        "connected": True, "authenticated": True, "account_snapshot_usable": True,
+        "positions": [], "positions_snapshot_present": False, "positions_truncated": False,
+    })
+    monkeypatch.setattr(ownership, "identify_session_positions", lambda session_id, bridge: {
+        "owned_positions": [], "owned_position_count": 0,
+    })
+
+    with pytest.raises(ValueError, match="complete authenticated MT5 position snapshot"):
+        ownership.process_quick_broker_session("session-1")
+
+
 def test_process_quick_broker_session_completes_only_after_broker_reports_flat(monkeypatch):
     session = {"id":"session-1","status":"CLOSING","execution_mode":"BROKER_EXECUTION"}
     completed={"id":"session-1","status":"COMPLETED"}
@@ -627,7 +753,7 @@ def test_process_quick_broker_session_completes_only_after_broker_reports_flat(m
     monkeypatch.setattr(ownership,"get_quick_session_ownership",lambda session_id:{
         "profile_id":"default","magic_number":12345,"comment_tag":"KQSESSION01",
     })
-    monkeypatch.setattr(ownership,"get_bridge_status",lambda profile_id:{"positions":[]})
+    monkeypatch.setattr(ownership,"get_bridge_status",lambda profile_id:{"connected":True,"authenticated":True,"account_snapshot_usable":True,"positions":[],"positions_snapshot_present":True,"positions_truncated":False})
     monkeypatch.setattr(ownership,"identify_session_positions",lambda session_id,bridge:{
         "owned_positions":[],"owned_position_count":0,
     })
@@ -641,6 +767,12 @@ def test_process_quick_broker_session_completes_only_after_broker_reports_flat(m
     assert result["order_submission_enabled"] is False
 
 
+
+
+def test_quick_pnl_reconciliation_requires_explicit_position_snapshot(monkeypatch):
+    _pnl_dependencies(monkeypatch, bridge={"positions_snapshot_present": False})
+    with pytest.raises(ValueError, match="complete authenticated broker position snapshot"):
+        ownership.reconcile_quick_session_pnl("session-1")
 
 
 def test_quick_pnl_reconciliation_refuses_incomplete_position_snapshot(monkeypatch):
@@ -663,7 +795,8 @@ def test_session_pnl_includes_close_deals_with_management_suffix(monkeypatch):
     bridge={
         "profile_id":"default","broker":"HEADWAY","account_id":"6475712","server":"Headway-Demo",
         "connected":True,"authenticated":True,"account_snapshot_usable":True,
-        "positions_truncated":False,"account_currency":"USD","positions":[],
+        "positions_snapshot_present":True,"positions_truncated":False,
+        "account_currency":"USD","positions":[],
     }
     deal={
         "ticket":"deal-1","position_id":"9001","magic":12345,
@@ -912,6 +1045,8 @@ def test_process_quick_broker_session_selects_only_quick_owned_candidates(isolat
         lambda requested: ownership_record,
     )
     monkeypatch.setattr(ownership, "_execution_terminal", lambda *args: True)
+    monkeypatch.setattr(ownership, "BROKER_ORDER_SUBMISSION_ENABLED", True)
+    monkeypatch.setattr(ownership, "QUICK_ENTRY_SUBMISSION_ENABLED", True)
 
     now = datetime.now(timezone.utc)
     expires = (now + timedelta(minutes=2)).isoformat()

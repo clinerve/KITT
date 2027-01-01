@@ -7,6 +7,36 @@
 
 This is an implementation audit, not a claim that the product has passed runtime acceptance. Source files and route registrations were inspected. The full Codespaces test suite and real-provider ingestion were not executable from this repository review.
 
+## Current architecture supersession — 2026-12-30
+
+This document is a historical audit from 2026-12-10. Its descriptions of the
+then-missing broker execution path, separate DEMO/LIVE account namespaces and
+future broker adapter are historical findings, not the current branch design.
+Do not use those sections as current implementation instructions.
+
+The current KITT architecture has exactly two account spaces:
+
+1. **DEMO ACCOUNT** — KITT's internal virtual/paper ledger. It does not require
+   an MT5 connection.
+2. **LIVE ACCOUNT** — one broker-connected workspace following the currently
+   authenticated MT5 account. MT5 reports whether that account is DEMO or REAL.
+
+Broker DEMO and REAL are MT5 account modes, not separate KITT workspaces,
+profiles, strategy/session systems or execution implementations. They share
+the same entry engine, position management, exit coordinator, execution queue,
+ownership model and risk calculations. Account switching is distinct from a
+DEMO/REAL mode change: changing broker/account/server/terminal identity must
+use the guarded release process and must not bypass flat-position, Algo
+Trading-off or command-reconciliation requirements.
+
+The current engineering branch is
+`kitt/quick-intrabar-equity-target-engine`, with active integration work in
+PR #15. The unified EA input `EnableBrokerOrderExecution` remains OFF during
+development and validation. CI success does not prove MetaEditor compilation
+or Headway-Demo runtime lifecycle acceptance. Those remain external release
+gates. This addendum supersedes conflicting architecture statements below;
+the dated audit findings remain as historical context only.
+
 ## Validation and branch baseline — 2026-12-10
 
 - Active integration line: `batch-11-integration`. Keep advancing the existing KITT workspace and runtime on this branch; do not replace it with the smaller parallel `main` implementation.

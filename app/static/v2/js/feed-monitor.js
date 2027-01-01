@@ -37,7 +37,7 @@
         <header class="kf-header">
           <div>
             <h3>Market Feed Monitor</h3>
-            <p>Provider connectivity, ingestion and data freshness</p>
+            <p>Provider connectivity and ingestion health. Candle freshness is evaluated separately against market-session state.</p>
           </div>
           <button id="kfRefresh">Refresh status</button>
         </header>
@@ -124,7 +124,7 @@
               <th>Instrument</th>
               <th>Timeframe</th>
               <th>Provider</th>
-              <th>Status</th>
+              <th>Ingestion status</th>
               <th>Candles</th>
               <th>Latest candle</th>
               <th>Checked</th>
@@ -136,7 +136,7 @@
                 <td>${esc(item.symbol)}</td>
                 <td>${esc(item.timeframe)}</td>
                 <td>${esc(item.provider)}</td>
-                <td>${esc(item.status)}</td>
+                <td class="kf-status-cell kf-status-${["healthy", "warning", "failed"].includes(String(item.status || "").toLowerCase()) ? String(item.status).toLowerCase() : "unknown"}">${esc(item.status)}</td>
                 <td>${esc(item.received_count)}</td>
                 <td>${esc(item.latest_timestamp || "Unavailable")}</td>
                 <td>${esc(item.checked_at)}</td>

@@ -110,7 +110,10 @@ def publish_approved_signal(
         raise ValueError("Signal owner strategy must be QUICK or LONG.")
     if (
         not isinstance(risk_assessment, dict)
-        or risk_assessment.get("decision") != "approved_for_delivery"
+        or risk_assessment.get("decision") not in (
+            {"approved_for_delivery", "calculated_price_action"}
+            if owner_strategy == "QUICK" else {"approved_for_delivery"}
+        )
         or risk_assessment.get("execution_enabled") is not False
         or not isinstance(risk_assessment.get("checks"), dict)
         or not risk_assessment["checks"]

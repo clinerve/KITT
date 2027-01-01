@@ -170,14 +170,6 @@ def _quarantine_profile_execution_commands(db, profile_id: str, now: str) -> Non
     """, (now, profile_id))
     optional_updates = (
         (
-            "live_quick_execution_permissions",
-            "UPDATE live_quick_execution_permissions SET armed=0,updated_at=? WHERE profile_id=?",
-        ),
-        (
-            "live_long_execution_permissions",
-            "UPDATE live_long_execution_permissions SET armed=0,updated_at=? WHERE profile_id=?",
-        ),
-        (
             "long_trading_runtime_state",
             "UPDATE long_trading_runtime_state SET enabled=0,updated_at=? WHERE profile_id=?",
         ),
@@ -250,9 +242,8 @@ def bind_profile_broker(
             )
             current_terminal = str(current["terminal_id"] or "").strip()
             terminal_matches = terminal_id is None or not current_terminal or current_terminal == terminal_id
-            current_mode = str(current["account_trade_mode"] or "").strip().upper()
-            mode_matches = account_trade_mode is None or not current_mode or current_mode == account_trade_mode
-            same_binding = same_account and terminal_matches and mode_matches
+            # DEMO/REAL is live MT5 account telemetry, not a profile binding.
+            same_binding = same_account and terminal_matches
             if not same_binding and not replace_existing:
                 raise ValueError(
                     "This profile already has one broker account bound. "
@@ -265,8 +256,7 @@ def bind_profile_broker(
                                              THEN ? ELSE server_name END,
                            terminal_id=CASE WHEN terminal_id IS NULL OR trim(terminal_id)=''
                                             THEN ? ELSE terminal_id END,
-                           account_trade_mode=CASE WHEN account_trade_mode IS NULL OR trim(account_trade_mode)=''
-                                                   THEN ? ELSE account_trade_mode END,
+                           account_trade_mode=?,
                            updated_at=?
                        WHERE profile_id=?""",
                     (server_name, terminal_id, account_trade_mode, now, profile_id),

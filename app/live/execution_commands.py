@@ -1,9 +1,9 @@
-"""Account-mode gated, risk-sized MT5 execution command queue.
+"""Unified, risk-sized MT5 execution command queue.
 
-KITT Live is the single MT5-connected workspace. The verified terminal account
-mode (DEMO or REAL) controls execution permissions; KITT Demo remains virtual.
-Every command is bound to the authenticated terminal and selected broker account.
-Signal delivery remains separate from order submission.
+KITT Live is the single MT5-connected workspace. MT5 reports whether its
+account is DEMO or REAL; both use the same execution implementation. KITT Demo
+remains virtual. Every command is bound to the authenticated terminal and
+selected broker account. Signal delivery remains separate from order submission.
 """
 from __future__ import annotations
 
@@ -25,8 +25,12 @@ DEFAULT_RISK_PERCENT = 0.25
 MAX_RISK_PERCENT = 0.50
 MAX_MARGIN_FRACTION = 0.50
 
-# Broker execution capability is available. Account-mode, terminal identity,
-# per-strategy permissions, risk checks and MT5-side switches remain mandatory.
+# Broker submission gates are enabled. Account identity, strategy ownership,
+# risk checks and the unified MT5 broker-entry switch govern new orders.
+MAX_QUICK_POSITIONS_PER_SESSION = 10
+BROKER_ORDER_SUBMISSION_ENABLED = True
+QUICK_ENTRY_SUBMISSION_ENABLED = True
+
 BROKER_COMMANDS_ENABLED = True
 
 
@@ -42,164 +46,18 @@ def _now() -> datetime:
     return datetime.now(timezone.utc)
 
 
-def _demo_terminal(binding: dict[str, Any], bridge: dict[str, Any]) -> bool:
-    server = str(bridge.get("server") or "").strip().casefold()
-    return (
-        _matching_terminal(binding, bridge)
-        and bridge.get("account_trade_mode") == "DEMO"
-        and ("demo" in server or "trial" in server)
-        and bridge.get("account_snapshot_usable") is True
-        and bridge.get("trading_allowed") is True
-    )
-
-
-def _live_terminal(binding: dict[str, Any], bridge: dict[str, Any]) -> bool:
-    """Require an authenticated, usable REAL MT5 account on its exact binding."""
-    server = str(bridge.get("server") or "").strip().casefold()
-    return (
-        _matching_terminal(binding, bridge)
-        and bridge.get("account_trade_mode") == "REAL"
-        and bool(server)
-        and "demo" not in server
-        and "trial" not in server
-        and bridge.get("account_snapshot_usable") is True
-        and bridge.get("trading_allowed") is True
-    )
-
-
-def initialise_live_quick_permission_schema() -> None:
-    with get_connection() as db:
-        db.execute("""
-            CREATE TABLE IF NOT EXISTS live_quick_execution_permissions (
-                profile_id TEXT PRIMARY KEY,
-                broker TEXT NOT NULL,
-                account_id TEXT NOT NULL,
-                server_name TEXT NOT NULL,
-                armed INTEGER NOT NULL DEFAULT 0,
-                risk_percent REAL NOT NULL DEFAULT 0.25,
-                armed_at TEXT,
-                updated_at TEXT NOT NULL
-            )
-        """)
-
-
-def _invalidate_pending_live_quick_entries(profile_id: str, reason: str) -> None:
-    """Stop queued Live Quick entries and quarantine delivered commands for reconciliation."""
-    with get_connection() as db:
-        table = db.execute(
-            "SELECT 1 FROM sqlite_master WHERE type='table' AND name='mt5_execution_commands'"
-        ).fetchone()
-        if table is None:
-            return
-        now = _now().isoformat()
-        db.execute("""
-            UPDATE mt5_execution_commands
-            SET state='EXPIRED', result_json=?, updated_at=?
-            WHERE profile_id=? AND quick_session_id IS NOT NULL
-              AND command_type='OPEN' AND state='QUEUED'
-        """, (json.dumps({"reason": reason, "source": "LIVE_PERMISSION_DISARM"}), now, profile_id))
-        db.execute("""
-            UPDATE mt5_execution_commands
-            SET state='UNKNOWN', result_json=?, updated_at=?
-            WHERE profile_id=? AND quick_session_id IS NOT NULL
-              AND command_type='OPEN' AND state='DELIVERED'
-        """, (json.dumps({"reason": reason, "source": "LIVE_PERMISSION_DISARM",
-                          "reconciliation_required": True}), now, profile_id))
-
-
-def read_live_quick_execution_permission(
-    profile_id: str, *, binding: dict[str, Any] | None = None,
-    bridge: dict[str, Any] | None = None,
-) -> dict[str, Any]:
-    initialise_live_quick_permission_schema()
-    binding = binding or get_profile_broker(profile_id)
-    with get_connection() as db:
-        row = db.execute(
-            "SELECT * FROM live_quick_execution_permissions WHERE profile_id=?",
-            (profile_id,),
-        ).fetchone()
-    bridge = bridge or get_bridge_status(profile_id)
-    terminal_ready = (
-        _live_terminal(binding, bridge)
-        and bridge.get("live_entry_capable") is True
-    )
-    if row is None:
-        return {"profile_id": profile_id, "armed": False, "risk_percent": 0.25,
-                "account_mode": bridge.get("account_trade_mode", "UNKNOWN"),
-                "terminal_ready": terminal_ready}
-    result = dict(row)
-    identity_matches = (
-        result["broker"] == binding.get("broker")
-        and str(result["account_id"]) == str(binding.get("account_id") or "")
-        and str(result["server_name"]).casefold() == str(binding.get("server_name") or "").casefold()
-    )
-    mode_mismatch = bridge.get("account_trade_mode") in {"DEMO", "CONTEST"}
-    if result["armed"] and (not identity_matches or mode_mismatch or bridge.get("account_trade_mode") != "REAL"):
-        with get_connection() as db:
-            db.execute(
-                "UPDATE live_quick_execution_permissions SET armed=0, updated_at=? WHERE profile_id=?",
-                (_now().isoformat(), profile_id),
-            )
-        result["armed"] = 0
-        _invalidate_pending_live_quick_entries(
-            profile_id, "The verified REAL account mode or selected account identity changed; pending Quick entries were stopped."
-        )
-    result["configured_armed"] = bool(result["armed"] and identity_matches)
-    result["armed"] = bool(result["configured_armed"] and terminal_ready)
-    result["account_mode"] = bridge.get("account_trade_mode", "UNKNOWN")
-    result["terminal_ready"] = terminal_ready
-    return result
-
-
-def arm_live_quick_execution(
-    profile_id: str, *, risk_percent: float = 0.25, armed: bool = True
-) -> dict[str, Any]:
-    initialise_live_quick_permission_schema()
-    if not armed:
-        with get_connection() as db:
-            db.execute(
-                "UPDATE live_quick_execution_permissions SET armed=0, updated_at=? WHERE profile_id=?",
-                (_now().isoformat(), profile_id),
-            )
-        _invalidate_pending_live_quick_entries(
-            profile_id, "Live Quick permission was disarmed; pending new entries were stopped."
-        )
-        return {"profile_id": profile_id, "armed": False}
-    if isinstance(risk_percent, bool) or not math.isfinite(float(risk_percent)) or not 0.01 <= float(risk_percent) <= 0.25:
-        raise ValueError("Live Quick risk must be between 0.01% and 0.25% per position.")
-    binding = get_profile_broker(profile_id)
-    bridge = get_bridge_status(profile_id)
-    if not _live_terminal(binding, bridge) or bridge.get("live_entry_capable") is not True:
-        raise ValueError("Live Quick permission requires a fresh authenticated REAL MT5 account and its EA REAL Quick switch.")
-    now = _now().isoformat()
-    with get_connection() as db:
-        db.execute("""
-            INSERT INTO live_quick_execution_permissions
-                (profile_id, broker, account_id, server_name, armed, risk_percent, armed_at, updated_at)
-            VALUES (?, ?, ?, ?, 1, ?, ?, ?)
-            ON CONFLICT(profile_id) DO UPDATE SET
-                broker=excluded.broker, account_id=excluded.account_id,
-                server_name=excluded.server_name, armed=1,
-                risk_percent=excluded.risk_percent, armed_at=excluded.armed_at,
-                updated_at=excluded.updated_at
-        """, (profile_id, binding["broker"], str(binding["account_id"]),
-              str(binding["server_name"]), float(risk_percent), now, now))
-    return {"profile_id": profile_id, "broker": binding["broker"],
-            "account_id": str(binding["account_id"]), "server_name": binding["server_name"],
-            "armed": True, "risk_percent": float(risk_percent), "armed_at": now}
-
-
-def _demo_entry_terminal(binding: dict[str, Any], bridge: dict[str, Any]) -> bool:
-    """Authorize new Demo entries only when the fresh authenticated EA reports its switch armed."""
-    return _demo_terminal(binding, bridge) and bridge.get("demo_entry_armed") is True
-
-
 def _execution_terminal(profile_id: str, binding: dict[str, Any], bridge: dict[str, Any]) -> bool:
-    # Legacy EAs and stale/mismatched heartbeats fail closed for new entries.
-    if bridge.get("account_trade_mode") == "DEMO":
-        return _demo_entry_terminal(binding, bridge)
-    permission = read_live_quick_execution_permission(profile_id, binding=binding, bridge=bridge)
-    return bool(permission.get("armed") and _live_terminal(binding, bridge))
+    """Use one fresh, complete broker-entry permission for MT5 DEMO and REAL."""
+    heartbeat_age = bridge.get("heartbeat_age_seconds")
+    return (
+        _position_management_terminal(profile_id, binding, bridge)
+        and bridge.get("broker_entry_armed") is True
+        and _complete_position_snapshot(bridge)
+        and not isinstance(heartbeat_age, bool)
+        and isinstance(heartbeat_age, (int, float))
+        and math.isfinite(float(heartbeat_age))
+        and float(heartbeat_age) <= 20.0
+    )
 
 
 def _trading_terminal(profile_id: str, binding: dict[str, Any], bridge: dict[str, Any]) -> bool:
@@ -208,16 +66,24 @@ def _trading_terminal(profile_id: str, binding: dict[str, Any], bridge: dict[str
 
 
 def _position_management_terminal(profile_id: str, binding: dict[str, Any], bridge: dict[str, Any]) -> bool:
-    """Permit protective position management on a verified DEMO or REAL MT5 account."""
-    return _demo_terminal(binding, bridge) or _live_terminal(binding, bridge)
+    """Use the same authenticated broker path for MT5 DEMO and REAL accounts."""
+    return (
+        _matching_terminal(binding, bridge)
+        and bridge.get("account_trade_mode") in {"DEMO", "REAL"}
+        and bridge.get("account_snapshot_usable") is True
+        and bridge.get("trading_allowed") is True
+    )
+
+
+def _complete_position_snapshot(bridge: dict[str, Any]) -> bool:
+    return (
+        bridge.get("positions_snapshot_present") is True
+        and bridge.get("positions_truncated") is False
+    )
 
 
 def _execution_risk_percent(profile_id: str, bridge: dict[str, Any]) -> float:
-    if bridge.get("account_trade_mode") == "REAL":
-        permission = read_live_quick_execution_permission(profile_id)
-        if not permission.get("armed"):
-            raise ValueError("Live Quick execution is not explicitly armed for this account.")
-        return float(permission["risk_percent"])
+    """Use the same Quick risk model for broker DEMO and REAL accounts."""
     return DEFAULT_RISK_PERCENT
 
 
@@ -408,6 +274,8 @@ def _size_from_snapshot(
 
 def _create_for_signal(profile_id: str, signal: dict[str, Any], risk_percent: float) -> dict[str, Any]:
     _require_broker_commands_enabled()
+    if not BROKER_ORDER_SUBMISSION_ENABLED:
+        raise ValueError("Broker order submission is disabled during strategy validation.")
     binding = get_profile_broker(profile_id)
     bridge = get_bridge_status(profile_id)
     if not _execution_terminal(profile_id, binding, bridge):
@@ -463,8 +331,6 @@ def _create_for_signal(profile_id: str, signal: dict[str, Any], risk_percent: fl
                 session_id = str(owner["session_id"])
                 session_magic = int(owner["magic_number"])
                 session_comment = str(owner["comment_tag"])
-    if bridge.get("account_trade_mode") == "REAL" and session_magic is None:
-        raise ValueError("Live entries are permitted only inside an active, ownership-bound Quick Trading session.")
     now = _now().isoformat()
     command_id = uuid.uuid4().hex
     with get_connection() as db:
@@ -526,8 +392,10 @@ def ensure_no_unowned_pending_open_commands(profile_id: str, account_id: str) ->
 
 
 def queue_quick_session_entry(profile_id: str, session_id: str, signal_id: str) -> dict[str, Any]:
-    """Queue a session-owned Quick entry on a verified DEMO or explicitly armed REAL account."""
+    """Queue a session-owned Quick entry through the unified broker account path."""
     _require_broker_commands_enabled()
+    if not BROKER_ORDER_SUBMISSION_ENABLED or not QUICK_ENTRY_SUBMISSION_ENABLED:
+        raise ValueError("Quick broker order submission is disabled during strategy validation.")
     from app.services.quick_session_ownership import (
         get_quick_session_ownership, identify_session_positions, reconcile_quick_session_pnl,
     )
@@ -546,7 +414,7 @@ def queue_quick_session_entry(profile_id: str, session_id: str, signal_id: str) 
     binding = get_profile_broker(profile_id)
     bridge = get_bridge_status(profile_id)
     if not _execution_terminal(profile_id, binding, bridge):
-        raise ValueError("Quick entries require a matching authenticated MT5 terminal and the correct account-mode permission.")
+        raise ValueError("Quick entries require a matching authenticated MT5 terminal and the unified broker-entry switch.")
     if (
         bridge.get("broker") != ownership["broker"]
         or str(bridge.get("account_id") or "") != ownership["broker_account_id"]
@@ -572,8 +440,9 @@ def queue_quick_session_entry(profile_id: str, session_id: str, signal_id: str) 
         raise ValueError("The MT5 terminal must acknowledge this approved signal before Quick execution.")
     if signal.get("broker") != ownership["broker"] or str(signal.get("account_id")) != ownership["broker_account_id"]:
         raise ValueError("Signal broker/account does not match the Quick session.")
-    if any(position.get("symbol") == signal.get("symbol") for position in bridge.get("positions", [])):
-        raise ValueError("An existing position on this instrument must be closed before a Quick entry can be opened.")
+    # Quick is a position-basket strategy: multiple independently sized positions
+    # may coexist on XAUUSD. Session ownership, pending-command idempotency and
+    # aggregate account risk remain the controlling constraints.
     # QUICK opportunities have their own lifecycle; Research setup lifecycle
     # is exclusively a LONG Trading concern. Signal state/expiry and broker
     # acknowledgement below remain mandatory for both execution safety and delivery.
@@ -618,6 +487,29 @@ def queue_quick_session_entry(profile_id: str, session_id: str, signal_id: str) 
                 raise ValueError("This signal is already assigned to another execution workflow.")
             return dict(existing)
 
+        pending_position_exit = db.execute("""
+            SELECT command_id, state FROM mt5_execution_commands
+            WHERE profile_id=? AND broker=? AND account_id=? AND lower(server_name)=lower(?)
+              AND command_type='CLOSE' AND owner_strategy='QUICK'
+              AND position_magic=?
+              AND substr(position_comment,1,?)=?
+              AND (
+                    state IN ('DELIVERED','UNKNOWN')
+                    OR (state='QUEUED' AND expires_at>?)
+              )
+            ORDER BY created_at DESC LIMIT 1
+        """, (
+            profile_id, ownership["broker"], ownership["broker_account_id"],
+            ownership["server_name"], int(ownership["magic_number"]),
+            len(str(ownership["comment_tag"])) + 1,
+            str(ownership["comment_tag"]) + ":", now.isoformat(),
+        )).fetchone()
+        if pending_position_exit is not None:
+            raise ValueError(
+                "A Quick position CLOSE command is pending broker acknowledgement; "
+                "new entries are blocked until the position exit is reconciled."
+            )
+
         account_risk = evaluate_account_wide_risk(
             profile_id, bridge, history,
             candidate_risk_cash=sizing["risk_cash"], connection=db,
@@ -634,8 +526,10 @@ def queue_quick_session_entry(profile_id: str, session_id: str, signal_id: str) 
               AND state IN ('QUEUED','DELIVERED','UNKNOWN') AND expires_at>?
         """, (profile_id, session_id, now.isoformat())).fetchone()
         pending_count = int(pending["count"] or 0)
-        if len(positions) + pending_count >= 2:
-            raise ValueError("Quick Trading has reached its two-position concurrency limit, including pending entries.")
+        if len(positions) + pending_count >= MAX_QUICK_POSITIONS_PER_SESSION:
+            raise ValueError(
+                "Quick Trading has reached its configured ten-position concurrency limit, including pending entries."
+            )
 
         outstanding = db.execute("""
             SELECT command_id, state, signal_id FROM mt5_execution_commands
@@ -710,22 +604,15 @@ def poll_demo_execution_commands(profile_id: str, *, terminal_id: str, limit: in
     bridge = get_bridge_status(profile_id)
     if not _position_management_terminal(profile_id, binding, bridge):
         raise ValueError("A matching authenticated DEMO or REAL MT5 terminal is required for command polling.")
-    live_armed = (
-        bridge.get("account_trade_mode") == "REAL"
-        and read_live_quick_execution_permission(profile_id).get("armed") is True
-    )
-    is_live = bridge.get("account_trade_mode") == "REAL"
+    broker_entry_authorized = _execution_terminal(profile_id, binding, bridge)
     try:
-        from app.services.long_trading_ownership import (
-            read_live_long_execution_permission, read_long_trading_activation,
-        )
+        from app.services.long_trading_ownership import read_long_trading_activation
         long_runtime_enabled = read_long_trading_activation(profile_id).get("enabled") is True
-        live_long_armed = is_live and long_runtime_enabled and read_live_long_execution_permission(profile_id).get("armed") is True
+        long_entry_authorized = long_runtime_enabled
     except (ImportError, ValueError):
         long_runtime_enabled = False
-        live_long_armed = False
+        long_entry_authorized = False
     active_quick_session = _has_active_broker_quick_session(profile_id)
-    demo_entry_authorized = _execution_terminal(profile_id, binding, bridge)
     try:
         from app.live.protective_stops import audit_protective_stops
         protective_stop_audit = audit_protective_stops(
@@ -770,7 +657,7 @@ def poll_demo_execution_commands(profile_id: str, *, terminal_id: str, limit: in
             ORDER BY s.created_at ASC LIMIT ?
         """, (profile_id, now, limit)).fetchall()
     created = []
-    if not is_live and demo_entry_authorized and not active_quick_session and protective_stops_clear:
+    if broker_entry_authorized and not active_quick_session and protective_stops_clear:
         for signal_row in eligible:
             try:
                 if assess_market_entry_readiness(str(signal_row["symbol"]), bridge, direction=signal_row["direction"]).get("ready") is not True:
@@ -785,7 +672,8 @@ def poll_demo_execution_commands(profile_id: str, *, terminal_id: str, limit: in
             profile_id, bridge, delivery_history,
         )
         open_delivery_allowed = (
-            delivery_risk.get("new_positions_allowed") is True
+            BROKER_ORDER_SUBMISSION_ENABLED
+            and delivery_risk.get("new_positions_allowed") is True
             and protective_stops_clear
         )
     except Exception as risk_error:
@@ -813,7 +701,6 @@ def poll_demo_execution_commands(profile_id: str, *, terminal_id: str, limit: in
                     (?=1 AND owner_strategy='QUICK')
                     OR (?=1 AND owner_strategy='LONG')
                     OR (?=1 AND command_type IN ('MODIFY','CLOSE'))
-                    OR (?=1 AND command_type IN ('MODIFY','CLOSE'))
                     OR (?=1 AND command_type='OPEN' AND owner_strategy='QUICK' AND quick_session_id IS NOT NULL)
                     OR (?=1 AND command_type='OPEN' AND owner_strategy='LONG' AND long_account_id IS NOT NULL)
                   )
@@ -840,9 +727,9 @@ def poll_demo_execution_commands(profile_id: str, *, terminal_id: str, limit: in
         """
         rows = db.execute(
             query, (profile_id, binding["broker"], str(binding["account_id"]),
-                    str(bridge["server"]), now, terminal_id, int(not is_live),
-                    int(not is_live and long_runtime_enabled), int(not is_live), int(is_live),
-                    int(is_live and live_armed), int(live_long_armed), limit)
+                    str(bridge["server"]), now, terminal_id, int(broker_entry_authorized),
+                    int(long_entry_authorized), 1,
+                    int(broker_entry_authorized), int(long_entry_authorized), limit)
         ).fetchall()
 
     # Readiness assessment touches market/recovery stores. Do it outside the
@@ -852,12 +739,8 @@ def poll_demo_execution_commands(profile_id: str, *, terminal_id: str, limit: in
         item = dict(row)
         if item.get("command_type") == "OPEN":
             strategy_authorized = (
-                demo_entry_authorized
-                if not is_live
-                else (
-                    live_armed if item.get("owner_strategy") == "QUICK"
-                    else live_long_armed
-                )
+                broker_entry_authorized if item.get("owner_strategy") == "QUICK"
+                else long_entry_authorized
             )
             if not open_delivery_allowed or not strategy_authorized:
                 continue
@@ -914,18 +797,20 @@ def poll_demo_execution_commands(profile_id: str, *, terminal_id: str, limit: in
         "account_wide_risk": delivery_risk,
         "protective_stop_audit": protective_stop_audit,
         "open_entry_delivery_blocked": not (
-            open_delivery_allowed
-            and (demo_entry_authorized or (is_live and (live_armed or live_long_armed)))
+            BROKER_ORDER_SUBMISSION_ENABLED and open_delivery_allowed
+            and (broker_entry_authorized or long_entry_authorized)
         ),
         "position_management_enabled": True,
         "order_submission_enabled": (
-            demo_entry_authorized or (is_live and (live_armed or live_long_armed))
+            BROKER_ORDER_SUBMISSION_ENABLED
+            and (broker_entry_authorized or long_entry_authorized)
         ),
-        "demo_order_submission_enabled": demo_entry_authorized,
-        "demo_entry_armed": demo_entry_authorized,
-        "live_quick_order_submission_enabled": is_live and live_armed,
-        "live_long_order_submission_enabled": is_live and live_long_armed,
-        "live_order_submission_enabled": is_live and (live_armed or live_long_armed),
+        "broker_order_submission_enabled": BROKER_ORDER_SUBMISSION_ENABLED and broker_entry_authorized,
+        "broker_entry_armed": broker_entry_authorized,
+        "live_quick_order_submission_enabled": BROKER_ORDER_SUBMISSION_ENABLED and QUICK_ENTRY_SUBMISSION_ENABLED and broker_entry_authorized,
+        "long_order_submission_enabled": BROKER_ORDER_SUBMISSION_ENABLED and long_entry_authorized,
+        "live_long_order_submission_enabled": BROKER_ORDER_SUBMISSION_ENABLED and long_entry_authorized,
+        "live_order_submission_enabled": BROKER_ORDER_SUBMISSION_ENABLED and (broker_entry_authorized or long_entry_authorized),
     }
 
 
@@ -1376,7 +1261,9 @@ def queue_demo_position_management(
     binding = get_profile_broker(profile_id)
     bridge = get_bridge_status(profile_id)
     if not _position_management_terminal(profile_id, binding, bridge):
-        raise ValueError("Position management requires a matching authenticated MT5 account and the corresponding EA account-mode switch.")
+        raise ValueError("Position management requires the authenticated MT5 account bound to the KITT Live workspace.")
+    if not _complete_position_snapshot(bridge):
+        raise ValueError("Position management requires a complete, non-truncated broker position snapshot.")
     position = next((p for p in bridge.get("positions", [])
                     if str(p.get("ticket")) == position_ticket), None)
     if not isinstance(position, dict):
@@ -1453,6 +1340,64 @@ def queue_demo_position_management(
         # Serialize duplicate detection and insertion. Without this write lock,
         # simultaneous client retries could queue two closes for the same ticket.
         db.execute("BEGIN IMMEDIATE")
+        conflicting_action = "MODIFY" if action == "CLOSE" else "CLOSE"
+        conflicts = db.execute("""
+            SELECT command_id, state, expires_at
+            FROM mt5_execution_commands
+            WHERE profile_id=? AND broker=? AND account_id=? AND lower(server_name)=lower(?)
+              AND command_type=?
+              AND (position_identifier=? OR (position_identifier IS NULL AND position_ticket=?))
+              AND owner_strategy=? AND long_account_id IS ?
+              AND position_magic=? AND position_comment=?
+              AND (
+                    state IN ('DELIVERED','UNKNOWN')
+                    OR (state='QUEUED' AND expires_at>?)
+              )
+            ORDER BY created_at DESC
+        """, (
+            profile_id, binding["broker"], str(binding["account_id"]), str(bridge["server"]),
+            conflicting_action, actual_position_identifier, position_ticket,
+            owner_strategy, long_account_id, actual_magic, actual_comment,
+            now.isoformat(),
+        )).fetchall()
+        unresolved_conflicts = [
+            row for row in conflicts if row["state"] in {"DELIVERED", "UNKNOWN"}
+        ]
+        if unresolved_conflicts:
+            raise ValueError(
+                f"An unresolved {conflicting_action} command exists for this position; "
+                "reconcile its MT5 acknowledgement before issuing a conflicting command."
+            )
+        if action == "MODIFY" and conflicts:
+            raise ValueError(
+                "A pending CLOSE command already owns this position; stop modification is blocked."
+            )
+        if action == "CLOSE" and conflicts:
+            # A not-yet-delivered stop update can be safely superseded by a
+            # close. Never cancel DELIVERED/UNKNOWN work: its terminal outcome
+            # must be reconciled before a conflicting close is considered.
+            db.execute("""
+                UPDATE mt5_execution_commands
+                SET state='EXPIRED', result_json=?, updated_at=?
+                WHERE command_id IN (
+                    SELECT command_id FROM mt5_execution_commands
+                    WHERE profile_id=? AND broker=? AND account_id=? AND lower(server_name)=lower(?)
+                      AND command_type='MODIFY'
+                      AND (position_identifier=? OR (position_identifier IS NULL AND position_ticket=?))
+                      AND owner_strategy=? AND long_account_id IS ?
+                      AND position_magic=? AND position_comment=?
+                      AND state='QUEUED' AND expires_at>?
+                )
+            """, (
+                json.dumps({
+                    "reason": "Superseded by a higher-priority position CLOSE command before MT5 delivery.",
+                    "superseded_by": "CLOSE",
+                }),
+                now.isoformat(), profile_id, binding["broker"], str(binding["account_id"]),
+                str(bridge["server"]), actual_position_identifier, position_ticket,
+                owner_strategy, long_account_id, actual_magic, actual_comment,
+                now.isoformat(),
+            ))
         existing = db.execute("""
             SELECT command_id, state, expires_at, close_volume, volume
             FROM mt5_execution_commands
@@ -1508,10 +1453,11 @@ def queue_demo_position_management(
 
 def queue_long_trading_entry(profile_id: str, signal_id: str) -> dict[str, Any]:
     """Queue an acknowledged setup under Long-only ownership and aggregate risk controls."""
+    if not BROKER_ORDER_SUBMISSION_ENABLED:
+        raise ValueError("Broker order submission is disabled during strategy validation.")
     from app.services.long_trading_ownership import (
         bind_long_trading_account, get_long_trading_ownership,
         identify_long_positions, read_long_trading_risk_limits,
-        read_live_long_execution_permission,
     )
     if not isinstance(signal_id, str) or not signal_id.strip() or len(signal_id) > 64:
         raise ValueError("A valid approved signal ID is required.")
@@ -1526,15 +1472,9 @@ def queue_long_trading_entry(profile_id: str, signal_id: str) -> dict[str, Any]:
         raise ValueError("Long Trading requires a fresh authenticated matching MT5 terminal.")
     if bridge.get("positions_truncated") is not False:
         raise ValueError("Long entry requires a complete, non-truncated broker position snapshot.")
-    if bridge.get("account_trade_mode") == "REAL":
-        permission = read_live_long_execution_permission(profile_id)
-        if permission.get("armed") is not True:
-            raise ValueError("Long Live execution requires its own explicit account-bound permission.")
-        risk_percent = float(permission["risk_percent"])
-    elif _demo_entry_terminal(binding, bridge):
-        risk_percent = None
-    else:
-        raise ValueError("Long entries require a verified DEMO terminal with its EA entry switch armed, or a separately armed REAL account permission.")
+    if not _execution_terminal(profile_id, binding, bridge):
+        raise ValueError("Long entries require the unified MT5 broker-entry switch and authenticated MT5 account.")
+    risk_percent = float(read_long_trading_risk_limits(profile_id)["risk_percent"])
     if (bridge.get("broker") != ownership["broker"] or
         str(bridge.get("account_id") or "") != ownership["broker_account_id"] or
         str(bridge.get("server") or "").casefold() != ownership["server_name"].casefold()):

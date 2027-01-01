@@ -239,23 +239,24 @@ def test_mql5_signal_parser_validates_account_risk_and_acknowledges_without_trad
 def test_execution_module_supports_verified_demo_and_real_account_modes():
     source = (SOURCE.parent / "KITT_DemoExecution.mqh").read_text(encoding="utf-8")
     bridge_source = SOURCE.read_text(encoding="utf-8")
-    assert "EnableDemoOrderExecution" in source
-    assert "input bool EnableDemoOrderExecution = true;" in bridge_source
-    assert "input bool EnableLiveOrderExecution = true;" in bridge_source
-    assert "input bool EnableLiveLongExecution = true;" in bridge_source
+    assert "EnableBrokerOrderExecution" in source
+    assert "input bool EnableBrokerOrderExecution = false;" in bridge_source
+    assert "EnableDemoOrderExecution" not in bridge_source
+    assert "EnableLiveOrderExecution" not in bridge_source
+    assert "EnableLiveLongExecution" not in bridge_source
     assert "ACCOUNT_TRADE_MODE_DEMO" in source
     assert "ACCOUNT_TRADE_MODE_REAL" in source
-    assert "real_ok" in source
+    assert "supported_account_mode" in source
     assert "KITT_ExecutionAllowed()" in source
     assert "bool KITT_PositionManagementAllowed()" in source
     assert "return KITT_ExecutionAllowed();" in source
-    assert "EnableLiveLongExecution" in source
-    assert "EnableDemoPositionManagement" in source
-    assert "EnableLivePositionManagement" in source
-    assert "return (demo_account || real_account) && account_identity && terminal_ready;" in source
+    assert "EnableLiveLongExecution" not in source
+    assert "EnableDemoPositionManagement" not in source
+    assert "EnableLivePositionManagement" not in source
+    assert "return supported_account_mode && account_identity && terminal_ready;" in source
     assert "ExpectedAccountLogin" in source
     assert "ExpectedServerName" in source
-    assert "Backend account-bound entry permissions remain required." in bridge_source
+    assert "Unified broker entry=%s" in bridge_source
 
 def test_demo_execution_module_source_has_balanced_delimiters():
     source = (SOURCE.parent / "KITT_DemoExecution.mqh").read_text(encoding="utf-8")
@@ -634,3 +635,22 @@ def test_mql5_timer_prioritizes_position_management_before_slow_telemetry():
     assert command_poll < signal_poll < heartbeat < quote_tick
     assert "EventSetTimer(1);" in source
     assert "g_quote_tick_path = \"/live-api/profiles/\" + ProfileId + \"/bridge/quote\";" in source
+
+
+def test_mql5_quick_quote_lane_includes_live_forming_m1_candle():
+    source = SOURCE.read_text(encoding="utf-8")
+    quote = source[source.index("bool SendQuickQuoteTick()"):source.index("bool SendHeartbeat()")]
+    for token in (
+        "iTime(XauUsdSymbol, PERIOD_M1, 0)",
+        "iOpen(XauUsdSymbol, PERIOD_M1, 0)",
+        "iHigh(XauUsdSymbol, PERIOD_M1, 0)",
+        "iLow(XauUsdSymbol, PERIOD_M1, 0)",
+        "iClose(XauUsdSymbol, PERIOD_M1, 0)",
+        "m1_candle_time_msc",
+        "\\\"m1_open\\\":",
+        "\\\"m1_high\\\":",
+        "\\\"m1_low\\\":",
+        "\\\"m1_close\\\":",
+    ):
+        assert token in quote
+    assert "SendQuickQuoteTick();" in source

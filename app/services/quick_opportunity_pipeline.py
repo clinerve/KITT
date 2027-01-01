@@ -1,6 +1,7 @@
-"""Account-bound independent Quick opportunity pipeline.
+"""Account-bound Quick intrabar price-action pipeline.
 
-Research/Long setup generation is intentionally not imported or called here.
+Quick consumes live MT5 quotes plus M1/M5/M15 trend context. It deliberately
+does not import Long Trading's setup engine or candle-freshness validator.
 """
 from __future__ import annotations
 
@@ -12,13 +13,12 @@ from app.live.signal_delivery import publish_approved_signal
 from app.services.market_data import get_market_data
 from app.services.market_sessions import get_market_session_from_bridge
 from app.services.quick_opportunity_engine import scan_quick_opportunity
-from app.services.setup_engine import market_data_freshness
 
 
 def scan_and_publish_quick_opportunity(
     profile_id: str, *, symbol: str = "XAUUSD"
 ) -> dict[str, Any]:
-    """Generate and publish one independently evaluated Quick M1 opportunity."""
+    """Evaluate one live Quick price action and publish it under Quick ownership."""
     if symbol != "XAUUSD":
         return {"status": "held", "reason": "QUICK_SYMBOL_FOCUS_XAUUSD"}
     binding = get_profile_broker(profile_id)
@@ -34,6 +34,7 @@ def scan_and_publish_quick_opportunity(
            != str(binding.get("server_name") or "").casefold()
     ):
         return {"status": "held", "reason": "AUTHENTICATED_COMPLETE_MT5_SNAPSHOT_REQUIRED"}
+
     source = f"mt5_ea:{str(binding['broker']).lower()}:{binding['account_id']}"
     instrument = next(
         (item for item in bridge.get("instruments", [])
@@ -41,50 +42,60 @@ def scan_and_publish_quick_opportunity(
         None,
     )
     if not isinstance(instrument, dict) or instrument.get("quote_usable") is not True:
-        return {"status": "held", "reason": "FRESH_MT5_QUOTE_REQUIRED"}
+        return {"status": "held", "reason": "FRESH_MT5_EXECUTABLE_QUOTE_REQUIRED"}
     market_session = get_market_session_from_bridge(symbol, bridge)
     if market_session.get("state") != "OPEN":
         return {
             "status": "held", "reason": "BROKER_MARKET_SESSION_NOT_OPEN",
             "market_session": market_session,
         }
-    m1 = get_market_data(
-        symbol=symbol, timeframe="M1", limit=160, closed_only=True, source=source,
-    )
-    m5 = get_market_data(
-        symbol=symbol, timeframe="M5", limit=160, closed_only=True, source=source,
-    )
-    if len(m1) < 30 or len(m5) < 30:
+
+    # Closed candles provide trend context only. Current intrabar M1 movement
+    # comes from the independently refreshed signed MT5 quote (1-second lane).
+    candles = {
+        timeframe: get_market_data(
+            symbol=symbol, timeframe=timeframe, limit=80,
+            closed_only=True, source=source,
+        )
+        for timeframe in ("M1", "M5", "M15")
+    }
+    if any(len(rows) < 20 for rows in candles.values()):
         return {
-            "status": "held", "reason": "INSUFFICIENT_CLOSED_CANDLE_HISTORY",
-            "m1_count": len(m1), "m5_count": len(m5),
+            "status": "held", "reason": "TREND_CONTEXT_NOT_YET_AVAILABLE",
+            "candle_counts": {key: len(value) for key, value in candles.items()},
         }
-    m1_freshness = market_data_freshness(m1[-1].get("timestamp"), "M1")
-    m5_freshness = market_data_freshness(m5[-1].get("timestamp"), "M5")
-    if m1_freshness.get("status") != "fresh" or m5_freshness.get("status") != "fresh":
-        return {
-            "status": "held", "reason": "CANDLE_FEED_NOT_FRESH",
-            "m1_freshness": m1_freshness, "m5_freshness": m5_freshness,
-        }
+
     candidate = scan_quick_opportunity(
-        symbol=symbol, m1_candles=m1, m5_candles=m5,
-        bid=float(instrument["bid"]), ask=float(instrument["ask"]),
+        symbol=symbol,
+        m1_candles=candles["M1"],
+        m5_candles=candles["M5"],
+        m15_candles=candles["M15"],
+        bid=float(instrument["bid"]),
+        ask=float(instrument["ask"]),
         tick_time_msc=int(instrument["tick_time_msc"]),
-        point=float(instrument["point"]), source=source,
+        point=float(instrument["point"]),
+        source=source,
+        current_m1_candle=instrument.get("current_m1_candle"),
     )
     if candidate.get("status") != "candidate":
         return candidate
-    setup = candidate["setup"]
+
+    signal = candidate["signal"]
     published = publish_approved_signal(
-        profile_id, setup, risk_assessment=candidate["risk_assessment"],
-        approval_ref=f"quick-price-action:{setup['id']}",
+        profile_id, signal, risk_assessment=candidate["risk_assessment"],
+        approval_ref=f"quick-intrabar-action:{signal['id']}",
         owner_strategy="QUICK",
     )
     return {
-        "status": "published", "signal_id": published["signal_id"],
+        "status": "published",
+        "signal_id": published["signal_id"],
         "owner_strategy": published["owner_strategy"],
-        "strategy": setup["strategy_name"], "strategy_version": setup["strategy_version"],
-        "direction": setup["direction"], "symbol": setup["symbol"],
-        "score": setup["score"], "reward_risk": candidate["risk_assessment"]["reward_risk"],
-        "expires_at": setup["expires_at"],
+        "strategy": signal["strategy_name"],
+        "strategy_version": signal["strategy_version"],
+        "direction": signal["direction"],
+        "symbol": signal["symbol"],
+        "score": signal["score"],
+        "execution_timing": candidate["strategy_action"]["execution_timing"],
+        "strategy_action": candidate["strategy_action"],
+        "expires_at": signal["expires_at"],
     }

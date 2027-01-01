@@ -8,7 +8,7 @@ def _disable_broker_capabilities(monkeypatch):
     monkeypatch.setattr(quick_routes, "_broker_execution_capabilities", lambda session, profile_id=None: {
         "execution_enabled": False, "order_submission_enabled": False,
         "position_closure_enabled": False, "broker_commands_enabled": True,
-        "demo_entry_armed": False, "live_quick_execution_armed": False,
+        "broker_entry_armed": False,
     })
 
 
@@ -16,10 +16,14 @@ def test_start_quick_session_defaults_to_virtual_demo_and_is_non_broker(monkeypa
     monkeypatch.setattr(
         quick_routes,
         "get_account",
-        lambda account_id: {"id": account_id, "enabled": 1, "currency": "USD"},
+        lambda account_id: {"id": account_id, "enabled": 1, "currency": "USD", "equity": 100.0},
     )
     expected = {"id": "session-1", "status": "RUNNING", "execution_mode": "VIRTUAL_DEMO"}
-    monkeypatch.setattr(quick_routes, "start_quick_session", lambda account_id, target, *, execution_mode: {**expected, "execution_mode": execution_mode})
+    captured = {}
+    def start(account_id, target, *, execution_mode, equity_reference, profit_trailing_enabled):
+        captured["profit_trailing_enabled"] = profit_trailing_enabled
+        return {**expected, "execution_mode": execution_mode}
+    monkeypatch.setattr(quick_routes, "start_quick_session", start)
 
     result = quick_routes.create_quick_session(
         "demo-1",
@@ -27,6 +31,7 @@ def test_start_quick_session_defaults_to_virtual_demo_and_is_non_broker(monkeypa
     )
 
     assert result["session"] == expected
+    assert captured["profit_trailing_enabled"] is False
     assert result["execution_enabled"] is False
     assert "Virtual Demo" in result["message"]
 
@@ -66,7 +71,7 @@ def test_start_quick_session_maps_active_session_conflict(monkeypatch):
         lambda account_id: {"id": account_id, "enabled": 1, "currency": "USD"},
     )
 
-    def reject_duplicate(account_id, target, *, execution_mode):
+    def reject_duplicate(account_id, target, *, execution_mode, equity_reference, profit_trailing_enabled):
         raise ValueError("This account already has an active Quick Trading session.")
 
     monkeypatch.setattr(quick_routes, "start_quick_session", reject_duplicate)
@@ -325,8 +330,10 @@ def test_start_quick_session_keeps_broker_quick_monitoring_only_during_validatio
     monkeypatch.setattr(quick_routes, "get_bridge_status", lambda profile_id: {
         "connected":True,"authenticated":True,"trading_allowed":True,
         "account_snapshot_usable":True,
-        "account_currency":"USD","account_trade_mode":"DEMO",
-        "demo_entry_armed":True,
+        "account_currency":"USD","equity":15000.0,"account_trade_mode":"DEMO",
+        "broker_entry_armed":True,
+        "positions_snapshot_present":True,"positions_truncated":False,
+        "heartbeat_age_seconds":1.0,
         "broker":"HEADWAY","account_id":"demo-1","server":"Headway-Demo",
     })
     monkeypatch.setattr(quick_routes, "bind_quick_session_ownership", lambda session_id, profile_id: {
@@ -334,8 +341,10 @@ def test_start_quick_session_keeps_broker_quick_monitoring_only_during_validatio
     })
     captured = {}
 
-    def start(account_id, target, *, execution_mode):
+    def start(account_id, target, *, execution_mode, equity_reference, profit_trailing_enabled):
         captured["execution_mode"] = execution_mode
+        captured["equity_reference"] = equity_reference
+        captured["profit_trailing_enabled"] = profit_trailing_enabled
         return {"id": "session-broker", "status": "RUNNING", "execution_mode": execution_mode}
 
     monkeypatch.setattr(quick_routes, "start_quick_session", start)
@@ -343,16 +352,19 @@ def test_start_quick_session_keeps_broker_quick_monitoring_only_during_validatio
         "demo-1",
         quick_routes.QuickSessionStartRequest(
             profit_target=250, execution_mode="BROKER_EXECUTION", profile_id="profile-a",
+            profit_trailing_enabled=True,
         ),
     )
     assert captured["execution_mode"] == "BROKER_EXECUTION"
+    assert captured["equity_reference"] == 15000.0
+    assert captured["profit_trailing_enabled"] is True
     assert result["ownership"]["profile_id"] == "profile-a"
     assert result["execution_enabled"] is True
     assert result["session"]["execution_mode"] == "BROKER_EXECUTION"
     assert result["order_submission_enabled"] is True
     assert result["position_closure_enabled"] is True
     assert result["broker_commands_enabled"] is True
-    assert result["demo_entry_armed"] is True
+    assert result["broker_entry_armed"] is True
 
 
 
@@ -375,7 +387,7 @@ def test_broker_execution_capabilities_report_demo_readiness_without_session(mon
         "account_trade_mode": "DEMO",
         "connected": True,
         "authenticated": True,
-        "demo_entry_armed": True,
+        "broker_entry_armed": True,
     }
     monkeypatch.setattr(quick_routes, "get_profile_broker", lambda profile_id: binding)
     monkeypatch.setattr(quick_routes, "get_bridge_status", lambda profile_id: bridge)
@@ -386,7 +398,7 @@ def test_broker_execution_capabilities_report_demo_readiness_without_session(mon
 
     assert result["terminal_ready"] is True
     assert result["entry_gate_ready"] is True
-    assert result["demo_entry_armed"] is True
+    assert result["broker_entry_armed"] is True
     assert result["broker_commands_enabled"] is True
     assert result["execution_enabled"] is False
     assert result["order_submission_enabled"] is False
@@ -400,7 +412,7 @@ def test_broker_execution_capabilities_require_verified_terminal_and_entry_permi
         "account_trade_mode": "DEMO",
         "connected": True,
         "authenticated": True,
-        "demo_entry_armed": True,
+        "broker_entry_armed": True,
     }
     monkeypatch.setattr(quick_routes, "get_profile_broker", lambda profile_id: binding)
     monkeypatch.setattr(quick_routes, "get_bridge_status", lambda profile_id: bridge)
@@ -413,5 +425,86 @@ def test_broker_execution_capabilities_require_verified_terminal_and_entry_permi
     assert result["order_submission_enabled"] is True
     assert result["position_closure_enabled"] is True
     assert result["broker_commands_enabled"] is True
-    assert result["demo_entry_armed"] is True
+    assert result["broker_entry_armed"] is True
 
+
+
+def test_direct_quick_signal_execution_blocks_when_position_manager_is_blocked(monkeypatch):
+    from app.services import quick_position_management
+
+    called = {"queue": False}
+    monkeypatch.setattr(
+        quick_position_management, "process_quick_session_position_exits",
+        lambda session_id: {
+            "status": "blocked",
+            "blocked_positions": [{"position_identifier": "9001", "reason": "costs unavailable"}],
+            "decisions": [], "close_commands": [],
+        },
+    )
+    monkeypatch.setattr(
+        quick_routes, "queue_quick_session_entry",
+        lambda *args, **kwargs: called.update(queue=True),
+    )
+
+    with pytest.raises(HTTPException) as error:
+        quick_routes.execute_quick_session_signal(
+            "session-1",
+            quick_routes.QuickSessionEntryRequest(profile_id="default", signal_id="signal-1"),
+        )
+
+    assert error.value.status_code == 409
+    assert called["queue"] is False
+
+
+def test_direct_quick_signal_execution_blocks_when_close_is_pending(monkeypatch):
+    from app.services import quick_position_management
+
+    monkeypatch.setattr(
+        quick_position_management, "process_quick_session_position_exits",
+        lambda session_id: {
+            "status": "evaluated",
+            "blocked_positions": [],
+            "decisions": [{"decision": "CLOSE", "reason": "PROFIT_TRAIL"}],
+            "close_commands": [{"command_id": "close-1", "state": "QUEUED"}],
+        },
+    )
+    monkeypatch.setattr(
+        quick_routes, "queue_quick_session_entry",
+        lambda *args, **kwargs: pytest.fail("Entry queue must not be called while a close is pending."),
+    )
+
+    with pytest.raises(HTTPException) as error:
+        quick_routes.execute_quick_session_signal(
+            "session-1",
+            quick_routes.QuickSessionEntryRequest(profile_id="default", signal_id="signal-1"),
+        )
+
+    assert error.value.status_code == 409
+
+
+def test_direct_quick_signal_execution_runs_position_preflight_before_queue(monkeypatch):
+    from app.services import quick_position_management
+
+    calls = []
+    monkeypatch.setattr(
+        quick_position_management, "process_quick_session_position_exits",
+        lambda session_id: calls.append(("preflight", session_id)) or {
+            "status": "evaluated", "blocked_positions": [],
+            "decisions": [{"decision": "HOLD"}], "close_commands": [],
+        },
+    )
+    expected = {"command_id": "entry-1", "state": "QUEUED"}
+    monkeypatch.setattr(
+        quick_routes, "queue_quick_session_entry",
+        lambda profile_id, session_id, signal_id:
+        calls.append(("queue", profile_id, session_id, signal_id)) or expected,
+    )
+
+    result = quick_routes.execute_quick_session_signal(
+        "session-1",
+        quick_routes.QuickSessionEntryRequest(profile_id="default", signal_id="signal-1"),
+    )
+
+    assert result["command"] == expected
+    assert calls[0] == ("preflight", "session-1")
+    assert calls[1] == ("queue", "default", "session-1", "signal-1")

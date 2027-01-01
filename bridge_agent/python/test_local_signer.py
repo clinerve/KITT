@@ -108,9 +108,15 @@ class SignerTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "KITT profile does not match"):
             validate(request, "x" * 40, "default", self.account, now=123)
 
-    def test_real_execution_rejected(self):
+    def test_real_execution_signature_allowed(self):
         self.account["trade_mode"] = "2"
-        with self.assertRaisesRegex(ValueError, "demo"):
+        request = self.request("execution/poll", {"limit": 1, "terminal_id": "a" * 32})
+        result = validate(request, "x" * 40, "default", self.account, now=123)
+        self.assertEqual(len(result), 64)
+
+    def test_contest_execution_signing_rejected(self):
+        self.account["trade_mode"] = "1"
+        with self.assertRaisesRegex(ValueError, "DEMO or REAL"):
             validate(self.request("execution/poll", {"limit": 1, "terminal_id": "a" * 32}),
                      "x" * 40, "default", self.account, now=123)
 
@@ -153,11 +159,13 @@ class SignerTests(unittest.TestCase):
         result = validate(request, "x" * 40, "default", self.account, now=123)
         self.assertEqual(len(result), 64)
 
-    def test_live_execution_ack_rejected(self):
+    def test_real_execution_ack_signature_allowed(self):
         self.account["trade_mode"] = "2"
-        with self.assertRaisesRegex(ValueError, "demo"):
-            validate(self.request("execution/ack", {"command_id": "x", "outcome": "REJECTED", "terminal_id": "a" * 32}),
-                     "x" * 40, "default", self.account, now=123)
+        request = self.request("execution/ack", {
+            "command_id": "x", "outcome": "REJECTED", "terminal_id": "a" * 32,
+        })
+        result = validate(request, "x" * 40, "default", self.account, now=123)
+        self.assertEqual(len(result), 64)
 
     def test_unrecognized_broker_rejected(self):
         self.account["server"] = "Unknown-Demo"

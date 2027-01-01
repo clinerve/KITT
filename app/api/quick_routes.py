@@ -1,4 +1,5 @@
 from fastapi import APIRouter, HTTPException
+import math
 from pydantic import BaseModel, Field
 from typing import Literal
 
@@ -6,10 +7,9 @@ from app.services.demo_account import get_account
 from app.live.bridge import get_bridge_status
 from app.live.accounts import get_profile_broker
 from app.live.execution_commands import (
-    BROKER_COMMANDS_ENABLED, _execution_terminal, _position_management_terminal,
+    BROKER_COMMANDS_ENABLED, BROKER_ORDER_SUBMISSION_ENABLED, QUICK_ENTRY_SUBMISSION_ENABLED, _execution_terminal, _position_management_terminal,
     ensure_no_unowned_pending_open_commands,
     queue_quick_session_entry,
-    read_live_quick_execution_permission,
 )
 from app.services.quick_session_ownership import (
     bind_quick_session_ownership,
@@ -40,8 +40,7 @@ def _broker_execution_capabilities(
         "broker_commands_enabled": bool(BROKER_COMMANDS_ENABLED),
         "terminal_ready": False,
         "entry_gate_ready": False,
-        "demo_entry_armed": False,
-        "live_quick_execution_armed": False,
+        "broker_entry_armed": False,
     }
     if not profile_id and session:
         ownership = get_quick_session_ownership(str(session.get("id") or ""))
@@ -53,10 +52,7 @@ def _broker_execution_capabilities(
         bridge = get_bridge_status(profile_id)
         management_ready = _position_management_terminal(profile_id, binding, bridge)
         entry_gate_ready = _execution_terminal(profile_id, binding, bridge)
-        live_permission = (
-            read_live_quick_execution_permission(profile_id, binding=binding, bridge=bridge)
-            if bridge.get("account_trade_mode") == "REAL" else {"armed": False}
-        )
+        broker_entry_armed = bridge.get("broker_entry_armed") is True
     except (ValueError, KeyError, TypeError):
         return disabled
 
@@ -65,7 +61,7 @@ def _broker_execution_capabilities(
     )
     session_running = bool(has_broker_session and session.get("status") == "RUNNING")
     order_enabled = bool(
-        BROKER_COMMANDS_ENABLED and session_running and entry_gate_ready
+        BROKER_COMMANDS_ENABLED and BROKER_ORDER_SUBMISSION_ENABLED and QUICK_ENTRY_SUBMISSION_ENABLED and session_running and entry_gate_ready
     )
     closure_enabled = bool(
         BROKER_COMMANDS_ENABLED and has_broker_session and management_ready
@@ -78,8 +74,7 @@ def _broker_execution_capabilities(
         "broker_commands_enabled": bool(BROKER_COMMANDS_ENABLED),
         "terminal_ready": bool(management_ready),
         "entry_gate_ready": bool(entry_gate_ready),
-        "demo_entry_armed": bridge.get("demo_entry_armed") is True,
-        "live_quick_execution_armed": live_permission.get("armed") is True,
+        "broker_entry_armed": broker_entry_armed,
     }
 
 
@@ -87,6 +82,7 @@ class QuickSessionStartRequest(BaseModel):
     profit_target: float = Field(ge=10, le=500000, allow_inf_nan=False)
     execution_mode: Literal["VIRTUAL_DEMO", "BROKER_EXECUTION"] = "VIRTUAL_DEMO"
     profile_id: str | None = Field(default=None, min_length=1, max_length=80)
+    profit_trailing_enabled: bool = False
 
 
 class QuickSessionOwnershipRequest(BaseModel):
@@ -155,11 +151,24 @@ def create_quick_session(account_id: str, payload: QuickSessionStartRequest):
         if str(account.get("currency", "")).upper() != "USD":
             raise HTTPException(status_code=409, detail="Quick Trading currently requires a USD-denominated demo account.")
         session_account_key = account_id
+        equity_reference = account.get("equity")
+    if payload.execution_mode == "BROKER_EXECUTION":
+        equity_reference = bridge.get("equity")
+    if isinstance(equity_reference, bool):
+        raise HTTPException(status_code=409, detail="A valid account equity snapshot is required to start Quick Trading.")
+    try:
+        equity_reference = float(equity_reference)
+    except (TypeError, ValueError, OverflowError):
+        raise HTTPException(status_code=409, detail="A valid account equity snapshot is required to start Quick Trading.")
+    if not math.isfinite(equity_reference) or equity_reference <= 0:
+        raise HTTPException(status_code=409, detail="A valid positive account equity snapshot is required to start Quick Trading.")
     session = None
     try:
         session = start_quick_session(
             session_account_key, payload.profit_target,
             execution_mode=payload.execution_mode,
+            equity_reference=equity_reference,
+            profit_trailing_enabled=payload.profit_trailing_enabled,
         )
         if payload.execution_mode == "BROKER_EXECUTION" and profile_id:
             ownership = bind_quick_session_ownership(session["id"], profile_id)
@@ -176,7 +185,7 @@ def create_quick_session(account_id: str, payload: QuickSessionStartRequest):
     capabilities = _broker_execution_capabilities(session, profile_id) if broker_session else {
         "execution_enabled": False, "order_submission_enabled": False,
         "position_closure_enabled": False, "broker_commands_enabled": False,
-        "demo_entry_armed": False, "live_quick_execution_armed": False,
+        "broker_entry_armed": False,
     }
     return {
         "status": "success",
@@ -371,6 +380,31 @@ def preflight_quick_session_sizing(
 
 @router.post("/sessions/{session_id}/execute-signal")
 def execute_quick_session_signal(session_id: str, payload: QuickSessionEntryRequest):
+    # This endpoint is also callable outside the 5-second scheduler cycle.
+    # Re-run the independent position manager here so direct signal requests
+    # cannot bypass a blocked or pending per-position exit.
+    try:
+        from app.services.quick_position_management import process_quick_session_position_exits
+        position_exit = process_quick_session_position_exits(session_id)
+    except Exception as error:
+        raise HTTPException(
+            status_code=409,
+            detail=f"Quick position-management preflight is blocked: {str(error)[:220]}",
+        ) from error
+    close_decision = any(
+        isinstance(item, dict) and item.get("decision") == "CLOSE"
+        for item in position_exit.get("decisions", [])
+    )
+    if (
+        position_exit.get("status") == "blocked"
+        or position_exit.get("close_commands")
+        or close_decision
+        or position_exit.get("blocked_positions")
+    ):
+        raise HTTPException(
+            status_code=409,
+            detail="Quick entries are held while an owned-position exit is pending or position management is blocked.",
+        )
     try:
         command = queue_quick_session_entry(payload.profile_id, session_id, payload.signal_id)
     except ValueError as error:

@@ -12,14 +12,14 @@ from app.db.database import get_connection
 from app.live.accounts import get_profile_broker
 from app.live.bridge import get_bridge_deal_history, get_bridge_status
 from app.live.execution_commands import (
-    BROKER_COMMANDS_ENABLED, _demo_terminal, _execution_terminal,
+    BROKER_COMMANDS_ENABLED, BROKER_ORDER_SUBMISSION_ENABLED, QUICK_ENTRY_SUBMISSION_ENABLED, _execution_terminal, _position_management_terminal,
     queue_demo_position_management, queue_quick_session_entry,
 )
 from app.live.signal_delivery import _matching_terminal
 from app.services.quick_trading import (
     calculate_bridge_aware_volume, complete_quick_session,
     derive_broker_sizing_inputs, evaluate_quick_session, get_quick_session,
-    refresh_closing_quick_session_pnl,
+    refresh_closing_quick_session_pnl, request_quick_session_close_if_deadline,
 )
 
 MAX_MT5_MAGIC = 2_147_483_647
@@ -223,6 +223,7 @@ def reconcile_quick_session_pnl(session_id: str) -> dict[str, Any]:
         bridge.get("connected") is not True
         or bridge.get("authenticated") is not True
         or bridge.get("account_snapshot_usable") is not True
+        or bridge.get("positions_snapshot_present") is not True
         or bridge.get("positions_truncated") is not False
     ):
         raise ValueError("A complete authenticated broker position snapshot is required for Quick reconciliation.")
@@ -348,14 +349,40 @@ def process_quick_broker_session(session_id: str) -> dict[str, Any]:
         return {"session": session, "status": session["status"].lower(),
                 "close_commands": [], "order_submission_enabled": False}
 
-    reconciliation = reconcile_quick_session_pnl(session_id)
-    session = reconciliation["session"]
+    reconciliation_error: str | None = None
+    try:
+        reconciliation = reconcile_quick_session_pnl(session_id)
+        session = reconciliation["session"]
+    except Exception as error:
+        # Deal-history completeness is required to calculate session P/L, but
+        # it must not prevent an already-requested close or an expired session
+        # deadline from initiating account-bound position closure.
+        if session.get("status") == "RUNNING":
+            session = request_quick_session_close_if_deadline(session_id)
+            if session.get("status") != "CLOSING":
+                raise
+        elif session.get("status") != "CLOSING":
+            raise
+        reconciliation_error = str(error)[:240]
+        reconciliation = {
+            "status": "blocked",
+            "error": reconciliation_error,
+            "session": session,
+        }
     queued: list[dict[str, Any]] = []
     if session.get("status") == "CLOSING":
         ownership = get_quick_session_ownership(session_id)
         if ownership is None:
             raise ValueError("Quick Trading session has no persisted broker ownership identity.")
         bridge = get_bridge_status(ownership["profile_id"])
+        if (
+            bridge.get("connected") is not True
+            or bridge.get("authenticated") is not True
+            or bridge.get("account_snapshot_usable") is not True
+            or bridge.get("positions_snapshot_present") is not True
+            or bridge.get("positions_truncated") is not False
+        ):
+            raise ValueError("A complete authenticated MT5 position snapshot is required to close a Quick session.")
         positions = identify_session_positions(session_id, bridge)["owned_positions"]
         for position in positions:
             if not BROKER_COMMANDS_ENABLED:
@@ -371,6 +398,21 @@ def process_quick_broker_session(session_id: str) -> dict[str, Any]:
                 owner_comment=str(position.get("comment") or ""),
             ))
         if not positions:
+            if reconciliation_error is not None:
+                # The broker snapshot proves this session is flat, but final
+                # P/L remains unverified. Keep the session lock in CLOSING and
+                # retry reconciliation on the next cycle before completion.
+                return {
+                    "status": "closing_reconciliation_pending",
+                    "session": session,
+                    "reconciliation": reconciliation,
+                    "reconciliation_error": reconciliation_error,
+                    "close_commands": [],
+                    "owned_positions_remaining": 0,
+                    "all_session_positions_closed": True,
+                    "order_submission_enabled": False,
+                    "position_closure_enabled": bool(BROKER_COMMANDS_ENABLED),
+                }
             closure = confirm_quick_session_closure(session_id)
             return {
                 "status": "completed", "session": closure["session"],
@@ -385,6 +427,7 @@ def process_quick_broker_session(session_id: str) -> dict[str, Any]:
                 else "closing_waiting"
             ),
             "session": session, "reconciliation": reconciliation,
+            "reconciliation_error": reconciliation_error,
             "close_commands": queued, "owned_positions_remaining": len(positions),
             "all_session_positions_closed": False,
             "order_submission_enabled": False,
@@ -395,14 +438,18 @@ def process_quick_broker_session(session_id: str) -> dict[str, Any]:
         raise ValueError("Quick Trading session has no persisted broker ownership identity.")
     binding = get_profile_broker(ownership["profile_id"])
     bridge = get_bridge_status(ownership["profile_id"])
-    demo_terminal_ready = _demo_terminal(binding, bridge)
+    broker_terminal_ready = _position_management_terminal(ownership["profile_id"], binding, bridge)
     terminal_identity_matches = _matching_terminal(binding, bridge)
-    entry_authorized = BROKER_COMMANDS_ENABLED and _execution_terminal(ownership["profile_id"], binding, bridge)
+    entry_authorized = BROKER_COMMANDS_ENABLED and BROKER_ORDER_SUBMISSION_ENABLED and QUICK_ENTRY_SUBMISSION_ENABLED and _execution_terminal(ownership["profile_id"], binding, bridge)
     entry_gate_blockers: list[str] = []
     if not BROKER_COMMANDS_ENABLED:
         entry_gate_blockers.append("BROKER_COMMANDS_DISABLED")
-    if bridge.get("account_trade_mode") != "DEMO":
-        entry_gate_blockers.append("HEADWAY_DEMO_ACCOUNT_MODE_NOT_VERIFIED")
+    if not BROKER_ORDER_SUBMISSION_ENABLED:
+        entry_gate_blockers.append("BROKER_ORDER_SUBMISSION_DISABLED_DURING_VALIDATION")
+    if not QUICK_ENTRY_SUBMISSION_ENABLED:
+        entry_gate_blockers.append("QUICK_ORDER_SUBMISSION_DISABLED_DURING_VALIDATION")
+    if bridge.get("account_trade_mode") not in {"DEMO", "REAL"}:
+        entry_gate_blockers.append("MT5_ACCOUNT_MODE_NOT_SUPPORTED")
     if bridge.get("connected") is not True or bridge.get("authenticated") is not True:
         entry_gate_blockers.append("MT5_TERMINAL_NOT_AUTHENTICATED")
     if not terminal_identity_matches:
@@ -411,11 +458,6 @@ def process_quick_broker_session(session_id: str) -> dict[str, Any]:
         entry_gate_blockers.append("MT5_ACCOUNT_SNAPSHOT_INCOMPLETE")
     if bridge.get("trading_allowed") is not True:
         entry_gate_blockers.append("MT5_TRADING_NOT_ALLOWED")
-    server_name = str(bridge.get("server") or "").casefold()
-    if not ("demo" in server_name or "trial" in server_name):
-        entry_gate_blockers.append("MT5_SERVER_NOT_VERIFIED_AS_DEMO")
-    if demo_terminal_ready and bridge.get("demo_entry_armed") is not True:
-        entry_gate_blockers.append("EA_DEMO_ENTRY_SWITCH_NOT_ARMED")
     if entry_authorized:
         entry_gate_blockers = []
     quick_opportunity: dict[str, Any] = {"status": "held", "reason": "QUICK_SCANNER_NOT_RUN"}
@@ -430,6 +472,31 @@ def process_quick_broker_session(session_id: str) -> dict[str, Any]:
         quick_opportunity = {
             "status": "error", "error": str(opportunity_error)[:240],
         }
+    try:
+        from app.services.quick_position_management import process_quick_session_position_exits
+        position_exit_management = process_quick_session_position_exits(
+            session_id, opportunity=quick_opportunity,
+        )
+    except Exception as position_error:
+        position_exit_management = {
+            "status": "blocked",
+            "error": str(position_error)[:240],
+            "decisions": [], "close_commands": [],
+            "order_submission_enabled": False,
+        }
+    position_exit_pending = bool(
+        position_exit_management.get("status") == "blocked"
+        or position_exit_management.get("close_commands")
+        or any(
+            item.get("decision") == "CLOSE"
+            for item in position_exit_management.get("decisions", [])
+            if isinstance(item, dict)
+        )
+    )
+    if position_exit_pending:
+        entry_authorized = False
+        if "QUICK_POSITION_EXIT_PENDING_OR_BLOCKED" not in entry_gate_blockers:
+            entry_gate_blockers.append("QUICK_POSITION_EXIT_PENDING_OR_BLOCKED")
     now_iso = datetime.now(timezone.utc).isoformat()
     with get_connection() as db:
         candidates = db.execute("""
@@ -461,13 +528,15 @@ def process_quick_broker_session(session_id: str) -> dict[str, Any]:
         "status": "running", "session": session,
         "reconciliation": reconciliation, "close_commands": [],
         "quick_opportunity": quick_opportunity,
+        "position_exit_management": position_exit_management,
+        "position_close_commands": position_exit_management.get("close_commands", []),
         "entry_commands": entry_commands,
         "entry_rejections": entry_rejections,
         "entry_candidates_seen": len(candidates),
         "entry_authorized": entry_authorized,
         "entry_gate_blockers": entry_gate_blockers,
-        "demo_entry_armed": bridge.get("demo_entry_armed") is True,
-        "terminal_ready": bool(demo_terminal_ready),
+        "broker_entry_armed": bridge.get("broker_entry_armed") is True,
+        "terminal_ready": bool(broker_terminal_ready),
         "order_submission_enabled": entry_authorized,
         "position_closure_enabled": bool(BROKER_COMMANDS_ENABLED),
         "execution_blocker": None if entry_authorized else (
@@ -566,7 +635,7 @@ def process_active_quick_broker_sessions() -> dict[str, Any]:
         "sessions_completed": sum(item.get("status") == "completed" for item in results),
         "results": results,
         "order_submission_enabled": False,
-        "demo_position_management_enabled": bool(BROKER_COMMANDS_ENABLED),
+        "broker_position_management_enabled": bool(BROKER_COMMANDS_ENABLED),
     }
 
 
@@ -621,6 +690,26 @@ def calculate_quick_session_sizing_preflight(
         raise ValueError("Quick Trading session has no persisted broker ownership identity.")
 
     bridge = get_bridge_status(ownership["profile_id"])
+    binding = get_profile_broker(ownership["profile_id"])
+    if not _position_management_terminal(ownership["profile_id"], binding, bridge):
+        raise ValueError(
+            "A fresh authenticated MT5 account with trading permission is required for Quick sizing."
+        )
+    heartbeat_age = bridge.get("heartbeat_age_seconds")
+    if (
+        isinstance(heartbeat_age, bool)
+        or not isinstance(heartbeat_age, (int, float))
+        or not math.isfinite(float(heartbeat_age))
+        or float(heartbeat_age) > 20.0
+    ):
+        raise ValueError("A fresh authenticated MT5 heartbeat is required for Quick sizing.")
+    if (
+        bridge.get("positions_snapshot_present") is not True
+        or bridge.get("positions_truncated") is not False
+    ):
+        raise ValueError(
+            "A complete, non-truncated broker position snapshot is required for Quick sizing."
+        )
     ownership_result = identify_session_positions(session_id, bridge)
     positions = bridge.get("positions")
     if not isinstance(positions, list):

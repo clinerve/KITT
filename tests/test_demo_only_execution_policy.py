@@ -1,110 +1,108 @@
 from pathlib import Path
 
+import pytest
+
 from app.live import execution_commands
 
 
-def _real_account():
+def _broker_account(mode="REAL", server="Headway-Live", *, entry_armed=True):
     binding = {
         "broker": "HEADWAY",
         "account_id": "6475712",
-        "server_name": "Headway-Live",
+        "server_name": server,
     }
     bridge = {
         "broker": "HEADWAY",
         "account_id": "6475712",
-        "server": "Headway-Live",
-        "account_trade_mode": "REAL",
+        "server": server,
+        "account_trade_mode": mode,
         "account_snapshot_usable": True,
         "trading_allowed": True,
         "connected": True,
         "authenticated": True,
-        "live_entry_capable": True,
-        "live_long_entry_capable": True,
+        "broker_entry_armed": entry_armed,
+        "positions_snapshot_present": True,
+        "positions_truncated": False,
+        "heartbeat_age_seconds": 1.0,
     }
     return binding, bridge
 
 
-def test_real_mt5_terminal_is_supported_but_new_entries_need_explicit_permission(monkeypatch):
-    binding, bridge = _real_account()
+@pytest.mark.parametrize("mode,server", [("DEMO", "Headway-Demo"), ("REAL", "Headway-Live")])
+def test_same_live_execution_path_accepts_both_mt5_account_modes(monkeypatch, mode, server):
+    binding, bridge = _broker_account(mode, server)
     monkeypatch.setattr(execution_commands, "_matching_terminal", lambda *_: True)
-    monkeypatch.setattr(
-        execution_commands, "read_live_quick_execution_permission",
-        lambda *_args, **_kwargs: {"armed": False, "risk_percent": 0.25},
-    )
-    assert execution_commands._live_terminal(binding, bridge) is True
-    assert execution_commands._position_management_terminal("default", binding, bridge) is True
-    assert execution_commands._execution_terminal("default", binding, bridge) is False
-
-
-def test_real_mt5_entry_requires_explicit_quick_permission(monkeypatch):
-    binding, bridge = _real_account()
-    monkeypatch.setattr(execution_commands, "_matching_terminal", lambda *_: True)
-    monkeypatch.setattr(
-        execution_commands, "read_live_quick_execution_permission",
-        lambda *_args, **_kwargs: {"armed": True, "risk_percent": 0.20},
-    )
-    assert execution_commands._execution_terminal("default", binding, bridge) is True
-
-
-def test_real_terminal_rejects_demo_mode_or_unusable_snapshot(monkeypatch):
-    binding, bridge = _real_account()
-    monkeypatch.setattr(execution_commands, "_matching_terminal", lambda *_: True)
-    assert execution_commands._live_terminal(
-        binding, {**bridge, "account_trade_mode": "DEMO", "server": "Headway-Demo"}
-    ) is False
-    assert execution_commands._live_terminal(binding, {**bridge, "account_snapshot_usable": False}) is False
-    assert execution_commands._live_terminal(binding, {**bridge, "trading_allowed": False}) is False
-
-
-def test_verified_demo_mt5_account_remains_eligible_for_execution(monkeypatch):
-    binding = {
-        "broker": "HEADWAY", "account_id": "6475712", "server_name": "Headway-Demo",
-    }
-    bridge = {
-        "broker": "HEADWAY", "account_id": "6475712", "server": "Headway-Demo",
-        "account_trade_mode": "DEMO", "account_snapshot_usable": True,
-        "trading_allowed": True, "connected": True, "authenticated": True,
-        "demo_entry_armed": True,
-    }
-    monkeypatch.setattr(execution_commands, "_matching_terminal", lambda *_: True)
-    assert execution_commands._demo_terminal(binding, bridge) is True
     assert execution_commands._position_management_terminal("default", binding, bridge) is True
     assert execution_commands._execution_terminal("default", binding, bridge) is True
 
 
-def test_demo_entry_gate_fails_closed_when_ea_switch_is_off_or_missing(monkeypatch):
-    binding = {
-        "broker": "HEADWAY", "account_id": "6475712", "server_name": "Headway-Demo",
-    }
-    bridge = {
-        "broker": "HEADWAY", "account_id": "6475712", "server": "Headway-Demo",
-        "account_trade_mode": "DEMO", "account_snapshot_usable": True,
-        "trading_allowed": True, "connected": True, "authenticated": True,
-    }
+@pytest.mark.parametrize("mode,server", [("DEMO", "Headway-Demo"), ("REAL", "Headway-Live")])
+def test_unified_broker_entry_switch_controls_new_entries_for_both_modes(monkeypatch, mode, server):
+    binding, bridge = _broker_account(mode, server, entry_armed=False)
     monkeypatch.setattr(execution_commands, "_matching_terminal", lambda *_: True)
     assert execution_commands._position_management_terminal("default", binding, bridge) is True
     assert execution_commands._execution_terminal("default", binding, bridge) is False
     assert execution_commands._execution_terminal(
-        "default", binding, {**bridge, "demo_entry_armed": False}
-    ) is False
-    assert execution_commands._execution_terminal(
-        "default", binding, {**bridge, "demo_entry_armed": True}
+        "default", binding, {**bridge, "broker_entry_armed": True}
     ) is True
 
 
-def test_mql5_heartbeat_reports_account_mode_execution_switches():
+def test_mt5_account_mode_is_authoritative_not_server_name(monkeypatch):
+    binding, bridge = _broker_account("DEMO", "Headway-Production")
+    monkeypatch.setattr(execution_commands, "_matching_terminal", lambda *_: True)
+    assert execution_commands._position_management_terminal("default", binding, bridge) is True
+    assert execution_commands._execution_terminal("default", binding, bridge) is True
+
+
+def test_unknown_account_mode_or_unusable_snapshot_is_rejected(monkeypatch):
+    binding, bridge = _broker_account("UNKNOWN", "Headway-Unknown")
+    monkeypatch.setattr(execution_commands, "_matching_terminal", lambda *_: True)
+    assert execution_commands._position_management_terminal("default", binding, bridge) is False
+    assert execution_commands._execution_terminal("default", binding, bridge) is False
+    binding, bridge = _broker_account("REAL", "Headway-Live")
+    assert execution_commands._position_management_terminal(
+        "default", binding, {**bridge, "account_snapshot_usable": False}
+    ) is False
+
+
+def test_mql5_heartbeat_reports_one_account_agnostic_entry_switch():
     root = Path(execution_commands.__file__).resolve().parents[2]
     source = (root / "bridge_agent" / "mql5" / "KITT_Telemetry_Bridge.mq5").read_text(encoding="utf-8")
-    assert "demo_entry_armed" in source
-    assert "live_entry_capable" in source
-    assert "live_long_entry_capable" in source
-    assert '(EnableDemoOrderExecution ? "true" : "false")' in source
+    assert "broker_entry_armed" in source
+    assert "EnableBrokerOrderExecution" in source
+    assert "EnableDemoOrderExecution" not in source
+    assert "EnableLiveOrderExecution" not in source
+    assert "EnableLiveLongExecution" not in source
 
 
-def test_mql5_terminal_boundary_supports_both_verified_account_modes_and_utc_expiry():
+def test_mql5_execution_boundary_uses_one_path_for_demo_and_real():
     root = Path(execution_commands.__file__).resolve().parents[2]
     source = (root / "bridge_agent" / "mql5" / "KITT_DemoExecution.mqh").read_text(encoding="utf-8")
+    assert "ACCOUNT_TRADE_MODE_DEMO" in source
     assert "ACCOUNT_TRADE_MODE_REAL" in source
-    assert "EnableLiveOrderExecution" in source
-    assert "EnableLiveLongExecution" in source
+    assert "EnableBrokerOrderExecution" in source
+    assert "EnableDemoOrderExecution" not in source
+    assert "EnableLiveOrderExecution" not in source
+    assert "EnableLiveLongExecution" not in source
+    assert "EnableDemoPositionManagement" not in source
+    assert "EnableLivePositionManagement" not in source
+    assert "StringFind(server" not in source
+    management = source[source.index("bool KITT_PositionManagementAllowed"):source.index("string KITT_TerminalInstanceId")]
+    assert "EnableBrokerOrderExecution" not in management
     assert "expires -= (TimeLocal()-TimeGMT())" not in source
+
+
+def test_live_recovery_readiness_accepts_both_mt5_account_modes():
+    root = Path(execution_commands.__file__).resolve().parents[2]
+    source = (root / "app" / "api" / "live_routes.py").read_text(encoding="utf-8")
+    assert 'current_bridge.get("account_trade_mode") not in {"DEMO", "REAL"}' in source
+    assert "DEMO_ACCOUNT_REQUIRED_FOR_BROKER_ENTRY" not in source
+
+
+def test_scheduler_status_reports_the_actual_broker_submission_gate():
+    root = Path(execution_commands.__file__).resolve().parents[2]
+    source = (root / "app" / "services" / "research_schedule_worker.py").read_text(encoding="utf-8")
+    status = source[source.index("def status(self)") : source.index("def poll_once(self)")]
+    virtual_demo_dispatch = source[source.index("def _dispatch_quick_demo_setup") : source.index("def _publish_long_candidate")]
+    assert '"broker_orders_enabled": broker_orders_enabled' in status
+    assert '"broker_orders_enabled": False' in virtual_demo_dispatch

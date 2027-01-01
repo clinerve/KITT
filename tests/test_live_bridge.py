@@ -113,35 +113,46 @@ def test_bridge_status_fails_closed_after_profile_account_replacement():
             db.execute("DELETE FROM live_broker_profiles WHERE profile_id = ?", (profile_id,))
 
 
-def test_bridge_rejects_account_mode_conflict_with_profile_binding():
+def test_live_workspace_uses_current_mt5_account_mode_without_profile_mode_lock():
     import uuid
     from app.api.live_routes import BridgeHeartbeatRequest
     from app.db.database import get_connection
     from app.live.accounts import bind_profile_broker, initialise_broker_profile_schema
     from app.live.bridge import get_bridge_status, initialise_live_bridge_schema, record_bridge_heartbeat
 
-    profile_id = "mode-conflict-" + uuid.uuid4().hex
+    profile_id = "mode-switch-" + uuid.uuid4().hex
     initialise_broker_profile_schema()
     initialise_live_bridge_schema()
     try:
         bind_profile_broker(
-            profile_id, "HEADWAY", "headway-demo-account",
+            profile_id, "HEADWAY", "headway-account",
             server_name="Headway-Demo", account_trade_mode="DEMO",
         )
-        demo_heartbeat = BridgeHeartbeatRequest(
-            broker="HEADWAY", account_id="headway-demo-account",
-            terminal_id="terminal-instance-mode-conflict",
-            terminal_connected=True, authenticated=True,
-            account_trade_mode="DEMO", server="Headway-Demo",
+        # Changing the reported MT5 account mode must not require replacing
+        # the single Live workspace's broker binding.
+        bind_profile_broker(
+            profile_id, "HEADWAY", "headway-account",
+            server_name="Headway-Demo", account_trade_mode="REAL",
         )
-        record_bridge_heartbeat(profile_id, demo_heartbeat)
-        real_heartbeat = demo_heartbeat.model_copy(update={"account_trade_mode": "REAL"})
-        with pytest.raises(ValueError, match="pinned account type"):
-            record_bridge_heartbeat(profile_id, real_heartbeat)
+        heartbeat = BridgeHeartbeatRequest(
+            broker="HEADWAY", account_id="headway-account",
+            terminal_id="terminal-instance-mode-switch",
+            terminal_connected=True, authenticated=True, trading_allowed=True,
+            account_trade_mode="DEMO", server="Headway-Demo",
+            broker_entry_armed=True,
+        )
+        record_bridge_heartbeat(profile_id, heartbeat)
+        assert get_bridge_status(profile_id)["account_trade_mode"] == "DEMO"
+
+        # Account mode is reported by the authenticated MT5 terminal. It must
+        # not be pinned as a separate KITT workspace/profile permission.
+        real_heartbeat = heartbeat.model_copy(update={"account_trade_mode": "REAL"})
+        record_bridge_heartbeat(profile_id, real_heartbeat)
         status = get_bridge_status(profile_id)
-        assert status["connected"] is False
-        assert status["authenticated"] is False
-        assert status["trading_allowed"] is False
+        assert status["connected"] is True
+        assert status["authenticated"] is True
+        assert status["account_trade_mode"] == "REAL"
+        assert status["broker_entry_armed"] is True
     finally:
         with get_connection() as db:
             db.execute("DELETE FROM live_bridge_heartbeats WHERE profile_id=?", (profile_id,))
@@ -732,6 +743,7 @@ def test_legacy_bridge_heartbeat_account_mode_defaults_to_unknown():
     )
 
     assert payload.account_trade_mode == "UNKNOWN"
+    assert payload.broker_entry_armed is False
     assert payload.demo_entry_armed is False
 
 
@@ -753,15 +765,14 @@ def test_bridge_persists_verified_demo_account_mode():
             broker="HEADWAY", account_id="headway-demo-mode-account",
             terminal_connected=True, authenticated=True, trading_allowed=True,
             account_trade_mode="DEMO", server="Headway-Demo",
-            demo_entry_armed=True,
+            broker_entry_armed=True,
         )
         result = record_bridge_heartbeat(profile_id, payload)
         status = get_bridge_status(profile_id)
         assert result["account_trade_mode"] == "DEMO"
         assert status["account_trade_mode"] == "DEMO"
-        assert status["demo_entry_switch_reported"] is True
-        assert status["demo_entry_armed"] is True
-        assert result["order_submission_enabled"] is False
+        assert status["broker_entry_armed"] is True
+        assert result["order_submission_enabled"] is True
     finally:
         with get_connection() as db:
             db.execute("DELETE FROM live_bridge_heartbeats WHERE profile_id = ?", (profile_id,))
@@ -1314,7 +1325,7 @@ def test_bridge_persists_real_quick_and_long_ea_capabilities():
             broker="HEADWAY", account_id="headway-real-capability-account",
             terminal_connected=True, authenticated=True, trading_allowed=True,
             account_trade_mode="REAL", server="Headway-Live",
-            live_entry_capable=True, live_long_entry_capable=True,
+            broker_entry_armed=True, live_entry_capable=True, live_long_entry_capable=True,
         )
         result = record_bridge_heartbeat(profile_id, payload)
         status = get_bridge_status(profile_id)
@@ -1322,10 +1333,10 @@ def test_bridge_persists_real_quick_and_long_ea_capabilities():
         assert status["account_trade_mode"] == "REAL"
         assert status["live_entry_switch_reported"] is True
         assert status["live_long_entry_switch_reported"] is True
+        assert status["broker_entry_armed"] is True
         assert status["live_entry_capable"] is True
         assert status["live_long_entry_capable"] is True
-        # EA capability is not the same as explicit server-side strategy arming.
-        assert result["order_submission_enabled"] is False
+        assert result["order_submission_enabled"] is True
     finally:
         with get_connection() as db:
             db.execute("DELETE FROM live_bridge_heartbeats WHERE profile_id = ?", (profile_id,))
@@ -1376,12 +1387,20 @@ def test_authenticated_quote_tick_updates_live_bridge_quote_without_heartbeat():
             terminal_id=terminal_id, server_name="Headway-Demo",
             symbol="XAUUSD", broker_symbol="XAUUSD",
             bid=2301.0, ask=2301.1, tick_time_msc=now_ms + 1,
+            m1_candle_time_msc=now_ms - 1000,
+            m1_open=2300.5, m1_high=2301.1,
+            m1_low=2300.4, m1_close=2301.0,
         )
         updated = record_bridge_quote_tick(profile_id, quote)
         instrument = next(x for x in updated["instruments"] if x["symbol"] == "XAUUSD")
         assert instrument["bid"] == 2301.0
         assert instrument["ask"] == 2301.1
         assert instrument["tick_time_msc"] == now_ms + 1
+        assert instrument["current_m1_candle"] == {
+            "timestamp_msc": now_ms - 1000,
+            "open": 2300.5, "high": 2301.1,
+            "low": 2300.4, "close": 2301.0,
+        }
         assert instrument["quote_usable"] is True
 
         older = quote.model_copy(update={
