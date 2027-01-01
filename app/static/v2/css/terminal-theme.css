@@ -360,3 +360,175 @@ button:focus-visible,input:focus-visible,select:focus-visible,textarea:focus-vis
 .kf-status-warning { color:#ffdb80!important; background:#44371b!important; }
 .kf-status-failed { color:#ff8293!important; background:#421e2b!important; }
 .kf-status-unknown { color:#c5d5e7!important; background:#1a3048!important; }
+
+
+/* KITT unified visual language — final cascade for every workspace and module. */
+:root {
+  --kitt-cyan: #36e6ff;
+  --kitt-white: #f4f8ff;
+  --kitt-green: #45e6a8;
+  --kitt-red: #ff647c;
+  --kitt-yellow: #ffd166;
+  --kitt-ink: #081321;
+  --kitt-panel: #101f31;
+  --kitt-panel-raised: #152940;
+  --kitt-line: #31506b;
+  --kitt-muted: #c0cede;
+  --text: var(--kitt-white);
+  --muted: var(--kitt-muted);
+  --primary: var(--kitt-cyan);
+  --green: var(--kitt-green);
+  --red: var(--kitt-red);
+  --amber: var(--kitt-yellow);
+  --bg: var(--kitt-ink);
+  --surface: var(--kitt-panel);
+  --surface-soft: var(--kitt-panel-raised);
+  --border: var(--kitt-line);
+}
+
+/* Headings are navigation landmarks: cyan, consistently, at every level. */
+.page-heading,
+h1, h2, h3, h4, h5, h6,
+.kr-heading h2, .kr-result-head, .ko-header h2, .ko-history-head h3,
+.kitt-console-header h2, .kitt-chart-heading h3,
+.kf-header h3, .kitt-zone-header h2,
+.card h3, .card h4, .detail-title,
+[class*="heading"] h1, [class*="heading"] h2,
+[class*="heading"] h3, [class*="title"] {
+  color: var(--kitt-cyan) !important;
+  text-shadow: 0 0 16px rgba(54,230,255,.12);
+}
+
+/* Body copy, labels, table values and valid operational text stay bright white. */
+body, .page-content, .kitt-trading-zone, .kitt-learning-centre,
+.kitt-data-console, .kf-container, .kr-research, .ko-shell,
+.card, .kitt-zone-card, .kitt-learning-panel,
+p, li, label, dt, dd, th, td,
+.kitt-zone-table td, .kitt-learning-table td,
+.kr-table td, .kf-table td, .ko-table td,
+.kitt-account-summary strong, .kitt-performance-grid strong,
+.kitt-market-stats article strong, .kitt-learning-metric strong,
+.ko-run-summary strong, .detail-item strong {
+  color: var(--kitt-white) !important;
+}
+small, .muted, .card-subtitle, .page-intro p, .form-help,
+.kitt-small-note, .runtime-timestamp, .runtime-activity-meta,
+.kitt-zone-header p, .kitt-zone-card p, .kr-note,
+.kf-header p, .ko-header p, .breadcrumb,
+.kitt-account-summary span, .kitt-performance-grid span,
+.kitt-learning-metric span, .kitt-learning-metric small,
+.kitt-market-stats article span, .kitt-chart-heading span {
+  color: var(--kitt-muted) !important;
+}
+
+/* Cyan is the system accent for links, controls, active navigation and focus. */
+a, .quick-link, .quick-link-title, .arrow,
+.nav-icon, .eyebrow, .kitt-zone-eyebrow, .kitt-eyebrow {
+  color: var(--kitt-cyan) !important;
+}
+a:hover, .quick-link:hover, .quick-link:hover .quick-link-title {
+  color: #a2f5ff !important;
+}
+:focus-visible {
+  outline: 2px solid var(--kitt-cyan) !important;
+  outline-offset: 3px !important;
+}
+
+/* Green means valid, successful, connected, healthy or positive. */
+.positive, .text-success, .status-success, .success, .kr-success,
+.kf-status-healthy, .runtime-badge.healthy, .status-dot.good,
+.runtime-status-dot.healthy, .pill.green, .kitt-zone-message:not(.error),
+[data-status="healthy"], [data-status="success"], [data-state="success"],
+[class*="output-success"], [class*="result-success"] {
+  color: var(--kitt-green) !important;
+}
+.kitt-zone-message:not(.error), .kr-success {
+  background: rgba(18,105,75,.18) !important;
+  border-color: rgba(69,230,168,.48) !important;
+}
+
+/* Red means dangerous, failed, rejected, blocked or negative. */
+.negative, .text-danger, .status-danger, .error, .kr-error, .kf-error,
+.ko-error, .ko-errors, .kitt-zone-message.error,
+.runtime-badge.failed, .runtime-status-dot.failed, .pill.red,
+.kf-status-failed, [data-status="failed"], [data-status="error"],
+[data-status="blocked"], [data-state="error"],
+[class*="output-error"], [class*="result-error"], [class*="danger"] {
+  color: var(--kitt-red) !important;
+}
+.kr-error, .kf-error, .ko-error, .ko-errors, .kitt-zone-message.error {
+  background: rgba(128,27,49,.2) !important;
+  border-color: rgba(255,100,124,.52) !important;
+}
+
+/* Yellow means caution, stale, incomplete, pending or waiting. */
+.warning, .text-warning, .notice, .kitt-data-warning,
+.kitt-quick-safety-note, .runtime-badge.warning,
+.runtime-status-dot.warning, .pill.amber, .kf-status-warning,
+[data-status="warning"], [data-status="pending"], [data-status="stale"],
+[data-state="warning"], [class*="output-warning"] {
+  color: var(--kitt-yellow) !important;
+}
+.kitt-data-warning, .kitt-quick-safety-note, .notice {
+  background: rgba(119,83,15,.2) !important;
+  border-color: rgba(255,209,102,.48) !important;
+}
+
+/* Operational output is legible green; error and warning containers override it. */
+pre, code, .kitt-activity-item pre, .ko-module pre, .ko-runtime pre,
+.kr-setup pre, .terminal-output, .command-output, .log-output {
+  color: var(--kitt-green) !important;
+  background: #081a1d !important;
+  border-color: #285b50 !important;
+}
+.error pre, .kr-error pre, .kf-error pre, .ko-errors pre,
+[class*="error"] pre, [class*="danger"] pre {
+  color: var(--kitt-red) !important;
+  background: #21131c !important;
+  border-color: #713244 !important;
+}
+
+/* Unified panel, table, form and button surfaces across all feature CSS files. */
+.card, .kitt-zone-card, .kitt-learning-panel, .kitt-learning-metric,
+.kitt-account-summary > div, .kitt-performance-grid article,
+.kitt-data-console, .kf-container, .kr-panel, .kr-setup, .ko-shell,
+.kitt-market-chart-card, .kitt-market-stats article, .kitt-chart-wrapper,
+.kf-provider-row, .kf-result, .ko-module, .observability-panel .card {
+  background: linear-gradient(145deg, #142940, #0e1c2c) !important;
+  border-color: var(--kitt-line) !important;
+  color: var(--kitt-white) !important;
+}
+table th, .kitt-zone-table th, .kitt-learning-table th,
+.kr-table th, .kf-table th, .ko-table th {
+  color: var(--kitt-cyan) !important;
+  background: #17334a !important;
+  border-color: var(--kitt-line) !important;
+}
+table td, .kitt-zone-table td, .kitt-learning-table td,
+.kr-table td, .kf-table td, .ko-table td {
+  border-color: #29435c !important;
+}
+input, select, textarea,
+.kitt-zone-card input, .kitt-zone-card select,
+.kr-controls select, .kf-ingest select, .ko-controls select {
+  color: var(--kitt-white) !important;
+  background: #091827 !important;
+  border-color: #42617c !important;
+}
+input::placeholder, textarea::placeholder { color: #9fb3c9 !important; }
+button, .btn, .module-button {
+  border-color: #3a5b76 !important;
+}
+button:hover, .btn:hover, .module-button:hover {
+  border-color: var(--kitt-cyan) !important;
+}
+button:disabled, .btn:disabled {
+  color: #9aabba !important;
+  border-color: #34485c !important;
+  filter: saturate(.45);
+}
+.nav-item.active, .mode-button.selected, .subnav button.active {
+  color: #061721 !important;
+  background: var(--kitt-cyan) !important;
+  border-color: var(--kitt-cyan) !important;
+}
