@@ -525,6 +525,7 @@ def process_quick_session_position_exits(
         direction = str(position.get("direction") or "").upper()
         try:
             volume = float(position.get("volume"))
+            entry_price = float(position.get("price_open"))
             current_price = float(position.get("price_current"))
             stop_loss = float(position.get("stop_loss") or 0)
         except (TypeError, ValueError, OverflowError):
@@ -532,8 +533,8 @@ def process_quick_session_position_exits(
             continue
         if (
             not position_id.isdigit() or not ticket.isdigit()
-            or not all(math.isfinite(value) for value in (volume, current_price, stop_loss))
-            or volume <= 0 or current_price <= 0 or stop_loss < 0
+            or not all(math.isfinite(value) for value in (volume, entry_price, current_price, stop_loss))
+            or volume <= 0 or entry_price <= 0 or current_price <= 0 or stop_loss < 0
         ):
             blocked.append({"position_identifier": position_id, "reason": "INVALID_POSITION_IDENTITY_OR_MARKET_DATA"})
             continue
@@ -549,11 +550,14 @@ def process_quick_session_position_exits(
             except ValueError:
                 evidence = None
 
+        # A valid stop on the loss side is not sufficient to authorize a D-tier
+        # runner. Require the broker-reported stop to have crossed the actual
+        # position entry, locking positive gross price movement first.
         protective_stop_confirmed = bool(
             stop_loss > 0
             and (
-                (direction == "BUY" and stop_loss < current_price)
-                or (direction == "SELL" and stop_loss > current_price)
+                (direction == "BUY" and stop_loss > entry_price)
+                or (direction == "SELL" and stop_loss < entry_price)
             )
         )
         if evidence is not None:
