@@ -573,6 +573,7 @@ def _configure_live_terminal(monkeypatch):
         "account_snapshot_usable":True,"account_trade_mode":"REAL",
         "positions_snapshot_present":True,"positions_truncated":False,
         "broker_entry_armed":True,
+        "heartbeat_age_seconds":1.0,
         "broker":"HEADWAY","account_id":"12345","server":"Headway-Live",
         "equity":10000.0,"free_margin":5000.0,"positions":[],
         "instruments":[{
