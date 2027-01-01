@@ -156,6 +156,19 @@ def _identity(profile_id: str, binding: dict[str, Any], bridge: dict[str, Any]) 
             "server_name": server}
 
 
+def _long_runtime_snapshot_ready(bridge: dict[str, Any]) -> bool:
+    """Require the same fresh, complete account snapshot used by entry dispatch."""
+    age = bridge.get("heartbeat_age_seconds")
+    return (
+        bridge.get("positions_snapshot_present") is True
+        and bridge.get("positions_truncated") is False
+        and not isinstance(age, bool)
+        and isinstance(age, (int, float))
+        and math.isfinite(float(age))
+        and float(age) <= 20.0
+    )
+
+
 def bind_long_trading_account(profile_id: str) -> dict[str, Any]:
     """Create/retrieve an immutable Long identity for the currently selected broker account."""
     initialise_long_trading_schema()
@@ -283,6 +296,8 @@ def set_long_trading_activation(profile_id: str, *, enabled: bool) -> dict[str, 
     mode = str(bridge.get("account_trade_mode") or "").upper()
     if mode not in {"DEMO", "REAL"}:
         raise ValueError("Long activation requires a verified MT5 DEMO or REAL account.")
+    if not _long_runtime_snapshot_ready(bridge):
+        raise ValueError("Long activation requires a fresh, complete authenticated MT5 position snapshot.")
     if bridge.get("broker_entry_armed") is not True:
         raise ValueError("Long activation requires the unified MT5 broker-entry switch.")
     _ensure_long_research_schedules()
@@ -324,10 +339,13 @@ def read_long_trading_activation(profile_id: str) -> dict[str, Any]:
     active = bool(row["enabled"] and identity_matches
         and bridge.get("account_snapshot_usable") is True
         and bridge.get("trading_allowed") is True
+        and _long_runtime_snapshot_ready(bridge)
         and entry_permission_ready)
     reason = None
     if row["enabled"] and not identity_matches:
         reason = "Broker account or authenticated MT5 terminal changed; Long runtime is paused."
+    elif row["enabled"] and not _long_runtime_snapshot_ready(bridge):
+        reason = "Long runtime is paused until a fresh, complete authenticated MT5 position snapshot is available."
     elif row["enabled"] and mode in {"DEMO", "REAL"} and not entry_permission_ready:
         reason = "The unified MT5 broker-entry switch is disarmed; new entries are paused."
     elif row["enabled"] and mode not in {"DEMO", "REAL"}:
