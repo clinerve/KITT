@@ -326,30 +326,44 @@ def read_long_trading_activation(profile_id: str) -> dict[str, Any]:
     identity_matches = bool(binding and row["broker"] == binding.get("broker")
         and str(row["broker_account_id"]) == str(binding.get("account_id") or "")
         and str(row["server_name"]).casefold() == str(binding.get("server_name") or "").casefold())
-    if identity_matches:
-        try:
-            _identity(profile_id, binding, bridge)
-        except ValueError:
-            identity_matches = False
+    bridge_connected = (
+        bridge.get("connected") is True and bridge.get("authenticated") is True
+    )
+    bridge_identity_matches = bool(
+        identity_matches
+        and bridge.get("profile_id") == profile_id
+        and bridge.get("broker") == row["broker"]
+        and str(bridge.get("account_id") or "") == str(row["broker_account_id"])
+        and str(bridge.get("server") or "").casefold() == str(row["server_name"]).casefold()
+    )
+    snapshot_ready = _long_runtime_snapshot_ready(bridge)
+    account_snapshot_usable = bridge.get("account_snapshot_usable") is True
+    trading_allowed = bridge.get("trading_allowed") is True
     mode = str(bridge.get("account_trade_mode") or "").upper()
     entry_permission_ready = (
         mode in {"DEMO", "REAL"}
         and bridge.get("broker_entry_armed") is True
     )
-    active = bool(row["enabled"] and identity_matches
-        and bridge.get("account_snapshot_usable") is True
-        and bridge.get("trading_allowed") is True
-        and _long_runtime_snapshot_ready(bridge)
-        and entry_permission_ready)
+    active = bool(row["enabled"] and identity_matches and bridge_connected
+        and bridge_identity_matches and account_snapshot_usable and trading_allowed
+        and snapshot_ready and entry_permission_ready)
     reason = None
     if row["enabled"] and not identity_matches:
-        reason = "Broker account or authenticated MT5 terminal changed; Long runtime is paused."
-    elif row["enabled"] and not _long_runtime_snapshot_ready(bridge):
+        reason = "The selected broker account changed; Long runtime is paused pending ownership rebinding."
+    elif row["enabled"] and not bridge_connected:
+        reason = "Long runtime is paused until the matching authenticated MT5 terminal reconnects."
+    elif row["enabled"] and not bridge_identity_matches:
+        reason = "Authenticated MT5 account identity no longer matches Long ownership; runtime is paused."
+    elif row["enabled"] and not account_snapshot_usable:
+        reason = "Long runtime is paused until a usable authenticated broker account snapshot is available."
+    elif row["enabled"] and not trading_allowed:
+        reason = "Long runtime is paused because the broker currently denies trading permission."
+    elif row["enabled"] and not snapshot_ready:
         reason = "Long runtime is paused until a fresh, complete authenticated MT5 position snapshot is available."
-    elif row["enabled"] and mode in {"DEMO", "REAL"} and not entry_permission_ready:
-        reason = "The unified MT5 broker-entry switch is disarmed; new entries are paused."
     elif row["enabled"] and mode not in {"DEMO", "REAL"}:
         reason = "Long runtime requires a verified DEMO or REAL MT5 account."
+    elif row["enabled"] and not entry_permission_ready:
+        reason = "The unified MT5 broker-entry switch is disarmed; new entries are paused."
     return {**dict(row), "enabled": active, "configured_enabled": bool(row["enabled"]),
             "account_mode": mode or None, "reason": reason}
 
