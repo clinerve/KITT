@@ -21,6 +21,9 @@ def _broker_account(mode="REAL", server="Headway-Live", *, entry_armed=True):
         "connected": True,
         "authenticated": True,
         "broker_entry_armed": entry_armed,
+        "positions_snapshot_present": True,
+        "positions_truncated": False,
+        "heartbeat_age_seconds": 1.0,
     }
     return binding, bridge
 
