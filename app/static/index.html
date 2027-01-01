@@ -134,7 +134,26 @@
     opacity: 0.5;
     cursor: not-allowed;
 }
-    </style>
+    
+        /* KITT legacy dashboard: match the unified semantic visual language. */
+        :root { color-scheme: dark; --kitt-cyan:#36e6ff; --kitt-white:#f4f8ff; --kitt-green:#45e6a8; --kitt-red:#ff647c; --kitt-yellow:#ffd166; }
+        body { background:#081321 !important; color:var(--kitt-white) !important; }
+        h1,h2,h3,h4,h5,h6,header .brand { color:var(--kitt-cyan) !important; }
+        p,li,label,span,td,th,dt,dd,.value { color:var(--kitt-white); }
+        .muted,small,footer,.card p { color:#c0cede !important; }
+        a,.brand,.eyebrow { color:var(--kitt-cyan) !important; }
+        .card { background:linear-gradient(145deg,#142940,#0e1c2c) !important; border:1px solid #31506b !important; box-shadow:0 10px 28px rgba(0,0,0,.22); }
+        input,select,textarea { color:var(--kitt-white) !important; background:#091827 !important; border:1px solid #42617c !important; }
+        input::placeholder,textarea::placeholder { color:#9fb3c9 !important; }
+        button { color:#061721 !important; background:var(--kitt-cyan) !important; border:1px solid var(--kitt-cyan) !important; }
+        button:hover { background:#a2f5ff !important; }
+        .status,.waiting { color:var(--kitt-yellow) !important; background:rgba(119,83,15,.2) !important; border:1px solid rgba(255,209,102,.48); }
+        pre,code,#execution-result,#advancementResult,#learningMarketResults,#learningExitResults,#feedbackFindings,#feedbackHistory,#walkForwardResults,#researchOutput,#researchCandidates,#researchComparisons { color:var(--kitt-green) !important; background:#081a1d !important; border:1px solid #285b50; padding:12px; border-radius:8px; }
+        .success,[data-status="success"],[data-status="healthy"] { color:var(--kitt-green) !important; }
+        .error,[data-status="error"],[data-status="failed"],[data-status="blocked"] { color:var(--kitt-red) !important; }
+        .warning,[data-status="warning"],[data-status="pending"],[data-status="stale"] { color:var(--kitt-yellow) !important; }
+        :focus-visible { outline:2px solid var(--kitt-cyan) !important; outline-offset:3px; }
+</style>
 </head>
 
 <body>
