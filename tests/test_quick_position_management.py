@@ -18,7 +18,7 @@ def position_state_db(tmp_path, monkeypatch):
     position = {
         "position_id": "9001", "ticket": "1001", "symbol": "XAUUSD",
         "direction": "BUY", "volume": 0.01, "profit": 0.0, "swap": 0.0,
-        "price_current": 2000.0, "stop_loss": 1900.0, "comment": "KQTEST:entry",
+        "price_open": 1990.0, "price_current": 2000.0, "stop_loss": 1900.0, "comment": "KQTEST:entry",
         "opened_at_msc": 1798552800000,
     }
     monkeypatch.setattr(
@@ -588,3 +588,48 @@ def test_quick_position_net_profit_attribution_accepts_real_mt5_in_the_same_live
     assert result["ownership_verified"] is True
     assert result["net_profit_verified"] is True
     assert result["symbol"] == "XAUUSD"
+
+
+
+@pytest.mark.parametrize(
+    ("stop_loss", "expected"),
+    [(1900.0, False), (1990.0, False), (1991.0, True)],
+)
+def test_d_tier_runner_requires_stop_beyond_actual_entry(
+    position_state_db, monkeypatch, stop_loss, expected,
+):
+    from app.services import quick_position_management as manager
+
+    position_state_db["stop_loss"] = stop_loss
+    captured = {}
+
+    def record(*args, **kwargs):
+        captured.update(kwargs["runner_evidence"] or {})
+        return {
+            "decision": {
+                "decision": "HOLD", "reason": None, "selected_tier": "D",
+                "current_net_profit": 100.0, "peak_net_profit": 100.0,
+                "trailing_enabled": False,
+            },
+            "net_profit_attribution": {
+                "exit_cost_estimate_source": "TEST", "exit_cost_estimate_sample_count": 3,
+            },
+        }
+
+    monkeypatch.setattr(manager, "record_quick_position_observation", record)
+    result = manager.process_quick_session_position_exits(
+        "session-runner",
+        opportunity={
+            "direction": "BUY",
+            "strategy_action": {
+                "action": "BUY",
+                "evidence": {
+                    "m1_trend": "UP", "m5_trend": "UP", "m15_trend": "UP",
+                    "current_m1_direction": "UP", "m1_structure_triggered": True,
+                    "seconds_to_m1_close": 40,
+                },
+            },
+        },
+    )
+    assert captured["protective_stop_confirmed"] is expected
+    assert result["decisions"][0]["selected_tier"] == "D"
