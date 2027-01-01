@@ -237,3 +237,120 @@ button:focus-visible,input:focus-visible,select:focus-visible,textarea:focus-vis
   .btn-primary:hover,.mode-button.selected:hover { filter:brightness(1.12); }
 }
 
+
+
+/* Targeted dark-terminal overrides for components with legacy hard-coded palettes. */
+.kf-container,
+.kitt-data-console,
+.kitt-market-workspace {
+  color:#edf6ff!important;
+  background:linear-gradient(145deg,#122238,#0b1727)!important;
+  border:1px solid #31506d!important;
+  box-shadow:0 12px 34px rgba(0,0,0,.24)!important;
+}
+.kf-container h3,.kf-container h4,
+.kitt-data-console h2,.kitt-data-console h3,
+.kitt-market-workspace h2,.kitt-market-workspace h3 {
+  color:#f4f9ff!important;
+}
+.kf-container p,.kf-container small,
+.kitt-data-console p,.kitt-data-console label,
+.kitt-market-workspace p,.kitt-market-workspace label,
+.kitt-market-chart-heading span,.kitt-market-detail-note {
+  color:#b8c9dc!important;
+}
+.kf-provider-row,.kf-result,.kf-message,
+.kitt-market-toolbar,.kitt-market-controls,
+.kitt-market-chart-card,.kitt-market-stats article,
+.kitt-market-source-grid article,.kitt-market-metrics article,
+.kitt-market-details-grid article,.kitt-chart-wrapper {
+  color:#e8f2ff!important;
+  background:#142940!important;
+  border-color:#35536f!important;
+}
+.kf-table th,.kitt-market-workspace table th {
+  color:#65e7fb!important;
+  background:#18364f!important;
+  border-color:#35536f!important;
+}
+.kf-table td,.kitt-market-workspace table td {
+  color:#e0ebf8!important;
+  border-color:#2d4963!important;
+}
+.kf-table tbody tr:nth-child(even),
+.kitt-market-workspace table tbody tr:nth-child(even) {
+  background:#102238!important;
+}
+.kf-table tbody tr:hover,
+.kitt-market-workspace table tbody tr:hover {
+  background:#1a3a53!important;
+}
+.kf-table td:nth-child(4) {
+  color:#55edb2!important;
+  font-weight:800!important;
+}
+.kf-container button,.kitt-data-console button,
+.kitt-market-controls button,.kitt-market-details-toggle button {
+  color:#061722!important;
+  background:linear-gradient(135deg,#4ce5fa,#21b9d8)!important;
+  border:1px solid #4ce5fa!important;
+  box-shadow:0 4px 16px #25cce622!important;
+}
+.kf-container button:hover,.kitt-data-console button:hover,
+.kitt-market-controls button:hover,.kitt-market-details-toggle button:hover {
+  filter:brightness(1.12)!important;
+}
+.kf-container input,.kf-container select,
+.kitt-data-console input,.kitt-data-console select,
+.kitt-market-workspace input,.kitt-market-workspace select {
+  color:#f2f8ff!important;
+  background:#091827!important;
+  border-color:#3b5c79!important;
+}
+.kf-container input:focus,.kf-container select:focus,
+.kitt-market-workspace input:focus,.kitt-market-workspace select:focus {
+  border-color:#42dff5!important;
+  box-shadow:0 0 0 3px #35d8f229!important;
+}
+.kitt-market-badge {
+  color:#65eaff!important;
+  background:#10384a!important;
+  border-color:#26778a!important;
+}
+.kitt-market-badge[data-state="success"] {
+  color:#55edb2!important;
+  background:#103b31!important;
+  border-color:#278263!important;
+}
+.kitt-market-badge[data-state="warning"] {
+  color:#ffdb80!important;
+  background:#44371b!important;
+  border-color:#8c6a27!important;
+}
+.kitt-market-notice,.kitt-market-detail-note {
+  color:#ffe29a!important;
+  background:#382d18!important;
+  border-color:#8a6829!important;
+}
+.kitt-market-error,.kf-error {
+  color:#ff9aaa!important;
+  background:#421e2b!important;
+  border-color:#a34358!important;
+}
+.kitt-market-empty,.kitt-chart-empty {
+  color:#c3d5e8!important;
+}
+.kitt-market-source-grid article strong,
+.kitt-market-metrics article strong,
+.kitt-market-details-grid article strong,
+.kitt-market-stats article strong,
+.kitt-dataset-footer strong {
+  color:#f3f8ff!important;
+}
+.kitt-market-source-grid article span,
+.kitt-market-metrics article span,
+.kitt-market-details-grid article span,
+.kitt-market-stats article span,
+.kitt-dataset-footer span {
+  color:#b2c6dc!important;
+}
