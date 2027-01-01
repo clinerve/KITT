@@ -600,6 +600,7 @@ def test_d_tier_runner_requires_stop_beyond_actual_entry(
 ):
     from app.services import quick_position_management as manager
 
+    session = _position_session()
     position_state_db["stop_loss"] = stop_loss
     captured = {}
 
@@ -618,7 +619,7 @@ def test_d_tier_runner_requires_stop_beyond_actual_entry(
 
     monkeypatch.setattr(manager, "record_quick_position_observation", record)
     result = manager.process_quick_session_position_exits(
-        "session-runner",
+        session["id"],
         opportunity={
             "direction": "BUY",
             "strategy_action": {
