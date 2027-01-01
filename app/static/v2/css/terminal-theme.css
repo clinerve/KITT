@@ -633,3 +633,24 @@ body .page-content .kf-container {
   background-color: #101f31 !important;
   border-color: #31506b !important;
 }
+
+/* Broker account identity panel: final, ID-scoped contrast override. */
+#kittBrokerAccountPanel,
+#kittBrokerAccountPanel .kitt-risk-row {
+  color: #f4f8ff !important;
+}
+#kittBrokerAccountPanel .kitt-risk-row > span {
+  color: #d5e1ef !important;
+  opacity: 1 !important;
+  visibility: visible !important;
+  font-weight: 600 !important;
+}
+#kittBrokerAccountPanel .kitt-risk-row > strong {
+  color: #ffffff !important;
+  opacity: 1 !important;
+  visibility: visible !important;
+  font-weight: 800 !important;
+}
+#kittBrokerAccountPanel .kitt-risk-row {
+  border-bottom-color: #31506b !important;
+}
