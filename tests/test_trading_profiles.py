@@ -59,6 +59,9 @@ def _broker_demo(monkeypatch, *, mode="DEMO", broker_entry_armed=True):
         "account_currency": "USD",
         "equity": 15000.0,
         "broker_entry_armed": broker_entry_armed,
+        "positions_snapshot_present": True,
+        "positions_truncated": False,
+        "heartbeat_age_seconds": 1.0,
         "positions": [],
     }
     monkeypatch.setattr(quick_routes, "get_profile_broker", lambda profile_id: binding)
