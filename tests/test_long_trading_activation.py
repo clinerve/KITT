@@ -191,3 +191,36 @@ def test_disabling_long_expires_undelivered_entries_but_quarantines_delivered_on
     # cancelled when new Long entries are disabled.
     assert states["queued-close"][0] == "QUEUED"
     assert states["queued-modify"][0] == "QUEUED"
+
+@pytest.mark.parametrize(
+    "field,value,reason",
+    [
+        ("connected", False, "terminal reconnects"),
+        ("account_id", "different-account", "identity no longer matches"),
+        ("account_snapshot_usable", False, "usable authenticated broker account snapshot"),
+        ("trading_allowed", False, "broker currently denies trading permission"),
+        ("heartbeat_age_seconds", 21.0, "fresh, complete authenticated MT5 position snapshot"),
+        ("account_trade_mode", "UNKNOWN", "verified DEMO or REAL MT5 account"),
+        ("broker_entry_armed", False, "broker-entry switch is disarmed"),
+    ],
+)
+def test_long_runtime_reports_each_live_pause_condition(long_db, monkeypatch, field, value, reason):
+    _, bridge = long_db
+    monkeypatch.setattr(
+        "app.services.research_scheduler.get_schedules",
+        lambda: [{"symbol": "XAUUSD", "timeframe": "M15", "enabled": True}],
+    )
+    monkeypatch.setattr(
+        "app.services.research_scheduler.configure_schedule",
+        lambda *args, **kwargs: None,
+    )
+    started = ownership.set_long_trading_activation("profile-a", enabled=True)
+    assert started["enabled"] is True
+
+    bridge[field] = value
+    paused = ownership.read_long_trading_activation("profile-a")
+
+    assert paused["enabled"] is False
+    assert paused["configured_enabled"] is True
+    assert reason in paused["reason"]
+
